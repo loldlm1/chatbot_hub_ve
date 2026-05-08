@@ -42,7 +42,24 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
       |> normalize_max_output_tokens()
       |> Kernel.*(4)
 
-    String.slice(@default_content, 0, max_characters)
+    request
+    |> grounded_content()
+    |> String.slice(0, max_characters)
+  end
+
+  defp grounded_content(%Request{} = request) do
+    citations = get_in(request.metadata, ["grounding", "citations"]) || []
+
+    case citations do
+      [%{"key" => key, "title" => title} = citation | _rest] ->
+        url = citation["url"]
+        link_text = if is_binary(url), do: " Puedes verlo aqui: #{url}.", else: ""
+
+        "Encontre una opcion relacionada: #{title} [#{key}].#{link_text} Si quieres, puedo ayudarte a comparar caracteristicas. Solo confirmare precio o stock cuando la informacion conectada este disponible."
+
+      _other ->
+        @default_content
+    end
   end
 
   defp normalize_max_output_tokens(value) when is_integer(value) and value > 0, do: value

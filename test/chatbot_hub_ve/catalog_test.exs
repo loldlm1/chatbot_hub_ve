@@ -41,6 +41,7 @@ defmodule ChatbotHubVe.CatalogTest do
       assert document.name == "Black Shirt"
       assert document.price_min == Decimal.new("12.00")
       assert document.catalog_status == "active"
+      assert document.url == "https://store.example.com/products/prod_123"
       assert document.searchable_text =~ "Black Shirt"
       assert document.options == %{"items" => [%{"name" => "Size", "values" => ["M"]}]}
 

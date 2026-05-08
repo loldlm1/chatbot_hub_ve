@@ -1,0 +1,147 @@
+defmodule ChatbotHubVe.RAG.Context do
+  alias ChatbotHubVe.RAG.Citation
+  alias ChatbotHubVe.RAG.Citations
+  alias ChatbotHubVe.RAG.ProductResult
+  alias ChatbotHubVe.RAG.Query
+
+  @enforce_keys [:query, :results, :citations, :retrieval_mode, :live_facts_status]
+  defstruct [
+    :query,
+    :trace_public_id,
+    :prompt_text,
+    results: [],
+    citations: [],
+    retrieval_mode: "none",
+    live_facts_status: "skipped",
+    metadata: %{}
+  ]
+
+  @type t :: %__MODULE__{
+          query: Query.t(),
+          results: [ProductResult.t()],
+          citations: [Citation.t()],
+          retrieval_mode: String.t(),
+          live_facts_status: String.t(),
+          trace_public_id: String.t() | nil,
+          prompt_text: String.t() | nil,
+          metadata: map()
+        }
+
+  def empty(%Query{} = query, metadata \\ %{}) do
+    %__MODULE__{
+      query: query,
+      results: [],
+      citations: [],
+      retrieval_mode: "none",
+      live_facts_status: "skipped",
+      prompt_text: "",
+      metadata: metadata
+    }
+  end
+
+  def from_results(%Query{} = query, results, opts \\ []) when is_list(results) do
+    results = Citations.assign(results)
+    citations = Enum.map(results, &Citation.from_result/1)
+    retrieval_mode = Keyword.get(opts, :retrieval_mode, "lexical")
+    live_facts_status = Keyword.get(opts, :live_facts_status, "skipped")
+
+    %__MODULE__{
+      query: query,
+      results: results,
+      citations: citations,
+      retrieval_mode: retrieval_mode,
+      live_facts_status: live_facts_status,
+      prompt_text: prompt_text(results, citations, live_facts_status),
+      metadata: Keyword.get(opts, :metadata, %{})
+    }
+  end
+
+  def with_live_facts(%__MODULE__{} = context, results, status) when is_list(results) do
+    results = Citations.assign(results)
+    citations = Enum.map(results, &Citation.from_result/1)
+
+    %{
+      context
+      | results: results,
+        citations: citations,
+        live_facts_status: status,
+        prompt_text: prompt_text(results, citations, status)
+    }
+  end
+
+  def with_trace(%__MODULE__{} = context, public_id) do
+    %{context | trace_public_id: public_id}
+  end
+
+  def grounding_metadata(%__MODULE__{} = context) do
+    %{
+      "retrieval_mode" => context.retrieval_mode,
+      "live_facts_status" => context.live_facts_status,
+      "trace_public_id" => context.trace_public_id,
+      "citations" => Citations.to_public_maps(context.citations)
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == [] end)
+    |> Map.new()
+  end
+
+  def trace_items(%__MODULE__{} = context) do
+    context.results
+    |> Enum.zip(context.citations)
+    |> Enum.map(fn {result, citation} ->
+      %{
+        "citation_key" => citation.key,
+        "external_id" => result.product.external_id,
+        "sku" => result.product.sku,
+        "score" => Float.round(result.score, 6),
+        "retrieval_mode" => result.retrieval_mode,
+        "facts_source" => citation.facts_source,
+        "url_present" => not is_nil(citation.url)
+      }
+      |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+      |> Map.new()
+    end)
+  end
+
+  defp prompt_text([], _citations, _live_facts_status), do: ""
+
+  defp prompt_text(results, citations, live_facts_status) do
+    product_lines =
+      results
+      |> Enum.zip(citations)
+      |> Enum.map_join("\n", fn {result, citation} ->
+        product = result.product
+
+        [
+          "[#{citation.key}] #{product.name}",
+          optional("SKU", product.sku),
+          optional("URL", citation.url),
+          optional("Descripcion", product.description),
+          optional("Categorias", Enum.join(product.categories || [], ", ")),
+          optional("Precio", citation.price),
+          optional("Moneda", citation.currency),
+          optional("En stock", bool_text(citation.in_stock)),
+          optional("Comprable", bool_text(citation.purchasable)),
+          "Fuente de hechos: #{citation.facts_source || "catalog"}"
+        ]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.join(" | ")
+      end)
+
+    """
+    Contexto de productos recuperados:
+    #{product_lines}
+
+    Estado de hechos en vivo: #{live_facts_status}.
+    Usa las claves de cita como [P1], [P2] cuando recomiendes productos. No inventes valores que no aparezcan aqui.
+    """
+    |> String.trim()
+  end
+
+  defp optional(_label, nil), do: nil
+  defp optional(_label, ""), do: nil
+  defp optional(label, value), do: "#{label}: #{value}"
+
+  defp bool_text(nil), do: nil
+  defp bool_text(true), do: "si"
+  defp bool_text(false), do: "no"
+end

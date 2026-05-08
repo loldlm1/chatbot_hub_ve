@@ -23,6 +23,7 @@ defmodule ChatbotHubVe.DataCase do
       import Ecto
       import Ecto.Changeset
       import Ecto.Query
+      use Oban.Testing, repo: ChatbotHubVe.Repo
       import ChatbotHubVe.DataCase
       import ChatbotHubVe.ApiKeysFixtures
       import ChatbotHubVe.ChatFixtures

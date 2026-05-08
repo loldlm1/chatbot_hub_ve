@@ -29,6 +29,7 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
     field :price_min, :decimal
     field :price_max, :decimal
     field :popularity_score, :decimal
+    field :url, :string
     field :provider_updated_at, :utc_datetime
     field :source_checksum, :string
     field :searchable_text, :string
@@ -36,7 +37,13 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
     field :metadata, :map, default: %{}
     field :last_seen_at, :utc_datetime
     field :synced_at, :utc_datetime
+    field :embedding, Pgvector.Ecto.Vector
     field :embedding_status, :string, default: "deferred"
+    field :embedding_model, :string
+    field :embedding_dimensions, :integer
+    field :embedding_text_hash, :binary
+    field :embedded_at, :utc_datetime
+    field :embedding_error, :string
 
     belongs_to :tenant, Tenant
     belongs_to :ecommerce_connection_setting, ConnectionSetting
@@ -71,6 +78,7 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
       :price_min,
       :price_max,
       :popularity_score,
+      :url,
       :provider_updated_at,
       :source_checksum,
       :searchable_text,
@@ -78,7 +86,13 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
       :metadata,
       :last_seen_at,
       :synced_at,
-      :embedding_status
+      :embedding,
+      :embedding_status,
+      :embedding_model,
+      :embedding_dimensions,
+      :embedding_text_hash,
+      :embedded_at,
+      :embedding_error
     ])
     |> validate_required([
       :tenant_id,
@@ -98,9 +112,13 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
     |> validate_length(:external_id, min: 1, max: 255)
     |> validate_length(:sku, max: 255)
     |> validate_length(:name, min: 1, max: 255)
+    |> validate_length(:url, max: 2_048)
     |> validate_length(:source_checksum, min: 1, max: 255)
+    |> validate_length(:embedding_model, max: 160)
+    |> validate_length(:embedding_error, max: 500)
     |> validate_inclusion(:catalog_status, @catalog_statuses)
     |> validate_inclusion(:embedding_status, @embedding_statuses)
+    |> validate_number(:embedding_dimensions, greater_than: 0)
     |> validate_string_list(:variant_ids)
     |> validate_string_list(:categories)
     |> validate_string_list(:tags)
@@ -115,6 +133,9 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
     )
     |> check_constraint(:catalog_status, name: :catalog_products_catalog_status_check)
     |> check_constraint(:embedding_status, name: :catalog_products_embedding_status_check)
+    |> check_constraint(:embedding_dimensions,
+      name: :catalog_products_embedding_dimensions_positive_check
+    )
   end
 
   def tracking_changeset(product_document, attrs) do
@@ -123,6 +144,28 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
     |> validate_required([:last_seen_at, :synced_at, :catalog_status])
     |> validate_inclusion(:catalog_status, @catalog_statuses)
     |> check_constraint(:catalog_status, name: :catalog_products_catalog_status_check)
+  end
+
+  def embedding_changeset(product_document, attrs) do
+    product_document
+    |> cast(attrs, [
+      :embedding,
+      :embedding_status,
+      :embedding_model,
+      :embedding_dimensions,
+      :embedding_text_hash,
+      :embedded_at,
+      :embedding_error
+    ])
+    |> validate_required([:embedding_status])
+    |> validate_inclusion(:embedding_status, @embedding_statuses)
+    |> validate_length(:embedding_model, max: 160)
+    |> validate_length(:embedding_error, max: 500)
+    |> validate_number(:embedding_dimensions, greater_than: 0)
+    |> check_constraint(:embedding_status, name: :catalog_products_embedding_status_check)
+    |> check_constraint(:embedding_dimensions,
+      name: :catalog_products_embedding_dimensions_positive_check
+    )
   end
 
   defp validate_string_list(changeset, field) do

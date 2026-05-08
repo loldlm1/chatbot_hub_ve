@@ -1,0 +1,122 @@
+defmodule ChatbotHubVe.RAG.RetrievalTrace do
+  use Ecto.Schema
+
+  import Ecto.Changeset
+
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.Tenants.Tenant
+
+  @retrieval_modes ~w(none lexical vector hybrid)
+  @live_facts_statuses ~w(skipped unavailable succeeded failed partial)
+  @public_id_prefix "rag_trace_"
+  @public_id_bytes 12
+
+  schema "rag_retrieval_traces" do
+    field :public_id, :string
+    field :query_hash, :binary
+    field :query_redacted, :string
+    field :retrieval_mode, :string
+    field :top_k, :integer
+    field :result_count, :integer
+    field :live_facts_status, :string, default: "skipped"
+    field :items, {:array, :map}, default: []
+    field :metadata, :map, default: %{}
+
+    belongs_to :tenant, Tenant
+    belongs_to :chat_session, Session
+    belongs_to :user_message, Message
+    belongs_to :assistant_message, Message
+    belongs_to :llm_attempt, Attempt
+
+    timestamps(type: :utc_datetime)
+  end
+
+  def create_changeset(trace, attrs) do
+    trace
+    |> cast(attrs, [
+      :public_id,
+      :tenant_id,
+      :chat_session_id,
+      :user_message_id,
+      :assistant_message_id,
+      :llm_attempt_id,
+      :query_hash,
+      :query_redacted,
+      :retrieval_mode,
+      :top_k,
+      :result_count,
+      :live_facts_status,
+      :items,
+      :metadata
+    ])
+    |> put_generated_public_id()
+    |> validate_required([
+      :public_id,
+      :tenant_id,
+      :chat_session_id,
+      :query_hash,
+      :retrieval_mode,
+      :top_k,
+      :result_count,
+      :live_facts_status
+    ])
+    |> validate_common()
+  end
+
+  def update_changeset(trace, attrs) do
+    trace
+    |> cast(attrs, [:assistant_message_id, :llm_attempt_id, :metadata])
+    |> validate_common()
+  end
+
+  def generate_public_id do
+    random =
+      @public_id_bytes
+      |> :crypto.strong_rand_bytes()
+      |> Base.url_encode64(padding: false)
+
+    @public_id_prefix <> random
+  end
+
+  defp put_generated_public_id(changeset) do
+    case get_field(changeset, :public_id) do
+      value when is_binary(value) and value != "" -> changeset
+      _value -> put_change(changeset, :public_id, generate_public_id())
+    end
+  end
+
+  defp validate_common(changeset) do
+    changeset
+    |> validate_format(:public_id, ~r/^rag_trace_[A-Za-z0-9_-]+$/)
+    |> validate_length(:query_redacted, max: 1_500)
+    |> validate_inclusion(:retrieval_mode, @retrieval_modes)
+    |> validate_inclusion(:live_facts_status, @live_facts_statuses)
+    |> validate_number(:top_k, greater_than: 0)
+    |> validate_number(:result_count, greater_than_or_equal_to: 0)
+    |> validate_change(:items, fn :items, items ->
+      if is_list(items) and Enum.all?(items, &is_map/1),
+        do: [],
+        else: [items: "must be a list of maps"]
+    end)
+    |> validate_change(:metadata, fn :metadata, metadata ->
+      if is_map(metadata), do: [], else: [metadata: "must be a map"]
+    end)
+    |> foreign_key_constraint(:tenant_id)
+    |> foreign_key_constraint(:chat_session_id)
+    |> foreign_key_constraint(:user_message_id)
+    |> foreign_key_constraint(:assistant_message_id)
+    |> foreign_key_constraint(:llm_attempt_id)
+    |> unique_constraint(:public_id)
+    |> check_constraint(:public_id, name: :rag_retrieval_traces_public_id_format_check)
+    |> check_constraint(:retrieval_mode, name: :rag_retrieval_traces_retrieval_mode_check)
+    |> check_constraint(:live_facts_status,
+      name: :rag_retrieval_traces_live_facts_status_check
+    )
+    |> check_constraint(:top_k, name: :rag_retrieval_traces_top_k_positive_check)
+    |> check_constraint(:result_count,
+      name: :rag_retrieval_traces_result_count_nonnegative_check
+    )
+  end
+end

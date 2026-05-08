@@ -37,6 +37,8 @@ POST /chatbot-hub/v1/live-facts
 
 Live facts are volatile commerce facts that should be queried near answer time instead of treated as permanently stored catalog truth. Examples include current price, stock, available quantity, purchasability, and availability. The endpoint uses `POST` only because the request can carry a structured product/SKU list; it must not mutate the commerce system.
 
+The hub should keep live-facts requests bounded. Phase 7 enriches at most 5 retrieved products and requires the hub caller to provide a server-side runtime integration token explicitly. Browser widget clients never call this endpoint directly and never receive the integration token.
+
 ## Response Examples
 
 Example files live under `priv/examples/ecommerce_contract/`.
@@ -114,7 +116,7 @@ These callbacks update the hub's derived read model only. They are optional for 
 
 They are not part of Phase 3 or Phase 4.
 
-Phase 4 uses internal context-level product sync only. It does not expose public/admin callback endpoints and does not sync policies yet.
+Phase 4 uses internal context-level product sync only. Phase 7 uses the synced product catalog for product RAG and safe citations. It does not expose public/admin callback endpoints and does not sync policies yet.
 
 ```http
 POST /api/v1/integrations/catalog/sync-request

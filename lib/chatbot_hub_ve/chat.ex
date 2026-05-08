@@ -10,6 +10,10 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
   alias ChatbotHubVe.LLM.RetryPolicy
+  alias ChatbotHubVe.RAG
+  alias ChatbotHubVe.RAG.Context, as: RAGContext
+  alias ChatbotHubVe.RAG.RetrievalTrace
+  alias ChatbotHubVe.RAG.Traces
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -89,8 +93,18 @@ defmodule ChatbotHubVe.Chat do
            append_user_message(scope, session_or_public_id, content,
              metadata: fetch_attr(attrs, :metadata, %{})
            ),
-         {:ok, prompt} <- build_prompt(scope, session) do
-      generate_assistant_response(scope, session, user_message, prompt, attrs)
+         {:ok, grounding_context, retrieval_trace} <-
+           build_grounding_context(scope, session, user_message, attrs),
+         {:ok, prompt} <- build_prompt(scope, session, grounding_context) do
+      generate_assistant_response(
+        scope,
+        session,
+        user_message,
+        prompt,
+        attrs,
+        grounding_context,
+        retrieval_trace
+      )
     end
   end
 
@@ -194,10 +208,33 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp build_prompt(%Scope{} = scope, %Session{} = session) do
+  defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context) do
     case list_recent_messages(scope, session) do
-      messages when is_list(messages) -> PromptBuilder.build(scope, session, messages)
-      {:error, reason} -> {:error, reason}
+      messages when is_list(messages) ->
+        PromptBuilder.build(scope, session, messages, grounding_context: grounding_context)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp build_grounding_context(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         attrs
+       ) do
+    rag_opts = fetch_attr(attrs, :rag_opts, [])
+
+    case RAG.build_grounding(scope, session, user_message, rag_opts) do
+      {:ok, %RAGContext{} = context, %RetrievalTrace{} = trace} ->
+        {:ok, context, trace}
+
+      {:error, :not_found} ->
+        {:error, :not_found}
+
+      {:error, _reason} ->
+        {:ok, nil, nil}
     end
   end
 
@@ -206,10 +243,12 @@ defmodule ChatbotHubVe.Chat do
          %Session{} = session,
          %Message{} = user_message,
          prompt,
-         attrs
+         attrs,
+         grounding_context,
+         retrieval_trace
        ) do
     llm_opts = fetch_attr(attrs, :llm_opts, [])
-    request = build_llm_request(scope, session, prompt, attrs)
+    request = build_llm_request(scope, session, prompt, attrs, grounding_context)
 
     case LLM.prepare(request, llm_opts) do
       {:ok, route} ->
@@ -223,6 +262,8 @@ defmodule ChatbotHubVe.Chat do
           llm_opts,
           max_attempts,
           1,
+          grounding_context,
+          retrieval_trace,
           []
         )
 
@@ -234,6 +275,7 @@ defmodule ChatbotHubVe.Chat do
             user_message,
             request,
             prompt,
+            grounding_context,
             error
           )
 
@@ -255,6 +297,8 @@ defmodule ChatbotHubVe.Chat do
          llm_opts,
          max_attempts,
          attempt_number,
+         grounding_context,
+         retrieval_trace,
          attempts
        ) do
     {:ok, started_attempt} =
@@ -266,7 +310,12 @@ defmodule ChatbotHubVe.Chat do
         attempt_number: attempt_number,
         input_hash: route.request.metadata["input_hash"],
         input_message_count: route.request.metadata["input_message_count"],
-        metadata: %{"session_public_id" => session.public_id}
+        metadata:
+          %{
+            "session_public_id" => session.public_id,
+            "retrieval_trace_public_id" => trace_public_id(retrieval_trace)
+          }
+          |> Map.merge(grounding_attempt_metadata(grounding_context))
       })
 
     case LLM.complete_prepared(route, llm_opts) do
@@ -277,7 +326,9 @@ defmodule ChatbotHubVe.Chat do
           user_message,
           started_attempt,
           attempts,
-          response
+          response,
+          grounding_context,
+          retrieval_trace
         )
 
       {:error, %LLMError{} = error} ->
@@ -293,6 +344,8 @@ defmodule ChatbotHubVe.Chat do
             llm_opts,
             max_attempts,
             attempt_number + 1,
+            grounding_context,
+            retrieval_trace,
             attempts ++ [retrying_attempt]
           )
         else
@@ -315,20 +368,26 @@ defmodule ChatbotHubVe.Chat do
          user_message,
          started_attempt,
          attempts,
-         response
+         response,
+         grounding_context,
+         retrieval_trace
        ) do
     case append_assistant_message(scope, session, response.content,
-           metadata: assistant_metadata(response)
+           metadata: assistant_metadata(response, grounding_context)
          ) do
       {:ok, %{session: session, message: assistant_message}} ->
         {:ok, attempt} =
           Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+
+        maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
         {:ok,
          %{
            session: session,
            user_message: user_message,
            assistant_message: assistant_message,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
            attempt: attempt,
            attempts: attempts ++ [attempt]
          }}
@@ -351,7 +410,15 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp create_failed_configuration_attempt(scope, session, user_message, request, prompt, error) do
+  defp create_failed_configuration_attempt(
+         scope,
+         session,
+         user_message,
+         request,
+         prompt,
+         grounding_context,
+         error
+       ) do
     with {:ok, attempt} <-
            Attempts.create_started(scope, %{
              chat_session_id: session.id,
@@ -361,7 +428,9 @@ defmodule ChatbotHubVe.Chat do
              attempt_number: 1,
              input_hash: prompt.input_hash,
              input_message_count: prompt.input_message_count,
-             metadata: %{"session_public_id" => session.public_id}
+             metadata:
+               %{"session_public_id" => session.public_id}
+               |> Map.merge(grounding_attempt_metadata(grounding_context))
            }),
          {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
       failed_attempt
@@ -370,7 +439,7 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp build_llm_request(%Scope{} = scope, %Session{} = session, prompt, attrs) do
+  defp build_llm_request(%Scope{} = scope, %Session{} = session, prompt, attrs, grounding_context) do
     LLMRequest.new!(scope, %{
       session_public_id: session.public_id,
       messages: prompt.messages,
@@ -378,20 +447,55 @@ defmodule ChatbotHubVe.Chat do
       max_output_tokens: max_output_tokens(),
       metadata: %{
         input_hash: prompt.input_hash,
-        input_message_count: prompt.input_message_count
+        input_message_count: prompt.input_message_count,
+        grounding: grounding_metadata(grounding_context)
       }
     })
   end
 
-  defp assistant_metadata(response) do
+  defp assistant_metadata(response, grounding_context) do
     %{
       provider: response.provider,
       model: response.model,
       input_tokens: response.usage.input_tokens,
       output_tokens: response.usage.output_tokens,
-      estimated_cost_micros: response.usage.estimated_cost_micros
+      estimated_cost_micros: response.usage.estimated_cost_micros,
+      grounding: grounding_metadata(grounding_context)
     }
   end
+
+  defp grounding_attempt_metadata(nil), do: %{}
+
+  defp grounding_attempt_metadata(%RAGContext{} = context) do
+    %{
+      "retrieval_mode" => context.retrieval_mode,
+      "citation_count" => length(context.citations),
+      "live_facts_status" => context.live_facts_status,
+      "retrieval_trace_public_id" => context.trace_public_id
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  defp grounding_metadata(nil), do: %{}
+  defp grounding_metadata(%RAGContext{} = context), do: RAGContext.grounding_metadata(context)
+
+  defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
+  defp trace_public_id(_trace), do: nil
+
+  defp maybe_mark_trace_completed(
+         %Scope{} = scope,
+         %RetrievalTrace{} = trace,
+         %Message{} = assistant_message,
+         attempt
+       ) do
+    case Traces.mark_completed(scope, trace, assistant_message, attempt) do
+      {:ok, _trace} -> :ok
+      {:error, _reason} -> :ok
+    end
+  end
+
+  defp maybe_mark_trace_completed(_scope, _trace, _assistant_message, _attempt), do: :ok
 
   defp next_sequence(%Session{} = session) do
     max_sequence =
@@ -470,7 +574,14 @@ defmodule ChatbotHubVe.Chat do
     metadata
     |> Enum.map(fn {key, value} -> {to_string(key), value} end)
     |> Map.new()
-    |> Map.take(["provider", "model", "input_tokens", "output_tokens", "estimated_cost_micros"])
+    |> Map.take([
+      "provider",
+      "model",
+      "input_tokens",
+      "output_tokens",
+      "estimated_cost_micros",
+      "grounding"
+    ])
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
     |> Map.new()
   end

@@ -2,8 +2,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   use ChatbotHubVeWeb.ConnCase, async: false
 
   alias ChatbotHubVe.ApiKeys
+  alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Tenants
+
+  import ChatbotHubVe.EcommerceFixtures
 
   describe "widget CORS" do
     test "allows configured tenant origins for preflight requests", %{conn: conn} do
@@ -223,6 +226,43 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert [stored_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_message.content_redacted == message_json["content_redacted"]
       assert stored_assistant.content_redacted == assistant_json["content_redacted"]
+    end
+
+    test "returns safe product citations when catalog products are retrieved", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      setting = connection_setting_fixture(scope)
+      session = chat_session_fixture(scope, origin: origin)
+
+      product =
+        ecommerce_product(
+          external_id: "prod_red",
+          name: "Zapatos rojos deportivos",
+          description: "Zapatos livianos para correr"
+        )
+
+      assert {:ok, {:inserted, _document}} = Catalog.upsert_product(scope, setting, product)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Busco zapatos rojos"
+        })
+
+      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
+      assert assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
+
+      grounding = assistant_json["metadata"]["grounding"]
+      assert grounding["retrieval_mode"] == "lexical"
+
+      assert [%{"key" => "P1", "title" => "Zapatos rojos deportivos", "url" => url}] =
+               grounding["citations"]
+
+      assert url == product.url
+      refute inspect(grounding) =~ "#{scope.tenant_id}"
+      refute inspect(grounding) =~ raw_token
+      refute inspect(grounding) =~ "ecommerce_connection_setting_id"
     end
 
     test "rejects missing messages with a safe error", %{conn: conn} do

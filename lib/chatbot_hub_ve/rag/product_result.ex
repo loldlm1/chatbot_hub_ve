@@ -1,0 +1,35 @@
+defmodule ChatbotHubVe.RAG.ProductResult do
+  alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.Ecommerce.LiveFact
+
+  @enforce_keys [:product, :score, :retrieval_mode]
+  defstruct [:product, :score, :retrieval_mode, :citation_key, :live_fact]
+
+  @type t :: %__MODULE__{
+          product: struct(),
+          score: number(),
+          retrieval_mode: String.t(),
+          citation_key: String.t() | nil,
+          live_fact: LiveFact.t() | nil
+        }
+
+  def new(%ProductDocument{} = product, score, retrieval_mode) do
+    %__MODULE__{
+      product: product,
+      score: normalize_score(score),
+      retrieval_mode: to_string(retrieval_mode)
+    }
+  end
+
+  def with_citation_key(%__MODULE__{} = result, key), do: %{result | citation_key: key}
+
+  def with_live_fact(%__MODULE__{} = result, %LiveFact{} = live_fact),
+    do: %{result | live_fact: live_fact}
+
+  def with_live_fact(%__MODULE__{} = result, nil), do: result
+
+  defp normalize_score(%Decimal{} = score), do: Decimal.to_float(score)
+  defp normalize_score(score) when is_float(score), do: score
+  defp normalize_score(score) when is_integer(score), do: score * 1.0
+  defp normalize_score(_score), do: 0.0
+end

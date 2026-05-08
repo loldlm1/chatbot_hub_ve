@@ -45,8 +45,18 @@ Security decisions are part of the architecture, not optional hardening.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
 - Retry uses the same compact in-memory request for bounded transient failures. Do not call fallback agents that reread larger context.
-- Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts before RAG/live-fact grounding exists.
+- Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts that are not present in grounded context.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
+
+## RAG Boundary
+
+- RAG retrieval must require a trusted tenant scope and filter by tenant at the context/query layer.
+- Retrieval traces may store query hashes, bounded redacted query text, retrieval mode, scores, citation keys, external product IDs, and safe citation metadata.
+- Retrieval traces must not store raw prompts, unredacted customer messages, provider request/response bodies, widget tokens, integration/admin tokens, provider keys, or raw e-commerce credentials.
+- Product citations exposed to the widget may include browser-safe product titles, URLs, images, and confirmed live-fact fields.
+- Product citations must not expose database IDs, tenant database IDs, connection setting IDs, raw metadata, provider internals, or secrets.
+- Product embeddings are derived, rebuildable data. They must remain tenant-scoped and should be regenerated if the embedding model or dimension changes.
+- The local Elixir-native embedding provider must not call external network APIs.
 
 ## E-Commerce Contract
 
@@ -55,6 +65,8 @@ The MVP e-commerce contract is read-only. Cart, checkout, order, and support-han
 Hub outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
 
 `POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
+
+The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Phase 7 live-facts enrichment requires an explicit server-side runtime token passed to the context function.
 
 Persisted e-commerce connection settings store provider/base URL metadata and safe credential hints only. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata.
 

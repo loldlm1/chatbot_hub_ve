@@ -11,6 +11,8 @@ config :chatbot_hub_ve,
   ecto_repos: [ChatbotHubVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+config :chatbot_hub_ve, ChatbotHubVe.Repo, types: ChatbotHubVe.PostgrexTypes
+
 config :chatbot_hub_ve, Oban,
   repo: ChatbotHubVe.Repo,
   queues: [
@@ -32,6 +34,14 @@ config :chatbot_hub_ve, :llm,
   max_input_characters: 1_500,
   max_output_tokens: 240,
   max_attempts: 2
+
+config :chatbot_hub_ve, :rag,
+  top_k: 5,
+  embedding_provider: :local,
+  embedding_model: "local:hash-v1",
+  embedding_dimensions: 384,
+  embedding_providers: [local: ChatbotHubVe.RAG.Embeddings.Providers.LocalHash],
+  max_embedding_text_characters: 2_000
 
 config :chatbot_hub_ve, :chat,
   recent_message_retention_days: 7,

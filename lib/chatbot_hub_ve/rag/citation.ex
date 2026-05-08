@@ -1,0 +1,88 @@
+defmodule ChatbotHubVe.RAG.Citation do
+  alias ChatbotHubVe.RAG.ProductResult
+
+  @enforce_keys [:key, :title]
+  defstruct [
+    :key,
+    :title,
+    :url,
+    :image_url,
+    :external_id,
+    :sku,
+    :facts_source,
+    :currency,
+    :price,
+    :in_stock,
+    :available,
+    :purchasable
+  ]
+
+  @type t :: %__MODULE__{
+          key: String.t(),
+          title: String.t(),
+          url: String.t() | nil,
+          image_url: String.t() | nil,
+          external_id: String.t() | nil,
+          sku: String.t() | nil,
+          facts_source: String.t() | nil,
+          currency: String.t() | nil,
+          price: String.t() | nil,
+          in_stock: boolean() | nil,
+          available: boolean() | nil,
+          purchasable: boolean() | nil
+        }
+
+  def from_result(%ProductResult{} = result) do
+    product = result.product
+    live_fact = result.live_fact
+
+    %__MODULE__{
+      key: result.citation_key || "P?",
+      title: product.name,
+      url: safe_url(product.url),
+      image_url: product.image_urls |> List.wrap() |> List.first() |> safe_url(),
+      external_id: product.external_id,
+      sku: product.sku,
+      facts_source: facts_source(live_fact),
+      currency: fact_value(live_fact, :currency, product.currency),
+      price: fact_price(live_fact, product),
+      in_stock: fact_value(live_fact, :in_stock, product.in_stock),
+      available: fact_value(live_fact, :available, nil),
+      purchasable: fact_value(live_fact, :purchasable, product.purchasable)
+    }
+  end
+
+  def to_map(%__MODULE__{} = citation) do
+    citation
+    |> Map.from_struct()
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Map.new(fn {key, value} -> {to_string(key), value} end)
+  end
+
+  defp facts_source(nil), do: "catalog"
+  defp facts_source(_live_fact), do: "live_facts"
+
+  defp fact_value(nil, _field, fallback), do: fallback
+  defp fact_value(live_fact, field, fallback), do: Map.get(live_fact, field) || fallback
+
+  defp fact_price(nil, product) do
+    cond do
+      not is_nil(product.price_min) and product.price_min == product.price_max ->
+        Decimal.to_string(product.price_min)
+
+      not is_nil(product.price_min) and not is_nil(product.price_max) ->
+        "#{Decimal.to_string(product.price_min)} - #{Decimal.to_string(product.price_max)}"
+
+      true ->
+        nil
+    end
+  end
+
+  defp fact_price(live_fact, _product), do: live_fact.price
+
+  defp safe_url(value) when is_binary(value) do
+    if String.starts_with?(value, ["https://", "http://"]), do: value, else: nil
+  end
+
+  defp safe_url(_value), do: nil
+end

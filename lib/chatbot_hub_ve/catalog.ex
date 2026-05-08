@@ -150,6 +150,7 @@ defmodule ChatbotHubVe.Catalog do
       price_min: product.price_min,
       price_max: product.price_max,
       popularity_score: product.popularity_score,
+      url: product.url,
       provider_updated_at: product.updated_at,
       source_checksum: product.checksum,
       searchable_text: SearchText.build(product),
@@ -159,6 +160,24 @@ defmodule ChatbotHubVe.Catalog do
       synced_at: now,
       embedding_status: "deferred"
     }
+  end
+
+  def store_product_embedding(%Scope{} = scope, %ProductDocument{} = product_document, attrs) do
+    with :ok <- ensure_product_tenant(scope, product_document) do
+      product_document
+      |> ProductDocument.embedding_changeset(attrs)
+      |> Repo.update()
+    end
+  end
+
+  def store_product_embedding(%Scope{} = scope, id, attrs) when is_integer(id) do
+    case get_product(scope, id) do
+      %ProductDocument{} = product_document ->
+        store_product_embedding(scope, product_document, attrs)
+
+      nil ->
+        {:error, :not_found}
+    end
   end
 
   defp active_catalog_status(%Product{status: "active"}), do: "active"
@@ -199,6 +218,10 @@ defmodule ChatbotHubVe.Catalog do
 
   defp ensure_connection_tenant(%Scope{} = scope, %ConnectionSetting{} = setting) do
     if setting.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp ensure_product_tenant(%Scope{} = scope, %ProductDocument{} = product_document) do
+    if product_document.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
   defp utc_now, do: DateTime.utc_now(:second)

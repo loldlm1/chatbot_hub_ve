@@ -11,7 +11,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 4 Catalog Read Model And Sync: complete. Detailed implementation plan archived at `docs/archive/phase-4-catalog-read-model-and-sync-plan.md`.
 - Phase 5 Chat Session And Widget API: complete. Detailed implementation plan archived at `docs/archive/phase-5-chat-session-and-widget-api-plan.md`.
 - Phase 6 LLM Provider Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-6-llm-provider-boundary-plan.md`.
-- Phase 7 Retrieval And Live Facts: next.
+- Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan at `docs/phase-7-rag-and-live-facts-plan.md`.
+- Phase 8 OpenRouter Real LLM Provider Integration: next.
 
 ## Planning Principles
 
@@ -167,23 +168,47 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 7: Retrieval And Live Facts
 
+**Status:** Complete.
+
 **Goal:** Ground assistant responses in catalog data and volatile e-commerce facts.
 
 **Scope:**
 
 - Add `RAG` retrieval functions over catalog documents.
+- Add local Elixir-native product embeddings and nullable `pgvector` storage.
 - Store retrieval traces without storing full prompts/transcripts.
 - Add prompt context assembly behind a domain module.
-- Query live facts only for volatile data such as stock, price, and availability.
+- Query live facts only for volatile data such as stock, price, and availability when a runtime integration token is explicitly supplied.
 - Keep stable catalog facts served from the derived read model.
 
 **Done when:**
 
-- Assistant responses can cite selected catalog/policy context.
-- Live facts refresh stock/price/availability without mutating e-commerce systems.
+- Assistant responses can cite selected catalog product context.
+- Local embeddings can be generated asynchronously and used for vector/hybrid retrieval.
+- Live facts can refresh stock/price/availability without mutating e-commerce systems.
 - Retrieval traces are tenant-scoped and safe to retain.
 
-## Phase 8: Admin Operations
+## Phase 8: OpenRouter Real LLM Provider Integration
+
+**Goal:** Add the first real chat-completion provider behind the existing `LLM` boundary.
+
+**Scope:**
+
+- Add an OpenRouter provider adapter using `Req` through `ChatbotHubVe.LLM`.
+- Keep OpenRouter keys server-only in runtime configuration.
+- Map OpenRouter success, usage, latency, rate limits, auth failures, safety/provider failures, and malformed responses into hub-owned structs.
+- Preserve Phase 7 RAG prompt grounding and citation metadata.
+- Add provider tests with `Bypass`; never call real OpenRouter during tests.
+- Keep fallback routing conservative and explicit.
+
+**Done when:**
+
+- Widget chat can use a configured OpenRouter model through the internal provider router.
+- Fake provider remains the default for tests and local development unless config changes.
+- Attempts record safe provider/model/token/cost metadata without prompts, keys, or raw provider payloads.
+- Provider errors return safe public widget errors.
+
+## Phase 9: Admin Operations
 
 **Goal:** Add internal admin workflows after tenant, token, and data boundaries are stable.
 
@@ -202,7 +227,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Sensitive actions create audit records.
 - LiveViews use proper `current_scope` and app layout conventions.
 
-## Phase 9: Usage, Retention, And Observability
+## Phase 10: Usage, Retention, And Observability
 
 **Goal:** Make the system operable before production traffic.
 

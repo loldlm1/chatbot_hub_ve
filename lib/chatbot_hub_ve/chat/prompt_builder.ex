@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   @system_prompt """
   Eres el asistente de una tienda en Venezuela. Responde siempre en espanol claro, amable y util para comercio electronico.
-  Usa solo el historial reciente redactado que recibes. No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
+  Usa solo el historial reciente redactado y el contexto de productos recuperado que recibes. No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
   Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
   """
 
@@ -17,13 +17,23 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     system_message =
       LLMMessage.new!(:system, @system_prompt, %{tenant_public_id: scope.tenant_public_id})
 
+    grounding_messages =
+      opts
+      |> Keyword.get(:grounding_context)
+      |> build_grounding_messages(max(max_characters - String.length(@system_prompt), 0))
+
+    grounding_characters =
+      grounding_messages
+      |> Enum.map(&String.length(&1.content))
+      |> Enum.sum()
+
     context_messages =
       build_context_messages(
         chat_messages,
-        max(max_characters - String.length(@system_prompt), 0)
+        max(max_characters - String.length(@system_prompt) - grounding_characters, 0)
       )
 
-    messages = [system_message | context_messages]
+    messages = [system_message | grounding_messages ++ context_messages]
 
     {:ok,
      %{
@@ -35,6 +45,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   def system_prompt, do: @system_prompt
+
+  defp build_grounding_messages(nil, _character_budget), do: []
+
+  defp build_grounding_messages(%{prompt_text: prompt_text}, character_budget)
+       when is_binary(prompt_text) do
+    prompt_text = prompt_text |> String.trim() |> String.slice(0, max(character_budget, 0))
+
+    if prompt_text == "" do
+      []
+    else
+      [LLMMessage.new!(:system, prompt_text)]
+    end
+  end
+
+  defp build_grounding_messages(_grounding_context, _character_budget), do: []
 
   defp build_context_messages(chat_messages, character_budget) do
     chat_messages
