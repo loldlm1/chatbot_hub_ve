@@ -1,0 +1,46 @@
+{
+  "contract_version": "2026-05-07",
+  "products": [
+    {
+      "external_id": "prod_123",
+      "variant_ids": ["var_123_default"],
+      "locale": "es-VE",
+      "slug": "franela-algodon-negra",
+      "name": "Franela de algodon negra",
+      "description": "Franela unicolor de algodon para uso diario.",
+      "sku": "FRAN-NEG-M",
+      "categories": ["Ropa", "Franelas"],
+      "tags": ["algodon", "unicolor"],
+      "options": [
+        {
+          "name": "Talla",
+          "values": ["S", "M", "L"]
+        },
+        {
+          "name": "Color",
+          "values": ["Negro"]
+        }
+      ],
+      "status": "active",
+      "purchasable": true,
+      "in_stock": true,
+      "currency": "USD",
+      "price_min": "12.00",
+      "price_max": "12.00",
+      "popularity_score": "0.0",
+      "updated_at": "2026-05-07T00:00:00Z",
+      "checksum": "sha256:example",
+      "url": "https://example.com/products/franela-algodon-negra",
+      "image_urls": ["https://example.com/images/franela-algodon-negra.jpg"],
+      "metadata": {}
+    }
+  ],
+  "pagination": {
+    "next_cursor": "cursor_next",
+    "previous_cursor": null,
+    "has_more": true,
+    "page_size": 50,
+    "total_count": 120
+  }
+}
+

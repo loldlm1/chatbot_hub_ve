@@ -4,19 +4,23 @@ This is the MVP read-only contract custom e-commerce projects should implement s
 
 The first implementation example will be Spree Store VE, but the contract must remain framework-neutral.
 
+The hub calls these endpoints as an outbound server-to-server client. Browser chat requests never call these endpoints directly.
+
 ## Security
 
 Browser chat requests do not use this backend token. Storefront browsers use a separate low-privilege widget token.
 
-Server-to-server requests use:
+Server-to-server requests from the hub to the e-commerce project use:
 
 ```http
-Authorization: Bearer <integration_admin_token>
+Authorization: Bearer <integration_token>
 X-Chatbot-Hub-Timestamp: 2026-05-07T00:00:00Z
 X-Idempotency-Key: tenant-event-id
 ```
 
-The hub infers the tenant from the integration token digest. Request params are not trusted for tenant identity.
+The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
+
+For optional future callbacks into the hub, the hub will infer tenant identity from its own integration token digest. Request params are not trusted for tenant identity.
 
 ## E-Commerce Side Endpoints
 
@@ -30,6 +34,44 @@ POST /chatbot-hub/v1/live-facts
 ```
 
 `POST /chatbot-hub/v1/live-facts` is a read/query endpoint. It accepts product IDs or SKUs and returns current stock, price, and availability facts.
+
+Live facts are volatile commerce facts that should be queried near answer time instead of treated as permanently stored catalog truth. Examples include current price, stock, available quantity, purchasability, and availability. The endpoint uses `POST` only because the request can carry a structured product/SKU list; it must not mutate the commerce system.
+
+## Response Examples
+
+Example files live under `priv/examples/ecommerce_contract/`.
+
+- `health.json`: health status and contract version.
+- `profile.json`: basic store metadata and contract version.
+- `product_page.json`: product list plus pagination context.
+- `product.json`: product detail.
+- `policies.json`: simple policy documents.
+- `live_facts_request.json`: read-only live facts query body.
+- `live_facts_response.json`: current volatile product facts.
+
+## Profile Fields
+
+Keep profile metadata intentionally small for MVP:
+
+- `contract_version`
+- `store_id`
+- `name`
+- `url`
+- `locale`
+- `currency`
+- `metadata`
+
+## Product Pagination Fields
+
+Product pages should include the full pagination context when available:
+
+- `next_cursor`
+- `previous_cursor`
+- `has_more`
+- `page_size`
+- `total_count`
+
+`total_count` can be omitted or `null` if the e-commerce platform cannot provide it cheaply.
 
 ## Excluded From MVP
 
@@ -69,6 +111,8 @@ Those actions require a later contract version and a separate security review.
 ## Optional Hub-Side Callbacks
 
 These callbacks update the hub's derived read model only. They are optional for MVP because polling/manual sync can work first.
+
+They are not part of Phase 3.
 
 ```http
 POST /api/v1/integrations/catalog/sync-request

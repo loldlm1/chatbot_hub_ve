@@ -7,7 +7,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 0 Baseline Readiness: complete.
 - Phase 1 Tenant Foundation: complete. Detailed implementation plan archived at `docs/archive/phase-1-tenant-foundation-plan.md`.
 - Phase 2 Token And Access Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-2-token-access-boundary-plan.md`.
-- Phase 3 Read-Only E-Commerce Contract: next.
+- Phase 3 Read-Only E-Commerce Contract: complete. Detailed implementation plan archived at `docs/archive/phase-3-read-only-ecommerce-contract-plan.md`.
+- Phase 4 Catalog Read Model And Sync: next.
 
 ## Planning Principles
 
@@ -78,7 +79,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 3: Read-Only E-Commerce Contract
 
-**Status:** Next.
+**Status:** Complete.
 
 **Goal:** Create the first provider boundary for custom e-commerce stores without mutating commerce systems.
 

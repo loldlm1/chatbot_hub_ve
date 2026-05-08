@@ -31,3 +31,7 @@ Security decisions are part of the architecture, not optional hardening.
 ## E-Commerce Contract
 
 The MVP e-commerce contract is read-only. Cart, checkout, order, and support-handoff mutations require a later contract version and explicit review.
+
+Hub outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
+
+`POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.

@@ -1,0 +1,10 @@
+{
+  "contract_version": "2026-05-07",
+  "store_id": "store_123",
+  "name": "Demo Store",
+  "url": "https://example.com",
+  "locale": "es-VE",
+  "currency": "USD",
+  "metadata": {}
+}
+

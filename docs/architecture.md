@@ -21,6 +21,8 @@ The app name stays broader than e-commerce so the core can support future vertic
 - `Catalog`: derived product documents, embeddings, sync jobs, and retrieval fields.
 - `EcommerceIntegrations`: adapter modules for custom e-commerce APIs, including Spree Store VE as the first example.
 
+The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
+
 ## API Strategy
 
 Use REST JSON v1 for public and server-to-server APIs. GraphQL is deferred because chat, sync, live facts, and webhook workflows map cleanly to REST resources and REST is easier for custom e-commerce integrations.
@@ -44,6 +46,8 @@ Server-to-server identity uses:
 The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
 Use live e-commerce calls only for volatile facts such as current stock and price. Do not call the e-commerce API for every stable catalog fact during every chat turn.
+
+Catalog pagination preserves provider pagination context so future sync and retrieval layers can decide whether additional product pages are available.
 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 

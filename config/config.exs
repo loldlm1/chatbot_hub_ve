@@ -36,6 +36,8 @@ config :chatbot_hub_ve, :chat,
   max_user_message_characters: 1_500,
   max_assistant_message_characters: 1_200
 
+config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
+
 # Configure the endpoint
 config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
   url: [host: "localhost"],

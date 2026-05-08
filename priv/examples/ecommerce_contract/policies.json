@@ -1,0 +1,22 @@
+{
+  "contract_version": "2026-05-07",
+  "policies": [
+    {
+      "type": "shipping",
+      "title": "Shipping",
+      "body": "Orders ship after payment confirmation.",
+      "url": "https://example.com/policies/shipping",
+      "updated_at": "2026-05-07T00:00:00Z",
+      "metadata": {}
+    },
+    {
+      "type": "returns",
+      "title": "Returns",
+      "body": "Returns are reviewed case by case within 7 days.",
+      "url": "https://example.com/policies/returns",
+      "updated_at": "2026-05-07T00:00:00Z",
+      "metadata": {}
+    }
+  ]
+}
+
