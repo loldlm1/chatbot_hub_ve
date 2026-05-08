@@ -2,6 +2,8 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
+Phase 6 implements the internal boundary with a deterministic fake provider only. Real provider adapters remain deferred until the boundary, persistence, retry policy, and widget response lifecycle are stable.
+
 ## Initial Provider Strategy
 
 - Prefer cheap, fast external APIs first.
@@ -29,3 +31,11 @@ The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Con
 - Product recommendation usefulness.
 
 The first benchmark script should support fake providers in test and real providers only when runtime keys are present.
+
+## Phase 6 Boundary Rules
+
+- Use hub-owned structs for requests, messages, responses, usage, errors, retries, and attempts.
+- Keep LangChain/provider structs inside `ChatbotHubVe.LLM` adapters.
+- Store LLM attempt metadata, not raw prompts or raw provider payloads.
+- Retry only typed transient errors with the same compact request.
+- Keep fake provider responses Spanish-first, Venezuela-aware, e-commerce support oriented, and explicit about missing live facts.

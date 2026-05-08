@@ -1,0 +1,88 @@
+defmodule ChatbotHubVe.LLM.AttemptsTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+
+  test "records started and succeeded attempts with safe metadata" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, %Attempt{} = attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "fake",
+               model: "fake:test",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{prompt: "raw", session_public_id: session.public_id}
+             })
+
+    assert attempt.tenant_id == scope.tenant_id
+    assert attempt.status == "started"
+    assert attempt.metadata == %{"session_public_id" => session.public_id}
+
+    assert {:ok, %{message: assistant_message}} =
+             Chat.append_assistant_message(scope, session, "Respuesta",
+               metadata: %{provider: "fake"}
+             )
+
+    response =
+      %Response{
+        content: "Respuesta",
+        provider: "fake",
+        model: "fake:test",
+        latency_ms: 12,
+        usage: Usage.new(%{input_tokens: 4, output_tokens: 2}),
+        metadata: %{deterministic: true, provider_response: "raw"}
+      }
+
+    assert {:ok, succeeded} = Attempts.mark_succeeded(scope, attempt, response, assistant_message)
+    assert succeeded.status == "succeeded"
+    assert succeeded.assistant_message_id == assistant_message.id
+    assert succeeded.input_tokens == 4
+    assert succeeded.output_tokens == 2
+    assert succeeded.metadata == %{"deterministic" => true}
+  end
+
+  test "records failed attempts and enforces tenant scoping" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "fake",
+               model: "fake:test",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2
+             })
+
+    assert {:error, :not_found} = Attempts.mark_failed(other_scope, attempt, Error.timeout())
+
+    assert {:ok, failed} =
+             Attempts.mark_failed(
+               scope,
+               attempt,
+               Error.timeout("Bearer secret123456"),
+               "retrying"
+             )
+
+    assert failed.status == "retrying"
+    assert failed.error_type == "timeout"
+    assert failed.error_message == "[TOKEN]"
+    assert Attempts.list_for_session(scope, session) == [failed]
+    assert Attempts.list_for_session(other_scope, session) == []
+  end
+end

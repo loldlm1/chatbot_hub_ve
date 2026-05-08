@@ -12,15 +12,16 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
     content = params["message"] || params["content"]
     metadata = params["metadata"] || %{}
 
-    with {:ok, %{message: %Message{} = message}} <-
-           Chat.append_user_message(conn.assigns.tenant_scope, session_id, content,
+    with {:ok,
+          %{user_message: %Message{} = message, assistant_message: %Message{} = assistant_message}} <-
+           Chat.respond_to_user_message(conn.assigns.tenant_scope, session_id, content,
              metadata: metadata
            ) do
       conn
       |> put_status(:created)
       |> json(%{
         message: message_json(message),
-        assistant_response: nil
+        assistant_response: message_json(assistant_message)
       })
     else
       error -> handle_message_error(conn, error)
@@ -45,6 +46,18 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
 
   defp handle_message_error(conn, {:error, :session_expired}) do
     ErrorHelpers.send_error(conn, 410, "session_expired", "Session is expired")
+  end
+
+  defp handle_message_error(conn, {:error, %{reason: %ChatbotHubVe.LLM.Error{type: type}}})
+       when type in [:timeout, :rate_limited, :temporary_unavailable, :configuration_error] do
+    ErrorHelpers.send_error(conn, 503, "assistant_unavailable", "Assistant is unavailable")
+  end
+
+  defp handle_message_error(
+         conn,
+         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :invalid_request}}}
+       ) do
+    ErrorHelpers.send_error(conn, 422, "invalid_message", "Message could not be processed")
   end
 
   defp handle_message_error(conn, {:error, _error}) do

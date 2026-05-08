@@ -1,0 +1,82 @@
+defmodule ChatbotHubVe.LLM.Error do
+  @retryable_types ~w(timeout rate_limited temporary_unavailable)a
+  @types @retryable_types ++
+           ~w(invalid_request configuration_error safety_blocked invalid_response)a
+
+  @enforce_keys [:type, :message]
+  defstruct [:type, :message, retryable: false, metadata: %{}]
+
+  @type t :: %__MODULE__{type: atom(), message: String.t(), retryable: boolean(), metadata: map()}
+
+  def types, do: @types
+  def retryable_types, do: @retryable_types
+
+  def new(type, message \\ nil, metadata \\ %{}) do
+    type = normalize_type(type)
+
+    %__MODULE__{
+      type: type,
+      message: sanitize_message(message || default_message(type)),
+      retryable: type in @retryable_types,
+      metadata: sanitize_metadata(metadata)
+    }
+  end
+
+  def timeout(message \\ "Provider timed out", metadata \\ %{}),
+    do: new(:timeout, message, metadata)
+
+  def rate_limited(message \\ "Provider rate limited", metadata \\ %{}),
+    do: new(:rate_limited, message, metadata)
+
+  def temporary_unavailable(message \\ "Provider temporarily unavailable", metadata \\ %{}),
+    do: new(:temporary_unavailable, message, metadata)
+
+  def invalid_request(message \\ "Invalid LLM request", metadata \\ %{}),
+    do: new(:invalid_request, message, metadata)
+
+  def configuration_error(message \\ "LLM provider is not configured", metadata \\ %{}),
+    do: new(:configuration_error, message, metadata)
+
+  def safety_blocked(message \\ "LLM request was blocked", metadata \\ %{}),
+    do: new(:safety_blocked, message, metadata)
+
+  def invalid_response(message \\ "Invalid LLM response", metadata \\ %{}),
+    do: new(:invalid_response, message, metadata)
+
+  def retryable?(%__MODULE__{retryable: retryable}), do: retryable
+  def retryable?(_error), do: false
+
+  def sanitize_message(message) do
+    message
+    |> to_string()
+    |> String.replace(~r/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i, "[TOKEN]")
+    |> String.replace(~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}/i, "[TOKEN]")
+    |> String.slice(0, 500)
+  end
+
+  defp normalize_type(type) when is_binary(type) do
+    type
+    |> String.trim()
+    |> String.to_existing_atom()
+    |> normalize_type()
+  rescue
+    ArgumentError -> :invalid_response
+  end
+
+  defp normalize_type(type) when type in @types, do: type
+  defp normalize_type(_type), do: :invalid_response
+
+  defp default_message(:timeout), do: "Provider timed out"
+  defp default_message(:rate_limited), do: "Provider rate limited"
+  defp default_message(:temporary_unavailable), do: "Provider temporarily unavailable"
+  defp default_message(:invalid_request), do: "Invalid LLM request"
+  defp default_message(:configuration_error), do: "LLM provider is not configured"
+  defp default_message(:safety_blocked), do: "LLM request was blocked"
+  defp default_message(:invalid_response), do: "Invalid LLM response"
+
+  defp sanitize_metadata(metadata) when is_map(metadata) do
+    Map.new(metadata, fn {key, value} -> {to_string(key), value} end)
+  end
+
+  defp sanitize_metadata(_metadata), do: %{}
+end

@@ -39,6 +39,15 @@ Security decisions are part of the architecture, not optional hardening.
 - Keep summaries, ratings, usage metrics, and retrieval traces longer.
 - Never log raw prompts, customer messages, provider keys, e-commerce credentials, widget tokens, integration/admin tokens, or session tokens.
 
+## LLM Boundary
+
+- Controllers, `Chat`, jobs, and future RAG modules must call hub-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
+- Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
+- LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
+- Retry uses the same compact in-memory request for bounded transient failures. Do not call fallback agents that reread larger context.
+- Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts before RAG/live-fact grounding exists.
+- Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
+
 ## E-Commerce Contract
 
 The MVP e-commerce contract is read-only. Cart, checkout, order, and support-handoff mutations require a later contract version and explicit review.

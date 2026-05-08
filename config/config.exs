@@ -28,8 +28,10 @@ config :chatbot_hub_ve, Oban,
 config :chatbot_hub_ve, :llm,
   default_provider: :fake,
   default_model: "fake:test",
+  providers: [fake: ChatbotHubVe.LLM.Providers.Fake],
   max_input_characters: 1_500,
-  max_output_tokens: 240
+  max_output_tokens: 240,
+  max_attempts: 2
 
 config :chatbot_hub_ve, :chat,
   recent_message_retention_days: 7,

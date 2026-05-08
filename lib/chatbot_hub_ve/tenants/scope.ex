@@ -4,6 +4,13 @@ defmodule ChatbotHubVe.Tenants.Scope do
   @enforce_keys [:tenant_id, :tenant_public_id, :status, :tier]
   defstruct [:tenant_id, :tenant_public_id, :status, :tier]
 
+  @type t :: %__MODULE__{
+          tenant_id: integer(),
+          tenant_public_id: String.t(),
+          status: String.t(),
+          tier: String.t()
+        }
+
   def from_tenant(%Tenant{} = tenant) do
     %__MODULE__{
       tenant_id: tenant.id,

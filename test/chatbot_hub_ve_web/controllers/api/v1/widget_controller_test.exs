@@ -1,5 +1,5 @@
 defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
-  use ChatbotHubVeWeb.ConnCase, async: true
+  use ChatbotHubVeWeb.ConnCase, async: false
 
   alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Chat
@@ -186,7 +186,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   end
 
   describe "POST /api/v1/widget/sessions/:session_id/messages" do
-    test "stores a redacted user message and does not create assistant output yet", %{conn: conn} do
+    test "stores a redacted user message and returns a fake assistant response", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
 
@@ -199,7 +199,9 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
           metadata: %{locale: "es-VE", user_agent: "not stored"}
         })
 
-      assert %{"message" => message_json, "assistant_response" => nil} = json_response(conn, 201)
+      assert %{"message" => message_json, "assistant_response" => assistant_json} =
+               json_response(conn, 201)
+
       assert message_json["role"] == "user"
       assert message_json["sequence"] == 1
       assert message_json["content_redacted"] =~ "[EMAIL]"
@@ -209,8 +211,18 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert message_json["metadata"] == %{"locale" => "es-VE"}
       refute inspect(message_json) =~ raw_token
 
-      assert [stored_message] = Chat.list_recent_messages(scope, session)
+      assert assistant_json["role"] == "assistant"
+      assert assistant_json["sequence"] == 2
+      assert assistant_json["content_redacted"] =~ "Gracias por escribir"
+      assert assistant_json["content_redacted"] =~ "no voy a inventar"
+      assert assistant_json["metadata"]["provider"] == "fake"
+      assert assistant_json["metadata"]["model"] == "fake:test"
+      refute inspect(assistant_json) =~ raw_token
+      refute Map.has_key?(assistant_json, "id")
+
+      assert [stored_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_message.content_redacted == message_json["content_redacted"]
+      assert stored_assistant.content_redacted == assistant_json["content_redacted"]
     end
 
     test "rejects missing messages with a safe error", %{conn: conn} do
@@ -226,6 +238,37 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         })
 
       assert %{"error" => %{"code" => "message_required"}} = json_response(conn, 422)
+    end
+
+    test "returns a safe assistant unavailable error when provider configuration fails", %{
+      conn: conn
+    } do
+      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+      end)
+
+      Application.put_env(
+        :chatbot_hub_ve,
+        :llm,
+        Keyword.put(original_config, :default_provider, :missing)
+      )
+
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola"
+        })
+
+      assert %{"error" => %{"code" => "assistant_unavailable"}} = json_response(conn, 503)
+      refute inspect(json_response(conn, 503)) =~ raw_token
+      assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
     end
   end
 

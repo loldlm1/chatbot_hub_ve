@@ -36,7 +36,7 @@ Browser chat identity uses:
 - request `Origin`
 - anonymous `session_id`
 
-The current widget API exposes session start/resume and user-message submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin CORS before a trusted tenant scope reaches the `Chat` context. Phase 5 stores user messages and returns `assistant_response: null`; real assistant generation belongs to the LLM provider phase.
+The current widget API exposes session start/resume and user-message submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin CORS before a trusted tenant scope reaches the `Chat` context. User-message submit now stores the user message, calls the internal `LLM` boundary, stores a bounded assistant message, and returns the assistant response synchronously.
 
 Server-to-server identity uses:
 
@@ -60,6 +60,10 @@ External store vectors/searchers, including Spree-specific implementations, are 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 
 The current `Chat` boundary stores tenant-scoped sessions with opaque `chat_sess_...` public IDs and bounded recent redacted user messages. Raw browser-submitted message text is redacted before persistence, retention timestamps are explicit, and database IDs are not part of the widget contract.
+
+The current `LLM` boundary uses hub-owned request, message, response, usage, error, retry, and attempt structs. Phase 6 routes all tenants to the deterministic fake provider, but the router accepts tenant scope so tenant-tier or tenant-specific provider routing can be added later without changing widget callers. LangChain-compatible provider work remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and future RAG modules must not depend on provider SDK structs.
+
+LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
 
 ## Tenant Scope Convention
 

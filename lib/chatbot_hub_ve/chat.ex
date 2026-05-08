@@ -1,9 +1,15 @@
 defmodule ChatbotHubVe.Chat do
   import Ecto.Query
 
+  alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.LLM
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.Request, as: LLMRequest
+  alias ChatbotHubVe.LLM.RetryPolicy
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -48,7 +54,7 @@ defmodule ChatbotHubVe.Chat do
     with :ok <- ensure_session_tenant(scope, session),
          {:ok, session} <- ensure_session_active(session),
          {:ok, content} <- validate_user_message(content) do
-      do_append_user_message(scope, session, content, attrs)
+      do_append_message(scope, session, "user", content, attrs)
     end
   end
 
@@ -57,6 +63,34 @@ defmodule ChatbotHubVe.Chat do
     case get_session_by_public_id(scope, session_public_id) do
       %Session{} = session -> append_user_message(scope, session, content, attrs)
       nil -> {:error, :not_found}
+    end
+  end
+
+  def append_assistant_message(scope, session_or_public_id, content, attrs \\ [])
+
+  def append_assistant_message(%Scope{} = scope, %Session{} = session, content, attrs) do
+    with :ok <- ensure_session_tenant(scope, session),
+         {:ok, session} <- ensure_session_active(session),
+         {:ok, content} <- validate_assistant_message(content) do
+      do_append_message(scope, session, "assistant", content, attrs)
+    end
+  end
+
+  def append_assistant_message(%Scope{} = scope, session_public_id, content, attrs)
+      when is_binary(session_public_id) do
+    case get_session_by_public_id(scope, session_public_id) do
+      %Session{} = session -> append_assistant_message(scope, session, content, attrs)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  def respond_to_user_message(%Scope{} = scope, session_or_public_id, content, attrs \\ []) do
+    with {:ok, %{session: session, message: user_message}} <-
+           append_user_message(scope, session_or_public_id, content,
+             metadata: fetch_attr(attrs, :metadata, %{})
+           ),
+         {:ok, prompt} <- build_prompt(scope, session) do
+      generate_assistant_response(scope, session, user_message, prompt, attrs)
     end
   end
 
@@ -111,7 +145,7 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp do_append_user_message(%Scope{} = scope, %Session{} = session, content, attrs) do
+  defp do_append_message(%Scope{} = scope, %Session{} = session, role, content, attrs) do
     Repo.transaction(fn ->
       session = Repo.get!(Session, session.id)
 
@@ -124,12 +158,12 @@ defmodule ChatbotHubVe.Chat do
           message_attrs = %{
             tenant_id: scope.tenant_id,
             chat_session_id: session.id,
-            role: "user",
+            role: role,
             sequence: sequence,
             content_redacted: content_redacted,
             content_hash: :crypto.hash(:sha256, content_redacted),
             redaction_metadata: redaction_metadata,
-            metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
+            metadata: safe_message_metadata(role, fetch_attr(attrs, :metadata, %{})),
             retention_until: retention_until(now)
           }
 
@@ -158,6 +192,205 @@ defmodule ChatbotHubVe.Chat do
       {:ok, result} -> {:ok, result}
       {:error, error} -> {:error, error}
     end
+  end
+
+  defp build_prompt(%Scope{} = scope, %Session{} = session) do
+    case list_recent_messages(scope, session) do
+      messages when is_list(messages) -> PromptBuilder.build(scope, session, messages)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp generate_assistant_response(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         prompt,
+         attrs
+       ) do
+    llm_opts = fetch_attr(attrs, :llm_opts, [])
+    request = build_llm_request(scope, session, prompt, attrs)
+
+    case LLM.prepare(request, llm_opts) do
+      {:ok, route} ->
+        max_attempts = RetryPolicy.max_attempts(llm_opts)
+
+        do_generate_assistant_response(
+          scope,
+          session,
+          user_message,
+          route,
+          llm_opts,
+          max_attempts,
+          1,
+          []
+        )
+
+      {:error, %LLMError{} = error} ->
+        attempt =
+          create_failed_configuration_attempt(
+            scope,
+            session,
+            user_message,
+            request,
+            prompt,
+            error
+          )
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: List.wrap(attempt),
+           reason: error
+         }}
+    end
+  end
+
+  defp do_generate_assistant_response(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         route,
+         llm_opts,
+         max_attempts,
+         attempt_number,
+         attempts
+       ) do
+    {:ok, started_attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        user_message_id: user_message.id,
+        provider: route.provider_name,
+        model: route.model,
+        attempt_number: attempt_number,
+        input_hash: route.request.metadata["input_hash"],
+        input_message_count: route.request.metadata["input_message_count"],
+        metadata: %{"session_public_id" => session.public_id}
+      })
+
+    case LLM.complete_prepared(route, llm_opts) do
+      {:ok, response} ->
+        handle_successful_llm_response(
+          scope,
+          session,
+          user_message,
+          started_attempt,
+          attempts,
+          response
+        )
+
+      {:error, %LLMError{} = error} ->
+        if RetryPolicy.retry?(error, attempt_number, max_attempts) do
+          {:ok, retrying_attempt} =
+            Attempts.mark_failed(scope, started_attempt, error, "retrying")
+
+          do_generate_assistant_response(
+            scope,
+            session,
+            user_message,
+            route,
+            llm_opts,
+            max_attempts,
+            attempt_number + 1,
+            attempts ++ [retrying_attempt]
+          )
+        else
+          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: attempts ++ [failed_attempt],
+             reason: error
+           }}
+        end
+    end
+  end
+
+  defp handle_successful_llm_response(
+         scope,
+         session,
+         user_message,
+         started_attempt,
+         attempts,
+         response
+       ) do
+    case append_assistant_message(scope, session, response.content,
+           metadata: assistant_metadata(response)
+         ) do
+      {:ok, %{session: session, message: assistant_message}} ->
+        {:ok, attempt} =
+          Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+
+        {:ok,
+         %{
+           session: session,
+           user_message: user_message,
+           assistant_message: assistant_message,
+           attempt: attempt,
+           attempts: attempts ++ [attempt]
+         }}
+
+      {:error, reason} ->
+        error =
+          LLMError.invalid_response("Assistant message could not be stored", %{
+            reason: inspect(reason)
+          })
+
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: attempts ++ [failed_attempt],
+           reason: error
+         }}
+    end
+  end
+
+  defp create_failed_configuration_attempt(scope, session, user_message, request, prompt, error) do
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message.id,
+             provider: error.metadata["provider"] || "unknown",
+             model: request.model || default_llm_model(),
+             attempt_number: 1,
+             input_hash: prompt.input_hash,
+             input_message_count: prompt.input_message_count,
+             metadata: %{"session_public_id" => session.public_id}
+           }),
+         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
+      failed_attempt
+    else
+      _error -> nil
+    end
+  end
+
+  defp build_llm_request(%Scope{} = scope, %Session{} = session, prompt, attrs) do
+    LLMRequest.new!(scope, %{
+      session_public_id: session.public_id,
+      messages: prompt.messages,
+      model: fetch_attr(attrs, :model, nil),
+      max_output_tokens: max_output_tokens(),
+      metadata: %{
+        input_hash: prompt.input_hash,
+        input_message_count: prompt.input_message_count
+      }
+    })
+  end
+
+  defp assistant_metadata(response) do
+    %{
+      provider: response.provider,
+      model: response.model,
+      input_tokens: response.usage.input_tokens,
+      output_tokens: response.usage.output_tokens,
+      estimated_cost_micros: response.usage.estimated_cost_micros
+    }
   end
 
   defp next_sequence(%Session{} = session) do
@@ -202,6 +435,26 @@ defmodule ChatbotHubVe.Chat do
 
   defp validate_user_message(_content), do: {:error, :message_required}
 
+  defp validate_assistant_message(content) when is_binary(content) do
+    content = String.trim(content)
+
+    cond do
+      content == "" ->
+        {:error, :assistant_message_required}
+
+      String.length(content) > max_assistant_message_characters() ->
+        {:error, :assistant_message_too_long}
+
+      true ->
+        {:ok, content}
+    end
+  end
+
+  defp validate_assistant_message(_content), do: {:error, :assistant_message_required}
+
+  defp safe_message_metadata("assistant", metadata), do: safe_assistant_metadata(metadata)
+  defp safe_message_metadata(_role, metadata), do: safe_metadata(metadata)
+
   defp safe_metadata(metadata) when is_map(metadata) do
     metadata
     |> Enum.map(fn {key, value} -> {to_string(key), value} end)
@@ -212,6 +465,17 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp safe_metadata(_metadata), do: %{}
+
+  defp safe_assistant_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
+    |> Map.new()
+    |> Map.take(["provider", "model", "input_tokens", "output_tokens", "estimated_cost_micros"])
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Map.new()
+  end
+
+  defp safe_assistant_metadata(_metadata), do: %{}
 
   defp fetch_attr(attrs, key, default \\ nil) do
     attrs = Map.new(attrs)
@@ -233,6 +497,24 @@ defmodule ChatbotHubVe.Chat do
     :chatbot_hub_ve
     |> Application.get_env(:chat, [])
     |> Keyword.get(:max_user_message_characters, 1_500)
+  end
+
+  defp max_assistant_message_characters do
+    :chatbot_hub_ve
+    |> Application.get_env(:chat, [])
+    |> Keyword.get(:max_assistant_message_characters, 1_200)
+  end
+
+  defp max_output_tokens do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:max_output_tokens, 240)
+  end
+
+  defp default_llm_model do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:default_model, "unknown")
   end
 
   defp utc_now, do: DateTime.utc_now(:second)

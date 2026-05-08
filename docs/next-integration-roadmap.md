@@ -10,7 +10,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 3 Read-Only E-Commerce Contract: complete. Detailed implementation plan archived at `docs/archive/phase-3-read-only-ecommerce-contract-plan.md`.
 - Phase 4 Catalog Read Model And Sync: complete. Detailed implementation plan archived at `docs/archive/phase-4-catalog-read-model-and-sync-plan.md`.
 - Phase 5 Chat Session And Widget API: complete. Detailed implementation plan archived at `docs/archive/phase-5-chat-session-and-widget-api-plan.md`.
-- Phase 6 LLM Provider Boundary: next.
+- Phase 6 LLM Provider Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-6-llm-provider-boundary-plan.md`.
+- Phase 7 Retrieval And Live Facts: next.
 
 ## Planning Principles
 
@@ -145,6 +146,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 6: LLM Provider Boundary
 
+**Status:** Complete.
+
 **Goal:** Add assistant response generation behind internal behaviours before real provider lock-in.
 
 **Scope:**
@@ -152,7 +155,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Add `LLM` behaviours and provider router.
 - Add a fake provider for deterministic tests.
 - Normalize model, token, latency, error, and cost metadata.
-- Use Oban for durable LLM attempts where appropriate.
+- Record safe LLM attempt metadata without raw prompt persistence.
+- Use bounded same-request retries for transient failures.
 - Keep provider prompts and keys out of logs, telemetry, LiveView assigns, and errors.
 
 **Done when:**

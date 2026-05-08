@@ -1,0 +1,105 @@
+defmodule ChatbotHubVe.LLM.Attempts do
+  import Ecto.Query
+
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.Scope
+
+  @sensitive_metadata_keys ~w(
+    prompt prompts content raw_content message messages request response
+    provider_request provider_response api_key apikey token secret password
+  )
+
+  def create_started(%Scope{} = scope, attrs) do
+    attrs =
+      attrs
+      |> Map.new()
+      |> Map.put(:tenant_id, scope.tenant_id)
+      |> Map.put_new(:status, "started")
+      |> sanitize_attrs()
+
+    %Attempt{}
+    |> Attempt.create_changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def mark_succeeded(
+        %Scope{} = scope,
+        %Attempt{} = attempt,
+        %Response{} = response,
+        %Message{} = assistant_message
+      ) do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      usage = response.usage
+
+      attempt
+      |> Attempt.update_changeset(%{
+        status: "succeeded",
+        assistant_message_id: assistant_message.id,
+        latency_ms: response.latency_ms,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        estimated_cost_micros: usage.estimated_cost_micros,
+        error_type: nil,
+        error_message: nil,
+        metadata: safe_metadata(response.metadata)
+      })
+      |> Repo.update()
+    end
+  end
+
+  def mark_failed(%Scope{} = scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      attempt
+      |> Attempt.update_changeset(%{
+        status: status,
+        error_type: Atom.to_string(error.type),
+        error_message: Error.sanitize_message(error.message),
+        metadata: safe_metadata(error.metadata)
+      })
+      |> Repo.update()
+    end
+  end
+
+  def list_for_session(%Scope{} = scope, %Session{} = session) do
+    Attempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.chat_session_id == ^session.id)
+    |> order_by([attempt], asc: attempt.attempt_number, asc: attempt.id)
+    |> Repo.all()
+  end
+
+  defp ensure_attempt_tenant(%Scope{} = scope, %Attempt{} = attempt) do
+    if attempt.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp sanitize_attrs(attrs) do
+    Map.update(attrs, :metadata, %{}, &safe_metadata/1)
+  end
+
+  defp safe_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
+    |> Enum.reject(fn {key, _value} -> sensitive_key?(key) end)
+    |> Enum.map(fn {key, value} -> {key, safe_value(value)} end)
+    |> Map.new()
+  end
+
+  defp safe_metadata(_metadata), do: %{}
+
+  defp sensitive_key?(key) do
+    normalized = key |> to_string() |> String.downcase()
+    Enum.any?(@sensitive_metadata_keys, &String.contains?(normalized, &1))
+  end
+
+  defp safe_value(value) when is_binary(value), do: String.slice(value, 0, 500)
+  defp safe_value(value) when is_integer(value) or is_boolean(value) or is_nil(value), do: value
+  defp safe_value(value) when is_float(value), do: value
+  defp safe_value(value) when is_map(value), do: safe_metadata(value)
+  defp safe_value(value) when is_list(value), do: Enum.map(value, &safe_value/1)
+  defp safe_value(value), do: value |> inspect() |> String.slice(0, 500)
+end
