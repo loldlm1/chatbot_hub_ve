@@ -2,6 +2,12 @@
 
 This roadmap defines the next planning phase after the Phoenix skeleton. It is intentionally phased so each phase can become its own focused implementation plan instead of one oversized task.
 
+## Phase Status
+
+- Phase 0 Baseline Readiness: complete.
+- Phase 1 Tenant Foundation: complete. Detailed implementation plan archived at `docs/archive/phase-1-tenant-foundation-plan.md`.
+- Phase 2 Token And Access Boundary: next.
+
 ## Planning Principles
 
 - Build tenant isolation before user-facing or provider-facing features.
@@ -30,6 +36,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 1: Tenant Foundation
 
+**Status:** Complete.
+
 **Goal:** Establish tenant identity and tenant-scoped context patterns before private data exists.
 
 **Scope:**
@@ -46,6 +54,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Future contexts have a clear tenant-scope pattern to follow.
 
 ## Phase 2: Token And Access Boundary
+
+**Status:** Next.
 
 **Goal:** Implement secure credential primitives before widget, integration, or admin APIs depend on them.
 

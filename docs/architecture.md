@@ -46,3 +46,9 @@ The hub stores derived, rebuildable product documents for retrieval. E-commerce 
 Use live e-commerce calls only for volatile facts such as current stock and price. Do not call the e-commerce API for every stable catalog fact during every chat turn.
 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
+
+## Tenant Scope Convention
+
+`ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
+
+Browser widget access will eventually combine `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.

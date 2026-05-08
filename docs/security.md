@@ -7,6 +7,8 @@ Security decisions are part of the architecture, not optional hardening.
 - Every private data path must be tenant scoped.
 - Context/query functions must enforce tenant ownership.
 - Do not trust tenant IDs supplied by clients without checking the authenticated token scope.
+- Future private contexts should accept a trusted `ChatbotHubVe.Tenants.Scope` rather than raw tenant IDs from params. Browser/API identity must be resolved to a scope before private data is queried.
+- Tenant browser origins are allowlist data for future widget requests. They complement widget tokens, but they do not authenticate server-to-server integrations.
 
 ## Tokens
 
