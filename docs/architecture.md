@@ -52,3 +52,7 @@ Do not store permanent full transcripts by default. Store bounded redacted recen
 `ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
 
 Browser widget access will eventually combine `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.
+
+## Token Boundary
+
+`ChatbotHubVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.

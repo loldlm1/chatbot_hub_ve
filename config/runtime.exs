@@ -23,6 +23,10 @@ end
 config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
+  config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||
@@ -53,9 +57,17 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  token_digest_secret =
+    System.get_env("TOKEN_DIGEST_SECRET") ||
+      raise """
+      environment variable TOKEN_DIGEST_SECRET is missing.
+      You can generate one by calling: mix phx.gen.secret
+      """
+
   host = System.get_env("PHX_HOST") || "example.com"
 
   config :chatbot_hub_ve, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
+  config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
 
   config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],

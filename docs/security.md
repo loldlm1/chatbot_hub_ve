@@ -17,6 +17,9 @@ Security decisions are part of the architecture, not optional hardening.
 - Store token digests, not raw tokens.
 - Show generated raw tokens only once.
 - Use constant-time comparison for token checks.
+- Token digests use HMAC-SHA256 with `TOKEN_DIGEST_SECRET`; the secret is a digest pepper, not an API token.
+- Token prefixes are for ergonomics and early rejection only. Authorization must still check digest, tenant scope, token type, token scopes, status, expiration, and origin where required.
+- Widget token validation must combine an active tenant, active widget token, required widget scope, and a matching active `tenant_origins` entry.
 
 ## Message Data
 

@@ -21,7 +21,7 @@ defmodule ChatbotHubVe.MixProject do
   def application do
     [
       mod: {ChatbotHubVe.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      extra_applications: [:logger, :runtime_tools, :crypto]
     ]
   end
 

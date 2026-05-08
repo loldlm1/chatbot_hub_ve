@@ -43,6 +43,9 @@ config :chatbot_hub_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Test
 
 config :chatbot_hub_ve, Oban, testing: :manual
 
+config :chatbot_hub_ve,
+  token_digest_secret: "test-token-digest-secret-for-hmac-only"
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

@@ -25,6 +25,13 @@ Development and test database config defaults to the local PostgreSQL Unix socke
 PGUSER=postgres PGHOST=localhost PGPASSWORD=your-password mix setup
 ```
 
+Token digests use a local HMAC pepper. This is not an API token; it is the secret the app uses to digest raw widget, integration, and admin tokens before storage. Generate one for local development with:
+
+```bash
+printf 'export TOKEN_DIGEST_SECRET="%s"\n' "$(mix phx.gen.secret)" >> .envrc
+direnv allow
+```
+
 Health/API checks:
 
 ```bash
@@ -47,6 +54,7 @@ The generated `mix precommit` alias runs compile, unused dependency checks, form
 - Tenant isolation is mandatory for all private data.
 - Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
 - Integration/admin tokens are server-to-server only and must never be sent to the browser.
+- API/widget/integration/admin tokens are stored only as HMAC-SHA256 digests. Raw generated tokens are shown only once.
 - The first e-commerce contract is read-only: catalog, policies, and live facts.
 - Do not store permanent full transcripts by default. Keep recent redacted messages for 7 days, then retain summaries, ratings, metrics, and retrieval traces.
 - Product/catalog documents in this hub are derived data and can be rebuilt from e-commerce source APIs.

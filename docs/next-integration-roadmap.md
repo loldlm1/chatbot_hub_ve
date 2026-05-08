@@ -6,7 +6,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 - Phase 0 Baseline Readiness: complete.
 - Phase 1 Tenant Foundation: complete. Detailed implementation plan archived at `docs/archive/phase-1-tenant-foundation-plan.md`.
-- Phase 2 Token And Access Boundary: next.
+- Phase 2 Token And Access Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-2-token-access-boundary-plan.md`.
+- Phase 3 Read-Only E-Commerce Contract: next.
 
 ## Planning Principles
 
@@ -55,7 +56,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 2: Token And Access Boundary
 
-**Status:** Next.
+**Status:** Complete.
 
 **Goal:** Implement secure credential primitives before widget, integration, or admin APIs depend on them.
 
@@ -76,6 +77,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Token tests cover creation, lookup, revocation, scope mismatch, and origin mismatch.
 
 ## Phase 3: Read-Only E-Commerce Contract
+
+**Status:** Next.
 
 **Goal:** Create the first provider boundary for custom e-commerce stores without mutating commerce systems.
 
