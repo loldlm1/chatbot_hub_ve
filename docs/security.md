@@ -1,0 +1,28 @@
+# Security
+
+Security decisions are part of the architecture, not optional hardening.
+
+## Tenant Isolation
+
+- Every private data path must be tenant scoped.
+- Context/query functions must enforce tenant ownership.
+- Do not trust tenant IDs supplied by clients without checking the authenticated token scope.
+
+## Tokens
+
+- Widget tokens are browser-safe, origin-restricted, and low privilege.
+- Integration/admin tokens are server-to-server only.
+- Store token digests, not raw tokens.
+- Show generated raw tokens only once.
+- Use constant-time comparison for token checks.
+
+## Message Data
+
+- Do not store permanent full transcripts by default.
+- Store recent redacted message text for 7 days maximum by default.
+- Keep summaries, ratings, usage metrics, and retrieval traces longer.
+- Never log raw prompts, customer messages, provider keys, e-commerce credentials, widget tokens, integration/admin tokens, or session tokens.
+
+## E-Commerce Contract
+
+The MVP e-commerce contract is read-only. Cart, checkout, order, and support-handoff mutations require a later contract version and explicit review.

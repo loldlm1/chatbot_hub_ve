@@ -1,0 +1,14 @@
+{
+  "contract_version": "2026-05-07",
+  "products": [
+    {
+      "external_id": "prod_123",
+      "sku": "FRAN-NEG-M",
+      "in_stock": true,
+      "available_quantity": 8,
+      "currency": "USD",
+      "price": "12.00",
+      "updated_at": "2026-05-07T00:00:00Z"
+    }
+  ]
+}

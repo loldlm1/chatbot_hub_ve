@@ -1,0 +1,59 @@
+# ChatbotHubVe
+
+Private multi-tenant chatbot hub for Venezuela. E-commerce is the first vertical, but the core app is intentionally named as a broader hub so future verticals can be added behind explicit context boundaries.
+
+## Project Identity
+
+- OTP app: `chatbot_hub_ve`
+- Elixir namespace: `ChatbotHubVe`
+- First vertical: e-commerce
+- API style: REST JSON v1 plus Phoenix LiveView admin
+- Database: PostgreSQL with `pgvector`, `pg_trgm`, `citext`, and `pgcrypto`
+- Background jobs: Oban
+- LLM integration: LangChain behind internal provider/router modules
+
+## Setup
+
+```bash
+mix setup
+mix phx.server
+```
+
+Development and test database config defaults to the local PostgreSQL Unix socket on Ubuntu. Override it with env vars when needed:
+
+```bash
+PGUSER=postgres PGHOST=localhost PGPASSWORD=your-password mix setup
+```
+
+Health/API checks:
+
+```bash
+curl http://localhost:4000/up
+curl http://localhost:4000/api/v1/status
+```
+
+## Verification
+
+```bash
+mix format
+mix compile --warnings-as-errors
+mix test
+```
+
+The generated `mix precommit` alias runs compile, unused dependency checks, formatting, and tests.
+
+## Architecture Notes
+
+- Tenant isolation is mandatory for all private data.
+- Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
+- Integration/admin tokens are server-to-server only and must never be sent to the browser.
+- The first e-commerce contract is read-only: catalog, policies, and live facts.
+- Do not store permanent full transcripts by default. Keep recent redacted messages for 7 days, then retain summaries, ratings, metrics, and retrieval traces.
+- Product/catalog documents in this hub are derived data and can be rebuilt from e-commerce source APIs.
+
+See:
+
+- `docs/architecture.md`
+- `docs/ecommerce-integration-contract.md`
+- `docs/llm-provider-evaluation.md`
+- `docs/security.md`

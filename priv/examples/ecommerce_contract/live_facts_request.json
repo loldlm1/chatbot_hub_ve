@@ -1,0 +1,9 @@
+{
+  "contract_version": "2026-05-07",
+  "products": [
+    {
+      "external_id": "prod_123",
+      "sku": "FRAN-NEG-M"
+    }
+  ]
+}
