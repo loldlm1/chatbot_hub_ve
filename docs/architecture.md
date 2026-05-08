@@ -36,6 +36,8 @@ Browser chat identity uses:
 - request `Origin`
 - anonymous `session_id`
 
+The current widget API exposes session start/resume and user-message submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin CORS before a trusted tenant scope reaches the `Chat` context. Phase 5 stores user messages and returns `assistant_response: null`; real assistant generation belongs to the LLM provider phase.
+
 Server-to-server identity uses:
 
 - integration/admin token in `Authorization: Bearer <token>`
@@ -57,11 +59,13 @@ External store vectors/searchers, including Spree-specific implementations, are 
 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 
+The current `Chat` boundary stores tenant-scoped sessions with opaque `chat_sess_...` public IDs and bounded recent redacted user messages. Raw browser-submitted message text is redacted before persistence, retention timestamps are explicit, and database IDs are not part of the widget contract.
+
 ## Tenant Scope Convention
 
 `ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
 
-Browser widget access will eventually combine `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.
+Browser widget access combines `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.
 
 ## Token Boundary
 

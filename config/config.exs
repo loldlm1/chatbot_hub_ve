@@ -36,6 +36,15 @@ config :chatbot_hub_ve, :chat,
   max_user_message_characters: 1_500,
   max_assistant_message_characters: 1_200
 
+config :chatbot_hub_ve, :rate_limit,
+  clean_period: :timer.minutes(1),
+  key_older_than: :timer.hours(1)
+
+config :chatbot_hub_ve, :widget_rate_limits,
+  session_create: [scale: :timer.minutes(1), limit: 10],
+  message_create: [scale: :timer.minutes(1), limit: 30],
+  auth_failure: [scale: :timer.minutes(1), limit: 5]
+
 config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
 
 # Configure the endpoint

@@ -1,0 +1,65 @@
+defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
+  use ChatbotHubVeWeb, :controller
+
+  alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
+  alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
+
+  plug WidgetRateLimit, [mode: :message_create] when action in [:create]
+
+  def create(conn, %{"session_id" => session_id} = params) do
+    content = params["message"] || params["content"]
+    metadata = params["metadata"] || %{}
+
+    with {:ok, %{message: %Message{} = message}} <-
+           Chat.append_user_message(conn.assigns.tenant_scope, session_id, content,
+             metadata: metadata
+           ) do
+      conn
+      |> put_status(:created)
+      |> json(%{
+        message: message_json(message),
+        assistant_response: nil
+      })
+    else
+      error -> handle_message_error(conn, error)
+    end
+  end
+
+  defp handle_message_error(conn, {:error, :not_found}) do
+    ErrorHelpers.send_error(conn, 404, "not_found", "Session not found")
+  end
+
+  defp handle_message_error(conn, {:error, :message_required}) do
+    ErrorHelpers.send_error(conn, 422, "message_required", "Message is required")
+  end
+
+  defp handle_message_error(conn, {:error, :message_too_long}) do
+    ErrorHelpers.send_error(conn, 422, "message_too_long", "Message is too long")
+  end
+
+  defp handle_message_error(conn, {:error, :session_closed}) do
+    ErrorHelpers.send_error(conn, 409, "session_closed", "Session is closed")
+  end
+
+  defp handle_message_error(conn, {:error, :session_expired}) do
+    ErrorHelpers.send_error(conn, 410, "session_expired", "Session is expired")
+  end
+
+  defp handle_message_error(conn, {:error, _error}) do
+    ErrorHelpers.send_error(conn, 422, "invalid_message", "Message could not be stored")
+  end
+
+  defp message_json(%Message{} = message) do
+    %{
+      role: message.role,
+      sequence: message.sequence,
+      content_redacted: message.content_redacted,
+      redaction_metadata: message.redaction_metadata,
+      metadata: message.metadata,
+      retention_until: message.retention_until,
+      inserted_at: message.inserted_at
+    }
+  end
+end

@@ -9,7 +9,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 2 Token And Access Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-2-token-access-boundary-plan.md`.
 - Phase 3 Read-Only E-Commerce Contract: complete. Detailed implementation plan archived at `docs/archive/phase-3-read-only-ecommerce-contract-plan.md`.
 - Phase 4 Catalog Read Model And Sync: complete. Detailed implementation plan archived at `docs/archive/phase-4-catalog-read-model-and-sync-plan.md`.
-- Phase 5 Chat Session And Widget API: next.
+- Phase 5 Chat Session And Widget API: complete. Detailed implementation plan archived at `docs/archive/phase-5-chat-session-and-widget-api-plan.md`.
+- Phase 6 LLM Provider Boundary: next.
 
 ## Planning Principles
 
@@ -122,6 +123,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 5: Chat Session And Widget API
 
+**Status:** Complete.
+
 **Goal:** Add browser chat entry points on top of the tenant/token foundation.
 
 **Scope:**
@@ -129,14 +132,15 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Add `Chat` session model and context.
 - Validate widget token plus request origin before creating or using a session.
 - Store bounded redacted recent messages, not permanent full transcripts.
-- Add summary placeholders and retention metadata.
+- Add retention metadata.
 - Add public/widget API endpoints with rate limiting.
+- Return no real assistant response yet.
 
 **Done when:**
 
 - A widget client can start or resume an anonymous session for a tenant.
 - Invalid origin, revoked token, wrong token type, and disabled tenant requests fail.
-- Raw customer messages are not logged.
+- Raw customer messages are not persisted or logged.
 - Message retention rules are represented in schema/config and covered by tests.
 
 ## Phase 6: LLM Provider Boundary

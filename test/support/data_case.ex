@@ -25,6 +25,7 @@ defmodule ChatbotHubVe.DataCase do
       import Ecto.Query
       import ChatbotHubVe.DataCase
       import ChatbotHubVe.ApiKeysFixtures
+      import ChatbotHubVe.ChatFixtures
       import ChatbotHubVe.EcommerceFixtures
       import ChatbotHubVe.TenantsFixtures
     end

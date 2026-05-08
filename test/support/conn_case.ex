@@ -28,6 +28,9 @@ defmodule ChatbotHubVeWeb.ConnCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import ChatbotHubVeWeb.ConnCase
+      import ChatbotHubVe.ApiKeysFixtures
+      import ChatbotHubVe.ChatFixtures
+      import ChatbotHubVe.TenantsFixtures
     end
   end
 

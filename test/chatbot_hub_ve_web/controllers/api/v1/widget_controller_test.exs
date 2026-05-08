@@ -1,0 +1,253 @@
+defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
+  use ChatbotHubVeWeb.ConnCase, async: true
+
+  alias ChatbotHubVe.ApiKeys
+  alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Tenants
+
+  describe "widget CORS" do
+    test "allows configured tenant origins for preflight requests", %{conn: conn} do
+      %{tenant: tenant, origin: origin} = widget_setup()
+
+      conn =
+        conn
+        |> put_req_header("origin", origin)
+        |> options("/api/v1/widget/sessions?tenant_public_id=#{tenant.public_id}")
+
+      assert response(conn, 204) == ""
+      assert get_resp_header(conn, "access-control-allow-origin") == [origin]
+
+      assert get_resp_header(conn, "access-control-allow-headers") == [
+               "authorization, content-type"
+             ]
+    end
+
+    test "rejects unapproved origins for preflight requests", %{conn: conn} do
+      %{tenant: tenant} = widget_setup()
+
+      conn =
+        conn
+        |> put_req_header("origin", "https://evil.example.com")
+        |> options("/api/v1/widget/sessions?tenant_public_id=#{tenant.public_id}")
+
+      assert response(conn, 403) == ""
+      assert get_resp_header(conn, "access-control-allow-origin") == []
+    end
+  end
+
+  describe "POST /api/v1/widget/sessions" do
+    test "creates an anonymous session with widget auth and safe public JSON", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{
+          tenant_public_id: tenant.public_id,
+          anonymous_ref: "anon_123",
+          metadata: %{
+            locale: "es-VE",
+            external_visitor_id: "visitor_123",
+            user_agent: "not stored"
+          }
+        })
+
+      assert %{"session" => session_json} = json_response(conn, 201)
+      assert get_resp_header(conn, "access-control-allow-origin") == [origin]
+      assert String.starts_with?(session_json["id"], "chat_sess_")
+      assert session_json["status"] == "active"
+      assert session_json["origin"] == origin
+      assert session_json["anonymous_ref"] == "anon_123"
+
+      assert session_json["metadata"] == %{
+               "external_visitor_id" => "visitor_123",
+               "locale" => "es-VE"
+             }
+
+      refute Map.has_key?(session_json, "tenant_id")
+      refute Map.has_key?(session_json, "database_id")
+
+      assert Chat.get_session_by_public_id(scope, session_json["id"])
+    end
+
+    test "resumes an existing session when session_id is supplied", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{
+          tenant_public_id: tenant.public_id,
+          session_id: session.public_id
+        })
+
+      assert %{"session" => session_json} = json_response(conn, 200)
+      assert session_json["id"] == session.public_id
+    end
+
+    test "rejects missing authorization safely", %{conn: conn} do
+      %{tenant: tenant, origin: origin} = widget_setup()
+
+      conn =
+        conn
+        |> put_req_header("origin", origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized", "message" => "Unauthorized"}} =
+               json_response(conn, 401)
+    end
+
+    test "rejects unapproved origins without returning CORS headers", %{conn: conn} do
+      %{tenant: tenant, raw_token: raw_token} = widget_setup()
+
+      conn =
+        conn
+        |> widget_headers(raw_token, "https://evil.example.com")
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized"}} = json_response(conn, 401)
+      assert get_resp_header(conn, "access-control-allow-origin") == []
+    end
+
+    test "rejects wrong token types, revoked tokens, and disabled tenants", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin} = widget_setup()
+      %{raw_token: integration_token} = integration_key_fixture(scope)
+
+      wrong_type_conn =
+        conn
+        |> widget_headers(integration_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized"}} = json_response(wrong_type_conn, 401)
+
+      %{api_key: revoked_key, raw_token: revoked_token} = widget_key_fixture(scope)
+      assert {:ok, _revoked_key} = ApiKeys.revoke_key(scope, revoked_key.id)
+
+      revoked_conn =
+        build_conn()
+        |> widget_headers(revoked_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized"}} = json_response(revoked_conn, 401)
+
+      disabled = widget_setup()
+      assert {:ok, _tenant} = Tenants.disable_tenant(disabled.tenant)
+
+      disabled_conn =
+        build_conn()
+        |> widget_headers(disabled.raw_token, disabled.origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: disabled.tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized"}} = json_response(disabled_conn, 401)
+    end
+
+    test "rate limits repeated session creation for a widget client" do
+      %{tenant: tenant, origin: origin, raw_token: raw_token} = widget_setup()
+
+      for attempt <- 1..10 do
+        conn =
+          build_conn()
+          |> widget_headers(raw_token, origin)
+          |> post("/api/v1/widget/sessions", %{
+            tenant_public_id: tenant.public_id,
+            anonymous_ref: "anon_#{attempt}"
+          })
+
+        assert %{"session" => _session} = json_response(conn, 201)
+      end
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "rate_limited"}} = json_response(conn, 429)
+      assert [_retry_after] = get_resp_header(conn, "retry-after")
+    end
+  end
+
+  describe "GET /api/v1/widget/sessions/:session_id" do
+    test "resumes an existing public session id", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> get(
+          "/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}"
+        )
+
+      assert %{"session" => session_json} = json_response(conn, 200)
+      assert session_json["id"] == session.public_id
+      assert session_json["origin"] == origin
+    end
+  end
+
+  describe "POST /api/v1/widget/sessions/:session_id/messages" do
+    test "stores a redacted user message and does not create assistant output yet", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Reach me at ana@example.com with token chv_wgt_abc123XYZ",
+          metadata: %{locale: "es-VE", user_agent: "not stored"}
+        })
+
+      assert %{"message" => message_json, "assistant_response" => nil} = json_response(conn, 201)
+      assert message_json["role"] == "user"
+      assert message_json["sequence"] == 1
+      assert message_json["content_redacted"] =~ "[EMAIL]"
+      assert message_json["content_redacted"] =~ "[TOKEN]"
+      refute message_json["content_redacted"] =~ "ana@example.com"
+      refute message_json["content_redacted"] =~ "chv_wgt_abc123XYZ"
+      assert message_json["metadata"] == %{"locale" => "es-VE"}
+      refute inspect(message_json) =~ raw_token
+
+      assert [stored_message] = Chat.list_recent_messages(scope, session)
+      assert stored_message.content_redacted == message_json["content_redacted"]
+    end
+
+    test "rejects missing messages with a safe error", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: " "
+        })
+
+      assert %{"error" => %{"code" => "message_required"}} = json_response(conn, 422)
+    end
+  end
+
+  defp widget_setup(opts \\ []) do
+    tenant = tenant_fixture(Keyword.get(opts, :tenant_attrs, %{}))
+    scope = Tenants.scope_for_tenant(tenant)
+    origin = Keyword.get(opts, :origin, unique_origin())
+    origin_fixture(scope, origin: origin)
+    %{api_key: api_key, raw_token: raw_token} = widget_key_fixture(scope)
+
+    %{
+      tenant: tenant,
+      scope: scope,
+      origin: origin,
+      api_key: api_key,
+      raw_token: raw_token
+    }
+  end
+
+  defp widget_headers(conn, raw_token, origin) do
+    conn
+    |> put_req_header("authorization", "Bearer #{raw_token}")
+    |> put_req_header("origin", origin)
+  end
+end

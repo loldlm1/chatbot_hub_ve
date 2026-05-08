@@ -21,10 +21,21 @@ Security decisions are part of the architecture, not optional hardening.
 - Token prefixes are for ergonomics and early rejection only. Authorization must still check digest, tenant scope, token type, token scopes, status, expiration, and origin where required.
 - Widget token validation must combine an active tenant, active widget token, required widget scope, and a matching active `tenant_origins` entry.
 
+## Widget API Boundary
+
+- Widget routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.
+- Widget CORS is tenant allowlist based. Do not use wildcard origins for widget traffic.
+- Widget auth resolves the request into a trusted tenant scope before `Chat` context functions run.
+- Widget routes return safe JSON errors that do not reveal token, digest, origin, or tenant internals.
+- Public widget endpoints use Hammer rate limits keyed by tenant, origin, IP, and session where applicable.
+- Over-limit widget requests return `429 Too Many Requests` with `Retry-After`.
+- Widget session IDs are opaque public IDs. Do not expose database IDs to browser clients.
+
 ## Message Data
 
 - Do not store permanent full transcripts by default.
 - Store recent redacted message text for 7 days maximum by default.
+- Redact obvious emails, phone-like values, bearer/widget tokens, and secret assignments before storing recent messages.
 - Keep summaries, ratings, usage metrics, and retrieval traces longer.
 - Never log raw prompts, customer messages, provider keys, e-commerce credentials, widget tokens, integration/admin tokens, or session tokens.
 

@@ -11,6 +11,7 @@ defmodule ChatbotHubVe.Application do
       ChatbotHubVeWeb.Telemetry,
       ChatbotHubVe.Repo,
       {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
+      {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},
       {DNSCluster, query: Application.get_env(:chatbot_hub_ve, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: ChatbotHubVe.PubSub},
       # Start a worker by calling: ChatbotHubVe.Worker.start_link(arg)
