@@ -1,0 +1,207 @@
+# Next Integration Roadmap
+
+This roadmap defines the next planning phase after the Phoenix skeleton. It is intentionally phased so each phase can become its own focused implementation plan instead of one oversized task.
+
+## Planning Principles
+
+- Build tenant isolation before user-facing or provider-facing features.
+- Build token and security boundaries before browser chat or admin screens.
+- Build fake/local behaviours before real external providers.
+- Keep the first e-commerce contract read-only.
+- Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
+- Make every phase demoable, testable, and small enough to review.
+
+## Phase 0: Baseline Readiness
+
+**Goal:** Make the skeleton safe to extend.
+
+**Scope:**
+
+- Confirm repository/git workflow expectations.
+- Confirm database setup and extension migration behavior.
+- Keep `mix precommit` as the default completion gate.
+- Keep architecture/security docs aligned with `AGENTS.md`.
+
+**Done when:**
+
+- The app boots locally.
+- `/up` and `/api/v1/status` pass.
+- `mix precommit` is known to pass or has a documented environment blocker.
+
+## Phase 1: Tenant Foundation
+
+**Goal:** Establish tenant identity and tenant-scoped context patterns before private data exists.
+
+**Scope:**
+
+- Add `Tenants` context.
+- Add tenant schema with public identifier, status, tier, allowed origins, and settings.
+- Add tenant-scoped query helpers or scope structs used by later contexts.
+- Add tests proving context-level tenant isolation.
+
+**Done when:**
+
+- Tenants can be created, read, updated, disabled, and queried through context functions.
+- Tests show one tenant cannot access another tenant's records through context APIs.
+- Future contexts have a clear tenant-scope pattern to follow.
+
+## Phase 2: Token And Access Boundary
+
+**Goal:** Implement secure credential primitives before widget, integration, or admin APIs depend on them.
+
+**Scope:**
+
+- Add `ApiKeys` context.
+- Support widget, integration, and admin token types.
+- Store only token digests and non-sensitive metadata.
+- Show raw tokens only once at creation.
+- Add scopes, revocation, rotation metadata, and constant-time token checks.
+- Add origin validation support for widget tokens.
+
+**Done when:**
+
+- Raw tokens are never persisted.
+- Browser-safe widget tokens cannot be used as integration/admin tokens.
+- Integration/admin tokens cannot leak into LiveView assigns, rendered HTML, logs, telemetry, or errors.
+- Token tests cover creation, lookup, revocation, scope mismatch, and origin mismatch.
+
+## Phase 3: Read-Only E-Commerce Contract
+
+**Goal:** Create the first provider boundary for custom e-commerce stores without mutating commerce systems.
+
+**Scope:**
+
+- Add framework-neutral `Ecommerce` behaviours.
+- Add a `Req`-based client for the contract endpoints.
+- Support health, profile, paginated catalog products, product detail, policies, and live facts.
+- Use `Mox` for behaviour tests and `Bypass` for HTTP client tests.
+- Keep request authentication server-to-server only.
+
+**Done when:**
+
+- The hub can call a fake e-commerce provider through the behaviour.
+- HTTP client tests cover success, authentication failure, timeouts, pagination, malformed payloads, and live facts.
+- No cart, checkout, order mutation, product mutation, or support handoff behavior exists.
+
+## Phase 4: Catalog Read Model And Sync
+
+**Goal:** Store derived, rebuildable catalog data for retrieval while keeping e-commerce systems as source of truth.
+
+**Scope:**
+
+- Add `Catalog` schemas and context for product documents.
+- Add tenant-scoped product identity, checksums, searchable text, metadata, and sync status.
+- Add indexes for tenant lookup, external IDs, text search, and future vector retrieval.
+- Add Oban jobs for catalog sync and policy sync.
+- Store enough data for retrieval, not permanent operational ownership of the store catalog.
+
+**Done when:**
+
+- A tenant catalog can be synced from the read-only provider contract.
+- Re-syncs are idempotent by external ID/checksum.
+- Tests cover tenant isolation, deleted/unavailable products, pagination, retries, and malformed provider data.
+
+## Phase 5: Chat Session And Widget API
+
+**Goal:** Add browser chat entry points on top of the tenant/token foundation.
+
+**Scope:**
+
+- Add `Chat` session model and context.
+- Validate widget token plus request origin before creating or using a session.
+- Store bounded redacted recent messages, not permanent full transcripts.
+- Add summary placeholders and retention metadata.
+- Add public/widget API endpoints with rate limiting.
+
+**Done when:**
+
+- A widget client can start or resume an anonymous session for a tenant.
+- Invalid origin, revoked token, wrong token type, and disabled tenant requests fail.
+- Raw customer messages are not logged.
+- Message retention rules are represented in schema/config and covered by tests.
+
+## Phase 6: LLM Provider Boundary
+
+**Goal:** Add assistant response generation behind internal behaviours before real provider lock-in.
+
+**Scope:**
+
+- Add `LLM` behaviours and provider router.
+- Add a fake provider for deterministic tests.
+- Normalize model, token, latency, error, and cost metadata.
+- Use Oban for durable LLM attempts where appropriate.
+- Keep provider prompts and keys out of logs, telemetry, LiveView assigns, and errors.
+
+**Done when:**
+
+- Chat can request an assistant response through the fake provider.
+- Usage metadata is recorded without leaking prompts or keys.
+- Tests cover provider success, timeout, failure, invalid output, and retry behavior.
+
+## Phase 7: Retrieval And Live Facts
+
+**Goal:** Ground assistant responses in catalog data and volatile e-commerce facts.
+
+**Scope:**
+
+- Add `RAG` retrieval functions over catalog documents.
+- Store retrieval traces without storing full prompts/transcripts.
+- Add prompt context assembly behind a domain module.
+- Query live facts only for volatile data such as stock, price, and availability.
+- Keep stable catalog facts served from the derived read model.
+
+**Done when:**
+
+- Assistant responses can cite selected catalog/policy context.
+- Live facts refresh stock/price/availability without mutating e-commerce systems.
+- Retrieval traces are tenant-scoped and safe to retain.
+
+## Phase 8: Admin Operations
+
+**Goal:** Add internal admin workflows after tenant, token, and data boundaries are stable.
+
+**Scope:**
+
+- Add `Accounts` authentication for internal operators.
+- Add tenant-scoped admin LiveViews.
+- Add token creation/revocation screens with raw token shown once.
+- Add catalog sync controls and status screens.
+- Add audit events for sensitive operator actions.
+
+**Done when:**
+
+- Admin screens cannot access cross-tenant data.
+- Token values are not exposed after creation.
+- Sensitive actions create audit records.
+- LiveViews use proper `current_scope` and app layout conventions.
+
+## Phase 9: Usage, Retention, And Observability
+
+**Goal:** Make the system operable before production traffic.
+
+**Scope:**
+
+- Add `Usage` events and daily rollups.
+- Add pruning jobs for recent messages, old jobs, temporary data, and stale sessions.
+- Add security-safe telemetry.
+- Add Sentry reporting without sensitive payloads.
+- Add operational dashboards or reports for tenant-level health.
+
+**Done when:**
+
+- Usage and cost can be inspected per tenant without exposing private content.
+- Retention jobs enforce the default transcript policy.
+- Telemetry/logging tests or review checks prove sensitive values are not emitted.
+
+## Phase Planning Rule
+
+Before implementing any phase, create a short phase plan with:
+
+- Target files and contexts.
+- Database changes.
+- API or UI surface.
+- Tenant/security risks.
+- Tests and verification commands.
+- Rollback or compatibility notes.
+
+Keep each implementation task atomic and committable. If a phase grows beyond a small reviewable change set, split it into sub-phases before coding.

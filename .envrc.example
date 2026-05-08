@@ -1,0 +1,30 @@
+# Copy this file to .envrc, edit local values, then run:
+#   direnv allow
+#
+# Keep .envrc untracked. It may contain local credentials.
+
+# Development database.
+# Use PGHOST=/var/run/postgresql for local Unix socket auth, or localhost for TCP/password auth.
+export PGHOST=localhost
+export PGUSER=postgres
+export PGPASSWORD=change-me
+export PGDATABASE=chatbot_hub_ve_dev
+
+# Shared dev/test database pool size.
+export POOL_SIZE=10
+
+# Phoenix HTTP port used by config/runtime.exs.
+export PORT=4000
+
+# Optional local release/server testing.
+# export PHX_SERVER=true
+
+# Production/release examples. Do not use these placeholder values in production.
+# export DATABASE_URL=ecto://USER:PASS@HOST/chatbot_hub_ve_prod
+# export SECRET_KEY_BASE=$(mix phx.gen.secret)
+# export PHX_HOST=chatbot-hub.example.com
+# export ECTO_IPV6=false
+# export DNS_CLUSTER_QUERY=
+
+# Future provider credentials should live only in your local .envrc or secret manager.
+# Add them here as commented examples only after the application config supports them.
