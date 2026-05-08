@@ -112,7 +112,9 @@ Those actions require a later contract version and a separate security review.
 
 These callbacks update the hub's derived read model only. They are optional for MVP because polling/manual sync can work first.
 
-They are not part of Phase 3.
+They are not part of Phase 3 or Phase 4.
+
+Phase 4 uses internal context-level product sync only. It does not expose public/admin callback endpoints and does not sync policies yet.
 
 ```http
 POST /api/v1/integrations/catalog/sync-request

@@ -1,5 +1,11 @@
 defmodule ChatbotHubVe.Ecommerce do
+  import Ecto.Query
+
+  alias ChatbotHubVe.Ecommerce.Connection
+  alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.Ecommerce.HttpClient
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.Scope
 
   def health(connection, opts \\ []), do: provider().health(connection, opts)
 
@@ -14,6 +20,97 @@ defmodule ChatbotHubVe.Ecommerce do
 
   def live_facts(connection, products, opts \\ []),
     do: provider().live_facts(connection, products, opts)
+
+  def list_connection_settings(%Scope{} = scope, opts \\ []) do
+    ConnectionSetting
+    |> where([setting], setting.tenant_id == ^scope.tenant_id)
+    |> filter_connection_settings(opts)
+    |> order_by([setting], asc: setting.name)
+    |> Repo.all()
+  end
+
+  def get_connection_setting(%Scope{} = scope, id) do
+    Repo.get_by(ConnectionSetting, id: id, tenant_id: scope.tenant_id)
+  end
+
+  def create_connection_setting(%Scope{} = scope, attrs \\ %{}) do
+    %ConnectionSetting{tenant_id: scope.tenant_id}
+    |> ConnectionSetting.create_changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def update_connection_setting(%Scope{} = scope, %ConnectionSetting{} = setting, attrs) do
+    with :ok <- ensure_setting_tenant(scope, setting) do
+      setting
+      |> ConnectionSetting.update_changeset(attrs)
+      |> Repo.update()
+    end
+  end
+
+  def disable_connection_setting(%Scope{} = scope, id) do
+    case get_connection_setting(scope, id) do
+      %ConnectionSetting{} = setting ->
+        setting
+        |> ConnectionSetting.lifecycle_changeset(%{status: "disabled"})
+        |> Repo.update()
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  def build_connection(%Scope{} = scope, %ConnectionSetting{} = setting, token, opts \\ []) do
+    with :ok <- ensure_setting_tenant(scope, setting),
+         :ok <- ensure_setting_active(setting) do
+      Connection.new(
+        scope: scope,
+        base_url: setting.base_url,
+        token: token,
+        receive_timeout: timeout_value(setting, opts, :receive_timeout, 15_000),
+        connect_timeout: timeout_value(setting, opts, :connect_timeout, 5_000),
+        metadata: %{
+          connection_setting_id: setting.id,
+          provider: setting.provider
+        }
+      )
+    end
+  end
+
+  defp ensure_setting_tenant(%Scope{} = scope, %ConnectionSetting{} = setting) do
+    if setting.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp ensure_setting_active(%ConnectionSetting{status: "active"}), do: :ok
+  defp ensure_setting_active(%ConnectionSetting{}), do: {:error, :connection_inactive}
+
+  defp timeout_value(%ConnectionSetting{} = setting, opts, key, default) do
+    value =
+      Keyword.get(opts, key) ||
+        Map.get(setting.settings || %{}, to_string(key)) ||
+        Map.get(setting.settings || %{}, key) ||
+        default
+
+    normalize_timeout(value, default)
+  end
+
+  defp normalize_timeout(value, _default) when is_integer(value), do: value
+
+  defp normalize_timeout(value, default) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> integer
+      _other -> default
+    end
+  end
+
+  defp normalize_timeout(_value, default), do: default
+
+  defp filter_connection_settings(query, opts) do
+    Enum.reduce(opts, query, fn
+      {:status, status}, query -> where(query, [setting], setting.status == ^status)
+      {:provider, provider}, query -> where(query, [setting], setting.provider == ^provider)
+      {_key, _value}, query -> query
+    end)
+  end
 
   defp provider do
     Application.get_env(:chatbot_hub_ve, :ecommerce_provider, HttpClient)

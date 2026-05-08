@@ -8,7 +8,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 1 Tenant Foundation: complete. Detailed implementation plan archived at `docs/archive/phase-1-tenant-foundation-plan.md`.
 - Phase 2 Token And Access Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-2-token-access-boundary-plan.md`.
 - Phase 3 Read-Only E-Commerce Contract: complete. Detailed implementation plan archived at `docs/archive/phase-3-read-only-ecommerce-contract-plan.md`.
-- Phase 4 Catalog Read Model And Sync: next.
+- Phase 4 Catalog Read Model And Sync: complete. Detailed implementation plan archived at `docs/archive/phase-4-catalog-read-model-and-sync-plan.md`.
+- Phase 5 Chat Session And Widget API: next.
 
 ## Planning Principles
 
@@ -99,21 +100,25 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 4: Catalog Read Model And Sync
 
+**Status:** Complete.
+
 **Goal:** Store derived, rebuildable catalog data for retrieval while keeping e-commerce systems as source of truth.
 
 **Scope:**
 
 - Add `Catalog` schemas and context for product documents.
 - Add tenant-scoped product identity, checksums, searchable text, metadata, and sync status.
-- Add indexes for tenant lookup, external IDs, text search, and future vector retrieval.
-- Add Oban jobs for catalog sync and policy sync.
+- Add indexes for tenant lookup, external IDs, and text search.
+- Add minimal persisted e-commerce connection settings without raw outbound token persistence.
+- Add context-level product sync and sync run records.
 - Store enough data for retrieval, not permanent operational ownership of the store catalog.
+- Defer policy sync, embeddings/vector storage, Oban workers, and admin/API sync controls.
 
 **Done when:**
 
 - A tenant catalog can be synced from the read-only provider contract.
 - Re-syncs are idempotent by external ID/checksum.
-- Tests cover tenant isolation, deleted/unavailable products, pagination, retries, and malformed provider data.
+- Tests cover tenant isolation, deleted/unavailable products, pagination, provider failures, and malformed provider data.
 
 ## Phase 5: Chat Session And Widget API
 

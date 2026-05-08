@@ -35,3 +35,7 @@ The MVP e-commerce contract is read-only. Cart, checkout, order, and support-han
 Hub outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
 
 `POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
+
+Persisted e-commerce connection settings store provider/base URL metadata and safe credential hints only. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata.
+
+Catalog product sync uses soft deletion for products that disappear from a successful full sync. Failed or partial syncs must not soft-delete unseen products.

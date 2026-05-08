@@ -1,0 +1,205 @@
+defmodule ChatbotHubVe.Catalog do
+  import Ecto.Query
+
+  alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.Catalog.SearchText
+  alias ChatbotHubVe.Catalog.Sync
+  alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.Product
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.Scope
+
+  def list_products(%Scope{} = scope, opts \\ []) do
+    ProductDocument
+    |> where([product], product.tenant_id == ^scope.tenant_id)
+    |> filter_products(opts)
+    |> order_by([product], asc: product.name, asc: product.id)
+    |> Repo.all()
+  end
+
+  def get_product(%Scope{} = scope, id) do
+    Repo.get_by(ProductDocument, id: id, tenant_id: scope.tenant_id)
+  end
+
+  def get_product_by_external_id(
+        %Scope{} = scope,
+        %ConnectionSetting{} = setting,
+        external_id
+      )
+      when is_binary(external_id) do
+    with :ok <- ensure_connection_tenant(scope, setting) do
+      Repo.get_by(ProductDocument,
+        tenant_id: scope.tenant_id,
+        ecommerce_connection_setting_id: setting.id,
+        external_id: external_id
+      )
+    end
+  end
+
+  def upsert_product(
+        %Scope{} = scope,
+        %ConnectionSetting{} = setting,
+        %Product{} = product,
+        opts \\ []
+      ) do
+    with :ok <- ensure_connection_tenant(scope, setting) do
+      do_upsert_product(scope, setting, product, opts)
+    end
+  end
+
+  def soft_delete_missing_products(
+        %Scope{} = scope,
+        %ConnectionSetting{} = setting,
+        seen_external_ids,
+        opts \\ []
+      ) do
+    with :ok <- ensure_connection_tenant(scope, setting) do
+      now = Keyword.get(opts, :synced_at, utc_now())
+      seen_external_ids = Enum.uniq(seen_external_ids)
+
+      query =
+        ProductDocument
+        |> where([product], product.tenant_id == ^scope.tenant_id)
+        |> where([product], product.ecommerce_connection_setting_id == ^setting.id)
+        |> where([product], product.catalog_status != "deleted")
+        |> exclude_seen_external_ids(seen_external_ids)
+
+      {count, _result} =
+        Repo.update_all(query,
+          set: [
+            catalog_status: "deleted",
+            source_status: "missing",
+            synced_at: now,
+            updated_at: now
+          ]
+        )
+
+      {:ok, count}
+    end
+  end
+
+  def sync_products(%Scope{} = scope, %ConnectionSetting{} = setting, token, opts \\ []) do
+    Sync.sync_products(scope, setting, token, opts)
+  end
+
+  defp do_upsert_product(
+         %Scope{} = scope,
+         %ConnectionSetting{} = setting,
+         %Product{} = product,
+         opts
+       ) do
+    now = Keyword.get(opts, :synced_at, utc_now())
+    attrs = product_attrs(scope, setting, product, now)
+
+    case get_product_by_external_id(scope, setting, product.external_id) do
+      nil ->
+        %ProductDocument{}
+        |> ProductDocument.changeset(attrs)
+        |> Repo.insert()
+        |> case do
+          {:ok, document} -> {:ok, {:inserted, document}}
+          {:error, changeset} -> {:error, changeset}
+        end
+
+      %ProductDocument{} = existing ->
+        if content_changed?(existing, attrs) do
+          existing
+          |> ProductDocument.changeset(attrs)
+          |> Repo.update()
+          |> case do
+            {:ok, document} -> {:ok, {:updated, document}}
+            {:error, changeset} -> {:error, changeset}
+          end
+        else
+          existing
+          |> ProductDocument.tracking_changeset(%{
+            last_seen_at: now,
+            synced_at: now,
+            catalog_status: active_catalog_status(product),
+            source_status: product.status
+          })
+          |> Repo.update()
+          |> case do
+            {:ok, document} -> {:ok, {:unchanged, document}}
+            {:error, changeset} -> {:error, changeset}
+          end
+        end
+    end
+  end
+
+  defp product_attrs(%Scope{} = scope, %ConnectionSetting{} = setting, %Product{} = product, now) do
+    %{
+      tenant_id: scope.tenant_id,
+      ecommerce_connection_setting_id: setting.id,
+      contract_version: product.contract_version,
+      external_id: product.external_id,
+      sku: product.sku,
+      variant_ids: product.variant_ids,
+      locale: product.locale,
+      slug: product.slug,
+      name: product.name,
+      description: product.description,
+      categories: product.categories,
+      tags: product.tags,
+      options: %{"items" => product.options},
+      source_status: product.status,
+      catalog_status: active_catalog_status(product),
+      purchasable: product.purchasable,
+      in_stock: product.in_stock,
+      currency: product.currency,
+      price_min: product.price_min,
+      price_max: product.price_max,
+      popularity_score: product.popularity_score,
+      provider_updated_at: product.updated_at,
+      source_checksum: product.checksum,
+      searchable_text: SearchText.build(product),
+      image_urls: product.image_urls,
+      metadata: product.metadata,
+      last_seen_at: now,
+      synced_at: now,
+      embedding_status: "deferred"
+    }
+  end
+
+  defp active_catalog_status(%Product{status: "active"}), do: "active"
+
+  defp active_catalog_status(%Product{status: status}) when status in ["deleted", "archived"],
+    do: "deleted"
+
+  defp active_catalog_status(%Product{}), do: "unavailable"
+
+  defp content_changed?(%ProductDocument{} = existing, attrs) do
+    existing.source_checksum != attrs.source_checksum or
+      existing.catalog_status != attrs.catalog_status or
+      existing.name != attrs.name
+  end
+
+  defp filter_products(query, opts) do
+    Enum.reduce(opts, query, fn
+      {:catalog_status, status}, query ->
+        where(query, [product], product.catalog_status == ^status)
+
+      {:ecommerce_connection_setting_id, connection_setting_id}, query ->
+        where(query, [product], product.ecommerce_connection_setting_id == ^connection_setting_id)
+
+      {:search, search}, query when is_binary(search) and search != "" ->
+        pattern = "%" <> search <> "%"
+        where(query, [product], ilike(product.searchable_text, ^pattern))
+
+      {_key, _value}, query ->
+        query
+    end)
+  end
+
+  defp exclude_seen_external_ids(query, []), do: query
+
+  defp exclude_seen_external_ids(query, seen_external_ids) do
+    where(query, [product], product.external_id not in ^seen_external_ids)
+  end
+
+  defp ensure_connection_tenant(%Scope{} = scope, %ConnectionSetting{} = setting) do
+    if setting.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp utc_now, do: DateTime.utc_now(:second)
+end

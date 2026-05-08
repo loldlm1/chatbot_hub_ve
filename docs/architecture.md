@@ -23,6 +23,8 @@ The app name stays broader than e-commerce so the core can support future vertic
 
 The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
 
+The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, checksums, metadata, sync runs, soft deletion state, and tenant-scoped product identity. It does not own the operational catalog; e-commerce systems remain the source of truth. Store policies, embeddings, vector indexes, Oban workers, and admin/API sync controls are deferred to later phases.
+
 ## API Strategy
 
 Use REST JSON v1 for public and server-to-server APIs. GraphQL is deferred because chat, sync, live facts, and webhook workflows map cleanly to REST resources and REST is easier for custom e-commerce integrations.
@@ -45,9 +47,13 @@ Server-to-server identity uses:
 
 The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
+Phase 4 product sync stores no raw outbound provider token. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, and metadata. Internal sync builds runtime provider connections from those settings plus an explicit token supplied by the caller.
+
 Use live e-commerce calls only for volatile facts such as current stock and price. Do not call the e-commerce API for every stable catalog fact during every chat turn.
 
 Catalog pagination preserves provider pagination context so future sync and retrieval layers can decide whether additional product pages are available.
+
+External store vectors/searchers, including Spree-specific implementations, are optional future optimizations. The generic hub path is to sync products through the read-only contract and build hub-owned search/retrieval data. Embedding/vector storage decisions are deferred to the RAG phase.
 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 
