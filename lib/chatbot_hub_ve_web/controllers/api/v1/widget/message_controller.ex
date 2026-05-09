@@ -48,8 +48,28 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
     ErrorHelpers.send_error(conn, 410, "session_expired", "Session is expired")
   end
 
+  defp handle_message_error(
+         conn,
+         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :budget_exceeded}}}
+       ) do
+    ErrorHelpers.send_error(conn, 429, "assistant_budget_exceeded", "Assistant budget exceeded")
+  end
+
+  defp handle_message_error(
+         conn,
+         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :capacity_limited}}}
+       ) do
+    ErrorHelpers.send_error(conn, 429, "assistant_capacity_limited", "Assistant capacity limited")
+  end
+
   defp handle_message_error(conn, {:error, %{reason: %ChatbotHubVe.LLM.Error{type: type}}})
-       when type in [:timeout, :rate_limited, :temporary_unavailable, :configuration_error] do
+       when type in [
+              :timeout,
+              :rate_limited,
+              :temporary_unavailable,
+              :provider_unavailable,
+              :configuration_error
+            ] do
     ErrorHelpers.send_error(conn, 503, "assistant_unavailable", "Assistant is unavailable")
   end
 

@@ -1,0 +1,134 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.Request
+
+  @required_capabilities [:reasoning, :tools, :tool_choice, :structured_outputs]
+
+  def build(%Request{} = request, opts \\ []) do
+    with {:ok, models} <- models(request, opts),
+         :ok <- validate_models(models),
+         {:ok, messages} <- messages(request.messages) do
+      {:ok,
+       %{
+         "models" => models,
+         "messages" => messages,
+         "max_completion_tokens" => max_completion_tokens(request, opts),
+         "reasoning" => reasoning(opts),
+         "provider" => provider_policy(opts),
+         "stream" => Keyword.get(opts, :stream, false),
+         "session_id" => String.slice(request.session_public_id, 0, 256),
+         "metadata" => metadata(request)
+       }
+       |> maybe_put_tools(opts)
+       |> reject_empty()}
+    end
+  end
+
+  defp models(%Request{} = request, opts) do
+    configured_models =
+      opts[:models] ||
+        openrouter_config()
+        |> Keyword.get(:models, [])
+
+    models =
+      cond do
+        is_list(configured_models) and configured_models != [] ->
+          configured_models
+
+        is_binary(request.model) and request.model != "" ->
+          [request.model]
+
+        true ->
+          []
+      end
+      |> Enum.filter(&is_binary/1)
+
+    if models == [] do
+      {:error, Error.configuration_error("No OpenRouter models configured")}
+    else
+      {:ok, models}
+    end
+  end
+
+  defp validate_models(models) do
+    Enum.reduce_while(models, :ok, fn model_id, :ok ->
+      case ModelCatalog.require_capabilities(model_id, @required_capabilities) do
+        {:ok, _model} -> {:cont, :ok}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+  end
+
+  defp messages(messages) when is_list(messages) and messages != [] do
+    {:ok,
+     Enum.map(messages, fn message ->
+       %{
+         "role" => message.role,
+         "content" => message.content
+       }
+       |> maybe_put("tool_call_id", message.metadata["tool_call_id"])
+       |> maybe_put("tool_calls", message.metadata["tool_calls"])
+     end)}
+  end
+
+  defp messages(_messages), do: {:error, Error.invalid_request("LLM messages are required")}
+
+  defp max_completion_tokens(%Request{} = request, opts) do
+    opts[:max_completion_tokens] ||
+      request.max_output_tokens ||
+      openrouter_config()[:max_completion_tokens] ||
+      llm_config()[:max_output_tokens] ||
+      500
+  end
+
+  defp reasoning(opts), do: opts[:reasoning] || openrouter_config()[:reasoning]
+  defp provider_policy(opts), do: opts[:provider] || openrouter_config()[:provider]
+
+  defp metadata(%Request{} = request) do
+    base = %{
+      "session_public_id" => request.session_public_id,
+      "tenant_public_id" => request.tenant_scope.tenant_public_id,
+      "retrieval_trace_public_id" => get_in(request.metadata, ["grounding", "trace_public_id"])
+    }
+
+    base
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Enum.take(16)
+    |> Map.new(fn {key, value} ->
+      {String.slice(to_string(key), 0, 64), value |> to_string() |> String.slice(0, 512)}
+    end)
+  end
+
+  defp maybe_put_tools(body, opts) do
+    tools = opts[:tools] || request_tools(opts)
+
+    if is_list(tools) and tools != [] do
+      body
+      |> Map.put("tools", tools)
+      |> Map.put("tool_choice", opts[:tool_choice] || "auto")
+      |> Map.put("parallel_tool_calls", false)
+    else
+      body
+    end
+  end
+
+  defp request_tools(opts) do
+    if Keyword.get(opts, :tools_enabled, false) do
+      ChatbotHubVe.LLM.Tools.openrouter_tools(opts)
+    else
+      []
+    end
+  end
+
+  defp reject_empty(map) do
+    Map.reject(map, fn {_key, value} -> is_nil(value) or value == [] or value == %{} end)
+  end
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, _key, ""), do: map
+  defp maybe_put(map, key, value), do: Map.put(map, key, value)
+
+  defp openrouter_config, do: Keyword.get(llm_config(), :openrouter, [])
+  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+end

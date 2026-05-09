@@ -1,0 +1,126 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Message
+  alias ChatbotHubVe.LLM.Providers.OpenRouter
+  alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StreamEvent
+
+  setup do
+    bypass = Bypass.open()
+    {:ok, bypass: bypass}
+  end
+
+  test "sends bearer auth and normalizes non-streaming responses", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      assert ["Bearer sk-test"] = Plug.Conn.get_req_header(conn, "authorization")
+      assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+      payload = Jason.decode!(body)
+
+      assert payload["stream"] == false
+      assert payload["provider"]["data_collection"] == "deny"
+
+      assert payload["models"] == [
+               "openai/gpt-oss-120b",
+               "openai/gpt-oss-20b",
+               "google/gemma-4-26b-a4b-it"
+             ]
+
+      json(conn, 200, %{
+        "id" => "gen_123",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{"finish_reason" => "stop", "message" => %{"role" => "assistant", "content" => "Hola"}}
+        ],
+        "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 20, "total_tokens" => 120}
+      })
+    end)
+
+    assert {:ok, %Response{} = response} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert response.provider == "openrouter"
+    assert response.model == "openai/gpt-oss-120b"
+    assert response.content == "Hola"
+    assert response.usage.input_tokens == 100
+    assert response.usage.output_tokens == 20
+    assert response.usage.estimated_cost_micros > 0
+    assert response.metadata["id"] == "gen_123"
+  end
+
+  test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 402, %{"error" => %{"message" => "No credits for Bearer sk-secret-value"}})
+    end)
+
+    assert {:error, %Error{type: :payment_required, message: message, metadata: metadata}} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert message =~ "[TOKEN]"
+    assert metadata["status"] == 402
+  end
+
+  test "streams deltas and completion events", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+      assert Jason.decode!(body)["stream"] == true
+
+      conn =
+        conn
+        |> Plug.Conn.put_resp_content_type("text/event-stream")
+        |> Plug.Conn.send_chunked(200)
+
+      {:ok, conn} =
+        Plug.Conn.chunk(
+          conn,
+          ~s(data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"Hola "}}]}\n\n)
+        )
+
+      {:ok, conn} =
+        Plug.Conn.chunk(
+          conn,
+          ~s(data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}\n\n)
+        )
+
+      {:ok, conn} = Plug.Conn.chunk(conn, "data: [DONE]\n\n")
+      conn
+    end)
+
+    assert {:ok, stream} = OpenRouter.stream(request_fixture(), openrouter_opts(bypass))
+    events = Enum.to_list(stream)
+
+    assert Enum.map(events, & &1.type) == [:started, :delta, :delta, :completed]
+    assert %StreamEvent{type: :completed, response: response} = List.last(events)
+    assert response.content == "Hola mundo"
+  end
+
+  test "fails safely when the API key is missing" do
+    assert {:error, %Error{type: :configuration_error}} =
+             OpenRouter.complete(request_fixture(), [])
+  end
+
+  defp request_fixture do
+    Request.new!(scope_fixture(), %{
+      session_public_id: "chat_sess_public",
+      model: "openai/gpt-oss-120b",
+      messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")]
+    })
+  end
+
+  defp openrouter_opts(bypass) do
+    [
+      api_key: "sk-test",
+      base_url: "http://localhost:#{bypass.port}",
+      timeout: 1_000,
+      stream_timeout: 1_000
+    ]
+  end
+
+  defp json(conn, status, payload) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, Jason.encode!(payload))
+  end
+end

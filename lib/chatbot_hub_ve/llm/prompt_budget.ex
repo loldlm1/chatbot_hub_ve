@@ -1,0 +1,111 @@
+defmodule ChatbotHubVe.LLM.PromptBudget do
+  alias ChatbotHubVe.LLM.Message
+
+  @chars_per_token 4
+
+  defstruct target_input_tokens: 5_120,
+            normal_input_cap_tokens: 8_192,
+            soft_overflow_tokens: 10_240,
+            hard_input_cap_tokens: 12_288,
+            session_compaction_min_tokens: 24_000,
+            session_compaction_max_tokens: 34_000,
+            summary_target_tokens: 1_500,
+            max_completion_tokens: 500
+
+  def new(opts \\ []) do
+    opts =
+      llm_config()
+      |> Keyword.get(:prompt_budget, [])
+      |> Keyword.merge(opts)
+
+    %__MODULE__{
+      target_input_tokens: positive_integer(opts[:target_input_tokens], 5_120),
+      normal_input_cap_tokens: positive_integer(opts[:normal_input_cap_tokens], 8_192),
+      soft_overflow_tokens: positive_integer(opts[:soft_overflow_tokens], 10_240),
+      hard_input_cap_tokens: positive_integer(opts[:hard_input_cap_tokens], 12_288),
+      session_compaction_min_tokens:
+        positive_integer(opts[:session_compaction_min_tokens], 24_000),
+      session_compaction_max_tokens:
+        positive_integer(opts[:session_compaction_max_tokens], 34_000),
+      summary_target_tokens: positive_integer(opts[:summary_target_tokens], 1_500),
+      max_completion_tokens:
+        positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 500)
+    }
+    |> normalize_limits()
+  end
+
+  def token_to_character_budget(tokens) when is_integer(tokens) and tokens > 0,
+    do: tokens * @chars_per_token
+
+  def token_to_character_budget(_tokens), do: 0
+
+  def estimate_tokens(content) when is_binary(content) do
+    content = String.trim(content)
+
+    if content == "" do
+      0
+    else
+      max(div(String.length(content) + (@chars_per_token - 1), @chars_per_token), 1)
+    end
+  end
+
+  def estimate_tokens(_content), do: 0
+
+  def messages_tokens(messages) when is_list(messages) do
+    Enum.reduce(messages, 0, fn
+      %Message{} = message, total -> total + estimate_tokens(message.content) + 4
+      %{content_redacted: content}, total -> total + estimate_tokens(content) + 4
+      %{content: content}, total -> total + estimate_tokens(content) + 4
+      _message, total -> total
+    end)
+  end
+
+  def messages_tokens(_messages), do: 0
+
+  def compact_session?(messages_or_tokens, opts \\ [])
+
+  def compact_session?(tokens, opts) when is_integer(tokens) do
+    budget = new(opts)
+    tokens >= budget.session_compaction_min_tokens
+  end
+
+  def compact_session?(messages, opts) when is_list(messages) do
+    messages
+    |> messages_tokens()
+    |> compact_session?(opts)
+  end
+
+  def compact_session?(_messages_or_tokens, _opts), do: false
+
+  def within_hard_cap?(messages_or_tokens, opts \\ [])
+
+  def within_hard_cap?(tokens, opts) when is_integer(tokens) do
+    tokens <= new(opts).hard_input_cap_tokens
+  end
+
+  def within_hard_cap?(messages, opts) when is_list(messages) do
+    messages
+    |> messages_tokens()
+    |> within_hard_cap?(opts)
+  end
+
+  def within_hard_cap?(_messages_or_tokens, _opts), do: false
+
+  defp normalize_limits(%__MODULE__{} = budget) do
+    %{
+      budget
+      | normal_input_cap_tokens: max(budget.normal_input_cap_tokens, budget.target_input_tokens),
+        soft_overflow_tokens: max(budget.soft_overflow_tokens, budget.normal_input_cap_tokens),
+        hard_input_cap_tokens: max(budget.hard_input_cap_tokens, budget.soft_overflow_tokens),
+        session_compaction_max_tokens:
+          max(budget.session_compaction_max_tokens, budget.session_compaction_min_tokens),
+        summary_target_tokens:
+          min(budget.summary_target_tokens, budget.session_compaction_min_tokens)
+    }
+  end
+
+  defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
+  defp positive_integer(_value, default), do: default
+
+  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+end

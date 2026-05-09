@@ -1,0 +1,279 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
+  @behaviour ChatbotHubVe.LLM.Provider
+
+  alias ChatbotHubVe.LLM.CostEstimator
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser
+  alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StreamEvent
+  alias ChatbotHubVe.LLM.Usage
+
+  @provider "openrouter"
+  @chat_path "/chat/completions"
+  @default_base_url "https://openrouter.ai/api/v1"
+
+  @impl true
+  def complete(%Request{} = request, opts) do
+    with {:ok, config} <- config(opts),
+         {:ok, body} <- RequestBuilder.build(request, opts) do
+      config
+      |> req()
+      |> Req.post(url: @chat_path, json: Map.put(body, "stream", false))
+      |> handle_completion_response(request)
+    end
+  end
+
+  @impl true
+  def stream(%Request{} = request, opts) do
+    with {:ok, config} <- config(opts),
+         {:ok, body} <- RequestBuilder.build(request, Keyword.put(opts, :stream, true)) do
+      {:ok, stream_request(config, body, request)}
+    end
+  end
+
+  defp config(opts) do
+    openrouter_config = openrouter_config()
+
+    api_key = opts[:api_key] || openrouter_config[:api_key]
+
+    if is_binary(api_key) and api_key != "" do
+      {:ok,
+       %{
+         api_key: api_key,
+         base_url: opts[:base_url] || openrouter_config[:base_url] || @default_base_url,
+         timeout: opts[:timeout] || openrouter_config[:timeout] || 15_000,
+         stream_timeout: opts[:stream_timeout] || openrouter_config[:stream_timeout] || 45_000
+       }}
+    else
+      {:error, Error.configuration_error("OPENROUTER_API_KEY is not configured")}
+    end
+  end
+
+  defp req(config) do
+    Req.new(
+      base_url: config.base_url,
+      auth: {:bearer, config.api_key},
+      headers: [
+        {"accept", "application/json"},
+        {"content-type", "application/json"},
+        {"x-openrouter-experimental-metadata", "enabled"}
+      ],
+      receive_timeout: config.timeout,
+      http_errors: :return,
+      max_retries: 0
+    )
+  end
+
+  defp stream_request(config, body, %Request{} = request) do
+    Stream.resource(
+      fn ->
+        ref = make_ref()
+        parent = self()
+
+        task =
+          Task.async(fn ->
+            config = %{config | timeout: config.stream_timeout}
+
+            result =
+              config
+              |> req()
+              |> Req.post(
+                url: @chat_path,
+                json: Map.put(body, "stream", true),
+                into: fn {:data, data}, {req, resp} ->
+                  send(parent, {ref, {:data, data}})
+                  {:cont, {req, resp}}
+                end
+              )
+
+            send(parent, {ref, {:done, result}})
+          end)
+
+        {ref, task, StreamParser.new(request)}
+      end,
+      fn
+        nil ->
+          {:halt, nil}
+
+        {ref, task, parser} ->
+          receive do
+            {^ref, {:data, data}} ->
+              {events, parser} = StreamParser.parse(parser, data)
+              {events, {ref, task, parser}}
+
+            {^ref, {:done, result}} ->
+              {events, parser} = StreamParser.finish(parser, result)
+              _parser = parser
+              {events, nil}
+
+            {:DOWN, _monitor_ref, :process, pid, reason} when pid == task.pid ->
+              error =
+                Error.provider_unavailable("OpenRouter stream failed", %{reason: inspect(reason)})
+
+              {[StreamEvent.failed(error)], nil}
+          after
+            config.stream_timeout ->
+              Task.shutdown(task, :brutal_kill)
+              {[StreamEvent.failed(Error.timeout("OpenRouter stream timed out"))], nil}
+          end
+      end,
+      fn
+        nil ->
+          :ok
+
+        {_ref, task, _parser} ->
+          Task.shutdown(task, :brutal_kill)
+      end
+    )
+  end
+
+  defp handle_completion_response(
+         {:ok, %Req.Response{status: status, body: body} = response},
+         %Request{} = request
+       )
+       when status >= 200 and status < 300 do
+    with {:ok, content} <- content_from_body(body),
+         {:ok, usage} <- usage_from_body(body, request),
+         {:ok, response} <-
+           Response.new(%{
+             content: content,
+             provider: @provider,
+             model: selected_model(body, request),
+             usage: usage,
+             metadata: response_metadata(body, response)
+           }) do
+      {:ok, response}
+    else
+      {:error, %Error{} = error} -> {:error, error}
+      {:error, _reason} -> {:error, Error.invalid_response()}
+    end
+  end
+
+  defp handle_completion_response({:ok, %Req.Response{status: status, body: body}}, _request) do
+    {:error, error_for_status(status, body)}
+  end
+
+  defp handle_completion_response({:error, %Req.TransportError{reason: reason}}, _request) do
+    if reason in [:timeout, :recv_timeout, :etimedout] do
+      {:error, Error.timeout()}
+    else
+      {:error,
+       Error.provider_unavailable("OpenRouter transport failed", %{reason: inspect(reason)})}
+    end
+  end
+
+  defp handle_completion_response({:error, %Jason.DecodeError{}}, _request) do
+    {:error, Error.invalid_response("OpenRouter returned invalid JSON")}
+  end
+
+  defp handle_completion_response({:error, error}, _request) do
+    {:error, Error.provider_unavailable("OpenRouter request failed", %{reason: inspect(error)})}
+  end
+
+  defp content_from_body(%{"choices" => [%{"message" => %{"content" => content}} | _]})
+       when is_binary(content) and content != "" do
+    {:ok, content}
+  end
+
+  defp content_from_body(%{"choices" => [%{"message" => %{"content" => content}} | _]})
+       when is_list(content) do
+    text =
+      content
+      |> Enum.map(fn
+        %{"type" => "text", "text" => text} when is_binary(text) -> text
+        %{"text" => text} when is_binary(text) -> text
+        _other -> ""
+      end)
+      |> Enum.join("")
+      |> String.trim()
+
+    if text == "", do: {:error, :empty_content}, else: {:ok, text}
+  end
+
+  defp content_from_body(_body), do: {:error, :missing_content}
+
+  defp usage_from_body(%{"usage" => usage, "model" => model}, %Request{} = request)
+       when is_map(usage) do
+    input_tokens = usage["prompt_tokens"] || usage["input_tokens"] || 0
+    output_tokens = usage["completion_tokens"] || usage["output_tokens"] || 0
+    model = if is_binary(model), do: model, else: request.model
+
+    estimated_cost_micros =
+      case CostEstimator.estimate(model, input_tokens, output_tokens) do
+        {:ok, estimate} -> estimate.estimated_cost_micros
+        {:error, _error} -> 0
+      end
+
+    {:ok,
+     Usage.new(%{
+       input_tokens: input_tokens,
+       output_tokens: output_tokens,
+       estimated_cost_micros: estimated_cost_micros,
+       metadata: %{"total_tokens" => usage["total_tokens"]}
+     })}
+  end
+
+  defp usage_from_body(_body, _request), do: {:ok, %Usage{}}
+
+  defp selected_model(%{"model" => model}, _request) when is_binary(model) and model != "",
+    do: model
+
+  defp selected_model(_body, %Request{model: model}) when is_binary(model), do: model
+  defp selected_model(_body, _request), do: "unknown"
+
+  defp response_metadata(body, %Req.Response{} = response) do
+    %{
+      "id" => body["id"],
+      "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"]),
+      "generation_id" => response |> Req.Response.get_header("x-generation-id") |> List.first(),
+      "openrouter" => safe_openrouter_metadata(body["openrouter_metadata"])
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == %{} end)
+    |> Map.new()
+  end
+
+  defp safe_openrouter_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Map.take(["provider_name", "provider", "latency", "generation_id"])
+    |> Map.new(fn {key, value} -> {to_string(key), safe_metadata_value(value)} end)
+  end
+
+  defp safe_openrouter_metadata(_metadata), do: %{}
+
+  defp safe_metadata_value(value) when is_binary(value), do: String.slice(value, 0, 160)
+
+  defp safe_metadata_value(value) when is_number(value) or is_boolean(value) or is_nil(value),
+    do: value
+
+  defp safe_metadata_value(value), do: value |> inspect() |> String.slice(0, 160)
+
+  defp error_for_status(status, body) do
+    message = error_message(body)
+    metadata = %{status: status}
+
+    case status do
+      400 -> Error.invalid_request(message, metadata)
+      401 -> Error.unauthorized(message, metadata)
+      402 -> Error.payment_required(message, metadata)
+      403 -> Error.unauthorized(message, metadata)
+      408 -> Error.timeout(message, metadata)
+      413 -> Error.content_too_large(message, metadata)
+      422 -> Error.invalid_request(message, metadata)
+      429 -> Error.rate_limited(message, metadata)
+      status when status in [500, 502, 503] -> Error.provider_unavailable(message, metadata)
+      _status -> Error.invalid_response(message, metadata)
+    end
+  end
+
+  defp error_message(%{"error" => %{"message" => message}}) when is_binary(message), do: message
+  defp error_message(%{"error" => message}) when is_binary(message), do: message
+  defp error_message(_body), do: "OpenRouter request failed"
+
+  defp openrouter_config do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:openrouter, [])
+  end
+end

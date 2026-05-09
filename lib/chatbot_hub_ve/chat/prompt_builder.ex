@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
@@ -12,15 +13,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
-    max_characters = Keyword.get(opts, :max_input_characters, max_input_characters())
+    budget = Keyword.get(opts, :prompt_budget, PromptBudget.new())
+    max_characters = Keyword.get(opts, :max_input_characters, target_character_budget(budget))
 
     system_message =
       LLMMessage.new!(:system, @system_prompt, %{tenant_public_id: scope.tenant_public_id})
 
+    summary_messages = build_summary_messages(session, summary_character_budget(budget))
+
     grounding_messages =
       opts
       |> Keyword.get(:grounding_context)
-      |> build_grounding_messages(max(max_characters - String.length(@system_prompt), 0))
+      |> build_grounding_messages(
+        max(max_characters - fixed_character_count([system_message | summary_messages]), 0)
+      )
 
     grounding_characters =
       grounding_messages
@@ -30,10 +36,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     context_messages =
       build_context_messages(
         chat_messages,
-        max(max_characters - String.length(@system_prompt) - grounding_characters, 0)
+        max(
+          max_characters - fixed_character_count([system_message | summary_messages]) -
+            grounding_characters,
+          0
+        )
       )
 
-    messages = [system_message | grounding_messages ++ context_messages]
+    messages = [system_message | summary_messages ++ grounding_messages ++ context_messages]
+    messages = trim_to_hard_cap(messages, budget)
 
     {:ok,
      %{
@@ -45,6 +56,29 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   def system_prompt, do: @system_prompt
+
+  defp build_summary_messages(%Session{metadata: metadata}, character_budget)
+       when is_map(metadata) and character_budget > 0 do
+    summary =
+      metadata
+      |> Map.get("compact_summary")
+      |> to_string()
+      |> String.trim()
+      |> String.slice(0, character_budget)
+
+    if summary == "" do
+      []
+    else
+      [
+        LLMMessage.new!(
+          :system,
+          "Resumen compacto de la conversacion anterior:\n#{summary}"
+        )
+      ]
+    end
+  end
+
+  defp build_summary_messages(_session, _character_budget), do: []
 
   defp build_grounding_messages(nil, _character_budget), do: []
 
@@ -87,16 +121,54 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> elem(0)
   end
 
+  defp trim_to_hard_cap(messages, budget) do
+    hard_cap = PromptBudget.token_to_character_budget(budget.hard_input_cap_tokens)
+
+    messages
+    |> Enum.reduce({[], hard_cap}, fn
+      %LLMMessage{role: "system"} = message, {kept, remaining} ->
+        {[message | kept], remaining - String.length(message.content)}
+
+      %LLMMessage{} = message, {kept, remaining} ->
+        content = String.slice(message.content, 0, max(remaining, 0))
+
+        cond do
+          remaining <= 0 ->
+            {kept, remaining}
+
+          String.trim(content) == "" ->
+            {kept, remaining}
+
+          true ->
+            {[%{message | content: content} | kept], remaining - String.length(content)}
+        end
+    end)
+    |> elem(0)
+    |> Enum.reverse()
+  end
+
+  defp fixed_character_count(messages) do
+    messages
+    |> Enum.map(&String.length(&1.content))
+    |> Enum.sum()
+  end
+
+  defp target_character_budget(budget) do
+    budget
+    |> Map.fetch!(:target_input_tokens)
+    |> PromptBudget.token_to_character_budget()
+  end
+
+  defp summary_character_budget(budget) do
+    budget
+    |> Map.fetch!(:summary_target_tokens)
+    |> PromptBudget.token_to_character_budget()
+  end
+
   defp input_hash(messages) do
     messages
     |> Enum.map(fn message -> {message.role, message.content} end)
     |> :erlang.term_to_binary()
     |> then(&:crypto.hash(:sha256, &1))
-  end
-
-  defp max_input_characters do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:max_input_characters, 1_500)
   end
 end

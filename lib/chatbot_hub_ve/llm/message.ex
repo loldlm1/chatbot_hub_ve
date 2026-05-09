@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.LLM.Message do
-  @roles ~w(system user assistant)
+  @roles ~w(system user assistant tool)
 
   @enforce_keys [:role, :content]
   defstruct [:role, :content, metadata: %{}]

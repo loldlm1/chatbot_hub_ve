@@ -10,7 +10,7 @@ Private multi-tenant chatbot hub for Venezuela. E-commerce is the first vertical
 - API style: REST JSON v1 plus Phoenix LiveView admin
 - Database: PostgreSQL with `pgvector`, `pg_trgm`, `citext`, and `pgcrypto`
 - Background jobs: Oban
-- LLM integration: LangChain behind internal provider/router modules
+- LLM integration: internal provider/router modules with fake and OpenRouter adapters
 
 ## Setup
 
@@ -37,6 +37,18 @@ Health/API checks:
 ```bash
 curl http://localhost:4000/up
 curl http://localhost:4000/api/v1/status
+```
+
+OpenRouter is optional and server-only. The fake LLM provider remains the default for local development and tests unless config explicitly selects OpenRouter. To run the manual dry-run benchmark without spending credits:
+
+```bash
+mix openrouter.benchmark --dry-run --limit 1
+```
+
+When budget is available, configure the key only in `.envrc` or your secret manager:
+
+```bash
+export OPENROUTER_API_KEY=sk-or-v1-your-key
 ```
 
 ## Verification

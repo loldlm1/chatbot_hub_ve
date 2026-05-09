@@ -1,0 +1,69 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Message
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
+  alias ChatbotHubVe.LLM.Request
+
+  test "builds privacy-safe OpenRouter JSON with model fallbacks" do
+    scope = scope_fixture()
+
+    request =
+      Request.new!(scope, %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")],
+        metadata: %{
+          "grounding" => %{"trace_public_id" => "rag_trace_123"},
+          "token" => "must not appear"
+        }
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request)
+
+    assert body["models"] == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b",
+             "google/gemma-4-26b-a4b-it"
+           ]
+
+    assert body["messages"] == [
+             %{"role" => "system", "content" => "Sistema"},
+             %{"role" => "user", "content" => "Hola"}
+           ]
+
+    assert body["max_completion_tokens"] == 500
+    assert body["reasoning"] == %{effort: "minimal", exclude: true}
+    assert body["provider"].data_collection == "deny"
+    assert body["provider"].require_parameters
+    assert body["provider"].max_price == %{prompt: 0.15, completion: 0.75}
+    assert body["metadata"]["session_public_id"] == "chat_sess_public"
+    assert body["metadata"]["tenant_public_id"] == scope.tenant_public_id
+    assert body["metadata"]["retrieval_trace_public_id"] == "rag_trace_123"
+    refute inspect(body) =~ "must not appear"
+  end
+
+  test "rejects unplanned models" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:error, %Error{type: :configuration_error}} =
+             RequestBuilder.build(request, models: ["auto"])
+  end
+
+  test "adds read-only tools only when enabled" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request, tools_enabled: true)
+    assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
+    assert body["tool_choice"] == "auto"
+    refute inspect(body["tools"]) =~ "checkout"
+  end
+end

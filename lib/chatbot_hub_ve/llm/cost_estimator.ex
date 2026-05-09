@@ -1,0 +1,89 @@
+defmodule ChatbotHubVe.LLM.CostEstimator do
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.PromptBudget
+  alias ChatbotHubVe.LLM.Request
+
+  def estimate_request(%Request{} = request, model_or_models, opts \\ []) do
+    models = normalize_models(model_or_models)
+    max_completion_tokens = max_completion_tokens(request, opts)
+    input_tokens = PromptBudget.messages_tokens(request.messages)
+
+    with {:ok, estimates} <- estimates_for_models(models, input_tokens, max_completion_tokens) do
+      worst = Enum.max_by(estimates, & &1.estimated_cost_micros)
+
+      {:ok,
+       %{
+         input_tokens: input_tokens,
+         max_completion_tokens: max_completion_tokens,
+         estimated_cost_micros: worst.estimated_cost_micros,
+         worst_model: worst.model,
+         models: estimates
+       }}
+    end
+  end
+
+  def estimate(model_id, input_tokens, output_tokens)
+      when is_binary(model_id) and is_integer(input_tokens) and is_integer(output_tokens) do
+    with {:ok, model} <- ModelCatalog.fetch(model_id) do
+      {:ok,
+       %{
+         model: model_id,
+         input_tokens: nonnegative(input_tokens),
+         output_tokens: nonnegative(output_tokens),
+         estimated_cost_micros:
+           cost_micros(nonnegative(input_tokens), model.prompt_micros_per_million) +
+             cost_micros(nonnegative(output_tokens), model.completion_micros_per_million)
+       }}
+    end
+  end
+
+  def estimate(_model_id, _input_tokens, _output_tokens) do
+    {:error, Error.invalid_request("Invalid token estimate")}
+  end
+
+  defp estimates_for_models([], _input_tokens, _output_tokens) do
+    {:error, Error.configuration_error("No LLM models configured")}
+  end
+
+  defp estimates_for_models(models, input_tokens, output_tokens) do
+    Enum.reduce_while(models, {:ok, []}, fn model_id, {:ok, estimates} ->
+      case estimate(model_id, input_tokens, output_tokens) do
+        {:ok, estimate} -> {:cont, {:ok, [estimate | estimates]}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, estimates} -> {:ok, Enum.reverse(estimates)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp max_completion_tokens(%Request{} = request, opts) do
+    value =
+      Keyword.get(opts, :max_completion_tokens) ||
+        request.max_output_tokens ||
+        llm_config()
+        |> Keyword.get(:openrouter, [])
+        |> Keyword.get(:max_completion_tokens) ||
+        Keyword.get(llm_config(), :max_output_tokens, 500)
+
+    if is_integer(value) and value > 0, do: value, else: 500
+  end
+
+  defp normalize_models(models) when is_list(models), do: Enum.filter(models, &is_binary/1)
+  defp normalize_models(model) when is_binary(model), do: [model]
+  defp normalize_models(_model), do: []
+
+  defp cost_micros(tokens, micros_per_million) do
+    tokens
+    |> Kernel.*(micros_per_million)
+    |> Kernel.+(999_999)
+    |> div(1_000_000)
+  end
+
+  defp nonnegative(value) when is_integer(value) and value >= 0, do: value
+  defp nonnegative(_value), do: 0
+
+  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+end

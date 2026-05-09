@@ -11,8 +11,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 4 Catalog Read Model And Sync: complete. Detailed implementation plan archived at `docs/archive/phase-4-catalog-read-model-and-sync-plan.md`.
 - Phase 5 Chat Session And Widget API: complete. Detailed implementation plan archived at `docs/archive/phase-5-chat-session-and-widget-api-plan.md`.
 - Phase 6 LLM Provider Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-6-llm-provider-boundary-plan.md`.
-- Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan at `docs/phase-7-rag-and-live-facts-plan.md`.
-- Phase 8 OpenRouter Real LLM Provider Integration: next.
+- Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan archived at `docs/archive/phase-7-rag-and-live-facts-plan.md`.
+- Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan at `docs/phase-8-openrouter-real-llm-provider-integration-plan.md`.
+- Phase 9 Admin Operations: next.
 
 ## Planning Principles
 
@@ -190,6 +191,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 8: OpenRouter Real LLM Provider Integration
 
+**Status:** Complete.
+
 **Goal:** Add the first real chat-completion provider behind the existing `LLM` boundary.
 
 **Scope:**
@@ -200,6 +203,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Preserve Phase 7 RAG prompt grounding and citation metadata.
 - Add provider tests with `Bypass`; never call real OpenRouter during tests.
 - Keep fallback routing conservative and explicit.
+- Add SSE streaming for widget chat while preserving the synchronous endpoint.
+- Add prompt budget, session compaction, provider budget, and concurrency guards.
+- Add read-only tool definitions and safe tool execution primitives.
+- Add a manual benchmark task for real provider checks when budget is available.
 
 **Done when:**
 

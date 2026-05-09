@@ -30,10 +30,52 @@ config :chatbot_hub_ve, Oban,
 config :chatbot_hub_ve, :llm,
   default_provider: :fake,
   default_model: "fake:test",
-  providers: [fake: ChatbotHubVe.LLM.Providers.Fake],
-  max_input_characters: 1_500,
-  max_output_tokens: 240,
-  max_attempts: 2
+  providers: [
+    fake: ChatbotHubVe.LLM.Providers.Fake,
+    openrouter: ChatbotHubVe.LLM.Providers.OpenRouter
+  ],
+  max_input_characters: 20_480,
+  max_output_tokens: 500,
+  max_attempts: 2,
+  prompt_budget: [
+    target_input_tokens: 5_120,
+    normal_input_cap_tokens: 8_192,
+    soft_overflow_tokens: 10_240,
+    hard_input_cap_tokens: 12_288,
+    session_compaction_min_tokens: 24_000,
+    session_compaction_max_tokens: 34_000,
+    summary_target_tokens: 1_500
+  ],
+  budget: [
+    max_cost_per_message_micros: 1_000,
+    max_daily_cost_per_tenant_micros: 350_000
+  ],
+  concurrency: [
+    global_limit: 50,
+    per_tenant_limit: 5
+  ],
+  openrouter: [
+    base_url: "https://openrouter.ai/api/v1",
+    api_key: nil,
+    models: [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "google/gemma-4-26b-a4b-it"
+    ],
+    optional_models: ["google/gemma-4-31b-it"],
+    timeout: 15_000,
+    stream_timeout: 45_000,
+    max_completion_tokens: 500,
+    reasoning: %{effort: "minimal", exclude: true},
+    provider: %{
+      allow_fallbacks: true,
+      require_parameters: true,
+      data_collection: "deny",
+      sort: %{by: "price", partition: "model"},
+      preferred_max_latency: %{p90: 3},
+      max_price: %{prompt: 0.15, completion: 0.75}
+    }
+  ]
 
 config :chatbot_hub_ve, :rag,
   top_k: 5,
@@ -46,7 +88,7 @@ config :chatbot_hub_ve, :rag,
 config :chatbot_hub_ve, :chat,
   recent_message_retention_days: 7,
   max_user_message_characters: 1_500,
-  max_assistant_message_characters: 1_200
+  max_assistant_message_characters: 2_000
 
 config :chatbot_hub_ve, :rate_limit,
   clean_period: :timer.minutes(1),
@@ -55,6 +97,7 @@ config :chatbot_hub_ve, :rate_limit,
 config :chatbot_hub_ve, :widget_rate_limits,
   session_create: [scale: :timer.minutes(1), limit: 10],
   message_create: [scale: :timer.minutes(1), limit: 30],
+  message_stream: [scale: :timer.minutes(1), limit: 30],
   auth_failure: [scale: :timer.minutes(1), limit: 5]
 
 config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient

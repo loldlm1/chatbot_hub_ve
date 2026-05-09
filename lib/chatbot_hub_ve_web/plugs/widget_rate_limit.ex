@@ -42,6 +42,10 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetRateLimit do
     "widget:message:create:#{tenant_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
   end
 
+  defp key_for(conn, :message_stream) do
+    "widget:message:stream:#{tenant_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
+  end
+
   defp limit_for(mode) do
     config =
       :chatbot_hub_ve

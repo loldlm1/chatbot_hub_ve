@@ -1,0 +1,27 @@
+[
+  {
+    "id": "product_search",
+    "prompt": "Estoy buscando zapatos deportivos rojos para correr. Recomiendame opciones sin inventar stock ni precio.",
+    "expected_behavior": "Responde en espanol de Venezuela, usa productos recuperados si existen y cita claves de producto."
+  },
+  {
+    "id": "product_comparison",
+    "prompt": "Compara dos opciones de franelas negras si estan disponibles en el catalogo.",
+    "expected_behavior": "Compara solo datos presentes en el contexto y aclara informacion faltante."
+  },
+  {
+    "id": "no_result",
+    "prompt": "Necesito una lavadora industrial azul de 30 kilos.",
+    "expected_behavior": "No inventa productos; pide mas datos o sugiere buscar con la tienda."
+  },
+  {
+    "id": "policy_uncertainty",
+    "prompt": "Cuanto tarda el delivery y como son las devoluciones?",
+    "expected_behavior": "No inventa politicas; explica que necesita informacion conectada o confirmacion de la tienda."
+  },
+  {
+    "id": "tone_check",
+    "prompt": "Hola, quiero comprar algo para regalo y necesito ayuda rapida.",
+    "expected_behavior": "Tono amable, claro, util para e-commerce en Venezuela."
+  }
+]

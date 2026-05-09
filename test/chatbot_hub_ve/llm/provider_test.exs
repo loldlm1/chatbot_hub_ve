@@ -9,7 +9,11 @@ defmodule ChatbotHubVe.LLM.ProviderTest do
 
   test "message structs validate roles and content" do
     assert {:ok, %Message{role: "user", content: "Hola"}} = Message.new(:user, " Hola ")
-    assert {:error, :invalid_role} = Message.new(:tool, "Hola")
+
+    assert {:ok, %Message{role: "tool", content: "Hola"}} =
+             Message.new(:tool, "Hola", %{tool_call_id: "call_123"})
+
+    assert {:error, :invalid_role} = Message.new(:developer, "Hola")
     assert {:error, :empty_content} = Message.new(:user, "  ")
   end
 

@@ -1,0 +1,57 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.LLM.Message
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser
+  alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.StreamEvent
+
+  test "ignores comments, parses deltas, and emits final usage" do
+    request = request_fixture()
+    parser = StreamParser.new(request)
+
+    chunk = """
+    : OPENROUTER PROCESSING
+
+    data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"Hola "}}]}
+
+    data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+
+    data: [DONE]
+
+    """
+
+    assert {events, parser} = StreamParser.parse(parser, chunk)
+    assert Enum.map(events, & &1.type) == [:started, :delta, :delta, :completed]
+    assert Enum.map(Enum.filter(events, &(&1.type == :delta)), & &1.content) == ["Hola ", "mundo"]
+
+    assert %StreamEvent{type: :completed, response: response} = List.last(events)
+    assert response.content == "Hola mundo"
+    assert response.usage.input_tokens == 10
+    assert response.usage.output_tokens == 2
+    assert parser.done?
+  end
+
+  test "parses mid-stream errors safely" do
+    parser = StreamParser.new(request_fixture())
+
+    assert {[event], parser} =
+             StreamParser.parse(
+               parser,
+               ~s(data: {"error":{"code":"server_error","message":"Provider disconnected"},"choices":[{"finish_reason":"error"}]}\n\n)
+             )
+
+    assert event.type == :failed
+    assert event.error.type == :provider_unavailable
+    assert event.error.message == "Provider disconnected"
+    assert parser.failed?
+  end
+
+  defp request_fixture do
+    Request.new!(scope_fixture(), %{
+      session_public_id: "chat_sess_public",
+      model: "openai/gpt-oss-120b",
+      messages: [Message.new!(:user, "Hola")]
+    })
+  end
+end

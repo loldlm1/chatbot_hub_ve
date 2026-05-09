@@ -68,9 +68,15 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       status: session.status,
       origin: session.origin,
       anonymous_ref: session.anonymous_ref,
-      metadata: session.metadata,
+      metadata: public_metadata(session.metadata),
       last_seen_at: session.last_seen_at,
       expires_at: session.expires_at
     }
   end
+
+  defp public_metadata(metadata) when is_map(metadata) do
+    Map.take(metadata, ["locale", "external_visitor_id"])
+  end
+
+  defp public_metadata(_metadata), do: %{}
 end

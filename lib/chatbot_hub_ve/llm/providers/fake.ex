@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.LLM.Usage
 
   @provider "fake"
@@ -27,6 +28,22 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
 
       type ->
         {:error, Error.new(type)}
+    end
+  end
+
+  @impl true
+  def stream(%Request{} = request, opts) do
+    case complete(request, opts) do
+      {:ok, %Response{} = response} ->
+        events =
+          [StreamEvent.started(%{"provider" => @provider})] ++
+            delta_events(response.content) ++
+            [StreamEvent.completed(response)]
+
+        {:ok, events}
+
+      {:error, %Error{} = error} ->
+        {:error, error}
     end
   end
 
@@ -64,4 +81,10 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
 
   defp normalize_max_output_tokens(value) when is_integer(value) and value > 0, do: value
   defp normalize_max_output_tokens(_value), do: 240
+
+  defp delta_events(content) do
+    content
+    |> String.split(~r/(\s+)/, include_captures: true, trim: true)
+    |> Enum.map(&StreamEvent.delta/1)
+  end
 end

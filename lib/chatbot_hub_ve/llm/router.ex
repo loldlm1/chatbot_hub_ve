@@ -1,7 +1,9 @@
 defmodule ChatbotHubVe.LLM.Router do
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.ModelCatalog
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StreamEvent
 
   def prepare(%Request{} = request, opts \\ []) do
     with {:ok, provider_name, provider_module} <- resolve_provider(opts),
@@ -23,6 +25,12 @@ defmodule ChatbotHubVe.LLM.Router do
   def complete(%Request{} = request, opts \\ []) do
     with {:ok, route} <- prepare(request, opts) do
       complete_prepared(route, opts)
+    end
+  end
+
+  def stream(%Request{} = request, opts \\ []) do
+    with {:ok, route} <- prepare(request, opts) do
+      stream_prepared(route, opts)
     end
   end
 
@@ -51,6 +59,33 @@ defmodule ChatbotHubVe.LLM.Router do
     end
   end
 
+  def stream_prepared(%{provider_module: provider_module, request: %Request{}} = route, opts) do
+    case provider_module.stream(route.request, opts) do
+      {:ok, stream} ->
+        {:ok, normalize_stream(stream, route)}
+
+      {:error, %Error{} = error} ->
+        {:error, error}
+
+      {:error, reason} ->
+        {:error, Error.invalid_response(inspect(reason))}
+
+      _other ->
+        {:error, Error.invalid_response()}
+    end
+  end
+
+  defp normalize_stream(stream, route) do
+    Stream.map(stream, fn
+      %StreamEvent{type: :completed, response: %Response{} = response} = event ->
+        response = %{response | provider: route.provider_name, model: route.model}
+        %{event | response: response}
+
+      %StreamEvent{} = event ->
+        event
+    end)
+  end
+
   defp resolve_provider(opts) do
     provider_name = opts[:provider] || llm_config()[:default_provider]
 
@@ -70,13 +105,40 @@ defmodule ChatbotHubVe.LLM.Router do
   end
 
   defp resolve_model(%Request{} = request, opts) do
-    case opts[:model] || request.model || llm_config()[:default_model] do
+    case opts[:model] || request.model || default_model(opts) do
       model when is_binary(model) and model != "" ->
-        {:ok, model}
+        validate_model(model, opts)
 
       _other ->
         {:error, Error.configuration_error("LLM model is not configured")}
     end
+  end
+
+  defp validate_model(model, opts) do
+    if openrouter_provider?(opts) do
+      case ModelCatalog.fetch(model) do
+        {:ok, _model} -> {:ok, model}
+        {:error, error} -> {:error, error}
+      end
+    else
+      {:ok, model}
+    end
+  end
+
+  defp default_model(opts) do
+    if openrouter_provider?(opts) do
+      llm_config()
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:models, [])
+      |> List.first()
+    else
+      llm_config()[:default_model]
+    end
+  end
+
+  defp openrouter_provider?(opts) do
+    provider = opts[:provider] || llm_config()[:default_provider]
+    provider in [:openrouter, "openrouter"]
   end
 
   defp max_output_tokens do

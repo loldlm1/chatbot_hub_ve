@@ -1,7 +1,10 @@
 defmodule ChatbotHubVe.LLM.Error do
-  @retryable_types ~w(timeout rate_limited temporary_unavailable)a
+  @retryable_types ~w(timeout rate_limited temporary_unavailable provider_unavailable)a
   @types @retryable_types ++
-           ~w(invalid_request configuration_error safety_blocked invalid_response)a
+           ~w(
+             invalid_request configuration_error safety_blocked invalid_response unauthorized
+             payment_required content_too_large budget_exceeded capacity_limited
+           )a
 
   @enforce_keys [:type, :message]
   defstruct [:type, :message, retryable: false, metadata: %{}]
@@ -30,6 +33,24 @@ defmodule ChatbotHubVe.LLM.Error do
 
   def temporary_unavailable(message \\ "Provider temporarily unavailable", metadata \\ %{}),
     do: new(:temporary_unavailable, message, metadata)
+
+  def provider_unavailable(message \\ "Provider unavailable", metadata \\ %{}),
+    do: new(:provider_unavailable, message, metadata)
+
+  def unauthorized(message \\ "Provider authorization failed", metadata \\ %{}),
+    do: new(:unauthorized, message, metadata)
+
+  def payment_required(message \\ "Provider payment required", metadata \\ %{}),
+    do: new(:payment_required, message, metadata)
+
+  def content_too_large(message \\ "LLM request is too large", metadata \\ %{}),
+    do: new(:content_too_large, message, metadata)
+
+  def budget_exceeded(message \\ "LLM budget exceeded", metadata \\ %{}),
+    do: new(:budget_exceeded, message, metadata)
+
+  def capacity_limited(message \\ "LLM capacity limited", metadata \\ %{}),
+    do: new(:capacity_limited, message, metadata)
 
   def invalid_request(message \\ "Invalid LLM request", metadata \\ %{}),
     do: new(:invalid_request, message, metadata)
@@ -69,6 +90,12 @@ defmodule ChatbotHubVe.LLM.Error do
   defp default_message(:timeout), do: "Provider timed out"
   defp default_message(:rate_limited), do: "Provider rate limited"
   defp default_message(:temporary_unavailable), do: "Provider temporarily unavailable"
+  defp default_message(:provider_unavailable), do: "Provider unavailable"
+  defp default_message(:unauthorized), do: "Provider authorization failed"
+  defp default_message(:payment_required), do: "Provider payment required"
+  defp default_message(:content_too_large), do: "LLM request is too large"
+  defp default_message(:budget_exceeded), do: "LLM budget exceeded"
+  defp default_message(:capacity_limited), do: "LLM capacity limited"
   defp default_message(:invalid_request), do: "Invalid LLM request"
   defp default_message(:configuration_error), do: "LLM provider is not configured"
   defp default_message(:safety_blocked), do: "LLM request was blocked"

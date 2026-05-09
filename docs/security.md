@@ -42,11 +42,15 @@ Security decisions are part of the architecture, not optional hardening.
 ## LLM Boundary
 
 - Controllers, `Chat`, jobs, and future RAG modules must call hub-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
+- `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
 - Retry uses the same compact in-memory request for bounded transient failures. Do not call fallback agents that reread larger context.
 - Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts that are not present in grounded context.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
+- Streaming widget responses must expose only safe SSE events: start, deltas, tool-call progress, completion, and public errors. Mid-stream provider errors must not expose provider internals, raw prompts, raw provider payloads, or keys.
+- Prompt compaction works only on redacted recent messages and compact summaries. It must not persist raw prompts or raw transcripts.
+- Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with minimal effort and excluded reasoning content by default.
 
 ## RAG Boundary
 

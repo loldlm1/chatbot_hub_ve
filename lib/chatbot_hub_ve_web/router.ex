@@ -52,6 +52,7 @@ defmodule ChatbotHubVeWeb.Router do
     post "/sessions", Widget.SessionController, :create
     get "/sessions/:session_id", Widget.SessionController, :show
     post "/sessions/:session_id/messages", Widget.MessageController, :create
+    post "/sessions/:session_id/messages/stream", Widget.MessageStreamController, :create
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development

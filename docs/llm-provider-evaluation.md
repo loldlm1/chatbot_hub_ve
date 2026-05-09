@@ -2,7 +2,7 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
-Phase 6 implements the internal boundary with a deterministic fake provider only. Phase 7 keeps that chat-provider boundary unchanged and adds product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Real chat-provider adapters remain deferred until the boundary, persistence, retry policy, widget response lifecycle, and grounding path are stable.
+Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 adds OpenRouter as the first real provider while keeping fake as the default for local development and tests.
 
 ## Initial Provider Strategy
 
@@ -11,12 +11,26 @@ Phase 6 implements the internal boundary with a deterministic fake provider only
 - Route by tenant tier, model quality, retrieval confidence, latency, and cost.
 - Store normalized token usage and estimated cost for every assistant attempt.
 
-## MVP Model Candidates
+## Phase 8 OpenRouter Defaults
 
-- Cheap/fast default: OpenRouter with a low-cost fast model.
-- Balanced fallback: OpenRouter routing to stronger models when needed.
-- Quality fallback: OpenAI/Anthropic only when quality or tool discipline justifies cost.
-- Local fallback: Ollama/vLLM only after benchmark and capacity planning.
+- Default fallback order:
+  1. `openai/gpt-oss-120b`
+  2. `openai/gpt-oss-20b`
+  3. `google/gemma-4-26b-a4b-it`
+- Optional guarded fallback: `google/gemma-4-31b-it`.
+- Target budget: `$50-$100/month` for early traffic assumptions.
+- Prompt context policy:
+  - target input budget: `5,120` tokens
+  - normal cap: `8,192` tokens
+  - soft overflow: `10,240` tokens
+  - hard cap: `12,288` tokens
+  - session compaction trigger: around `24,000-34,000` accumulated redacted recent-message tokens
+- Routing policy:
+  - exact model allowlist
+  - provider `data_collection: "deny"`
+  - provider `require_parameters: true`
+  - provider `max_price` guard
+  - app-side per-message and per-tenant budget checks
 
 ## Evaluation Dimensions
 
@@ -30,11 +44,16 @@ Phase 6 implements the internal boundary with a deterministic fake provider only
 - Spanish answer quality.
 - Product recommendation usefulness.
 
-The first benchmark script should support fake providers in test and real providers only when runtime keys are present.
+The benchmark task supports dry-run cost estimates without a key and real OpenRouter calls only when `OPENROUTER_API_KEY` is present:
+
+```bash
+mix openrouter.benchmark --dry-run --limit 1
+mix openrouter.benchmark --limit 5
+```
 
 ## Phase 8 Candidate: OpenRouter
 
-OpenRouter is the recommended first real chat-provider phase because it gives one OpenAI-style API surface for multiple models. The adapter should live behind `ChatbotHubVe.LLM` and use `Req`, runtime server-only keys, safe typed errors, normalized usage, and `Bypass` tests.
+OpenRouter is the first real chat-provider because it gives one OpenAI-style API surface for multiple models. The adapter lives behind `ChatbotHubVe.LLM` and uses `Req`, runtime server-only keys, safe typed errors, normalized usage, SSE stream parsing, and `Bypass` tests.
 
 OpenRouter should not be used as the catalog search engine. Phase 7 retrieval stays local through PostgreSQL, `pg_trgm`, `pgvector`, and the `RAG` boundary so the app spends LLM tokens only on compact grounded answers, not on scanning catalogs.
 

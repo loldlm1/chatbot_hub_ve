@@ -24,6 +24,10 @@ export PORT=4000
 # Optional local release/server testing.
 # export PHX_SERVER=true
 
+# Optional OpenRouter real LLM provider. Keep server-only; never expose this to widget clients.
+# The fake provider remains the default unless application config selects OpenRouter.
+# export OPENROUTER_API_KEY=sk-or-v1-change-me
+
 # Production/release examples. Do not use these placeholder values in production.
 # export DATABASE_URL=ecto://USER:PASS@HOST/chatbot_hub_ve_prod
 # export SECRET_KEY_BASE=$(mix phx.gen.secret)
@@ -32,5 +36,4 @@ export PORT=4000
 # export ECTO_IPV6=false
 # export DNS_CLUSTER_QUERY=
 
-# Future provider credentials should live only in your local .envrc or secret manager.
-# Add them here as commented examples only after the application config supports them.
+# Provider credentials should live only in your local .envrc or secret manager.

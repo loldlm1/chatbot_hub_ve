@@ -312,6 +312,60 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
   end
 
+  describe "POST /api/v1/widget/sessions/:session_id/messages/stream" do
+    test "streams safe SSE events and stores the final assistant response", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages/stream", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola"
+        })
+
+      body = response(conn, 200)
+      assert get_resp_header(conn, "content-type") == ["text/event-stream; charset=utf-8"]
+      assert body =~ "event: message_started"
+      assert body =~ "event: delta"
+      assert body =~ "event: completed"
+      assert body =~ "assistant_response"
+      refute body =~ raw_token
+
+      assert [user_message, assistant_message] = Chat.list_recent_messages(scope, session)
+      assert user_message.role == "user"
+      assert assistant_message.role == "assistant"
+    end
+
+    test "rate limits repeated stream submissions" do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      for attempt <- 1..30 do
+        conn =
+          build_conn()
+          |> widget_headers(raw_token, origin)
+          |> post("/api/v1/widget/sessions/#{session.public_id}/messages/stream", %{
+            tenant_public_id: tenant.public_id,
+            message: "Hola #{attempt}"
+          })
+
+        assert response(conn, 200) =~ "event: completed"
+      end
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages/stream", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola limite"
+        })
+
+      assert %{"error" => %{"code" => "rate_limited"}} = json_response(conn, 429)
+    end
+  end
+
   defp widget_setup(opts \\ []) do
     tenant = tenant_fixture(Keyword.get(opts, :tenant_attrs, %{}))
     scope = Tenants.scope_for_tenant(tenant)

@@ -7,9 +7,13 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.BudgetPolicy
+  alias ChatbotHubVe.LLM.ConcurrencyLimiter
   alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
   alias ChatbotHubVe.LLM.RetryPolicy
+  alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -97,6 +101,26 @@ defmodule ChatbotHubVe.Chat do
            build_grounding_context(scope, session, user_message, attrs),
          {:ok, prompt} <- build_prompt(scope, session, grounding_context) do
       generate_assistant_response(
+        scope,
+        session,
+        user_message,
+        prompt,
+        attrs,
+        grounding_context,
+        retrieval_trace
+      )
+    end
+  end
+
+  def respond_to_user_message_stream(%Scope{} = scope, session_or_public_id, content, attrs \\ []) do
+    with {:ok, %{session: session, message: user_message}} <-
+           append_user_message(scope, session_or_public_id, content,
+             metadata: fetch_attr(attrs, :metadata, %{})
+           ),
+         {:ok, grounding_context, retrieval_trace} <-
+           build_grounding_context(scope, session, user_message, attrs),
+         {:ok, prompt} <- build_prompt(scope, session, grounding_context) do
+      generate_assistant_response_stream(
         scope,
         session,
         user_message,
@@ -211,7 +235,12 @@ defmodule ChatbotHubVe.Chat do
   defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context) do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
-        PromptBuilder.build(scope, session, messages, grounding_context: grounding_context)
+        {:ok, session} = maybe_compact_session(scope, session, messages)
+
+        PromptBuilder.build(scope, session, messages,
+          grounding_context: grounding_context,
+          prompt_budget: PromptBudget.new()
+        )
 
       {:error, reason} ->
         {:error, reason}
@@ -252,20 +281,43 @@ defmodule ChatbotHubVe.Chat do
 
     case LLM.prepare(request, llm_opts) do
       {:ok, route} ->
-        max_attempts = RetryPolicy.max_attempts(llm_opts)
+        case maybe_check_llm_budget(scope, route, llm_opts) do
+          :ok ->
+            max_attempts = RetryPolicy.max_attempts(llm_opts)
 
-        do_generate_assistant_response(
-          scope,
-          session,
-          user_message,
-          route,
-          llm_opts,
-          max_attempts,
-          1,
-          grounding_context,
-          retrieval_trace,
-          []
-        )
+            do_generate_assistant_response(
+              scope,
+              session,
+              user_message,
+              route,
+              llm_opts,
+              max_attempts,
+              1,
+              grounding_context,
+              retrieval_trace,
+              []
+            )
+
+          {:error, %LLMError{} = error} ->
+            attempt =
+              create_failed_route_attempt(
+                scope,
+                session,
+                user_message,
+                route,
+                grounding_context,
+                retrieval_trace,
+                error
+              )
+
+            {:error,
+             %{
+               session: session,
+               user_message: user_message,
+               attempts: List.wrap(attempt),
+               reason: error
+             }}
+        end
 
       {:error, %LLMError{} = error} ->
         attempt =
@@ -276,6 +328,99 @@ defmodule ChatbotHubVe.Chat do
             request,
             prompt,
             grounding_context,
+            error
+          )
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: List.wrap(attempt),
+           reason: error
+         }}
+    end
+  end
+
+  defp generate_assistant_response_stream(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         prompt,
+         attrs,
+         grounding_context,
+         retrieval_trace
+       ) do
+    llm_opts = fetch_attr(attrs, :llm_opts, [])
+    request = build_llm_request(scope, session, prompt, attrs, grounding_context)
+
+    with {:ok, route} <- LLM.prepare(request, llm_opts),
+         :ok <- maybe_check_llm_budget(scope, route, llm_opts) do
+      {:ok, started_attempt} =
+        create_started_attempt(
+          scope,
+          session,
+          user_message,
+          route,
+          1,
+          grounding_context,
+          retrieval_trace
+        )
+
+      case stream_with_capacity(scope, route, llm_opts) do
+        {:ok, provider_stream} ->
+          stream =
+            Stream.map(provider_stream, fn
+              %StreamEvent{type: :completed, response: response} = event ->
+                complete_stream_response(
+                  scope,
+                  session,
+                  user_message,
+                  started_attempt,
+                  response,
+                  grounding_context,
+                  retrieval_trace,
+                  event
+                )
+
+              %StreamEvent{type: :failed, error: %LLMError{} = error} = event ->
+                {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+                %{event | metadata: Map.put(event.metadata, "attempt", failed_attempt)}
+
+              %StreamEvent{} = event ->
+                event
+            end)
+
+          {:ok,
+           %{
+             session: session,
+             user_message: user_message,
+             grounding_context: grounding_context,
+             retrieval_trace: retrieval_trace,
+             stream: stream
+           }}
+
+        {:error, %LLMError{} = error} ->
+          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: [failed_attempt],
+             reason: error
+           }}
+      end
+    else
+      {:error, %LLMError{} = error} ->
+        attempt =
+          create_failed_route_or_configuration_attempt(
+            scope,
+            session,
+            user_message,
+            request,
+            prompt,
+            grounding_context,
+            retrieval_trace,
             error
           )
 
@@ -302,23 +447,17 @@ defmodule ChatbotHubVe.Chat do
          attempts
        ) do
     {:ok, started_attempt} =
-      Attempts.create_started(scope, %{
-        chat_session_id: session.id,
-        user_message_id: user_message.id,
-        provider: route.provider_name,
-        model: route.model,
-        attempt_number: attempt_number,
-        input_hash: route.request.metadata["input_hash"],
-        input_message_count: route.request.metadata["input_message_count"],
-        metadata:
-          %{
-            "session_public_id" => session.public_id,
-            "retrieval_trace_public_id" => trace_public_id(retrieval_trace)
-          }
-          |> Map.merge(grounding_attempt_metadata(grounding_context))
-      })
+      create_started_attempt(
+        scope,
+        session,
+        user_message,
+        route,
+        attempt_number,
+        grounding_context,
+        retrieval_trace
+      )
 
-    case LLM.complete_prepared(route, llm_opts) do
+    case complete_with_capacity(scope, route, llm_opts) do
       {:ok, response} ->
         handle_successful_llm_response(
           scope,
@@ -359,6 +498,70 @@ defmodule ChatbotHubVe.Chat do
              reason: error
            }}
         end
+    end
+  end
+
+  defp create_started_attempt(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         route,
+         attempt_number,
+         grounding_context,
+         retrieval_trace
+       ) do
+    Attempts.create_started(scope, %{
+      chat_session_id: session.id,
+      user_message_id: user_message.id,
+      provider: route.provider_name,
+      model: route.model,
+      attempt_number: attempt_number,
+      input_hash: route.request.metadata["input_hash"],
+      input_message_count: route.request.metadata["input_message_count"],
+      metadata:
+        %{
+          "session_public_id" => session.public_id,
+          "retrieval_trace_public_id" => trace_public_id(retrieval_trace)
+        }
+        |> Map.merge(grounding_attempt_metadata(grounding_context))
+    })
+  end
+
+  defp complete_stream_response(
+         scope,
+         session,
+         user_message,
+         started_attempt,
+         response,
+         grounding_context,
+         retrieval_trace,
+         event
+       ) do
+    case append_assistant_message(scope, session, response.content,
+           metadata: assistant_metadata(response, grounding_context)
+         ) do
+      {:ok, %{session: session, message: assistant_message}} ->
+        {:ok, attempt} =
+          Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+
+        maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
+
+        StreamEvent.completed(response, %{
+          "session" => session,
+          "user_message" => user_message,
+          "assistant_message" => assistant_message,
+          "attempt" => attempt,
+          "grounding" => grounding_metadata(grounding_context)
+        })
+
+      {:error, reason} ->
+        error =
+          LLMError.invalid_response("Assistant message could not be stored", %{
+            reason: inspect(reason)
+          })
+
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+        %{event | type: :failed, error: error, metadata: %{"attempt" => failed_attempt}}
     end
   end
 
@@ -439,6 +642,72 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
+  defp create_failed_route_or_configuration_attempt(
+         scope,
+         session,
+         user_message,
+         request,
+         prompt,
+         grounding_context,
+         retrieval_trace,
+         error
+       ) do
+    case error.metadata["provider"] do
+      provider when is_binary(provider) and provider != "unknown" ->
+        nil
+
+      _other ->
+        create_failed_configuration_attempt(
+          scope,
+          session,
+          user_message,
+          request,
+          prompt,
+          grounding_context,
+          error
+        )
+    end ||
+      create_failed_route_attempt(
+        scope,
+        session,
+        user_message,
+        %{
+          provider_name: error.metadata["provider"] || "unknown",
+          model: error.metadata["model"] || request.model || default_llm_model(),
+          request: request
+        },
+        grounding_context,
+        retrieval_trace,
+        error
+      )
+  end
+
+  defp create_failed_route_attempt(
+         scope,
+         session,
+         user_message,
+         route,
+         grounding_context,
+         retrieval_trace,
+         error
+       ) do
+    with {:ok, attempt} <-
+           create_started_attempt(
+             scope,
+             session,
+             user_message,
+             route,
+             1,
+             grounding_context,
+             retrieval_trace
+           ),
+         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
+      failed_attempt
+    else
+      _error -> nil
+    end
+  end
+
   defp build_llm_request(%Scope{} = scope, %Session{} = session, prompt, attrs, grounding_context) do
     LLMRequest.new!(scope, %{
       session_public_id: session.public_id,
@@ -479,6 +748,117 @@ defmodule ChatbotHubVe.Chat do
 
   defp grounding_metadata(nil), do: %{}
   defp grounding_metadata(%RAGContext{} = context), do: RAGContext.grounding_metadata(context)
+
+  defp maybe_check_llm_budget(_scope, %{provider_name: provider}, _llm_opts)
+       when provider != "openrouter",
+       do: :ok
+
+  defp maybe_check_llm_budget(%Scope{} = scope, route, llm_opts) do
+    case BudgetPolicy.check(scope, route.request, openrouter_models(route, llm_opts), llm_opts) do
+      :ok ->
+        :ok
+
+      {:error, %LLMError{} = error} ->
+        {:error,
+         %{
+           error
+           | metadata:
+               error.metadata
+               |> Map.put("provider", route.provider_name)
+               |> Map.put("model", route.model)
+         }}
+    end
+  end
+
+  defp complete_with_capacity(%Scope{} = scope, %{provider_name: "openrouter"} = route, llm_opts) do
+    ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
+      LLM.complete_prepared(route, llm_opts)
+    end)
+  end
+
+  defp complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
+
+  defp stream_with_capacity(%Scope{} = scope, %{provider_name: "openrouter"} = route, llm_opts) do
+    case ConcurrencyLimiter.acquire(scope, llm_opts) do
+      {:ok, ref} ->
+        case LLM.stream_prepared(route, llm_opts) do
+          {:ok, stream} ->
+            {:ok, release_capacity_on_terminal_event(stream, ref, llm_opts)}
+
+          {:error, error} ->
+            ConcurrencyLimiter.release(ref, llm_opts)
+            {:error, error}
+        end
+
+      {:error, %LLMError{} = error} ->
+        {:error, error}
+    end
+  end
+
+  defp stream_with_capacity(_scope, route, llm_opts), do: LLM.stream_prepared(route, llm_opts)
+
+  defp release_capacity_on_terminal_event(stream, ref, llm_opts) do
+    Stream.transform(
+      stream,
+      ref,
+      fn
+        %StreamEvent{type: type} = event, ref when type in [:completed, :failed] ->
+          ConcurrencyLimiter.release(ref, llm_opts)
+          {[event], nil}
+
+        event, ref ->
+          {[event], ref}
+      end,
+      fn
+        nil -> :ok
+        ref -> ConcurrencyLimiter.release(ref, llm_opts)
+      end
+    )
+  end
+
+  defp openrouter_models(route, llm_opts) do
+    llm_opts[:models] ||
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:models, [route.model])
+  end
+
+  defp maybe_compact_session(%Scope{} = scope, %Session{} = session, messages) do
+    budget = PromptBudget.new()
+
+    if PromptBudget.compact_session?(messages) do
+      compact_summary = compact_summary(messages, budget)
+
+      metadata =
+        session.metadata
+        |> Map.new(fn {key, value} -> {to_string(key), value} end)
+        |> Map.put("compact_summary", compact_summary)
+        |> Map.put("compact_summary_updated_at", DateTime.to_iso8601(utc_now()))
+
+      session
+      |> Session.update_changeset(%{metadata: metadata})
+      |> Repo.update()
+      |> case do
+        {:ok, %Session{} = session} when session.tenant_id == scope.tenant_id -> {:ok, session}
+        _error -> {:ok, session}
+      end
+    else
+      {:ok, session}
+    end
+  end
+
+  defp compact_summary(messages, budget) do
+    summary_characters = PromptBudget.token_to_character_budget(budget.summary_target_tokens)
+
+    messages
+    |> Enum.drop(-6)
+    |> Enum.map_join("\n", fn message ->
+      "#{message.role}: #{message.content_redacted}"
+    end)
+    |> String.trim()
+    |> String.slice(0, summary_characters)
+  end
 
   defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
   defp trace_public_id(_trace), do: nil
