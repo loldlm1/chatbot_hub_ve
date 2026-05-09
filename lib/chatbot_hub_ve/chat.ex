@@ -1,16 +1,21 @@
 defmodule ChatbotHubVe.Chat do
   import Ecto.Query
 
+  alias ChatbotHubVe.Chat.CompactionPolicy
+  alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.LLM.ConcurrencyLimiter
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.PromptBudget
+  alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
   alias ChatbotHubVe.LLM.RetryPolicy
   alias ChatbotHubVe.LLM.StreamEvent
@@ -20,6 +25,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.RAG.Traces
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   @session_collision_attempts 3
 
@@ -142,6 +148,75 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
+  def get_current_summary(%Scope{} = scope, %Session{} = session) do
+    with :ok <- ensure_session_tenant(scope, session) do
+      SessionSummary
+      |> where([summary], summary.tenant_id == ^scope.tenant_id)
+      |> where([summary], summary.chat_session_id == ^session.id)
+      |> where([summary], summary.status == "current")
+      |> order_by([summary], desc: summary.inserted_at)
+      |> limit(1)
+      |> Repo.one()
+    end
+  end
+
+  def list_session_summaries(%Scope{} = scope, %Session{} = session) do
+    with :ok <- ensure_session_tenant(scope, session) do
+      SessionSummary
+      |> where([summary], summary.tenant_id == ^scope.tenant_id)
+      |> where([summary], summary.chat_session_id == ^session.id)
+      |> order_by([summary], desc: summary.inserted_at)
+      |> Repo.all()
+    end
+  end
+
+  def schedule_session_compaction(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    with :ok <- ensure_session_tenant(scope, session),
+         messages when is_list(messages) <- list_recent_messages(scope, session) do
+      policy = Keyword.get(opts, :policy, CompactionPolicy.new(opts))
+
+      case CompactionPolicy.decision(messages, policy: policy) do
+        :not_needed ->
+          {:ok, :not_needed}
+
+        decision ->
+          ChatCompactionWorker.enqueue(scope.tenant_id, session.id,
+            reason: compaction_reason(decision),
+            unique_period: Keyword.get(opts, :unique_period, 300)
+          )
+      end
+    end
+  end
+
+  def compact_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    with :ok <- ensure_session_tenant(scope, session),
+         messages when is_list(messages) <- list_recent_messages(scope, session) do
+      policy = Keyword.get(opts, :policy, CompactionPolicy.new(opts))
+      current_summary = get_current_summary(scope, session)
+
+      with {:ok, compact_request} <-
+             SummaryPromptBuilder.build(scope, session, messages,
+               policy: policy,
+               current_summary: current_summary
+             ),
+           {:ok, result} <-
+             generate_compact_summary(scope, session, messages, compact_request, policy, opts),
+           {:ok, summary_text_redacted} <-
+             result.content
+             |> redact_summary()
+             |> SummaryPromptBuilder.validate_summary(policy: policy) do
+        persist_session_summary(
+          scope,
+          session,
+          compact_request,
+          result,
+          summary_text_redacted,
+          opts
+        )
+      end
+    end
+  end
+
   defp do_start_session(%Scope{} = scope, attrs, attempts) when attempts > 0 do
     now = utc_now()
 
@@ -227,20 +302,26 @@ defmodule ChatbotHubVe.Chat do
       end
     end)
     |> case do
-      {:ok, result} -> {:ok, result}
-      {:error, error} -> {:error, error}
+      {:ok, result} ->
+        _ignored = maybe_schedule_session_compaction(scope, result.session)
+        {:ok, result}
+
+      {:error, error} ->
+        {:error, error}
     end
   end
 
   defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context) do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
-        {:ok, session} = maybe_compact_session(scope, session, messages)
-
-        PromptBuilder.build(scope, session, messages,
-          grounding_context: grounding_context,
-          prompt_budget: PromptBudget.new()
-        )
+        with {:ok, session, prompt_messages, current_summary} <-
+               prepare_compaction_context(scope, session, messages) do
+          PromptBuilder.build(scope, session, prompt_messages,
+            grounding_context: grounding_context,
+            prompt_budget: PromptBudget.new(),
+            current_summary: current_summary
+          )
+        end
 
       {:error, reason} ->
         {:error, reason}
@@ -709,6 +790,8 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp build_llm_request(%Scope{} = scope, %Session{} = session, prompt, attrs, grounding_context) do
+    reasoning = chat_reasoning_policy(grounding_context)
+
     LLMRequest.new!(scope, %{
       session_public_id: session.public_id,
       messages: prompt.messages,
@@ -717,7 +800,9 @@ defmodule ChatbotHubVe.Chat do
       metadata: %{
         input_hash: prompt.input_hash,
         input_message_count: prompt.input_message_count,
-        grounding: grounding_metadata(grounding_context)
+        grounding: grounding_metadata(grounding_context),
+        reasoning: reasoning,
+        reasoning_effort: reasoning.effort
       }
     })
   end
@@ -824,41 +909,210 @@ defmodule ChatbotHubVe.Chat do
       |> Keyword.get(:models, [route.model])
   end
 
-  defp maybe_compact_session(%Scope{} = scope, %Session{} = session, messages) do
-    budget = PromptBudget.new()
+  defp prepare_compaction_context(%Scope{} = scope, %Session{} = session, messages) do
+    policy = CompactionPolicy.new(prompt_budget: PromptBudget.new())
+    current_summary = get_current_summary(scope, session)
 
-    if PromptBudget.compact_session?(messages) do
-      compact_summary = compact_summary(messages, budget)
+    case CompactionPolicy.decision(messages, policy: policy) do
+      :not_needed ->
+        {:ok, session, messages, current_summary}
 
-      metadata =
-        session.metadata
-        |> Map.new(fn {key, value} -> {to_string(key), value} end)
-        |> Map.put("compact_summary", compact_summary)
-        |> Map.put("compact_summary_updated_at", DateTime.to_iso8601(utc_now()))
+      :schedule ->
+        _ignored = maybe_schedule_session_compaction(scope, session, policy: policy)
+        prompt_messages = messages_for_prompt(messages, current_summary, policy)
+        {:ok, session, prompt_messages, current_summary}
 
-      session
-      |> Session.update_changeset(%{metadata: metadata})
-      |> Repo.update()
-      |> case do
-        {:ok, %Session{} = session} when session.tenant_id == scope.tenant_id -> {:ok, session}
-        _error -> {:ok, session}
-      end
-    else
-      {:ok, session}
+      :required_before_provider_call ->
+        case current_summary || emergency_local_summary(scope, session, messages, policy) do
+          %SessionSummary{} = summary ->
+            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
+
+          _other ->
+            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), nil}
+        end
     end
   end
 
-  defp compact_summary(messages, budget) do
-    summary_characters = PromptBudget.token_to_character_budget(budget.summary_target_tokens)
-
-    messages
-    |> Enum.drop(-6)
-    |> Enum.map_join("\n", fn message ->
-      "#{message.role}: #{message.content_redacted}"
-    end)
-    |> String.trim()
-    |> String.slice(0, summary_characters)
+  defp messages_for_prompt(messages, %SessionSummary{}, policy) do
+    CompactionPolicy.latest_messages(messages, policy: policy)
   end
+
+  defp messages_for_prompt(messages, _summary, _policy), do: messages
+
+  defp maybe_schedule_session_compaction(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    case schedule_session_compaction(scope, session, opts) do
+      {:ok, _result} -> :ok
+      {:error, _reason} -> :ok
+    end
+  end
+
+  defp emergency_local_summary(%Scope{} = scope, %Session{} = session, _messages, policy) do
+    case compact_session(scope, session, reason: "forced", mode: :local, policy: policy) do
+      {:ok, %SessionSummary{} = summary} -> summary
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp generate_compact_summary(
+         %Scope{} = scope,
+         %Session{} = session,
+         messages,
+         compact_request,
+         policy,
+         opts
+       ) do
+    case Keyword.get(opts, :mode, :llm) do
+      :local ->
+        LocalCompactor.compact(messages,
+          policy: policy,
+          source_messages: compact_request.source_messages
+        )
+
+      _mode ->
+        complete_summary_with_llm(scope, session, compact_request, policy, opts)
+    end
+  end
+
+  defp complete_summary_with_llm(
+         %Scope{} = scope,
+         %Session{} = session,
+         compact_request,
+         policy,
+         opts
+       ) do
+    reasoning = ReasoningPolicy.for(:session_compaction)
+
+    request =
+      LLMRequest.new!(scope, %{
+        session_public_id: session.public_id,
+        messages: compact_request.messages,
+        model: fetch_attr(opts, :model, nil),
+        max_output_tokens: policy.summary_target_tokens,
+        metadata: %{
+          task: "session_compaction",
+          input_hash: compact_request.input_hash,
+          input_message_count: length(compact_request.messages),
+          reasoning: reasoning,
+          reasoning_effort: reasoning.effort
+        }
+      })
+
+    llm_opts =
+      opts
+      |> fetch_attr(:llm_opts, [])
+      |> Keyword.put_new(:reasoning, reasoning)
+
+    case LLM.complete(request, llm_opts) do
+      {:ok, response} ->
+        {:ok,
+         %{
+           content: response.content,
+           provider: response.provider,
+           model: response.model,
+           usage: response.usage,
+           metadata: response.metadata
+         }}
+
+      {:error, %LLMError{} = error} ->
+        if Keyword.get(opts, :allow_local_fallback, true) do
+          with {:ok, result} <-
+                 LocalCompactor.compact(compact_request.source_messages,
+                   policy: policy,
+                   source_messages: compact_request.source_messages
+                 ) do
+            {:ok,
+             put_in(
+               result.metadata["fallback_reason"],
+               "#{error.type}: #{error.message}"
+             )}
+          end
+        else
+          {:error, error}
+        end
+    end
+  end
+
+  defp persist_session_summary(
+         %Scope{} = scope,
+         %Session{} = session,
+         compact_request,
+         result,
+         summary_text_redacted,
+         opts
+       ) do
+    now = utc_now()
+    reason = opts |> fetch_attr(:reason, "scheduled") |> normalize_summary_reason()
+
+    Repo.transaction(fn ->
+      SessionSummary
+      |> where([summary], summary.tenant_id == ^scope.tenant_id)
+      |> where([summary], summary.chat_session_id == ^session.id)
+      |> where([summary], summary.status == "current")
+      |> Repo.update_all(set: [status: "superseded", updated_at: now])
+
+      attrs = %{
+        tenant_id: scope.tenant_id,
+        chat_session_id: session.id,
+        status: "current",
+        reason: reason,
+        summary_text_redacted: summary_text_redacted,
+        source_message_count: compact_request.source_message_count,
+        source_token_estimate: compact_request.source_token_estimate,
+        summary_token_estimate: PromptBudget.estimate_tokens(summary_text_redacted),
+        source_start_sequence: compact_request.source_start_sequence,
+        source_end_sequence: compact_request.source_end_sequence,
+        source_started_at: compact_request.source_started_at,
+        source_ended_at: compact_request.source_ended_at,
+        provider: result.provider,
+        model: result.model,
+        metadata:
+          safe_summary_metadata(result.metadata)
+          |> Map.put("reasoning_effort", "medium")
+      }
+
+      %SessionSummary{}
+      |> SessionSummary.create_changeset(attrs)
+      |> Repo.insert()
+      |> case do
+        {:ok, summary} -> summary
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+  end
+
+  defp redact_summary(content) do
+    content
+    |> Redactor.redact()
+    |> elem(0)
+  end
+
+  defp compaction_reason(:required_before_provider_call), do: "forced"
+  defp compaction_reason(:schedule), do: "scheduled"
+  defp compaction_reason(_decision), do: "scheduled"
+
+  defp normalize_summary_reason(reason)
+       when reason in ["scheduled", "forced", "manual", "repair"],
+       do: reason
+
+  defp normalize_summary_reason(_reason), do: "scheduled"
+
+  defp safe_summary_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
+    |> Map.new()
+    |> Map.take(["deterministic", "local_fallback", "fallback_reason"])
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Map.new()
+  end
+
+  defp safe_summary_metadata(_metadata), do: %{}
+
+  defp chat_reasoning_policy(%RAGContext{citations: citations}) when length(citations) > 1 do
+    ReasoningPolicy.for(:product_comparison)
+  end
+
+  defp chat_reasoning_policy(%RAGContext{}), do: ReasoningPolicy.for(:grounded_answer)
+  defp chat_reasoning_policy(_grounding_context), do: ReasoningPolicy.for(:simple_chat)
 
   defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
   defp trace_public_id(_trace), do: nil

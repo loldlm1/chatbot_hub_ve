@@ -14,6 +14,8 @@ defmodule ChatbotHubVe.LLM.PromptBudgetTest do
     assert budget.session_compaction_min_tokens == 12_000
     assert budget.session_compaction_max_tokens == 16_000
     assert budget.summary_target_tokens == 2_000
+    assert budget.summary_max_tokens == 5_000
+    assert budget.summary_preserve_latest_messages == 6
   end
 
   test "estimates message tokens deterministically" do

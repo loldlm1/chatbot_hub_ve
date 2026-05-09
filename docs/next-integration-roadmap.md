@@ -13,8 +13,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 6 LLM Provider Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-6-llm-provider-boundary-plan.md`.
 - Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan archived at `docs/archive/phase-7-rag-and-live-facts-plan.md`.
 - Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan archived at `docs/archive/phase-8-openrouter-real-llm-provider-integration-plan.md`.
-- Phase 9 Context Compaction And Reasoning Policy: next. Detailed implementation plan at `docs/phase-9-context-compaction-and-reasoning-policy-plan.md`.
-- Phase 10 Admin Operations: planned.
+- Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
+- Phase 10 Admin Operations: next.
 - Phase 11 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
@@ -219,7 +219,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 9: Context Compaction And Reasoning Policy
 
-**Status:** Planned.
+**Status:** Complete.
 
 **Goal:** Keep long-running sessions affordable, focused, and safe by compacting older redacted chat context before it bloats every provider request.
 

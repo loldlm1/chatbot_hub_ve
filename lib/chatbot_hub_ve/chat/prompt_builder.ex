@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
@@ -19,7 +20,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     system_message =
       LLMMessage.new!(:system, @system_prompt, %{tenant_public_id: scope.tenant_public_id})
 
-    summary_messages = build_summary_messages(session, summary_character_budget(budget))
+    summary_messages =
+      opts
+      |> Keyword.get(:current_summary)
+      |> build_summary_messages(session, summary_character_budget(budget))
 
     grounding_messages =
       opts
@@ -57,11 +61,32 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def system_prompt, do: @system_prompt
 
-  defp build_summary_messages(%Session{metadata: metadata}, character_budget)
+  defp build_summary_messages(
+         %SessionSummary{summary_text_redacted: summary},
+         _session,
+         character_budget
+       )
+       when is_binary(summary) and character_budget > 0 do
+    compact_summary_message(summary, character_budget)
+  end
+
+  defp build_summary_messages(nil, %Session{metadata: metadata}, character_budget)
        when is_map(metadata) and character_budget > 0 do
     summary =
       metadata
       |> Map.get("compact_summary")
+      |> to_string()
+      |> String.trim()
+      |> String.slice(0, character_budget)
+
+    compact_summary_message(summary, character_budget)
+  end
+
+  defp build_summary_messages(_summary, _session, _character_budget), do: []
+
+  defp compact_summary_message(summary, character_budget) do
+    summary =
+      summary
       |> to_string()
       |> String.trim()
       |> String.slice(0, character_budget)
@@ -77,8 +102,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       ]
     end
   end
-
-  defp build_summary_messages(_session, _character_budget), do: []
 
   defp build_grounding_messages(nil, _character_budget), do: []
 

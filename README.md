@@ -51,6 +51,14 @@ When budget is available, configure the key only in `.envrc` or your secret mana
 export OPENROUTER_API_KEY=sk-or-v1-your-key
 ```
 
+Context compaction is durable and tenant-scoped. The app schedules long-session compaction around `12,000` accumulated redacted recent-message tokens, forces summary use or emergency trimming around `16,000`, and targets compact summaries around `2,000` tokens. Local checks do not need a real OpenRouter key:
+
+```bash
+mix test test/chatbot_hub_ve/chat/compaction_policy_test.exs
+mix test test/chatbot_hub_ve/workers/chat_compaction_worker_test.exs
+mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs
+```
+
 ## Verification
 
 ```bash

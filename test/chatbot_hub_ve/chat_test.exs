@@ -2,9 +2,12 @@ defmodule ChatbotHubVe.ChatTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -158,6 +161,91 @@ defmodule ChatbotHubVe.ChatTest do
       assert "is invalid" in errors_on(changeset).role
       assert "must be greater than 0" in errors_on(changeset).sequence
       assert "can't be blank" in errors_on(changeset).retention_until
+    end
+  end
+
+  describe "session summaries" do
+    test "compact_session/3 persists only tenant-scoped redacted current summaries" do
+      scope = scope_fixture()
+      other_scope = scope_fixture()
+      session = chat_session_fixture(scope)
+
+      assert {:ok, _result} =
+               Chat.append_user_message(
+                 scope,
+                 session,
+                 "Email ana@example.com busca zapatos rojos"
+               )
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Prefiere talla 38")
+
+      policy = CompactionPolicy.new(preserve_latest_messages: 1, summary_target_tokens: 100)
+
+      assert {:ok, %SessionSummary{} = summary} =
+               Chat.compact_session(scope, session,
+                 mode: :local,
+                 reason: "forced",
+                 policy: policy
+               )
+
+      assert summary.status == "current"
+      assert summary.reason == "forced"
+      assert summary.provider == "local"
+      assert summary.summary_text_redacted =~ "[EMAIL]"
+      refute summary.summary_text_redacted =~ "ana@example.com"
+      assert summary.source_message_count == 1
+      assert summary.source_start_sequence == 1
+      assert summary.source_end_sequence == 1
+
+      assert Chat.get_current_summary(scope, session).id == summary.id
+      assert {:error, :not_found} = Chat.get_current_summary(other_scope, session)
+      assert {:error, :not_found} = Chat.list_session_summaries(other_scope, session)
+    end
+
+    test "new current summary supersedes the previous current summary" do
+      scope = scope_fixture()
+      session = chat_session_fixture(scope)
+      policy = CompactionPolicy.new(preserve_latest_messages: 1)
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Primera duda")
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Segunda duda")
+      assert {:ok, first} = Chat.compact_session(scope, session, mode: :local, policy: policy)
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Tercera duda")
+      assert {:ok, second} = Chat.compact_session(scope, session, mode: :local, policy: policy)
+
+      assert first.id != second.id
+      assert Chat.get_current_summary(scope, session).id == second.id
+
+      statuses =
+        scope
+        |> Chat.list_session_summaries(session)
+        |> Map.new(fn summary -> {summary.id, summary.status} end)
+
+      assert statuses[first.id] == "superseded"
+      assert statuses[second.id] == "current"
+    end
+
+    test "schedule_session_compaction/3 enqueues summary work when policy requires it" do
+      scope = scope_fixture()
+      session = chat_session_fixture(scope)
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Necesito ayuda")
+
+      policy =
+        CompactionPolicy.new(trigger_tokens: 1, force_tokens: 2, preserve_latest_messages: 0)
+
+      assert {:ok, %Oban.Job{}} =
+               Chat.schedule_session_compaction(scope, session, policy: policy, unique_period: 60)
+
+      assert_enqueued(
+        worker: ChatCompactionWorker,
+        args: %{
+          "tenant_id" => scope.tenant_id,
+          "chat_session_id" => session.id,
+          "reason" => "forced"
+        }
+      )
     end
   end
 end

@@ -44,7 +44,9 @@ config :chatbot_hub_ve, :llm,
     hard_input_cap_tokens: 12_288,
     session_compaction_min_tokens: 12_000,
     session_compaction_max_tokens: 16_000,
-    summary_target_tokens: 2_000
+    summary_target_tokens: 2_000,
+    summary_max_tokens: 5_000,
+    summary_preserve_latest_messages: 6
   ],
   budget: [
     max_cost_per_message_micros: 1_000,
@@ -66,7 +68,7 @@ config :chatbot_hub_ve, :llm,
     timeout: 15_000,
     stream_timeout: 45_000,
     max_completion_tokens: 500,
-    reasoning: %{effort: "minimal", exclude: true},
+    reasoning: %{effort: "low", exclude: true},
     provider: %{
       allow_fallbacks: true,
       require_parameters: true,

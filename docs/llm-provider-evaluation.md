@@ -2,7 +2,7 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
-Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 adds OpenRouter as the first real provider while keeping fake as the default for local development and tests.
+Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy.
 
 ## Initial Provider Strategy
 
@@ -33,6 +33,19 @@ Phase 6 implemented the internal boundary with a deterministic fake provider. Ph
   - provider `require_parameters: true`
   - provider `max_price` guard
   - app-side per-message and per-tenant budget checks
+
+## Phase 9 Context Compaction Defaults
+
+- Durable summaries live in tenant-scoped `chat_session_summaries`.
+- Summaries are generated from redacted recent messages only.
+- Trigger compaction around `12,000` accumulated redacted recent-message tokens.
+- Force existing-summary use or deterministic emergency trimming around `16,000` accumulated redacted recent-message tokens.
+- Target summaries around `2,000` tokens, with policy room up to `5,000` tokens for unusually complex sessions.
+- Preserve the latest redacted turns outside the summary.
+- Use medium reasoning for LLM-backed compaction.
+- Use low reasoning for simple high-confidence product Q&A.
+- Use high reasoning only for explicit repair or high-risk sessions.
+- Never store provider reasoning text, raw prompts, raw provider payloads, tokens, or credentials.
 
 ## Evaluation Dimensions
 

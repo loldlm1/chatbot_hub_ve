@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
 
   test "builds a Spanish Venezuela e-commerce prompt from redacted recent messages" do
@@ -46,5 +47,30 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              )
 
     assert Enum.map(prompt.messages, & &1.role) == ["system"]
+  end
+
+  test "includes current durable summary before latest redacted turns" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, _result} = Chat.append_user_message(scope, session, "Busca zapatos rojos")
+    assert {:ok, _result} = Chat.append_user_message(scope, session, "Quiere talla 38")
+
+    policy = CompactionPolicy.new(preserve_latest_messages: 1)
+
+    assert {:ok, summary} =
+             Chat.compact_session(scope, session, mode: :local, reason: "forced", policy: policy)
+
+    latest_messages =
+      scope
+      |> Chat.list_recent_messages(session)
+      |> CompactionPolicy.latest_messages(policy: policy)
+
+    assert {:ok, prompt} =
+             PromptBuilder.build(scope, session, latest_messages, current_summary: summary)
+
+    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
+    assert Enum.at(prompt.messages, 1).content =~ "Resumen compacto"
+    assert List.last(prompt.messages).content =~ "Quiere talla 38"
   end
 end

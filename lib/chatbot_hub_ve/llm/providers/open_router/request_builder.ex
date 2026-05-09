@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
 
   @required_capabilities [:reasoning, :tools, :tool_choice, :structured_outputs]
@@ -8,13 +9,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   def build(%Request{} = request, opts \\ []) do
     with {:ok, models} <- models(request, opts),
          :ok <- validate_models(models),
-         {:ok, messages} <- messages(request.messages) do
+         {:ok, messages} <- messages(request.messages),
+         {:ok, reasoning} <- reasoning(request, opts) do
       {:ok,
        %{
          "models" => models,
          "messages" => messages,
          "max_completion_tokens" => max_completion_tokens(request, opts),
-         "reasoning" => reasoning(opts),
+         "reasoning" => reasoning,
          "provider" => provider_policy(opts),
          "stream" => Keyword.get(opts, :stream, false),
          "session_id" => String.slice(request.session_public_id, 0, 256),
@@ -82,7 +84,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       500
   end
 
-  defp reasoning(opts), do: opts[:reasoning] || openrouter_config()[:reasoning]
+  defp reasoning(%Request{} = request, opts) do
+    opts[:reasoning]
+    |> Kernel.||(request.metadata["reasoning"])
+    |> Kernel.||(openrouter_config()[:reasoning])
+    |> ReasoningPolicy.validate()
+  end
+
   defp provider_policy(opts), do: opts[:provider] || openrouter_config()[:provider]
 
   defp metadata(%Request{} = request) do

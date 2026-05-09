@@ -19,6 +19,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert request.tenant_scope == scope
       assert request.session_public_id == session.public_id
       assert Enum.map(request.messages, & &1.role) == ["system", "user"]
+      assert request.metadata["reasoning"].effort == "low"
+      assert request.metadata["reasoning_effort"] == "low"
 
       {:ok,
        %Response{

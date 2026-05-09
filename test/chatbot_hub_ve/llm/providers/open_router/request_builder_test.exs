@@ -33,7 +33,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
            ]
 
     assert body["max_completion_tokens"] == 500
-    assert body["reasoning"] == %{effort: "minimal", exclude: true}
+    assert body["reasoning"] == %{effort: "low", exclude: true}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
     assert body["provider"].max_price == %{prompt: 0.15, completion: 0.75}
@@ -65,5 +65,17 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     refute inspect(body["tools"]) =~ "checkout"
+  end
+
+  test "uses request-level reasoning policy when present" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Compara estos productos")],
+        metadata: %{"reasoning" => %{effort: "medium", exclude: true}}
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request)
+    assert body["reasoning"] == %{effort: "medium", exclude: true}
   end
 end
