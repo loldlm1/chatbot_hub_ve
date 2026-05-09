@@ -557,6 +557,59 @@ The admin UI should be a quiet operational LiveView dashboard under `/admin`: de
   - `git diff --check`
   - `mix precommit`
 
+## Sprint 8: Admin QA Hardening
+
+**Goal**: Close the first browser QA findings without creating a new roadmap phase.
+
+**Demo/Validation**:
+
+- Fresh local asset builds generate admin CSS without relying on an unsupported Tailwind standalone binary.
+- Invalid admin login flashes render in the expected top-right toast position.
+- Re-running the first-operator task rotates the password without accidentally demoting or enabling/disabling an existing operator.
+- The server can be restarted and the admin login can be checked through Playwright.
+
+### Task 8.1: Make Tailwind Builds Reproducible On Local Ubuntu
+
+- **Location**:
+  - `assets/package.json`
+  - `assets/package-lock.json`
+  - `assets/css/app.css`
+  - `config/config.exs`
+  - `mix.exs`
+- **Description**: Use the npm-managed Tailwind CLI path from Phoenix Mix aliases so CSS builds do not depend on the Phoenix standalone Tailwind binary when that binary is unsupported on the local CPU.
+- **Acceptance Criteria**:
+  - `mix assets.build` succeeds from a clean `priv/static/assets`.
+  - daisyUI and theme styles continue to compile.
+  - JS bundling remains CommonJS-compatible with Phoenix vendor files.
+- **Validation**:
+  - `rm -rf priv/static/assets && mix assets.build`
+
+### Task 8.2: Verify Admin Flash Placement
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/components/core_components.ex`
+  - `lib/chatbot_hub_ve_web/components/layouts.ex`
+- **Description**: Confirm the existing Phoenix/daisyUI flash component renders with compiled CSS and no longer appears as unstyled page text.
+- **Acceptance Criteria**:
+  - Invalid login error appears as a toast, not as raw text in the lower-left page flow.
+  - Flash close control remains keyboard and screen-reader friendly.
+- **Validation**:
+  - Playwright invalid-login check.
+
+### Task 8.3: Make Operator Updates Safer
+
+- **Location**:
+  - `lib/mix/tasks/accounts.create_operator.ex`
+  - `test/mix/tasks/accounts_create_operator_test.exs`
+- **Description**: Preserve existing operator role/status unless explicitly passed through CLI/env while still allowing password rotation.
+- **Acceptance Criteria**:
+  - New operator still defaults to `owner` only when no owner exists.
+  - Existing operator password rotation does not change role/status by default.
+  - Explicit `--role` or `ADMIN_ROLE` still changes role.
+  - Auth writes that carry password/session-token hashes are not emitted through Ecto query logs.
+- **Validation**:
+  - `mix test test/mix/tasks/accounts_create_operator_test.exs`
+
 ## Testing Strategy
 
 - Context tests:

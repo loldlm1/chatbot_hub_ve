@@ -24,7 +24,7 @@ defmodule ChatbotHubVe.Accounts do
   def create_user(attrs) do
     %User{}
     |> User.create_changeset(attrs)
-    |> Repo.insert()
+    |> Repo.insert(log: false)
   end
 
   def update_user(%User{} = user, attrs) do
@@ -36,7 +36,7 @@ defmodule ChatbotHubVe.Accounts do
   def update_user_password(%User{} = user, password) do
     user
     |> User.password_changeset(%{password: password})
-    |> Repo.update()
+    |> Repo.update(log: false)
   end
 
   def disable_user(%User{} = user), do: update_user(user, %{status: "disabled"})
@@ -69,13 +69,13 @@ defmodule ChatbotHubVe.Accounts do
 
   def generate_user_session_token(%User{} = user) do
     {token, user_token} = UserToken.build_session_token(user)
-    Repo.insert!(user_token)
+    Repo.insert!(user_token, log: false)
     token
   end
 
   def get_user_by_session_token(token) do
     with {:ok, query} <- UserToken.verify_session_token_query(token) do
-      Repo.one(query)
+      Repo.one(query, log: false)
     else
       :error -> nil
     end
@@ -86,7 +86,7 @@ defmodule ChatbotHubVe.Accounts do
       decoded_token
       |> UserToken.hash_token()
       |> UserToken.by_token_and_context_query("session")
-      |> Repo.delete_all()
+      |> Repo.delete_all(log: false)
 
       :ok
     else

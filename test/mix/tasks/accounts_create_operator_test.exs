@@ -28,6 +28,20 @@ defmodule Mix.Tasks.Accounts.CreateOperatorTest do
           "--email",
           email,
           "--password",
+          "rotated-password-123"
+        ])
+      end)
+
+    assert output =~ "Updated owner operator"
+    assert {:ok, operator} = Accounts.authenticate_user(email, "rotated-password-123")
+    assert operator.role == "owner"
+
+    output =
+      capture_io(fn ->
+        Mix.Tasks.Accounts.CreateOperator.run([
+          "--email",
+          email,
+          "--password",
           "another-password-123",
           "--role",
           "admin"

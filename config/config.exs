@@ -166,6 +166,8 @@ config :esbuild,
 # Configure tailwind (the version is required)
 config :tailwind,
   version: "4.1.12",
+  version_check: false,
+  path: Path.expand("../assets/node_modules/.bin/tailwindcss", __DIR__),
   chatbot_hub_ve: [
     args: ~w(
       --input=assets/css/app.css

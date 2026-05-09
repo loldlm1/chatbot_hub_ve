@@ -15,7 +15,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan archived at `docs/archive/phase-8-openrouter-real-llm-provider-integration-plan.md`.
 - Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
 - Phase 10 Chunked RAG And Local Semantic Embeddings: complete. Detailed implementation plan archived at `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`.
-- Phase 11 Admin Operations: complete. Detailed implementation plan at `docs/phase-11-admin-operations-plan.md`.
+- Phase 11 Admin Operations: complete. Detailed implementation plan archived at `docs/archive/phase-11-admin-operations-plan.md`.
 - Phase 12 Usage, Retention, And Observability: next.
 
 ## Planning Principles

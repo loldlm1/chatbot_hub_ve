@@ -28,15 +28,15 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
 
     email = option_or_env(opts, :email, "ADMIN_EMAIL")
     password = option_or_env(opts, :password, "ADMIN_PASSWORD")
-    role = option_or_env(opts, :role, "ADMIN_ROLE") || default_role()
-    status = option_or_env(opts, :status, "ADMIN_STATUS") || "active"
+    role = option_or_env(opts, :role, "ADMIN_ROLE")
+    status = option_or_env(opts, :status, "ADMIN_STATUS")
 
     require_value!(email, "--email or ADMIN_EMAIL")
     require_value!(password, "--password or ADMIN_PASSWORD")
 
     case Accounts.get_user_by_email(email) do
       nil ->
-        create_operator(email, password, role, status)
+        create_operator(email, password, role || default_role(), status || "active")
 
       operator ->
         update_operator(operator, email, password, role, status)
@@ -54,8 +54,13 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
   end
 
   defp update_operator(operator, email, password, role, status) do
+    attrs =
+      %{email: email}
+      |> maybe_put(:role, role)
+      |> maybe_put(:status, status)
+
     with {:ok, operator} <-
-           Accounts.update_user(operator, %{email: email, role: role, status: status}),
+           Accounts.update_user(operator, attrs),
          {:ok, operator} <- Accounts.update_user_password(operator, password) do
       Mix.shell().info("Updated #{operator.role} operator #{operator.email}.")
     else
@@ -71,6 +76,10 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
   defp option_or_env(opts, key, env_key) do
     Keyword.get(opts, key) || System.get_env(env_key)
   end
+
+  defp maybe_put(attrs, _key, nil), do: attrs
+  defp maybe_put(attrs, _key, ""), do: attrs
+  defp maybe_put(attrs, key, value), do: Map.put(attrs, key, value)
 
   defp require_value!(value, _label) when is_binary(value) and value != "", do: :ok
   defp require_value!(_value, label), do: Mix.raise("Missing #{label}.")
