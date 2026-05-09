@@ -12,8 +12,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 5 Chat Session And Widget API: complete. Detailed implementation plan archived at `docs/archive/phase-5-chat-session-and-widget-api-plan.md`.
 - Phase 6 LLM Provider Boundary: complete. Detailed implementation plan archived at `docs/archive/phase-6-llm-provider-boundary-plan.md`.
 - Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan archived at `docs/archive/phase-7-rag-and-live-facts-plan.md`.
-- Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan at `docs/phase-8-openrouter-real-llm-provider-integration-plan.md`.
-- Phase 9 Admin Operations: next.
+- Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan archived at `docs/archive/phase-8-openrouter-real-llm-provider-integration-plan.md`.
+- Phase 9 Context Compaction And Reasoning Policy: next. Detailed implementation plan at `docs/phase-9-context-compaction-and-reasoning-policy-plan.md`.
+- Phase 10 Admin Operations: planned.
+- Phase 11 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
 
@@ -215,7 +217,31 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Attempts record safe provider/model/token/cost metadata without prompts, keys, or raw provider payloads.
 - Provider errors return safe public widget errors.
 
-## Phase 9: Admin Operations
+## Phase 9: Context Compaction And Reasoning Policy
+
+**Status:** Planned.
+
+**Goal:** Keep long-running sessions affordable, focused, and safe by compacting older redacted chat context before it bloats every provider request.
+
+**Scope:**
+
+- Add durable tenant-scoped session summaries.
+- Add compaction policy around `12,000` accumulated redacted recent-message tokens.
+- Add forced compaction or deterministic trimming around `16,000` accumulated redacted recent-message tokens.
+- Target compact summaries around `2,000` tokens, with future policy room up to `5,000` tokens for unusually complex sessions.
+- Add a reasoning policy for low, medium, and high effort decisions.
+- Use medium reasoning by default for LLM-backed compaction.
+- Keep provider reasoning excluded and never persisted.
+- Schedule compaction through Oban outside the normal widget hot path.
+
+**Done when:**
+
+- Long chat sessions use compact summaries plus latest turns instead of carrying all old redacted turns forward.
+- Prompt assembly stays within Phase 8 app budgets unless explicit soft overflow is allowed.
+- Summary records are tenant-scoped and contain no raw prompts, raw provider payloads, raw transcripts, tokens, or credentials.
+- Tests cover threshold boundaries, worker behavior, summary validation, tenant isolation, and reasoning-policy selection.
+
+## Phase 10: Admin Operations
 
 **Goal:** Add internal admin workflows after tenant, token, and data boundaries are stable.
 
@@ -234,7 +260,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Sensitive actions create audit records.
 - LiveViews use proper `current_scope` and app layout conventions.
 
-## Phase 10: Usage, Retention, And Observability
+## Phase 11: Usage, Retention, And Observability
 
 **Goal:** Make the system operable before production traffic.
 

@@ -24,7 +24,9 @@ Phase 6 implemented the internal boundary with a deterministic fake provider. Ph
   - normal cap: `8,192` tokens
   - soft overflow: `10,240` tokens
   - hard cap: `12,288` tokens
-  - session compaction trigger: around `24,000-34,000` accumulated redacted recent-message tokens
+  - session compaction trigger: around `12,000` accumulated redacted recent-message tokens
+  - forced compaction guard: around `16,000` accumulated redacted recent-message tokens
+  - compacted summary target: around `2,000` tokens, with a future maximum around `5,000` for unusually complex sessions
 - Routing policy:
   - exact model allowlist
   - provider `data_collection: "deny"`

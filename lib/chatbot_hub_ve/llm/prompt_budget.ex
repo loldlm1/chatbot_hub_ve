@@ -7,9 +7,9 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
             normal_input_cap_tokens: 8_192,
             soft_overflow_tokens: 10_240,
             hard_input_cap_tokens: 12_288,
-            session_compaction_min_tokens: 24_000,
-            session_compaction_max_tokens: 34_000,
-            summary_target_tokens: 1_500,
+            session_compaction_min_tokens: 12_000,
+            session_compaction_max_tokens: 16_000,
+            summary_target_tokens: 2_000,
             max_completion_tokens: 500
 
   def new(opts \\ []) do
@@ -24,10 +24,10 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
       soft_overflow_tokens: positive_integer(opts[:soft_overflow_tokens], 10_240),
       hard_input_cap_tokens: positive_integer(opts[:hard_input_cap_tokens], 12_288),
       session_compaction_min_tokens:
-        positive_integer(opts[:session_compaction_min_tokens], 24_000),
+        positive_integer(opts[:session_compaction_min_tokens], 12_000),
       session_compaction_max_tokens:
-        positive_integer(opts[:session_compaction_max_tokens], 34_000),
-      summary_target_tokens: positive_integer(opts[:summary_target_tokens], 1_500),
+        positive_integer(opts[:session_compaction_max_tokens], 16_000),
+      summary_target_tokens: positive_integer(opts[:summary_target_tokens], 2_000),
       max_completion_tokens:
         positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 500)
     }

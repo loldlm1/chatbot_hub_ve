@@ -50,7 +50,8 @@ Security decisions are part of the architecture, not optional hardening.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
 - Streaming widget responses must expose only safe SSE events: start, deltas, tool-call progress, completion, and public errors. Mid-stream provider errors must not expose provider internals, raw prompts, raw provider payloads, or keys.
 - Prompt compaction works only on redacted recent messages and compact summaries. It must not persist raw prompts or raw transcripts.
-- Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with minimal effort and excluded reasoning content by default.
+- LLM-backed compaction should default to medium reasoning for summary quality, escalate to high only for rare repair or high-risk sessions, and never persist provider reasoning content.
+- Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with excluded reasoning content by default.
 
 ## RAG Boundary
 

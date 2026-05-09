@@ -41,7 +41,7 @@ This phase does not add cart, checkout, order mutation, product mutation, suppor
 - Normal per-request prompt cap is `8,192` input tokens so early chat quality is not too tight.
 - Allow optional soft overflow up to `10,240` input tokens for high-value grounded answers when budget policy allows it.
 - Keep a hard app-level prompt cap at `12,288` input tokens unless a future phase intentionally changes cost policy.
-- Compact accumulated session context around `24,000-34,000` recent-message tokens into a small durable summary.
+- Compact accumulated session context around `12,000-16,000` recent-message tokens into a small durable summary.
 - Always reserve completion/tool budget before assembling prompt context.
 - Default routing is cheapest acceptable answer, not fastest answer.
 - Use privacy-safe routing first with `data_collection: "deny"`.
@@ -85,8 +85,9 @@ Phase 8 should use a larger working context than the early fake-provider phases,
 - Normal per-request input cap: `8,192` tokens.
 - Soft overflow limit: `10,240`, only when the request needs extra product grounding or recent chat state and budget policy allows it.
 - Hard input-token cap: `12,288`.
-- Session compaction trigger: around `24,000-34,000` accumulated recent-message tokens.
-- Compacted session summary target: around `1,000-2,000` tokens.
+- Session compaction trigger: around `12,000` accumulated recent-message tokens.
+- Forced compaction guard: around `16,000` accumulated recent-message tokens.
+- Compacted session summary target: around `2,000` tokens, with a future maximum around `5,000` tokens for unusually complex sessions.
 - Default completion cap: `500` output tokens.
 - Reasoning budget: `minimal` by default, with `exclude: true`.
 - Tool-loop budget: max 1 or 2 rounds, with bounded tool result payloads.
@@ -111,7 +112,7 @@ When context is too large, shrink in this order:
 
 At `10,000` messages/day, a true `8,192` input-token average could push monthly cost above the initial `$50-$100` target for some fallback models. The larger window is acceptable as a cap, but budget policy and prompt assembly should keep ordinary requests below the cap whenever possible.
 
-Long-running sessions should follow a Codex-style pattern: once recent conversation context grows to roughly `24,000-34,000` tokens, compact older turns into a concise summary and continue with a fresh working context made from summary, latest turns, RAG, live facts, and tool definitions. Do not wait until the provider's full model context limit is close to exhaustion.
+Long-running sessions should follow a Codex-style pattern: once recent conversation context grows to roughly `12,000` tokens, compact older turns into a concise summary and continue with a fresh working context made from summary, latest turns, RAG, live facts, and tool definitions. If a session reaches roughly `16,000` accumulated recent-message tokens, force compaction before more provider calls. Do not wait until the provider's full model context limit is close to exhaustion.
 
 ## Planning References
 
@@ -250,8 +251,9 @@ Notes:
   - Normal input cap is `8,192` tokens.
   - Soft overflow limit is `10,240` tokens and requires an explicit policy decision.
   - Hard input cap is `12,288` tokens.
-  - Session compaction trigger is configurable around `24,000-34,000` accumulated recent-message tokens.
-  - Compacted session summary target is configurable around `1,000-2,000` tokens.
+  - Session compaction trigger is configurable around `12,000` accumulated recent-message tokens.
+  - Forced compaction guard is configurable around `16,000` accumulated recent-message tokens.
+  - Compacted session summary target is configurable around `2,000` tokens, with future policy room up to `5,000` tokens.
   - Default completion cap is `500` output tokens.
   - Budget policy reserves space for required system instructions, tenant identity, current user message, and completion output.
   - Budget policy exposes deterministic shrink/compact decisions for session summaries, recent messages, RAG snippets, and tool schemas.
@@ -668,7 +670,7 @@ Notes:
   - Documents `$50-$100/month` target.
   - Documents GPT-OSS and Gemma fallback choices.
   - Documents exact model allowlist policy.
-  - Documents the `5,120` target prompt budget, `8,192` normal cap, `10,240` soft overflow, `12,288` hard cap, and `24,000-34,000` session compaction trigger.
+  - Documents the `5,120` target prompt budget, `8,192` normal cap, `10,240` soft overflow, `12,288` hard cap, `12,000` session compaction trigger, and `16,000` forced compaction guard.
   - Documents provider routing and max-price guards.
 - **Validation**:
   - Documentation review.
@@ -730,7 +732,7 @@ No tests should call the real OpenRouter API. Real API checks belong only to the
 - **Streaming persistence risk**: Do not persist partial chunks. Store only final assistant message after successful completion.
 - **Client cancellation**: Cancellation support varies by provider. Treat cancellation as best effort and track it in attempt metadata.
 - **Reasoning cost**: Reasoning tokens are output tokens and can increase cost. Default to minimal reasoning and `exclude: true`.
-- **Context window cost drift**: `8,192` input tokens is acceptable as a normal cap, but filling it on every message can exceed the initial budget. Mitigate with a `5,120` target, prompt budgeting, session compaction around `24,000-34,000` accumulated recent-message tokens, RAG trimming, and per-tenant spend caps.
+- **Context window cost drift**: `8,192` input tokens is acceptable as a normal cap, but filling it on every message can exceed the initial budget. Mitigate with a `5,120` target, prompt budgeting, session compaction around `12,000-16,000` accumulated recent-message tokens, RAG trimming, and per-tenant spend caps.
 - **Tool loop runaway**: Tool calls can multiply requests. Limit tool rounds to 1 or 2 and disable parallel tool calls initially.
 - **Privacy restrictions reduce provider pool**: `data_collection: "deny"` and ignored providers can reduce fallback options. Benchmark before loosening privacy settings.
 - **High concurrency bursts**: Average daily traffic is small, but bursts can exhaust provider or app resources. Use in-flight limits and rate limits before external calls.

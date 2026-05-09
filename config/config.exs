@@ -42,9 +42,9 @@ config :chatbot_hub_ve, :llm,
     normal_input_cap_tokens: 8_192,
     soft_overflow_tokens: 10_240,
     hard_input_cap_tokens: 12_288,
-    session_compaction_min_tokens: 24_000,
-    session_compaction_max_tokens: 34_000,
-    summary_target_tokens: 1_500
+    session_compaction_min_tokens: 12_000,
+    session_compaction_max_tokens: 16_000,
+    summary_target_tokens: 2_000
   ],
   budget: [
     max_cost_per_message_micros: 1_000,
