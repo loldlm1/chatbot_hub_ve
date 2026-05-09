@@ -81,11 +81,40 @@ config :chatbot_hub_ve, :llm,
 
 config :chatbot_hub_ve, :rag,
   top_k: 5,
+  use_chunks: true,
   embedding_provider: :local,
   embedding_model: "local:hash-v1",
   embedding_dimensions: 384,
-  embedding_providers: [local: ChatbotHubVe.RAG.Embeddings.Providers.LocalHash],
-  max_embedding_text_characters: 2_000
+  embedding_providers: [
+    local: ChatbotHubVe.RAG.Embeddings.Providers.LocalHash,
+    bumblebee: ChatbotHubVe.RAG.Embeddings.Providers.Bumblebee
+  ],
+  max_embedding_text_characters: 2_000,
+  max_chunks_per_product: 2,
+  retrieval_weights: %{
+    dense: 0.55,
+    sparse: 0.30,
+    business: 0.10,
+    freshness_stock: 0.05
+  },
+  retrieval_cache: [
+    enabled: true,
+    ttl_ms: 60_000,
+    table: :chatbot_hub_ve_rag_cache
+  ],
+  bumblebee: [
+    enabled: false,
+    model_id: "sentence-transformers/all-MiniLM-L6-v2",
+    serving_name: ChatbotHubVe.RAG.Embeddings.Serving,
+    batch_size: 8,
+    batch_timeout: 50,
+    sequence_length: 128,
+    timeout: 10_000,
+    output_attribute: :hidden_state,
+    output_pool: :mean_pooling,
+    embedding_processor: :l2_norm,
+    defn_options: [compiler: EXLA]
+  ]
 
 config :chatbot_hub_ve, :chat,
   recent_message_retention_days: 7,

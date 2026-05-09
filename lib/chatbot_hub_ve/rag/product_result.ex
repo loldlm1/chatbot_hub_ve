@@ -3,21 +3,36 @@ defmodule ChatbotHubVe.RAG.ProductResult do
   alias ChatbotHubVe.Ecommerce.LiveFact
 
   @enforce_keys [:product, :score, :retrieval_mode]
-  defstruct [:product, :score, :retrieval_mode, :citation_key, :live_fact]
+  defstruct [
+    :product,
+    :score,
+    :retrieval_mode,
+    :citation_key,
+    :live_fact,
+    :chunk,
+    :chunk_content,
+    scores: %{}
+  ]
 
   @type t :: %__MODULE__{
           product: struct(),
           score: number(),
           retrieval_mode: String.t(),
           citation_key: String.t() | nil,
-          live_fact: LiveFact.t() | nil
+          live_fact: LiveFact.t() | nil,
+          chunk: struct() | nil,
+          chunk_content: String.t() | nil,
+          scores: map()
         }
 
-  def new(%ProductDocument{} = product, score, retrieval_mode) do
+  def new(%ProductDocument{} = product, score, retrieval_mode, opts \\ []) do
     %__MODULE__{
       product: product,
       score: normalize_score(score),
-      retrieval_mode: to_string(retrieval_mode)
+      retrieval_mode: to_string(retrieval_mode),
+      chunk: Keyword.get(opts, :chunk),
+      chunk_content: Keyword.get(opts, :chunk_content),
+      scores: Keyword.get(opts, :scores, %{})
     }
   end
 

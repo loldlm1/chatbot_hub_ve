@@ -59,6 +59,23 @@ mix test test/chatbot_hub_ve/workers/chat_compaction_worker_test.exs
 mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs
 ```
 
+RAG retrieval uses product chunks in PostgreSQL first, with product-level retrieval as a fallback before a tenant is indexed. The default local/test embedding provider is deterministic and zero-network:
+
+```bash
+mix rag.embedding_benchmark --provider local --limit 5
+mix rag.reindex_chunks --tenant-public-id ten_abc123 --dry-run
+mix rag.reindex_chunks --tenant-public-id ten_abc123
+```
+
+To try local semantic embeddings with Nx/Bumblebee/EXLA, enable Bumblebee explicitly. First run may download model artifacts and compile EXLA:
+
+```bash
+export RAG_EMBEDDING_PROVIDER=bumblebee
+export RAG_BUMBLEBEE_ENABLED=true
+export RAG_BUMBLEBEE_MODEL_ID=sentence-transformers/all-MiniLM-L6-v2
+mix rag.embedding_benchmark --provider bumblebee --limit 5
+```
+
 ## Verification
 
 ```bash

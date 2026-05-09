@@ -54,6 +54,44 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert Enum.any?(context.results, &(&1.product.external_id == "prod_tenis"))
   end
 
+  test "retrieve_products/3 prefers indexed chunks when product chunks are available" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+
+    red =
+      ecommerce_product(
+        external_id: "prod_red_chunked",
+        name: "Zapatos rojos deportivos",
+        description: "Amortiguacion especial para correr largas distancias"
+      )
+
+    black =
+      ecommerce_product(
+        external_id: "prod_black_chunked",
+        name: "Camisa negra",
+        description: "Camisa casual de algodon"
+      )
+
+    assert {:ok, {:inserted, red_document}} =
+             Catalog.upsert_product(scope, setting, red, enqueue_chunk_index?: false)
+
+    assert {:ok, {:inserted, black_document}} =
+             Catalog.upsert_product(scope, setting, black, enqueue_chunk_index?: false)
+
+    assert {:ok, _result} = RAG.refresh_product_chunks(scope, red_document)
+    assert {:ok, _result} = RAG.refresh_product_chunks(scope, black_document)
+
+    assert {:ok, context} =
+             RAG.retrieve_products(scope, "amortiguacion para correr", use_embeddings: false)
+
+    assert context.metadata["source"] == "rag_chunks"
+    assert context.retrieval_mode == "lexical"
+    assert [%{product: %{external_id: "prod_red_chunked"}, chunk: chunk}] = context.results
+    assert chunk.chunk_kind == "description"
+    assert context.prompt_text =~ "Fragmento:"
+    assert context.prompt_text =~ "Amortiguacion especial"
+  end
+
   test "retrieve_products/3 returns empty context for tiny queries" do
     scope = scope_fixture()
 

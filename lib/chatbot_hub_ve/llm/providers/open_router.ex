@@ -108,11 +108,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
               _parser = parser
               {events, nil}
 
-            {:DOWN, _monitor_ref, :process, pid, reason} when pid == task.pid ->
-              error =
-                Error.provider_unavailable("OpenRouter stream failed", %{reason: inspect(reason)})
+            {task_ref, _task_result} when task_ref == task.ref ->
+              {[], {ref, task, parser}}
 
-              {[StreamEvent.failed(error)], nil}
+            {:DOWN, _monitor_ref, :process, pid, reason} when pid == task.pid ->
+              handle_task_down(ref, task, parser, reason)
           after
             config.stream_timeout ->
               Task.shutdown(task, :brutal_kill)
@@ -127,6 +127,27 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
           Task.shutdown(task, :brutal_kill)
       end
     )
+  end
+
+  defp handle_task_down(ref, task, parser, :normal) do
+    receive do
+      {^ref, {:done, result}} ->
+        {events, _parser} = StreamParser.finish(parser, result)
+        {events, nil}
+
+      {task_ref, _task_result} when task_ref == task.ref ->
+        {[], {ref, task, parser}}
+    after
+      0 ->
+        {[], {ref, task, parser}}
+    end
+  end
+
+  defp handle_task_down(_ref, _task, _parser, reason) do
+    error =
+      Error.provider_unavailable("OpenRouter stream failed", %{reason: inspect(reason)})
+
+    {[StreamEvent.failed(error)], nil}
   end
 
   defp handle_completion_response(

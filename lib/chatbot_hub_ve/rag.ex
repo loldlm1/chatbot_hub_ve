@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.RAG do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.RAG.Chunks
   alias ChatbotHubVe.RAG.Embeddings.ProductEmbeddings
   alias ChatbotHubVe.RAG.Grounding
   alias ChatbotHubVe.RAG.Retriever
@@ -14,4 +15,7 @@ defmodule ChatbotHubVe.RAG do
 
   def refresh_product_embedding(%Scope{} = scope, product_or_id, opts \\ []),
     do: ProductEmbeddings.refresh_product_embedding(scope, product_or_id, opts)
+
+  def refresh_product_chunks(%Scope{} = scope, product_or_id, opts \\ []),
+    do: Chunks.refresh_product_chunks(scope, product_or_id, opts)
 end

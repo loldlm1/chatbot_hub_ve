@@ -14,8 +14,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 7 Retrieval And Live Facts: complete. Detailed implementation plan archived at `docs/archive/phase-7-rag-and-live-facts-plan.md`.
 - Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan archived at `docs/archive/phase-8-openrouter-real-llm-provider-integration-plan.md`.
 - Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
-- Phase 10 Admin Operations: next.
-- Phase 11 Usage, Retention, And Observability: planned.
+- Phase 10 Chunked RAG And Local Semantic Embeddings: complete. Detailed implementation plan archived at `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`.
+- Phase 11 Admin Operations: next.
+- Phase 12 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
 
@@ -241,7 +242,35 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Summary records are tenant-scoped and contain no raw prompts, raw provider payloads, raw transcripts, tokens, or credentials.
 - Tests cover threshold boundaries, worker behavior, summary validation, tenant isolation, and reasoning-policy selection.
 
-## Phase 10: Admin Operations
+## Phase 10: Chunked RAG And Local Semantic Embeddings
+
+**Status:** Complete.
+
+**Goal:** Improve retrieval quality and reduce OpenRouter token usage by moving from product-level retrieval to chunk-level dense plus sparse RAG inside Phoenix/Postgres.
+
+**Scope:**
+
+- Add generic `rag_chunks` storage, populated only from catalog products in this phase.
+- Add local Bumblebee/Nx/EXLA embedding provider while keeping `LocalHash` as deterministic test fallback.
+- Add conservative product chunking with one to three chunks per product.
+- Add Postgres full-text sparse search over chunk `tsvector`.
+- Add pgvector dense search over chunk embeddings with cosine distance.
+- Add weighted hybrid scoring using dense, sparse, business, and freshness/stock signals.
+- Add Oban chunk indexing/reindexing jobs.
+- Add ETS retrieval cache with tenant-safe keys and conservative TTL.
+- Defer FAQ/policy/document ingestion, rerankers, Broadway/GenStage, Python services, and external embedding APIs.
+
+**Done when:**
+
+- Product changes can create/update/skip indexed chunks by content hash.
+- Query retrieval can combine dense vector search and Postgres full-text search over chunks.
+- Top chunk context feeds the existing RAG prompt path and citations remain product-safe.
+- Retrieval cache cannot cross tenant boundaries and can be disabled by config.
+- Tests cover chunking, embeddings, indexing, hybrid scoring, caching, tenant isolation, and prompt context output.
+
+## Phase 11: Admin Operations
+
+**Status:** Next.
 
 **Goal:** Add internal admin workflows after tenant, token, and data boundaries are stable.
 
@@ -260,7 +289,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Sensitive actions create audit records.
 - LiveViews use proper `current_scope` and app layout conventions.
 
-## Phase 11: Usage, Retention, And Observability
+## Phase 12: Usage, Retention, And Observability
+
+**Status:** Planned.
 
 **Goal:** Make the system operable before production traffic.
 

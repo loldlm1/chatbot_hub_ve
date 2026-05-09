@@ -23,7 +23,7 @@ The app name stays broader than e-commerce so the core can support future vertic
 
 The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
 
-The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Store policies, admin/API sync controls, and e-commerce mutations are deferred to later phases.
+The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable legacy product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Store policies, admin/API sync controls, and e-commerce mutations are deferred to later phases.
 
 ## API Strategy
 
@@ -55,9 +55,9 @@ Use live e-commerce calls only for volatile facts such as current stock and pric
 
 Catalog pagination preserves provider pagination context so future sync and retrieval layers can decide whether additional product pages are available.
 
-External store vectors/searchers, including Spree-specific implementations, are optional optimizations. The generic hub path is to sync products through the read-only contract and build hub-owned search/retrieval data. Phase 7 adds a `RAG` boundary with lexical/trigram retrieval, nullable 384-dimension `pgvector` product embeddings, a local Elixir-native hash embedding provider, an Oban product embedding worker, safe product citations, and retrieval traces.
+External store vectors/searchers, including Spree-specific implementations, are optional optimizations. The generic hub path is to sync products through the read-only contract and build hub-owned search/retrieval data. The `RAG` boundary now has a generic `rag_chunks` read model populated from catalog products, Postgres full-text search, 384-dimension `pgvector` chunk embeddings, weighted hybrid scoring, tenant-safe retrieval caching, safe product citations, and retrieval traces.
 
-The local embedding provider is budget-safe and zero-network. It is useful for proving the retrieval pipeline and improving exact/token-overlap matching, but it is not a neural semantic embedding model. Future provider work can replace or augment it without changing `Chat` or widget controllers because embedding generation is behind `ChatbotHubVe.RAG.Embeddings` behaviours.
+The deterministic `LocalHash` embedding provider remains the test fallback. The optional Bumblebee/Nx/EXLA provider is the local semantic path for production-like indexing without Python services or external embedding APIs. Model changes remain behind `ChatbotHubVe.RAG.Embeddings` behaviours and require chunk reindexing when dimensions or model IDs change.
 
 Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 
@@ -67,7 +67,7 @@ The current `LLM` boundary uses hub-owned request, message, response, usage, err
 
 LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
 
-The current `RAG` boundary retrieves tenant-scoped products after a user message is stored, records a safe retrieval trace, injects compact product context into the prompt, and stores browser-safe citation metadata on assistant messages. Widget responses may expose citation keys, product titles, product URLs, images, and safe live-fact fields, but they do not expose database IDs, tenant IDs, connection setting IDs, prompts, tokens, or provider payloads.
+The current `RAG` boundary retrieves tenant-scoped product chunks after a user message is stored, records a safe retrieval trace, injects compact product context into the prompt, and stores browser-safe citation metadata on assistant messages. If chunks are not indexed yet, retrieval falls back to the legacy product-document path. Widget responses may expose citation keys, product titles, product URLs, images, and safe live-fact fields, but they do not expose database IDs, tenant IDs, connection setting IDs, prompts, tokens, or provider payloads.
 
 ## Tenant Scope Convention
 

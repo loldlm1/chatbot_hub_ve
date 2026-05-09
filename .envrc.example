@@ -28,6 +28,13 @@ export PORT=4000
 # The fake provider remains the default unless application config selects OpenRouter.
 # export OPENROUTER_API_KEY=sk-or-v1-change-me
 
+# Optional local semantic embeddings for RAG. Disabled by default; LocalHash remains the
+# deterministic fallback for tests and low-friction local development.
+# First Bumblebee run may download model artifacts and compile EXLA.
+# export RAG_EMBEDDING_PROVIDER=bumblebee
+# export RAG_BUMBLEBEE_ENABLED=true
+# export RAG_BUMBLEBEE_MODEL_ID=sentence-transformers/all-MiniLM-L6-v2
+
 # Production/release examples. Do not use these placeholder values in production.
 # export DATABASE_URL=ecto://USER:PASS@HOST/chatbot_hub_ve_prod
 # export SECRET_KEY_BASE=$(mix phx.gen.secret)

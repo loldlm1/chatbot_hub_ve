@@ -40,6 +40,34 @@ if openrouter_api_key = System.get_env("OPENROUTER_API_KEY") do
          )
 end
 
+rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])
+bumblebee_config = Keyword.get(rag_config, :bumblebee, [])
+
+rag_config =
+  case System.get_env("RAG_EMBEDDING_PROVIDER") do
+    "local" -> Keyword.put(rag_config, :embedding_provider, :local)
+    "bumblebee" -> Keyword.put(rag_config, :embedding_provider, :bumblebee)
+    _other -> rag_config
+  end
+
+bumblebee_config =
+  bumblebee_config
+  |> then(fn config ->
+    case System.get_env("RAG_BUMBLEBEE_ENABLED") do
+      value when value in ~w(true 1 yes) -> Keyword.put(config, :enabled, true)
+      value when value in ~w(false 0 no) -> Keyword.put(config, :enabled, false)
+      _other -> config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("RAG_BUMBLEBEE_MODEL_ID") do
+      value when is_binary(value) and value != "" -> Keyword.put(config, :model_id, value)
+      _other -> config
+    end
+  end)
+
+config :chatbot_hub_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

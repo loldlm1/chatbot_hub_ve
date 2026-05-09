@@ -3,10 +3,14 @@ defmodule ChatbotHubVe.RAG.Retriever do
   import Pgvector.Ecto.Query
 
   alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.RAG.Cache
+  alias ChatbotHubVe.RAG.Chunk
+  alias ChatbotHubVe.RAG.Chunks
   alias ChatbotHubVe.RAG.Context
   alias ChatbotHubVe.RAG.Embeddings
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.RAG.Query
+  alias ChatbotHubVe.RAG.Scorer
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -18,23 +22,170 @@ defmodule ChatbotHubVe.RAG.Retriever do
 
   def do_retrieve_products(%Query{} = query, opts) do
     if Query.searchable?(query) do
-      lexical_results = lexical_results(query)
-      {vector_results, vector_metadata} = maybe_vector_results(query, opts)
-
-      results =
-        vector_results
-        |> Kernel.++(lexical_results)
-        |> merge_results()
-        |> Enum.take(query.top_k)
-
-      {:ok,
-       Context.from_results(query, results,
-         retrieval_mode: retrieval_mode(vector_results, lexical_results),
-         metadata: vector_metadata
-       )}
+      if use_chunks?(opts) do
+        chunk_context_with_fallback(query, opts)
+      else
+        {:ok, product_document_context(query, opts)}
+      end
     else
       {:ok, Context.empty(query)}
     end
+  end
+
+  defp chunk_context_with_fallback(%Query{} = query, opts) do
+    cache_version = Chunks.cache_version(query.tenant_scope)
+    cache_key = Cache.key(query, cache_version, opts)
+
+    case Cache.get(cache_key, opts) do
+      {:hit, %Context{} = context} ->
+        {:ok, put_cache_metadata(context, "hit")}
+
+      :miss ->
+        context = chunk_context(query, opts)
+
+        if context.results == [] do
+          {:ok, product_document_context(query, opts)}
+        else
+          Cache.put(cache_key, context, opts)
+          {:ok, put_cache_metadata(context, "miss")}
+        end
+    end
+  end
+
+  defp chunk_context(%Query{} = query, opts) do
+    sparse_entries = sparse_chunk_entries(query)
+    {dense_entries, dense_metadata} = maybe_dense_chunk_entries(query, opts)
+
+    entries =
+      dense_entries
+      |> Kernel.++(sparse_entries)
+      |> merge_chunk_entries()
+
+    results =
+      entries
+      |> Scorer.score(opts)
+      |> Enum.take(query.top_k)
+
+    Context.from_results(query, results,
+      retrieval_mode: retrieval_mode(dense_entries, sparse_entries),
+      metadata: Map.merge(%{"source" => "rag_chunks"}, dense_metadata)
+    )
+  end
+
+  defp product_document_context(%Query{} = query, opts) do
+    lexical_results = lexical_results(query)
+    {vector_results, vector_metadata} = maybe_vector_results(query, opts)
+
+    results =
+      vector_results
+      |> Kernel.++(lexical_results)
+      |> merge_results()
+      |> Enum.take(query.top_k)
+
+    Context.from_results(query, results,
+      retrieval_mode: retrieval_mode(vector_results, lexical_results),
+      metadata: Map.merge(%{"source" => "catalog_products"}, vector_metadata)
+    )
+  end
+
+  defp sparse_chunk_entries(%Query{} = query) do
+    search = query.text_redacted
+    limit = query.top_k * 3
+
+    Chunk
+    |> join(:inner, [chunk], product in ProductDocument,
+      on: product.id == chunk.catalog_product_id
+    )
+    |> where([chunk, product], chunk.tenant_id == ^query.tenant_scope.tenant_id)
+    |> where([_chunk, product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> where(
+      [chunk, product],
+      chunk.chunk_status == "active" and product.catalog_status == "active"
+    )
+    |> where(
+      [_chunk, _product],
+      fragment("search_vector @@ websearch_to_tsquery('simple', ?)", ^search)
+    )
+    |> select(
+      [chunk, product],
+      {chunk, product,
+       fragment("ts_rank_cd(search_vector, websearch_to_tsquery('simple', ?))", ^search)}
+    )
+    |> order_by(
+      [chunk, product],
+      desc: fragment("ts_rank_cd(search_vector, websearch_to_tsquery('simple', ?))", ^search),
+      desc: product.popularity_score,
+      asc: product.name,
+      asc: chunk.id
+    )
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.map(fn {chunk, product, score} ->
+      %{
+        chunk: chunk,
+        product: product,
+        dense_score: 0.0,
+        sparse_score: normalize_rank(score),
+        retrieval_mode: "lexical"
+      }
+    end)
+  end
+
+  defp maybe_dense_chunk_entries(%Query{} = query, opts) do
+    if Keyword.get(opts, :use_embeddings, true) do
+      case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
+        {:ok, response} ->
+          [vector] = response.vectors
+
+          {dense_chunk_entries(query, vector),
+           %{
+             "embedding_status" => "succeeded",
+             "embedding_provider" => response.provider,
+             "embedding_model" => response.model
+           }}
+
+        {:error, error} ->
+          {[], %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
+      end
+    else
+      {[], %{"embedding_status" => "disabled"}}
+    end
+  end
+
+  defp dense_chunk_entries(%Query{} = query, vector) do
+    query_vector = Pgvector.new(vector)
+    limit = query.top_k * 3
+
+    Chunk
+    |> join(:inner, [chunk], product in ProductDocument,
+      on: product.id == chunk.catalog_product_id
+    )
+    |> where([chunk, product], chunk.tenant_id == ^query.tenant_scope.tenant_id)
+    |> where([_chunk, product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> where(
+      [chunk, product],
+      chunk.chunk_status == "active" and product.catalog_status == "active"
+    )
+    |> where([chunk, _product], chunk.embedding_status == "ready")
+    |> where([chunk, _product], not is_nil(chunk.embedding))
+    |> select([chunk, product], {chunk, product, cosine_distance(chunk.embedding, ^query_vector)})
+    |> order_by([chunk, product],
+      asc: cosine_distance(chunk.embedding, ^query_vector),
+      desc: product.popularity_score,
+      asc: product.name,
+      asc: chunk.id
+    )
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.map(fn {chunk, product, distance} ->
+      %{
+        chunk: chunk,
+        product: product,
+        dense_score: 1.0 - normalize_distance(distance),
+        sparse_score: 0.0,
+        retrieval_mode: "vector"
+      }
+    end)
   end
 
   defp lexical_results(%Query{} = query) do
@@ -154,6 +305,21 @@ defmodule ChatbotHubVe.RAG.Retriever do
     |> Enum.sort_by(fn result -> {-result.score, result.product.name, result.product.id} end)
   end
 
+  defp merge_chunk_entries(entries) do
+    entries
+    |> Enum.reduce(%{}, fn entry, acc ->
+      Map.update(acc, entry.chunk.id, entry, fn existing ->
+        %{
+          existing
+          | dense_score: max(existing.dense_score, entry.dense_score),
+            sparse_score: max(existing.sparse_score, entry.sparse_score),
+            retrieval_mode: merged_mode(existing.retrieval_mode, entry.retrieval_mode)
+        }
+      end)
+    end)
+    |> Map.values()
+  end
+
   defp retrieval_mode([], []), do: "none"
   defp retrieval_mode([], _lexical), do: "lexical"
   defp retrieval_mode(_vector, []), do: "vector"
@@ -168,6 +334,19 @@ defmodule ChatbotHubVe.RAG.Retriever do
   defp normalize_distance(distance) when is_integer(distance), do: distance * 1.0
   defp normalize_distance(_distance), do: 1.0
 
+  defp normalize_rank(%Decimal{} = rank), do: Decimal.to_float(rank) |> normalize_rank()
+  defp normalize_rank(rank) when is_float(rank), do: rank / (rank + 1.0)
+  defp normalize_rank(rank) when is_integer(rank), do: normalize_rank(rank * 1.0)
+  defp normalize_rank(_rank), do: 0.0
+
+  defp put_cache_metadata(%Context{} = context, status) do
+    %{context | metadata: Map.put(context.metadata || %{}, "cache_status", status)}
+  end
+
+  defp use_chunks?(opts) do
+    Keyword.get(opts, :use_chunks, rag_config()[:use_chunks] != false)
+  end
+
   defp to_error_type(%{type: type}) when is_atom(type), do: Atom.to_string(type)
   defp to_error_type(error), do: inspect(error)
 
@@ -177,4 +356,6 @@ defmodule ChatbotHubVe.RAG.Retriever do
     |> String.replace("%", "\\%")
     |> String.replace("_", "\\_")
   end
+
+  defp rag_config, do: Application.get_env(:chatbot_hub_ve, :rag, [])
 end

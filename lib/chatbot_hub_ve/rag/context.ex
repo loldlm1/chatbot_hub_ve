@@ -95,7 +95,10 @@ defmodule ChatbotHubVe.RAG.Context do
         "score" => Float.round(result.score, 6),
         "retrieval_mode" => result.retrieval_mode,
         "facts_source" => citation.facts_source,
-        "url_present" => not is_nil(citation.url)
+        "url_present" => not is_nil(citation.url),
+        "chunk_key" => result.chunk && result.chunk.chunk_key,
+        "chunk_kind" => result.chunk && result.chunk.chunk_kind,
+        "scores" => result.scores
       }
       |> Enum.reject(fn {_key, value} -> is_nil(value) end)
       |> Map.new()
@@ -115,6 +118,7 @@ defmodule ChatbotHubVe.RAG.Context do
           "[#{citation.key}] #{product.name}",
           optional("SKU", product.sku),
           optional("URL", citation.url),
+          optional("Fragmento", result.chunk_content),
           optional("Descripcion", product.description),
           optional("Categorias", Enum.join(product.categories || [], ", ")),
           optional("Precio", citation.price),

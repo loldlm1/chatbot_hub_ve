@@ -6,6 +6,8 @@ defmodule ChatbotHubVe.Catalog do
   alias ChatbotHubVe.Catalog.Sync
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.Ecommerce.Product
+  alias ChatbotHubVe.RAG.Chunk
+  alias ChatbotHubVe.RAG.Workers.ProductChunkIndexWorker
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -64,6 +66,8 @@ defmodule ChatbotHubVe.Catalog do
         |> where([product], product.catalog_status != "deleted")
         |> exclude_seen_external_ids(seen_external_ids)
 
+      product_ids = Repo.all(select(query, [product], product.id))
+
       {count, _result} =
         Repo.update_all(query,
           set: [
@@ -73,6 +77,8 @@ defmodule ChatbotHubVe.Catalog do
             updated_at: now
           ]
         )
+
+      mark_chunks_deleted(scope, product_ids, now)
 
       {:ok, count}
     end
@@ -97,7 +103,7 @@ defmodule ChatbotHubVe.Catalog do
         |> ProductDocument.changeset(attrs)
         |> Repo.insert()
         |> case do
-          {:ok, document} -> {:ok, {:inserted, document}}
+          {:ok, document} -> after_product_write(scope, :inserted, document, opts)
           {:error, changeset} -> {:error, changeset}
         end
 
@@ -107,7 +113,7 @@ defmodule ChatbotHubVe.Catalog do
           |> ProductDocument.changeset(attrs)
           |> Repo.update()
           |> case do
-            {:ok, document} -> {:ok, {:updated, document}}
+            {:ok, document} -> after_product_write(scope, :updated, document, opts)
             {:error, changeset} -> {:error, changeset}
           end
         else
@@ -186,6 +192,40 @@ defmodule ChatbotHubVe.Catalog do
     do: "deleted"
 
   defp active_catalog_status(%Product{}), do: "unavailable"
+
+  defp after_product_write(%Scope{} = scope, action, %ProductDocument{} = document, opts) do
+    maybe_enqueue_chunk_index(scope, document, opts)
+    {:ok, {action, document}}
+  end
+
+  defp maybe_enqueue_chunk_index(%Scope{} = scope, %ProductDocument{} = document, opts) do
+    if Keyword.get(opts, :enqueue_chunk_index?, true) do
+      case ProductChunkIndexWorker.enqueue(scope.tenant_id, document.id) do
+        {:ok, _job} -> :ok
+        {:error, _reason} -> :ok
+      end
+    else
+      :ok
+    end
+  end
+
+  defp mark_chunks_deleted(_scope, [], _now), do: :ok
+
+  defp mark_chunks_deleted(%Scope{} = scope, product_ids, now) do
+    Chunk
+    |> where([chunk], chunk.tenant_id == ^scope.tenant_id)
+    |> where([chunk], chunk.catalog_product_id in ^product_ids)
+    |> where([chunk], chunk.chunk_status != "deleted")
+    |> Repo.update_all(
+      set: [
+        chunk_status: "deleted",
+        embedding_status: "skipped",
+        updated_at: now
+      ]
+    )
+
+    :ok
+  end
 
   defp content_changed?(%ProductDocument{} = existing, attrs) do
     existing.source_checksum != attrs.source_checksum or

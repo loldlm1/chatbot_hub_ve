@@ -7,19 +7,25 @@ defmodule ChatbotHubVe.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      ChatbotHubVeWeb.Telemetry,
-      ChatbotHubVe.Repo,
-      {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
-      {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},
-      ChatbotHubVe.LLM.ConcurrencyLimiter,
-      {DNSCluster, query: Application.get_env(:chatbot_hub_ve, :dns_cluster_query) || :ignore},
-      {Phoenix.PubSub, name: ChatbotHubVe.PubSub},
-      # Start a worker by calling: ChatbotHubVe.Worker.start_link(arg)
-      # {ChatbotHubVe.Worker, arg},
-      # Start to serve requests, typically the last entry
-      ChatbotHubVeWeb.Endpoint
-    ]
+    children =
+      [
+        ChatbotHubVeWeb.Telemetry,
+        ChatbotHubVe.Repo,
+        {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
+        {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},
+        ChatbotHubVe.LLM.ConcurrencyLimiter,
+        {ChatbotHubVe.RAG.Cache,
+         Application.fetch_env!(:chatbot_hub_ve, :rag)[:retrieval_cache] || []}
+      ]
+      |> Kernel.++(ChatbotHubVe.RAG.Embeddings.Serving.children())
+      |> Kernel.++([
+        {DNSCluster, query: Application.get_env(:chatbot_hub_ve, :dns_cluster_query) || :ignore},
+        {Phoenix.PubSub, name: ChatbotHubVe.PubSub},
+        # Start a worker by calling: ChatbotHubVe.Worker.start_link(arg)
+        # {ChatbotHubVe.Worker, arg},
+        # Start to serve requests, typically the last entry
+        ChatbotHubVeWeb.Endpoint
+      ])
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options

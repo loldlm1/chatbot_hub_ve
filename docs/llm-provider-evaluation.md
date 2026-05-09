@@ -2,7 +2,7 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
-Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy.
+Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context.
 
 ## Initial Provider Strategy
 
@@ -70,7 +70,7 @@ mix openrouter.benchmark --limit 5
 
 OpenRouter is the first real chat-provider because it gives one OpenAI-style API surface for multiple models. The adapter lives behind `ChatbotHubVe.LLM` and uses `Req`, runtime server-only keys, safe typed errors, normalized usage, SSE stream parsing, and `Bypass` tests.
 
-OpenRouter should not be used as the catalog search engine. Phase 7 retrieval stays local through PostgreSQL, `pg_trgm`, `pgvector`, and the `RAG` boundary so the app spends LLM tokens only on compact grounded answers, not on scanning catalogs.
+OpenRouter should not be used as the catalog search engine. Retrieval stays local through PostgreSQL full-text search, `pgvector`, chunk embeddings, and the `RAG` boundary so the app spends LLM tokens only on compact grounded answers, not on scanning catalogs.
 
 ## Phase 6 Boundary Rules
 
