@@ -27,9 +27,12 @@ defmodule ChatbotHubVeWeb.ConnCase do
       # Import conveniences for testing with connections
       import Plug.Conn
       import Phoenix.ConnTest
+      import Phoenix.LiveViewTest
       import ChatbotHubVeWeb.ConnCase
+      import ChatbotHubVe.AccountsFixtures
       import ChatbotHubVe.ApiKeysFixtures
       import ChatbotHubVe.ChatFixtures
+      import ChatbotHubVe.EcommerceFixtures
       import ChatbotHubVe.TenantsFixtures
     end
   end
@@ -37,5 +40,13 @@ defmodule ChatbotHubVeWeb.ConnCase do
   setup tags do
     ChatbotHubVe.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
+  end
+
+  def log_in_operator(conn, operator) do
+    token = ChatbotHubVe.Accounts.generate_user_session_token(operator)
+
+    conn
+    |> Phoenix.ConnTest.init_test_session(%{})
+    |> Plug.Conn.put_session(:operator_token, token)
   end
 end

@@ -1,0 +1,171 @@
+defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
+  use ChatbotHubVeWeb, :live_view
+
+  import ChatbotHubVeWeb.AdminComponents
+
+  alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Tenants
+  alias ChatbotHubVeWeb.AdminAudit
+  alias ChatbotHubVeWeb.AdminAuth
+
+  @impl true
+  def mount(%{"tenant_id" => tenant_id}, _session, socket) do
+    tenant = Tenants.get_tenant!(tenant_id)
+
+    {:ok,
+     socket
+     |> assign(:page_title, "RAG")
+     |> assign(:tenant, tenant)
+     |> assign(:scope, Tenants.scope_for_tenant(tenant))
+     |> assign(:reindex_form, to_form(%{"product_id" => ""}, as: :reindex))
+     |> load_rag_data()}
+  end
+
+  @impl true
+  def handle_event("reindex_product", %{"reindex" => %{"product_id" => product_id}}, socket) do
+    with :ok <- ensure_mutation(socket),
+         {:ok, _job} <- AdminOperations.enqueue_product_reindex(socket.assigns.scope, product_id) do
+      AdminAudit.record_socket(socket, "admin.rag_reindex.product",
+        tenant_id: socket.assigns.tenant.id,
+        target_type: "catalog_product",
+        target_id: product_id
+      )
+
+      {:noreply, socket |> put_flash(:info, "Product reindex job enqueued.") |> load_rag_data()}
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue reindex jobs.")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Product not found.")}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Could not enqueue reindex job.")}
+    end
+  end
+
+  def handle_event("reindex_tenant", _params, socket) do
+    with :ok <- ensure_mutation(socket),
+         {:ok, count} <- AdminOperations.enqueue_tenant_reindex(socket.assigns.scope) do
+      AdminAudit.record_socket(socket, "admin.rag_reindex.tenant",
+        tenant_id: socket.assigns.tenant.id,
+        target_type: "tenant",
+        target_id: socket.assigns.tenant.id,
+        metadata: %{jobs: count}
+      )
+
+      {:noreply,
+       socket |> put_flash(:info, "#{count} product reindex jobs enqueued.") |> load_rag_data()}
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue reindex jobs.")}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Could not enqueue tenant reindex jobs.")}
+    end
+  end
+
+  defp load_rag_data(socket) do
+    socket
+    |> assign(:rag_summary, AdminOperations.rag_summary(socket.assigns.scope))
+    |> assign(:products, Catalog.list_products(socket.assigns.scope, catalog_status: "active"))
+  end
+
+  defp ensure_mutation(socket) do
+    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+      <.admin_header title="RAG index" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"}>
+        <:actions>
+          <button
+            class="btn btn-primary btn-sm"
+            phx-click="reindex_tenant"
+            disabled={!AdminAuth.can_mutate?(@current_operator)}
+          >
+            Reindex tenant
+          </button>
+        </:actions>
+      </.admin_header>
+
+      <div class="grid gap-4 lg:grid-cols-4">
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Embedding status</h2>
+          <.count_table rows={@rag_summary.chunks_by_embedding_status} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Chunk status</h2>
+          <.count_table rows={@rag_summary.chunks_by_status} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Models</h2>
+          <.count_table rows={@rag_summary.chunks_by_model} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Dimensions</h2>
+          <.count_table rows={@rag_summary.chunks_by_dimension} />
+        </section>
+      </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <h2 class="font-semibold">Reindex product</h2>
+        <.form
+          :let={f}
+          for={@reindex_form}
+          phx-submit="reindex_product"
+          class="mt-4 flex flex-wrap items-end gap-3"
+        >
+          <.input
+            field={f[:product_id]}
+            type="select"
+            label="Product"
+            options={product_options(@products)}
+          />
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            disabled={!AdminAuth.can_mutate?(@current_operator) || @products == []}
+          >
+            Enqueue
+          </button>
+        </.form>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100">
+        <div class="border-b border-base-300 p-4">
+          <h2 class="font-semibold">Failed or pending chunks</h2>
+        </div>
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Key</th>
+              <th>Status</th>
+              <th>Error</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={chunk <- @rag_summary.failed_chunks ++ @rag_summary.pending_chunks}>
+              <td>{chunk.catalog_product && chunk.catalog_product.name}</td>
+              <td class="font-mono text-xs">{chunk.chunk_key}</td>
+              <td><.badge value={chunk.embedding_status} /></td>
+              <td class="max-w-96 truncate">{chunk.embedding_error}</td>
+              <td>{format_datetime(chunk.updated_at)}</td>
+            </tr>
+            <tr :if={@rag_summary.failed_chunks == [] && @rag_summary.pending_chunks == []}>
+              <td colspan="5" class="text-base-content/60">No failed or pending chunks.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </Layouts.app>
+    """
+  end
+
+  defp product_options(products), do: Enum.map(products, &{&1.name, &1.id})
+end

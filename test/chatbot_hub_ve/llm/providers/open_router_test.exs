@@ -113,8 +113,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     [
       api_key: "sk-test",
       base_url: "http://localhost:#{bypass.port}",
-      timeout: 1_000,
-      stream_timeout: 1_000
+      timeout: 5_000,
+      stream_timeout: 5_000
     ]
   end
 

@@ -15,8 +15,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 8 OpenRouter Real LLM Provider Integration: complete. Detailed implementation plan archived at `docs/archive/phase-8-openrouter-real-llm-provider-integration-plan.md`.
 - Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
 - Phase 10 Chunked RAG And Local Semantic Embeddings: complete. Detailed implementation plan archived at `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`.
-- Phase 11 Admin Operations: next.
-- Phase 12 Usage, Retention, And Observability: planned.
+- Phase 11 Admin Operations: complete. Detailed implementation plan at `docs/phase-11-admin-operations-plan.md`.
+- Phase 12 Usage, Retention, And Observability: next.
 
 ## Planning Principles
 
@@ -270,7 +270,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 11: Admin Operations
 
-**Status:** Next.
+**Status:** Complete.
 
 **Goal:** Add internal admin workflows after tenant, token, and data boundaries are stable.
 
@@ -281,6 +281,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Add token creation/revocation screens with raw token shown once.
 - Add catalog sync controls and status screens.
 - Add audit events for sensitive operator actions.
+- Add safe catalog, RAG, job, and tenant activity summaries without transcript exposure.
 
 **Done when:**
 
@@ -288,10 +289,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Token values are not exposed after creation.
 - Sensitive actions create audit records.
 - LiveViews use proper `current_scope` and app layout conventions.
+- Viewer role is read-only; owner/admin actions are audited.
+- Catalog sync and RAG reindex controls enqueue only known Oban jobs.
 
 ## Phase 12: Usage, Retention, And Observability
 
-**Status:** Planned.
+**Status:** Next.
 
 **Goal:** Make the system operable before production traffic.
 

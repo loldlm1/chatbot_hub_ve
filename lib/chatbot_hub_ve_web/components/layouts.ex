@@ -31,11 +31,38 @@ defmodule ChatbotHubVeWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
+  attr :current_operator, :any, default: nil
+  attr :section, :atom, default: nil
+
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
+    <header :if={@section in [:admin, :admin_login]} class="border-b border-base-300 bg-base-100">
+      <div class="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <a href={~p"/admin"} class="flex items-center gap-2 font-semibold">
+          <img src={~p"/images/logo.svg"} width="28" />
+          <span>Chatbot Hub Admin</span>
+        </a>
+
+        <nav :if={@section == :admin} class="flex flex-1 flex-wrap items-center gap-1 text-sm">
+          <.link navigate={~p"/admin/tenants"} class="btn btn-ghost btn-sm">Tenants</.link>
+          <.link navigate={~p"/admin/jobs"} class="btn btn-ghost btn-sm">Jobs</.link>
+        </nav>
+
+        <div class="ml-auto flex items-center gap-2">
+          <span :if={@current_operator} class="hidden text-xs text-base-content/60 sm:inline">
+            {@current_operator.email} · {@current_operator.role}
+          </span>
+          <.theme_toggle />
+          <.form :if={@current_operator} for={%{}} action={~p"/admin/logout"} method="delete">
+            <button type="submit" class="btn btn-outline btn-sm">Logout</button>
+          </.form>
+        </div>
+      </div>
+    </header>
+
+    <header :if={@section not in [:admin, :admin_login]} class="navbar px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
         <a href="/" class="flex-1 flex w-fit items-center gap-2">
           <img src={~p"/images/logo.svg"} width="36" />
@@ -62,8 +89,12 @@ defmodule ChatbotHubVeWeb.Layouts do
       </div>
     </header>
 
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
+    <main class={
+      if @section == :admin, do: "px-4 py-6 sm:px-6 lg:px-8", else: "px-4 py-20 sm:px-6 lg:px-8"
+    }>
+      <div class={
+        if @section == :admin, do: "mx-auto max-w-7xl space-y-6", else: "mx-auto max-w-2xl space-y-4"
+      }>
         {render_slot(@inner_block)}
       </div>
     </main>

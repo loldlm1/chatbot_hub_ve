@@ -32,6 +32,21 @@ printf 'export TOKEN_DIGEST_SECRET="%s"\n' "$(mix phx.gen.secret)" >> .envrc
 direnv allow
 ```
 
+Create the first internal operator before opening `/admin`. If no owner exists, the task defaults to `owner`; after that it defaults to `admin` unless a role is passed. The password is never printed.
+
+```bash
+mix accounts.create_operator \
+  --email owner@example.com \
+  --password "$(openssl rand -base64 24)" \
+  --role owner
+```
+
+You can also use direnv-backed variables:
+
+```bash
+ADMIN_EMAIL=owner@example.com ADMIN_PASSWORD="change-this-long-password" mix accounts.create_operator
+```
+
 Health/API checks:
 
 ```bash
@@ -76,6 +91,12 @@ export RAG_BUMBLEBEE_MODEL_ID=sentence-transformers/all-MiniLM-L6-v2
 mix rag.embedding_benchmark --provider bumblebee --limit 5
 ```
 
+Admin catalog sync jobs do not persist raw e-commerce provider tokens. Configure an e-commerce connection with a safe `runtime_env_var` value, then keep the actual provider token only in `.envrc` or a secret manager:
+
+```bash
+export SPREE_STORE_TOKEN=store-runtime-token
+```
+
 ## Verification
 
 ```bash
@@ -91,7 +112,9 @@ The generated `mix precommit` alias runs compile, unused dependency checks, form
 - Tenant isolation is mandatory for all private data.
 - Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
 - Integration/admin tokens are server-to-server only and must never be sent to the browser.
+- The internal admin UI is available at `/admin` for owner/admin/viewer operators.
 - API/widget/integration/admin tokens are stored only as HMAC-SHA256 digests. Raw generated tokens are shown only once.
+- Sensitive operator actions write audit events with sanitized metadata.
 - The first e-commerce contract is read-only: catalog, policies, and live facts.
 - Do not store permanent full transcripts by default. Keep recent redacted messages for 7 days, then retain summaries, ratings, metrics, and retrieval traces.
 - Product/catalog documents in this hub are derived data and can be rebuilt from e-commerce source APIs.

@@ -23,7 +23,7 @@ The app name stays broader than e-commerce so the core can support future vertic
 
 The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
 
-The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable legacy product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Store policies, admin/API sync controls, and e-commerce mutations are deferred to later phases.
+The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable legacy product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Admin sync controls are intentionally narrow and enqueue known jobs only. Store policies, public API sync controls, and e-commerce mutations are deferred to later phases.
 
 ## API Strategy
 
@@ -50,6 +50,8 @@ Server-to-server identity uses:
 The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
 Phase 4 product sync stores no raw outbound provider token. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, and metadata. Internal sync builds runtime provider connections from those settings plus an explicit token supplied by the caller.
+
+Admin-enqueued catalog sync stores only a safe environment variable name in connection settings and Oban args. The raw e-commerce provider token is read from runtime environment configuration by the worker and is not persisted.
 
 Use live e-commerce calls only for volatile facts such as current stock and price. Do not call the e-commerce API for every stable catalog fact during every chat turn.
 
@@ -78,3 +80,7 @@ Browser widget access combines `tenant_public_id`, a browser-safe widget token, 
 ## Token Boundary
 
 `ChatbotHubVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.
+
+`ChatbotHubVe.Accounts` owns internal hub operator authentication for `/admin`. Operator accounts are not tenant accounts. The first version uses email/password login, hashed passwords through `bcrypt_elixir`, hashed browser session tokens, and global roles: `owner`, `admin`, and `viewer`.
+
+`ChatbotHubVe.Audit` stores sanitized operator events for login/logout and sensitive admin mutations. Audit metadata is compact and redacts or drops token, password, prompt, transcript, provider payload, and credential-like keys.

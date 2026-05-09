@@ -21,6 +21,19 @@ Security decisions are part of the architecture, not optional hardening.
 - Token prefixes are for ergonomics and early rejection only. Authorization must still check digest, tenant scope, token type, token scopes, status, expiration, and origin where required.
 - Widget token validation must combine an active tenant, active widget token, required widget scope, and a matching active `tenant_origins` entry.
 
+## Admin Operations
+
+- `Accounts` users are internal hub operators, not tenant customer accounts.
+- Admin roles are global for now: `owner`, `admin`, and `viewer`.
+- Admin session tokens are random, hashed before storage, expiring, and deleted on logout.
+- Disabled operators cannot authenticate or keep using existing sessions because session lookup requires an active account.
+- The `/admin` LiveView surface must use authenticated live sessions and tenant-aware context calls.
+- Viewer operators can read safe summaries but cannot mutate tenants, origins, connection settings, tokens, sync, or RAG jobs.
+- Owner/admin mutations must write audit events with sanitized metadata.
+- Raw generated API keys may be rendered only in the immediate creation or rotation response. They must not be persisted, flashed, placed in URLs, stored in sessions, logged, audited, or shown again after remount/navigation.
+- Integration/admin token creation in the browser is owner-only and is treated as a one-time operator secret handoff for server-to-server use, not a widget exposure.
+- Admin operational summaries must not render full transcripts, `Chat.Message.content_redacted`, raw prompts, provider payloads, e-commerce credentials, token digests, or raw tokens.
+
 ## Widget API Boundary
 
 - Widget routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.
@@ -77,5 +90,7 @@ Hub outbound e-commerce requests use server-only integration credentials. These 
 The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Phase 7 live-facts enrichment requires an explicit server-side runtime token passed to the context function.
 
 Persisted e-commerce connection settings store provider/base URL metadata and safe credential hints only. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata.
+
+Admin-enqueued catalog sync uses a safe `runtime_env_var` setting to locate the provider token at runtime. The variable name may be stored; the raw provider token must stay in environment configuration or a secret manager and must not be stored in Oban args.
 
 Catalog product sync uses soft deletion for products that disappear from a successful full sync. Failed or partial syncs must not soft-delete unseen products.

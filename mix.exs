@@ -66,6 +66,7 @@ defmodule ChatbotHubVe.MixProject do
       {:nx, "~> 0.10.0"},
       {:exla, "~> 0.10.0"},
       {:bumblebee, "~> 0.6.3"},
+      {:bcrypt_elixir, "~> 3.3"},
       {:nimble_options, "~> 1.1"},
       {:hammer, "~> 7.3"},
       {:cloak_ecto, "~> 1.3"},

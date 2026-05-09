@@ -24,6 +24,12 @@ export PORT=4000
 # Optional local release/server testing.
 # export PHX_SERVER=true
 
+# Optional first internal operator bootstrap. Prefer passing these directly to
+# mix accounts.create_operator or setting them temporarily in the shell.
+# export ADMIN_EMAIL=owner@example.com
+# export ADMIN_PASSWORD=change-this-long-password
+# export ADMIN_ROLE=owner
+
 # Optional OpenRouter real LLM provider. Keep server-only; never expose this to widget clients.
 # The fake provider remains the default unless application config selects OpenRouter.
 # export OPENROUTER_API_KEY=sk-or-v1-change-me
@@ -34,6 +40,11 @@ export PORT=4000
 # export RAG_EMBEDDING_PROVIDER=bumblebee
 # export RAG_BUMBLEBEE_ENABLED=true
 # export RAG_BUMBLEBEE_MODEL_ID=sentence-transformers/all-MiniLM-L6-v2
+
+# Optional e-commerce runtime provider token for admin-enqueued catalog sync.
+# Configure a connection setting with settings.runtime_env_var="SPREE_STORE_TOKEN";
+# the raw token itself stays only in the environment or secret manager.
+# export SPREE_STORE_TOKEN=store-runtime-token
 
 # Production/release examples. Do not use these placeholder values in production.
 # export DATABASE_URL=ecto://USER:PASS@HOST/chatbot_hub_ve_prod

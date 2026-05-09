@@ -1,6 +1,8 @@
 defmodule ChatbotHubVeWeb.Router do
   use ChatbotHubVeWeb, :router
 
+  import ChatbotHubVeWeb.AdminAuth
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -8,6 +10,7 @@ defmodule ChatbotHubVeWeb.Router do
     plug :put_root_layout, html: {ChatbotHubVeWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug :fetch_current_operator
   end
 
   pipeline :api do
@@ -22,6 +25,14 @@ defmodule ChatbotHubVeWeb.Router do
     plug ChatbotHubVeWeb.Plugs.WidgetAuth
   end
 
+  pipeline :admin_authenticated do
+    plug :require_authenticated_operator
+  end
+
+  pipeline :admin_redirect_authenticated do
+    plug :redirect_if_operator_is_authenticated
+  end
+
   scope "/", ChatbotHubVeWeb do
     pipe_through :api
 
@@ -32,6 +43,34 @@ defmodule ChatbotHubVeWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+  end
+
+  scope "/admin", ChatbotHubVeWeb.Admin, as: :admin do
+    pipe_through [:browser, :admin_redirect_authenticated]
+
+    get "/login", SessionController, :new
+    post "/login", SessionController, :create
+  end
+
+  scope "/admin", ChatbotHubVeWeb.Admin, as: :admin do
+    pipe_through [:browser, :admin_authenticated]
+
+    delete "/logout", SessionController, :delete
+
+    live_session :admin,
+      on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_authenticated}] do
+      live "/", DashboardLive
+      live "/tenants", TenantsLive.Index
+      live "/tenants/:id", TenantsLive.Show
+      live "/tenants/:tenant_id/api-keys", ApiKeysLive.Index
+      live "/tenants/:tenant_id/connections", ConnectionsLive.Index
+      live "/tenants/:tenant_id/catalog", CatalogLive.Index
+      live "/tenants/:tenant_id/catalog/:product_id", CatalogLive.Show
+      live "/tenants/:tenant_id/sync-runs", SyncRunsLive.Index
+      live "/tenants/:tenant_id/rag", RagLive.Index
+      live "/tenants/:tenant_id/activity", ActivityLive.Show
+      live "/jobs", JobsLive.Index
+    end
   end
 
   scope "/api/v1", ChatbotHubVeWeb.Api.V1, as: :api_v1 do
