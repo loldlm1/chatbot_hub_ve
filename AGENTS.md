@@ -112,6 +112,8 @@ E-commerce contexts planned for this app:
 - If `mix precommit` cannot run, report the exact limitation and the command that should be run locally.
 - For focused code changes, also run the relevant `mix test path/to/test_file.exs`.
 - For security-sensitive changes, add or update tests covering tenant scoping, token secrecy, logging behavior, and authorization boundaries.
+- For browser-facing changes to LiveView admin screens, chatbot/widget UI, templates, JS, or CSS, use `token-efficient-web-qa` after native Mix checks. Prefer project-native browser tests if added later; otherwise bootstrap the generic harness with `--package-manager npm`, URL `http://localhost:4000`, install with `npm install` plus `npx playwright install chromium`, and run a compact single-browser smoke before escalating.
+- Keep browser QA output compact: pass/fail counts, failed test names, first useful error line, artifact paths, and next patch recommendations. Do not paste full DOM snapshots, traces, HTML reports, or long logs.
 - Before final handoff, review the diff and call out changed files, verification, and remaining risks.
 
 ## Project Documentation
