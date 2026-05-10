@@ -96,6 +96,15 @@ E-commerce contexts planned for this app:
 - Use only the supported `app.js` and `app.css` bundles unless the asset pipeline is intentionally changed.
 - Do not write inline `<script>` tags in templates.
 
+### UI/UX Skill
+
+- Use `premium-product-ui-builder` for browser-facing UX/UI work: LiveView admin screens, chatbot/widget UI, dashboards, forms, modals, accessibility, responsive behavior, visual polish, theming, and design-system changes.
+- Keep `elixir-phoenix-base` as the Phoenix implementation authority; the UI skill adds product design, state coverage, accessibility, and theming guidance.
+- Follow existing Phoenix/HEEx function components, LiveView assigns/events, imported components, Tailwind v4, DaisyUI/vendor assets, and the supported `app.js`/`app.css` bundles.
+- Do not introduce React, shadcn/ui, Radix, or a new frontend runtime unless explicitly planned.
+- For embeddable chatbot or e-commerce widgets, require scoped or isolated styles, mobile-safe behavior, z-index conflict handling, no exposed secrets, and explicit initialization/teardown boundaries.
+- For AI/chat UI, design streaming, tool-call, retry/error, rate-limit/degraded, cancellation, and human-handoff states without expanding the read-only e-commerce contract unless a new version is planned.
+
 ## Verification
 
 - Use the narrowest meaningful checks while developing.
