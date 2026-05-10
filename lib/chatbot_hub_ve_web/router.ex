@@ -17,6 +17,10 @@ defmodule ChatbotHubVeWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :widget_frame do
+    plug :accepts, ["html"]
+  end
+
   pipeline :widget_cors do
     plug ChatbotHubVeWeb.Plugs.WidgetCors
   end
@@ -88,10 +92,18 @@ defmodule ChatbotHubVeWeb.Router do
   scope "/api/v1/widget", ChatbotHubVeWeb.Api.V1, as: :api_v1_widget do
     pipe_through [:api, :widget_cors, :widget_auth]
 
+    get "/config", Widget.ConfigController, :show
     post "/sessions", Widget.SessionController, :create
     get "/sessions/:session_id", Widget.SessionController, :show
     post "/sessions/:session_id/messages", Widget.MessageController, :create
     post "/sessions/:session_id/messages/stream", Widget.MessageStreamController, :create
+  end
+
+  scope "/widget/v1", ChatbotHubVeWeb.Widget, as: :widget do
+    pipe_through :widget_frame
+
+    get "/embed.js", EmbedController, :show
+    get "/frame", FrameController, :show
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development

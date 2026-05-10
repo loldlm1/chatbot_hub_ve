@@ -36,13 +36,17 @@ Security decisions are part of the architecture, not optional hardening.
 
 ## Widget API Boundary
 
-- Widget routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.
+- Direct widget API routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.
+- Iframe widget API calls originate from the hub iframe origin, so they must include the effective storefront origin in `X-Widget-Parent-Origin`. The value must come from the iframe `postMessage` event origin and must validate against `tenant_origins`.
 - Widget CORS is tenant allowlist based. Do not use wildcard origins for widget traffic.
 - Widget auth resolves the request into a trusted tenant scope before `Chat` context functions run.
 - Widget routes return safe JSON errors that do not reveal token, digest, origin, or tenant internals.
 - Public widget endpoints use Hammer rate limits keyed by tenant, origin, IP, and session where applicable.
 - Over-limit widget requests return `429 Too Many Requests` with `Retry-After`.
 - Widget session IDs are opaque public IDs. Do not expose database IDs to browser clients.
+- The iframe loader must never place raw widget tokens in URLs. Tokens may appear only in the storefront snippet as public low-privilege widget credentials and are passed to the iframe through `postMessage`.
+- Widget frame responses use a dedicated frame surface and CSP `frame-ancestors` instead of the normal browser app shell. Storefront CSS and widget CSS are isolated by the iframe boundary. The frame allows hub-controlled inline styles only for sanitized runtime theming; scripts remain self-only.
+- Widget public config may expose only presentation settings: enabled state, position, color, labels, welcome copy, prompts, locale, tone, and safe avatar URL.
 
 ## Message Data
 

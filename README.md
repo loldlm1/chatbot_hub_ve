@@ -58,6 +58,17 @@ curl http://localhost:4000/up
 curl http://localhost:4000/api/v1/status
 ```
 
+Widget setup is managed from `/admin` per tenant. Configure at least one widget origin, create a widget token, copy the one-time install snippet, and place it on the storefront. The widget is iframe-based, uses `/widget/v1/embed.js`, and talks to the existing `/api/v1/widget` endpoints with a browser-safe widget token.
+
+```html
+<script
+  async
+  src="http://localhost:4000/widget/v1/embed.js"
+  data-tenant-public-id="ten_abc123"
+  data-widget-token="chv_wgt_one_time_revealed_token"
+></script>
+```
+
 OpenRouter is optional and server-only. The fake LLM provider remains the default for local development and tests unless config explicitly selects OpenRouter. To run the manual dry-run benchmark without spending credits:
 
 ```bash
@@ -115,6 +126,7 @@ The generated `mix precommit` alias runs compile, unused dependency checks, form
 
 - Tenant isolation is mandatory for all private data.
 - Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
+- The embeddable storefront widget is loaded through a small script and hub-hosted iframe so storefront CSS cannot break widget UI.
 - Integration/admin tokens are server-to-server only and must never be sent to the browser.
 - The internal admin UI is available at `/admin` for owner/admin/viewer operators.
 - API/widget/integration/admin tokens are stored only as HMAC-SHA256 digests. Raw generated tokens are shown only once.

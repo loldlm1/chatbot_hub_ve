@@ -27,17 +27,19 @@ if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
   config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
 end
 
-if openrouter_api_key = System.get_env("OPENROUTER_API_KEY") do
-  llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
-  openrouter_config = Keyword.get(llm_config, :openrouter, [])
+if config_env() != :test do
+  if openrouter_api_key = System.get_env("OPENROUTER_API_KEY") do
+    llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
+    openrouter_config = Keyword.get(llm_config, :openrouter, [])
 
-  config :chatbot_hub_ve,
-         :llm,
-         Keyword.put(
-           llm_config,
-           :openrouter,
-           Keyword.put(openrouter_config, :api_key, openrouter_api_key)
-         )
+    config :chatbot_hub_ve,
+           :llm,
+           Keyword.put(
+             llm_config,
+             :openrouter,
+             Keyword.put(openrouter_config, :api_key, openrouter_api_key)
+           )
+  end
 end
 
 rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])

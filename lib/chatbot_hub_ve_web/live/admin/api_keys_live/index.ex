@@ -53,7 +53,11 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
              :info,
              "Token created. Copy the raw token now; it will not be shown again."
            )
-           |> assign(:revealed_token, %{api_key_id: api_key.id, raw_token: raw_token})
+           |> assign(:revealed_token, %{
+             api_key_id: api_key.id,
+             raw_token: raw_token,
+             token_type: api_key.token_type
+           })
            |> load_keys()}
 
         {:error, changeset} ->
@@ -120,7 +124,11 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
               {:noreply,
                socket
                |> put_flash(:info, "Token rotated. Copy the replacement token now.")
-               |> assign(:revealed_token, %{api_key_id: replacement.id, raw_token: raw_token})
+               |> assign(:revealed_token, %{
+                 api_key_id: replacement.id,
+                 raw_token: raw_token,
+                 token_type: replacement.token_type
+               })
                |> load_keys()}
 
             {:error, reason} ->
@@ -162,6 +170,18 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
         <code class="mt-3 block overflow-x-auto rounded bg-base-200 p-3 text-xs" data-role="raw-token">
           {@revealed_token.raw_token}
         </code>
+        <div :if={@revealed_token.token_type == "widget"} class="mt-4">
+          <p class="text-sm font-semibold">Widget install snippet</p>
+          <p class="text-sm text-base-content/70">
+            Place this on the storefront after the allowed origin is configured.
+          </p>
+          <code
+            class="mt-3 block overflow-x-auto rounded bg-base-200 p-3 text-xs"
+            data-role="embed-snippet"
+          >
+            {embed_script_snippet(@tenant.public_id, @revealed_token.raw_token)}
+          </code>
+        </div>
       </div>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
@@ -251,4 +271,10 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
     do: AdminAuth.owner?(operator)
 
   defp token_mutation_allowed?(operator, "widget"), do: AdminAuth.can_mutate?(operator)
+
+  defp embed_script_snippet(tenant_public_id, token) do
+    src = ChatbotHubVeWeb.Endpoint.url() <> "/widget/v1/embed.js"
+
+    ~s(<script async src="#{src}" data-tenant-public-id="#{tenant_public_id}" data-widget-token="#{token}"></script>)
+  end
 end

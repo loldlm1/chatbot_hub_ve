@@ -5,6 +5,8 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetAuth do
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
 
+  @parent_origin_header "x-widget-parent-origin"
+
   def init(opts), do: opts
 
   def call(conn, _opts) do
@@ -62,6 +64,9 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetAuth do
       conn.body_params["tenant_public_id"]
   end
 
-  defp origin(conn),
-    do: conn.assigns[:widget_origin] || conn |> get_req_header("origin") |> List.first()
+  defp origin(conn) do
+    conn.assigns[:widget_origin] ||
+      conn |> get_req_header(@parent_origin_header) |> List.first() ||
+      conn |> get_req_header("origin") |> List.first()
+  end
 end

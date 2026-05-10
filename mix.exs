@@ -95,10 +95,16 @@ defmodule ChatbotHubVe.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["cmd --cd assets npm install", "esbuild.install --if-missing"],
-      "assets.build": ["compile", "tailwind chatbot_hub_ve", "esbuild chatbot_hub_ve"],
+      "assets.build": [
+        "compile",
+        "tailwind chatbot_hub_ve",
+        "tailwind chatbot_hub_ve_widget",
+        "esbuild chatbot_hub_ve"
+      ],
       "assets.deploy": [
         "compile",
         "tailwind chatbot_hub_ve --minify",
+        "tailwind chatbot_hub_ve_widget --minify",
         "esbuild chatbot_hub_ve --minify",
         "phx.digest"
       ],

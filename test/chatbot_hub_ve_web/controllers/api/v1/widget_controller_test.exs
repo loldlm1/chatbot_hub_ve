@@ -21,7 +21,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert get_resp_header(conn, "access-control-allow-origin") == [origin]
 
       assert get_resp_header(conn, "access-control-allow-headers") == [
-               "authorization, content-type"
+               "authorization, content-type, x-widget-parent-origin"
              ]
     end
 
@@ -31,6 +31,19 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       conn =
         conn
         |> put_req_header("origin", "https://evil.example.com")
+        |> options("/api/v1/widget/sessions?tenant_public_id=#{tenant.public_id}")
+
+      assert response(conn, 403) == ""
+      assert get_resp_header(conn, "access-control-allow-origin") == []
+    end
+
+    test "does not allow parent-origin spoofing during direct preflight", %{conn: conn} do
+      %{tenant: tenant, origin: origin} = widget_setup()
+
+      conn =
+        conn
+        |> put_req_header("origin", "https://evil.example.com")
+        |> put_req_header("x-widget-parent-origin", origin)
         |> options("/api/v1/widget/sessions?tenant_public_id=#{tenant.public_id}")
 
       assert response(conn, 403) == ""
@@ -71,6 +84,30 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute Map.has_key?(session_json, "database_id")
 
       assert Chat.get_session_by_public_id(scope, session_json["id"])
+    end
+
+    test "creates iframe sessions using the effective parent origin", %{conn: conn} do
+      %{tenant: tenant, origin: origin, raw_token: raw_token} = widget_setup()
+
+      conn =
+        conn
+        |> iframe_widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"session" => session_json} = json_response(conn, 201)
+      assert session_json["origin"] == origin
+      assert get_resp_header(conn, "access-control-allow-origin") == []
+    end
+
+    test "rejects iframe sessions from disallowed parent origins", %{conn: conn} do
+      %{tenant: tenant, raw_token: raw_token} = widget_setup()
+
+      conn =
+        conn
+        |> iframe_widget_headers(raw_token, "https://evil.example.com")
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "unauthorized"}} = json_response(conn, 401)
     end
 
     test "resumes an existing session when session_id is supplied", %{conn: conn} do
@@ -386,5 +423,12 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     conn
     |> put_req_header("authorization", "Bearer #{raw_token}")
     |> put_req_header("origin", origin)
+  end
+
+  defp iframe_widget_headers(conn, raw_token, parent_origin) do
+    conn
+    |> put_req_header("authorization", "Bearer #{raw_token}")
+    |> put_req_header("origin", "http://www.example.com")
+    |> put_req_header("x-widget-parent-origin", parent_origin)
   end
 end

@@ -34,6 +34,7 @@ defmodule ChatbotHubVeWeb.ConnCase do
       import ChatbotHubVe.ChatFixtures
       import ChatbotHubVe.EcommerceFixtures
       import ChatbotHubVe.TenantsFixtures
+      import ChatbotHubVe.WidgetFixtures
     end
   end
 

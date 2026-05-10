@@ -9,6 +9,7 @@ The app name stays broader than e-commerce so the core can support future vertic
 - `Accounts`: internal operators and admin authentication.
 - `Tenants`: tenant records, status, tiers, origins, and settings.
 - `ApiKeys`: widget keys, integration/admin keys, scopes, digests, rotation, and revocation.
+- `Widget`: tenant-scoped storefront widget settings, public config projection, iframe runtime contract, and install snippet support.
 - `Chat`: sessions, recent redacted messages, summaries, response lifecycle.
 - `LLM`: provider routing, model catalog, usage normalization, cost accounting.
 - `RAG`: retrieval, grounding traces, prompt context assembly.
@@ -36,7 +37,11 @@ Browser chat identity uses:
 - request `Origin`
 - anonymous `session_id`
 
-The current widget API exposes session start/resume and user-message submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin CORS before a trusted tenant scope reaches the `Chat` context. User-message submit now stores the user message, calls the internal `LLM` boundary, stores a bounded assistant message, and returns the assistant response synchronously.
+The current widget API exposes public config, session start/resume, synchronous user-message submit, and SSE streaming submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin validation before a trusted tenant scope reaches the `Widget` or `Chat` contexts.
+
+The storefront embed uses `/widget/v1/embed.js` to inject a hub-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
+
+User-message submit stores the redacted user message, calls the internal `LLM` boundary, stores a bounded assistant message, and returns the assistant response synchronously or through safe SSE events.
 
 Server-to-server identity uses:
 
@@ -76,6 +81,8 @@ The current `RAG` boundary retrieves tenant-scoped product chunks after a user m
 `ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
 
 Browser widget access combines `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.
+
+`ChatbotHubVe.Widget` owns tenant widget settings such as enabled state, position, color, welcome copy, prompts, locale, tone, and optional HTTPS avatar URL. Public widget config excludes database IDs, token metadata, digests, integration settings, and admin-only metadata.
 
 ## Token Boundary
 

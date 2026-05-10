@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es" data-widget-frame="chatbot-hub-ve">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chatbot Hub Widget</title>
+    <link rel="stylesheet" href={~p"/assets/css/widget.css"} />
+    <script
+      defer
+      type="text/javascript"
+      src={~p"/assets/js/widget_frame.js"}
+      data-tenant-public-id={@tenant_public_id}
+      data-preview={if @preview, do: "true", else: "false"}
+    >
+    </script>
+  </head>
+  <body>
+    <div
+      id="chv-widget-root"
+      data-tenant-public-id={@tenant_public_id}
+      data-preview={@preview}
+      data-preview-config={@preview_config}
+    >
+      <div class="chv-shell chv-shell--booting" aria-live="polite">
+        <div class="chv-launcher-skeleton"></div>
+      </div>
+    </div>
+  </body>
+</html>

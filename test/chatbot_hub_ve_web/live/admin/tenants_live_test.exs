@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Widget
 
   test "lists tenants and opens tenant details", %{conn: conn} do
     operator = operator_fixture()
@@ -24,7 +25,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> live(~p"/admin/tenants/#{tenant.id}")
 
     assert html =~ "Widget origins"
+    assert html =~ "Widget experience"
     assert html =~ "https://store.example.com"
+    assert html =~ "data-widget-token=&quot;YOUR_WIDGET_TOKEN&quot;"
   end
 
   test "viewer can read but cannot mutate tenant details", %{conn: conn} do
@@ -74,5 +77,59 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert "admin.tenant_origin.add" in actions
     assert "admin.tenant_origin.disable" in actions
+  end
+
+  test "admin can update widget settings with audit event", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Widget Store")
+    scope = Tenants.scope_for_tenant(tenant)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    html =
+      render_submit(view, "update_widget", %{
+        "widget" => %{
+          "enabled" => "true",
+          "position" => "bottom_left",
+          "primary_color" => "#1f7a5a",
+          "launcher_label" => "Preguntanos",
+          "welcome_message" => "Hola, te ayudo con la tienda.",
+          "input_placeholder" => "Pregunta aqui...",
+          "locale" => "es-VE",
+          "tone" => "venezuelan_ecommerce_support",
+          "avatar_url" => "https://cdn.example.com/avatar.png",
+          "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
+        }
+      })
+
+    assert html =~ "Widget settings updated."
+    assert {:ok, settings} = Widget.get_or_create_settings(scope)
+    assert settings.position == "bottom_left"
+    assert settings.primary_color == "#1F7A5A"
+    assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
+
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_settings.update")
+    assert event.metadata["position"] == "bottom_left"
+    refute inspect(event.metadata) =~ "cdn.example.com"
+  end
+
+  test "viewer cannot update widget settings", %{conn: conn} do
+    viewer = viewer_operator_fixture()
+    tenant = tenant_fixture(name: "Viewer Widget Store")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(viewer)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    html =
+      render_submit(view, "update_widget", %{
+        "widget" => %{"launcher_label" => "Changed"}
+      })
+
+    assert html =~ "Viewer role cannot mutate"
   end
 end

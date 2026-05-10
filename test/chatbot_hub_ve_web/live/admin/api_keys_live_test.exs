@@ -22,7 +22,11 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
 
     assert html =~ "One-time raw token reveal"
     assert html =~ "chv_wgt_"
+    assert html =~ "Widget install snippet"
+    assert html =~ "/widget/v1/embed.js"
+    assert html =~ "data-tenant-public-id=&quot;#{scope.tenant_public_id}&quot;"
     [raw_token] = Regex.run(~r/chv_wgt_[A-Za-z0-9_-]+/, html)
+    assert html =~ "data-widget-token=&quot;#{raw_token}&quot;"
 
     [api_key] = ApiKeys.list_keys(scope)
     refute html =~ api_key.token_digest

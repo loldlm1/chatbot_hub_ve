@@ -6,6 +6,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Tenant
+  alias ChatbotHubVe.Widget
+  alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
   alias ChatbotHubVeWeb.AdminAudit
   alias ChatbotHubVeWeb.AdminAuth
 
@@ -104,14 +106,100 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end
   end
 
+  def handle_event("update_widget", %{"widget" => attrs}, socket) do
+    with :ok <- ensure_mutation(socket) do
+      attrs = normalize_widget_attrs(attrs)
+
+      case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
+        {:ok, settings} ->
+          AdminAudit.record_socket(socket, "admin.widget_settings.update",
+            tenant_id: socket.assigns.tenant.id,
+            target_type: "widget_settings",
+            target_id: settings.id,
+            metadata: %{
+              enabled: settings.enabled,
+              position: settings.position,
+              primary_color: settings.primary_color
+            }
+          )
+
+          {:noreply, socket |> put_flash(:info, "Widget settings updated.") |> load_tenant_data()}
+
+        {:error, changeset} ->
+          {:noreply,
+           socket
+           |> assign(:widget_form, to_form(changeset, as: :widget))
+           |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))}
+      end
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+    end
+  end
+
   defp load_tenant_data(socket) do
+    {:ok, widget_settings} = Widget.get_or_create_settings(socket.assigns.scope)
+
     socket
     |> assign(:origins, Tenants.list_origins(socket.assigns.scope))
     |> assign(:summary, AdminOperations.tenant_summary(socket.assigns.tenant))
+    |> assign(:widget_settings, widget_settings)
+    |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
+    |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
+    |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
+    |> assign(:widget_preview_version, System.unique_integer([:positive]))
   end
 
   defp ensure_mutation(socket) do
     if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
+  end
+
+  defp normalize_widget_attrs(attrs) do
+    attrs
+    |> Map.take([
+      "enabled",
+      "position",
+      "primary_color",
+      "launcher_label",
+      "welcome_message",
+      "input_placeholder",
+      "suggested_prompts",
+      "locale",
+      "tone",
+      "avatar_url"
+    ])
+    |> Map.update("suggested_prompts", [], &parse_prompts/1)
+    |> Map.update("avatar_url", nil, fn
+      "" -> nil
+      value -> value
+    end)
+  end
+
+  defp parse_prompts(value) when is_binary(value) do
+    value
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp parse_prompts(value) when is_list(value), do: value
+  defp parse_prompts(_value), do: []
+
+  defp prompts_text(prompts) when is_list(prompts), do: Enum.join(prompts, "\n")
+  defp prompts_text(_prompts), do: ""
+
+  defp widget_position_options do
+    WidgetSettings.positions()
+    |> Enum.map(fn
+      "bottom_right" -> {"Bottom right", "bottom_right"}
+      "bottom_left" -> {"Bottom left", "bottom_left"}
+    end)
+  end
+
+  defp embed_script_snippet(tenant_public_id, token \\ "YOUR_WIDGET_TOKEN") do
+    src = ChatbotHubVeWeb.Endpoint.url() <> "/widget/v1/embed.js"
+
+    ~s(<script async src="#{src}" data-tenant-public-id="#{tenant_public_id}" data-widget-token="#{token}"></script>)
   end
 
   @impl true
@@ -248,6 +336,142 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           </table>
         </section>
       </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 class="font-semibold">Widget experience</h2>
+            <p class="text-sm text-base-content/60">
+              Configure the tenant storefront widget, preview it, and copy the install snippet.
+            </p>
+          </div>
+          <.link navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"} class="btn btn-outline btn-sm">
+            Widget tokens
+          </.link>
+        </div>
+
+        <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+          <div class="space-y-4">
+            <.form
+              :let={f}
+              for={@widget_form}
+              phx-submit="update_widget"
+              class="grid gap-3 md:grid-cols-2"
+            >
+              <.input
+                field={f[:enabled]}
+                type="checkbox"
+                label="Widget enabled"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:position]}
+                type="select"
+                label="Position"
+                options={widget_position_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:primary_color]}
+                type="color"
+                label="Primary color"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:launcher_label]}
+                label="Launcher label"
+                maxlength="48"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:welcome_message]}
+                type="textarea"
+                label="Welcome message"
+                rows="3"
+                maxlength="220"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:input_placeholder]}
+                label="Input placeholder"
+                maxlength="80"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:locale]}
+                label="Locale"
+                placeholder="es-VE"
+                maxlength="16"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:tone]}
+                label="Tone"
+                maxlength="80"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:avatar_url]}
+                type="url"
+                label="Avatar URL"
+                placeholder="https://cdn.example.com/avatar.png"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <label class="fieldset mb-2 md:col-span-2">
+                <span class="label mb-1">Suggested prompts</span>
+                <textarea
+                  name="widget[suggested_prompts]"
+                  class="textarea min-h-28 w-full"
+                  maxlength="360"
+                  disabled={!AdminAuth.can_mutate?(@current_operator)}
+                >{@widget_prompts_text}</textarea>
+                <span class="mt-1 text-xs text-base-content/60">
+                  One prompt per line, up to four prompts.
+                </span>
+              </label>
+              <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+                <button type="submit" class="btn btn-primary btn-sm">
+                  Save widget
+                </button>
+              </div>
+            </.form>
+
+            <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 class="font-semibold">Install snippet</h3>
+                  <p class="text-sm text-base-content/60">
+                    Replace the placeholder with a one-time revealed widget token.
+                  </p>
+                </div>
+              </div>
+              <code
+                class="mt-3 block overflow-x-auto rounded bg-base-100 p-3 text-xs"
+                data-role="embed-snippet"
+              >
+                {@widget_embed_snippet}
+              </code>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
+            <h3 class="font-semibold">Live preview</h3>
+            <p class="text-sm text-base-content/60">
+              Uses the same iframe shell as the storefront embed.
+            </p>
+            <div class="mt-4 h-[620px] overflow-hidden rounded-lg border border-base-300 bg-white">
+              <iframe
+                title="Widget preview"
+                class="h-full w-full border-0"
+                src={
+                  ~p"/widget/v1/frame?tenant_public_id=#{@tenant.public_id}&preview=true&v=#{@widget_preview_version}"
+                }
+              >
+              </iframe>
+            </div>
+          </div>
+        </div>
+      </section>
     </Layouts.app>
     """
   end

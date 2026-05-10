@@ -158,7 +158,7 @@ config :esbuild,
   version: "0.25.4",
   chatbot_hub_ve: [
     args:
-      ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js js/widget_loader.js js/widget_frame.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
@@ -172,6 +172,13 @@ config :tailwind,
     args: ~w(
       --input=assets/css/app.css
       --output=priv/static/assets/css/app.css
+    ),
+    cd: Path.expand("..", __DIR__)
+  ],
+  chatbot_hub_ve_widget: [
+    args: ~w(
+      --input=assets/css/widget.css
+      --output=priv/static/assets/css/widget.css
     ),
     cd: Path.expand("..", __DIR__)
   ]

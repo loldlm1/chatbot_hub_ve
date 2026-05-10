@@ -16,7 +16,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
 - Phase 10 Chunked RAG And Local Semantic Embeddings: complete. Detailed implementation plan archived at `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`.
 - Phase 11 Admin Operations: complete. Detailed implementation plan archived at `docs/archive/phase-11-admin-operations-plan.md`.
-- Phase 12 Usage, Retention, And Observability: next.
+- Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan at `docs/phase-12-custom-tenant-chat-widget-plan.md`.
+- Phase 13 Staging Deployment And Cross-App QA: next.
+- Phase 14 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
 
@@ -24,6 +26,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Build token and security boundaries before browser chat or admin screens.
 - Build fake/local behaviours before real external providers.
 - Keep the first e-commerce contract read-only.
+- Build the owned tenant widget before staging cross-app QA so the real browser integration path is testable.
+- Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -292,9 +296,59 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Viewer role is read-only; owner/admin actions are audited.
 - Catalog sync and RAG reindex controls enqueue only known Oban jobs.
 
-## Phase 12: Usage, Retention, And Observability
+## Phase 12: Custom Tenant Chat Widget
+
+**Status:** Complete.
+
+**Goal:** Add the owned embeddable chatbot widget that tenants can install on their storefronts without relying on third-party widget UX.
+
+**Scope:**
+
+- Add tenant-scoped widget appearance and behavior settings.
+- Add an official embed loader script with explicit initialization and teardown.
+- Serve the chat experience from `chatbot_hub_ve` with isolated or scoped styles.
+- Keep browser credentials limited to widget-level credentials plus origin validation.
+- Support mobile-safe launcher/panel behavior, z-index conflict handling, and tenant-specific welcome copy.
+- Design visible states for ready, loading, streaming, retry, rate-limit, degraded, and error conditions.
+- Add admin controls for safe widget customization.
+- Add browser QA coverage for desktop and mobile storefront embedding.
+
+**Done when:**
+
+- A tenant can configure basic widget branding, placement, welcome copy, and enabled state.
+- A storefront can embed the widget using a small loader snippet.
+- The widget uses only widget-safe credentials and existing public widget APIs.
+- Storefront CSS cannot break the widget and widget CSS cannot leak into the storefront.
+- Browser QA verifies layout, accessibility basics, origin validation, and chat request flow.
+
+## Phase 13: Staging Deployment And Cross-App QA
 
 **Status:** Next.
+
+**Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging e-commerce to chatbot hub integration path.
+
+**Scope:**
+
+- Add Phoenix release/Docker deployment configuration suitable for the VPS.
+- Add Kamal or similarly repeatable deployment configuration after inspecting the existing VPS deployment shape.
+- Configure staging secrets and environment variables without committing credentials.
+- Run database migrations and Oban safely in staging.
+- Configure staging host/TLS/proxy health checks.
+- Add the staging e-commerce origin to the tenant origin allowlist.
+- Install the Phase 12 widget into the staging e-commerce app.
+- Run staging smoke checks across widget load, session start, message submit, retrieval, LLM response, admin, and health endpoints.
+
+**Done when:**
+
+- `chatbot_hub_ve` runs as a staging deployment on the VPS.
+- The staging e-commerce app can load and use the widget against the staging hub.
+- Health checks, migrations, runtime env, Oban, and logs are documented.
+- Deploy and rollback steps are repeatable.
+- No secrets are committed or exposed in browser payloads, logs, or admin screens.
+
+## Phase 14: Usage, Retention, And Observability
+
+**Status:** Planned.
 
 **Goal:** Make the system operable before production traffic.
 
