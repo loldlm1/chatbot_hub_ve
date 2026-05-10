@@ -16,9 +16,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 9 Context Compaction And Reasoning Policy: complete. Detailed implementation plan archived at `docs/archive/phase-9-context-compaction-and-reasoning-policy-plan.md`.
 - Phase 10 Chunked RAG And Local Semantic Embeddings: complete. Detailed implementation plan archived at `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`.
 - Phase 11 Admin Operations: complete. Detailed implementation plan archived at `docs/archive/phase-11-admin-operations-plan.md`.
-- Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan at `docs/phase-12-custom-tenant-chat-widget-plan.md`.
-- Phase 13 Staging Deployment And Cross-App QA: next.
-- Phase 14 Usage, Retention, And Observability: planned.
+- Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan archived at `docs/archive/phase-12-custom-tenant-chat-widget-plan.md`.
+- Phase 13 Widget AI Product Polish And Tenant Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`.
+- Phase 14 Staging Deployment And Cross-App QA: next.
+- Phase 15 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
 
@@ -27,6 +28,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Build fake/local behaviours before real external providers.
 - Keep the first e-commerce contract read-only.
 - Build the owned tenant widget before staging cross-app QA so the real browser integration path is testable.
+- Polish the customer-facing AI widget and admin tenant onboarding before staging so QA validates the intended product experience.
 - Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
@@ -321,7 +323,31 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Storefront CSS cannot break the widget and widget CSS cannot leak into the storefront.
 - Browser QA verifies layout, accessibility basics, origin validation, and chat request flow.
 
-## Phase 13: Staging Deployment And Cross-App QA
+## Phase 13: Widget AI Product Polish And Tenant Onboarding
+
+**Status:** Complete.
+
+**Goal:** Upgrade the Phase 12 iframe widget into a polished AI-native ecommerce assistant and close the admin tenant creation/onboarding gap before staging.
+
+**Scope:**
+
+- Add tenant creation to the admin tenants workflow with owner/admin mutation checks and audit events.
+- Keep raw widget token creation as an intentional one-time reveal; do not auto-create tokens during tenant creation.
+- Update the e-commerce integration contract with a practical onboarding flow for hub operators, external ecommerce developers, and future agentic integration tasks.
+- Improve widget AI visual identity, launcher, status ring, response-ready notification, prompt chips, bubbles, composer, and mobile layout.
+- Render safe product citation chips when existing grounding metadata is available.
+- Preserve iframe isolation, widget token origin validation, CSP, no secret exposure, and no new frontend runtime.
+- Extend browser QA to cover tenant creation, polished widget states, response-ready notification, mobile layout, citation chips, and origin rejection.
+
+**Done when:**
+
+- Owner/admin operators can create tenants from `/admin/tenants`; viewer operators cannot.
+- Tenant creation is audited and a newly created tenant can enter the origin/token/connection/sync/widget setup flow.
+- `docs/ecommerce-integration-contract.md` explains the end-to-end safe integration flow.
+- The widget looks and behaves like a modern AI ecommerce assistant while remaining themeable and iframe-isolated.
+- Browser QA verifies desktop/mobile widget polish, response-ready notification, token secrecy, origin validation, and admin preview.
+
+## Phase 14: Staging Deployment And Cross-App QA
 
 **Status:** Next.
 
@@ -335,7 +361,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Run database migrations and Oban safely in staging.
 - Configure staging host/TLS/proxy health checks.
 - Add the staging e-commerce origin to the tenant origin allowlist.
-- Install the Phase 12 widget into the staging e-commerce app.
+- Install the polished Phase 13 widget into the staging e-commerce app.
 - Run staging smoke checks across widget load, session start, message submit, retrieval, LLM response, admin, and health endpoints.
 
 **Done when:**
@@ -346,7 +372,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Deploy and rollback steps are repeatable.
 - No secrets are committed or exposed in browser payloads, logs, or admin screens.
 
-## Phase 14: Usage, Retention, And Observability
+## Phase 15: Usage, Retention, And Observability
 
 **Status:** Planned.
 

@@ -252,6 +252,55 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         />
       </div>
 
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 class="font-semibold">Tenant setup flow</h2>
+            <p class="text-sm text-base-content/60">
+              Follow this order to connect a storefront without exposing server credentials.
+            </p>
+          </div>
+          <.link navigate={~p"/admin/tenants/#{@tenant.id}/sync-runs"} class="btn btn-outline btn-sm">
+            Sync runs
+          </.link>
+        </div>
+
+        <div class="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+          <a href="#widget-origins" class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60">
+            <p class="text-xs font-semibold uppercase text-base-content/60">1. Origins</p>
+            <p class="mt-1 text-sm font-semibold">Allow storefront domains</p>
+          </a>
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"}
+            class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
+          >
+            <p class="text-xs font-semibold uppercase text-base-content/60">2. Widget token</p>
+            <p class="mt-1 text-sm font-semibold">Copy one-time token</p>
+          </.link>
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/connections"}
+            class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
+          >
+            <p class="text-xs font-semibold uppercase text-base-content/60">3. Connection</p>
+            <p class="mt-1 text-sm font-semibold">Use runtime env var</p>
+          </.link>
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/sync-runs"}
+            class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
+          >
+            <p class="text-xs font-semibold uppercase text-base-content/60">4. Catalog sync</p>
+            <p class="mt-1 text-sm font-semibold">Import derived products</p>
+          </.link>
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/rag"}
+            class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
+          >
+            <p class="text-xs font-semibold uppercase text-base-content/60">5. RAG check</p>
+            <p class="mt-1 text-sm font-semibold">Index and validate chunks</p>
+          </.link>
+        </div>
+      </section>
+
       <div class="grid gap-4 lg:grid-cols-2">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Tenant settings</h2>
@@ -293,7 +342,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           </.form>
         </section>
 
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <section id="widget-origins" class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Widget origins</h2>
           <.form :let={f} for={@origin_form} phx-submit="add_origin" class="mt-4 flex gap-2">
             <.input
@@ -337,7 +386,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </section>
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section id="widget-experience" class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 class="font-semibold">Widget experience</h2>

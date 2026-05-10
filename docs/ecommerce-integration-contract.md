@@ -6,6 +6,66 @@ The first implementation example will be Spree Store VE, but the contract must r
 
 The hub calls these endpoints as an outbound server-to-server client. Browser chat requests never call these endpoints directly.
 
+## End-To-End Onboarding Flow
+
+Use this flow when connecting a new storefront to the hub. It is written for human operators and for future agentic integration tasks working in an external e-commerce codebase.
+
+### Hub Operator Setup
+
+1. Create the tenant in `/admin/tenants`.
+2. Open the tenant detail page and add each storefront origin under **Widget origins**. Use the exact scheme and host, for example `https://store.example.com`.
+3. Open **API keys** and create a `widget` token. The raw widget token is shown once. Store it in the storefront configuration and do not expect to retrieve it later.
+4. Open **Connections** and create an e-commerce connection. Store only safe metadata in the hub, including provider, base URL, status, auth strategy, credential hint, and the `runtime_env_var` name that will hold the real e-commerce token at runtime.
+5. Put the real e-commerce API/integration token in `.envrc`, your release environment, or your secret manager. Do not paste the raw e-commerce token into connection settings.
+6. Open **Sync runs** and enqueue catalog sync after the runtime env var exists.
+7. Open **Catalog** and **RAG** to confirm products and product chunks are available. Reindex products or the tenant if the RAG status is stale.
+8. Open **Widget experience**, adjust safe appearance settings, check the iframe preview, and copy the install snippet.
+9. Install the snippet in the storefront layout, usually near the end of `<body>`.
+
+Minimal widget snippet shape:
+
+```html
+<script
+  async
+  src="https://chatbot-hub.example.com/widget/v1/embed.js"
+  data-tenant-public-id="ten_abc123"
+  data-widget-token="chv_wgt_one_time_revealed_token"
+></script>
+```
+
+### E-Commerce Developer Setup
+
+1. Implement the read-only endpoints listed in this contract under `/chatbot-hub/v1`.
+2. Require server-side bearer authentication on every contract endpoint except a deliberately public health endpoint if your deployment policy allows it.
+3. Return product pages with stable `external_id`, pagination context, `updated_at`, and `checksum` values so the hub can perform idempotent sync.
+4. Keep product URLs absolute when possible so widget citation chips can link shoppers to product pages.
+5. Implement `POST /chatbot-hub/v1/live-facts` as a read-only query for volatile price, stock, availability, and purchasability. It must not create carts, orders, checkouts, or product mutations.
+6. Redact bearer tokens and customer content from e-commerce logs, errors, telemetry, and exception reports.
+7. Add the widget script only with the browser-safe widget token. Never put the server-to-server e-commerce token in HTML or JavaScript.
+8. Test from the real staging storefront origin because widget session and message requests are origin-locked.
+
+### Credential Boundaries
+
+| Credential | Used By | Stored In Hub | Browser Exposed | Notes |
+| --- | --- | --- | --- | --- |
+| Widget token | Storefront browser to hub widget API | Digest only | Yes, by design | Low-privilege token tied to tenant origin checks. |
+| E-commerce runtime token | Hub server to e-commerce contract API | No raw token; env var name only | Never | The real token lives in `.envrc`, release env, or secret manager. |
+| Admin/operator session | Internal admin UI | Session token digest | Browser cookie only | Used only for authenticated operators. |
+
+## Staging QA Checklist
+
+- `/admin/tenants` can create the tenant and redirect to tenant setup.
+- Tenant detail page has the staging storefront origin configured and active.
+- API keys screen shows the raw widget token only once.
+- Connection settings reference a `runtime_env_var`; the real token exists in the process environment.
+- E-commerce health/profile/product endpoints respond from the hub server.
+- Catalog sync imports products without raw token or provider payload leaks.
+- RAG page shows indexed chunks for synced products.
+- Storefront loads `/widget/v1/embed.js`; the iframe URL does not contain a token.
+- Widget session starts only from allowed origins and rejects disallowed origins.
+- A product question returns a grounded answer when catalog/RAG data exists.
+- Product citation links open storefront product URLs safely.
+
 ## Security
 
 Browser chat requests do not use this backend token. Storefront browsers use a separate low-privilege widget token.
@@ -21,6 +81,19 @@ X-Idempotency-Key: tenant-event-id
 The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
 
 For optional future callbacks into the hub, the hub will infer tenant identity from its own integration token digest. Request params are not trusted for tenant identity.
+
+## Troubleshooting
+
+- **Widget does not load**: confirm the tenant is active, widget settings are enabled, the script includes `data-tenant-public-id`, and the script `src` points to the hub.
+- **Session request is unauthorized**: confirm the widget token is a `widget` token, not an integration/admin token, and that it has not been revoked.
+- **CORS or iframe origin failure**: add the exact storefront origin on the tenant detail page. `https://store.example.com` and `https://www.store.example.com` are different origins.
+- **No catalog products after sync**: check the connection base URL, the runtime env var name, whether the real token exists in the running environment, and whether product pagination returns `has_more`/`next_cursor` correctly.
+- **E-commerce returns unauthorized**: rotate or repair the server-side e-commerce token in the environment. Do not paste raw tokens into admin connection metadata.
+- **Products sync repeatedly**: verify stable `external_id`, `updated_at`, and `checksum` values.
+- **RAG has stale or missing chunks**: open the tenant RAG admin page and enqueue tenant/product reindex after catalog sync.
+- **Answers have no product chips**: confirm product URLs exist, RAG retrieval found products, and grounding metadata includes public citations.
+- **Widget preview works but storefront does not**: preview mode uses safe server config; storefront mode also requires a valid widget token and an allowed parent origin.
+- **Widget is disabled**: enable it in **Widget experience** for the tenant.
 
 ## E-Commerce Side Endpoints
 

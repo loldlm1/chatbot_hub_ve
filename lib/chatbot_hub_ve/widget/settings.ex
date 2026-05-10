@@ -7,18 +7,23 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   @positions ~w(bottom_right bottom_left)
   @default_prompts [
-    "Estoy buscando un producto",
-    "Necesito saber disponibilidad",
-    "Quiero ayuda con una compra"
+    "Busco un producto especifico",
+    "Que opciones me recomiendas?",
+    "Necesito saber disponibilidad"
   ]
 
   schema "widget_settings" do
     field :enabled, :boolean, default: true
     field :position, :string, default: "bottom_right"
-    field :primary_color, :string, default: "#D95A1B"
-    field :launcher_label, :string, default: "Chatea con nosotros"
-    field :welcome_message, :string, default: "Hola, estoy aqui para ayudarte."
-    field :input_placeholder, :string, default: "Escribe tu pregunta..."
+    field :primary_color, :string, default: "#0F8FA3"
+    field :launcher_label, :string, default: "Asistente IA"
+
+    field :welcome_message,
+          :string,
+          default:
+            "Hola, soy el asistente IA de la tienda. Puedo ayudarte a encontrar productos y resolver dudas."
+
+    field :input_placeholder, :string, default: "Pregunta por productos..."
     field :suggested_prompts, {:array, :string}, default: @default_prompts
     field :locale, :string, default: "es-VE"
     field :tone, :string, default: "venezuelan_ecommerce_support"
@@ -36,10 +41,11 @@ defmodule ChatbotHubVe.Widget.Settings do
     %{
       enabled: true,
       position: "bottom_right",
-      primary_color: "#D95A1B",
-      launcher_label: "Chatea con nosotros",
-      welcome_message: "Hola, estoy aqui para ayudarte.",
-      input_placeholder: "Escribe tu pregunta...",
+      primary_color: "#0F8FA3",
+      launcher_label: "Asistente IA",
+      welcome_message:
+        "Hola, soy el asistente IA de la tienda. Puedo ayudarte a encontrar productos y resolver dudas.",
+      input_placeholder: "Pregunta por productos...",
       suggested_prompts: @default_prompts,
       locale: "es-VE",
       tone: "venezuelan_ecommerce_support",

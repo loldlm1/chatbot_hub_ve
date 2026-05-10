@@ -27,6 +27,10 @@ defmodule ChatbotHubVe.Tenants do
     do_create_tenant(attrs, @public_id_collision_attempts)
   end
 
+  def change_new_tenant(attrs \\ %{}) do
+    Tenant.create_changeset(%Tenant{}, attrs)
+  end
+
   def update_tenant(%Tenant{} = tenant, attrs) do
     tenant
     |> Tenant.update_changeset(attrs)

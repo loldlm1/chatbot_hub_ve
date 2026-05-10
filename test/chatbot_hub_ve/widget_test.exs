@@ -12,8 +12,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.tenant_id == scope.tenant_id
       assert settings.enabled
       assert settings.position == "bottom_right"
-      assert settings.primary_color == "#D95A1B"
-      assert settings.launcher_label == "Chatea con nosotros"
+      assert settings.primary_color == "#0F8FA3"
+      assert settings.launcher_label == "Asistente IA"
       assert settings.locale == "es-VE"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -76,7 +76,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert {:error, :not_found} =
                Widget.update_settings(scope_b, settings_a, %{launcher_label: "Wrong tenant"})
 
-      assert Widget.get_settings(scope_a).launcher_label == "Chatea con nosotros"
+      assert Widget.get_settings(scope_a).launcher_label == "Asistente IA"
     end
 
     test "public_config/1 excludes internal ids and metadata" do
@@ -84,12 +84,12 @@ defmodule ChatbotHubVe.WidgetTest do
       widget_settings_fixture(scope, metadata: %{"private" => "hidden"})
 
       assert {:ok, config} = Widget.public_config(scope)
-      assert config.launcher_label == "Chatea con nosotros"
+      assert config.launcher_label == "Asistente IA"
 
       assert config.suggested_prompts == [
-               "Estoy buscando un producto",
-               "Necesito saber disponibilidad",
-               "Quiero ayuda con una compra"
+               "Busco un producto especifico",
+               "Que opciones me recomiendas?",
+               "Necesito saber disponibilidad"
              ]
 
       refute Map.has_key?(config, :id)

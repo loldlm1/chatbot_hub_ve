@@ -33,8 +33,8 @@
   container.style.position = "fixed";
   container.style.right = "16px";
   container.style.bottom = "16px";
-  container.style.width = "232px";
-  container.style.height = "88px";
+  container.style.width = "268px";
+  container.style.height = "96px";
   container.style.border = "0";
   container.style.zIndex = String(zIndex);
   container.style.background = "transparent";
@@ -84,11 +84,11 @@
 
     if (isOpen) {
       const height = Math.min(680, Math.max(520, window.innerHeight - margin * 2));
-      container.style.width = "396px";
+      container.style.width = "410px";
       container.style.height = `${height}px`;
     } else {
-      container.style.width = "232px";
-      container.style.height = "88px";
+      container.style.width = "268px";
+      container.style.height = "96px";
     }
   };
 

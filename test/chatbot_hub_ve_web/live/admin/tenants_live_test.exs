@@ -5,6 +5,68 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Widget
 
+  test "admin creates a tenant with default widget settings and audit event", %{conn: conn} do
+    operator = admin_operator_fixture()
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants")
+
+    assert html =~ "Create tenant"
+
+    render_submit(view, "create_tenant", %{
+      "tenant" => %{"name" => "New Admin Store", "status" => "active", "tier" => "growth"}
+    })
+
+    tenant = Enum.find(Tenants.list_tenants(tier: "growth"), &(&1.name == "New Admin Store"))
+    assert tenant
+    assert_redirect(view, ~p"/admin/tenants/#{tenant.id}")
+
+    scope = Tenants.scope_for_tenant(tenant)
+    assert Widget.get_settings(scope).launcher_label == "Asistente IA"
+
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.tenant.create")
+    assert event.metadata["tier"] == "growth"
+    refute inspect(event.metadata) =~ "token"
+  end
+
+  test "tenant creation validates input", %{conn: conn} do
+    operator = admin_operator_fixture()
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants")
+
+    html =
+      render_submit(view, "create_tenant", %{
+        "tenant" => %{"name" => "", "status" => "active", "tier" => "starter"}
+      })
+
+    assert html =~ "can&#39;t be blank" or html =~ "can't be blank"
+    assert Tenants.list_tenants() == []
+  end
+
+  test "viewer cannot create tenants", %{conn: conn} do
+    viewer = viewer_operator_fixture()
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(viewer)
+      |> live(~p"/admin/tenants")
+
+    assert html =~ "Viewer role can inspect tenants"
+
+    html =
+      render_submit(view, "create_tenant", %{
+        "tenant" => %{"name" => "Viewer Store", "status" => "active", "tier" => "starter"}
+      })
+
+    assert html =~ "Viewer role cannot mutate"
+    assert Tenants.list_tenants() == []
+  end
+
   test "lists tenants and opens tenant details", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Admin Store")
@@ -26,6 +88,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
+    assert html =~ "Tenant setup flow"
+    assert html =~ "Use runtime env var"
     assert html =~ "https://store.example.com"
     assert html =~ "data-widget-token=&quot;YOUR_WIDGET_TOKEN&quot;"
   end

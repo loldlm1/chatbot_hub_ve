@@ -60,6 +60,8 @@ curl http://localhost:4000/api/v1/status
 
 Widget setup is managed from `/admin` per tenant. Configure at least one widget origin, create a widget token, copy the one-time install snippet, and place it on the storefront. The widget is iframe-based, uses `/widget/v1/embed.js`, and talks to the existing `/api/v1/widget` endpoints with a browser-safe widget token.
 
+For the full storefront onboarding flow, including tenant creation, origin allowlisting, connection settings, runtime env vars, catalog sync, RAG indexing, and common failure modes, see `docs/ecommerce-integration-contract.md`.
+
 ```html
 <script
   async
