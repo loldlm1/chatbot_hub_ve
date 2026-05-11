@@ -51,7 +51,24 @@ export PORT=4000
 # export SECRET_KEY_BASE=$(mix phx.gen.secret)
 # export TOKEN_DIGEST_SECRET=$(mix phx.gen.secret)
 # export PHX_HOST=chatbot-hub.example.com
+# export PHX_SCHEME=https
+# export PHX_URL_PORT=443
 # export ECTO_IPV6=false
 # export DNS_CLUSTER_QUERY=
+
+# Optional Kamal staging deployment values. Keep real credentials only in your
+# local .envrc or secret manager. The first raw IP:PORT staging target uses
+# HTTP on port 34160 and disables PHX_FORCE_SSL at image build time.
+# export KAMAL_SERVICE=chatbot_hub_ve_staging
+# export KAMAL_IMAGE=loldlm1/chatbot_hub_ve
+# export KAMAL_REGISTRY_SERVER=ghcr.io
+# export KAMAL_REGISTRY_USERNAME=github-username
+# export KAMAL_REGISTRY_PASSWORD=github-package-token
+# export KAMAL_HOST=82.39.186.26
+# export KAMAL_SSH_USER=admin
+# export KAMAL_SSH_PORT=22
+# export KAMAL_HTTP_PORT=34160
+# export SECRET_KEY_BASE=$(mix phx.gen.secret)
+# export CHATBOT_HUB_DATABASE_PASSWORD=$(openssl rand -base64 32)
 
 # Provider credentials should live only in your local .envrc or secret manager.

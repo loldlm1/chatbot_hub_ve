@@ -28,6 +28,10 @@ erl_crash.dump
 .envrc
 !.envrc.example
 
+# Kamal secret files may reference or contain deployment secrets.
+.kamal/secrets*
+!.kamal/secrets*.example
+
 # Ignore package tarball (built via "mix hex.build").
 chatbot_hub_ve-*.tar
 

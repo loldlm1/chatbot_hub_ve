@@ -1,0 +1,79 @@
+# Kamal staging deployment for ChatbotHubVe.
+#
+# Use:
+#   kamal setup -d staging
+#   kamal deploy -d staging
+#
+# This raw IP:PORT staging config intentionally disables kamal-proxy for the app
+# and publishes the Phoenix container directly on the host. This avoids
+# disturbing the existing Spree staging kamal-proxy on this VPS.
+
+service: <%= ENV.fetch("KAMAL_SERVICE", "chatbot_hub_ve_staging") %>
+image: <%= ENV.fetch("KAMAL_IMAGE", "loldlm1/chatbot_hub_ve") %>
+
+require_destination: true
+minimum_version: 2.10.0
+retain_containers: 3
+readiness_delay: 10
+deploy_timeout: 600
+
+registry:
+  server: <%= ENV.fetch("KAMAL_REGISTRY_SERVER", "ghcr.io") %>
+  username: <%= ENV.fetch("KAMAL_REGISTRY_USERNAME") %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+ssh:
+  user: <%= ENV.fetch("KAMAL_SSH_USER", "admin") %>
+  port: "<%= ENV.fetch("KAMAL_SSH_PORT", "22") %>"
+
+builder:
+  arch: amd64
+  context: .
+  dockerfile: Dockerfile
+  args:
+    PHX_FORCE_SSL: "false"
+
+servers:
+  web:
+    hosts:
+      - <%= ENV.fetch("KAMAL_HOST", "82.39.186.26") %>
+    proxy: false
+    options:
+      publish:
+        - "<%= ENV.fetch("KAMAL_HTTP_PORT", "34160") %>:4000"
+
+env:
+  clear:
+    PORT: "4000"
+    POOL_SIZE: "5"
+    PHX_HOST: <%= ENV.fetch("PHX_HOST", ENV.fetch("KAMAL_HOST", "82.39.186.26")) %>
+    PHX_SCHEME: "http"
+    PHX_URL_PORT: "<%= ENV.fetch("KAMAL_HTTP_PORT", "34160") %>"
+    RAG_EMBEDDING_PROVIDER: "bumblebee"
+    RAG_BUMBLEBEE_ENABLED: "true"
+    RAG_BUMBLEBEE_MODEL_ID: "sentence-transformers/all-MiniLM-L6-v2"
+  secret:
+    - DATABASE_URL
+    - SECRET_KEY_BASE
+    - TOKEN_DIGEST_SECRET
+    - SPREE_STORE_TOKEN
+
+accessories:
+  postgres:
+    service: chatbot-hub-ve-staging-postgres
+    image: pgvector/pgvector:pg16
+    host: <%= ENV.fetch("KAMAL_HOST", "82.39.186.26") %>
+    volumes:
+      - chatbot_hub_ve_staging_postgres_data:/var/lib/postgresql/data
+    env:
+      clear:
+        POSTGRES_DB: chatbot_hub_ve_staging
+        POSTGRES_USER: postgres
+      secret:
+        - POSTGRES_PASSWORD:CHATBOT_HUB_DATABASE_PASSWORD
+
+aliases:
+  migrate: app exec -p "bin/migrate"
+  shell: app exec -i --reuse "bin/chatbot_hub_ve remote"
+  logs: app logs -f
