@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
   schema "ecommerce_connection_settings" do
     field :name, :string
     field :provider, :string, default: "custom"
+    field :source_store_id, :string
     field :base_url, :string
     field :status, :string, default: "active"
     field :auth_strategy, :string, default: "bearer"
@@ -46,6 +47,7 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     |> cast(attrs, [
       :name,
       :provider,
+      :source_store_id,
       :base_url,
       :status,
       :auth_strategy,
@@ -70,6 +72,7 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     |> cast(attrs, [
       :name,
       :provider,
+      :source_store_id,
       :base_url,
       :status,
       :auth_strategy,
@@ -123,6 +126,7 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     changeset
     |> validate_required([:tenant_id, :name, :provider, :base_url, :status, :auth_strategy])
     |> validate_length(:name, min: 2, max: 160)
+    |> validate_length(:source_store_id, max: 255)
     |> validate_length(:base_url, max: 2_048)
     |> validate_length(:credential_hint, max: 160)
     |> validate_length(:raw_credential, min: 24, max: 4_096)
@@ -131,6 +135,7 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     |> validate_inclusion(:auth_strategy, @auth_strategies)
     |> validate_inclusion(:credential_source, @credential_sources)
     |> validate_inclusion(:credential_status, @credential_statuses)
+    |> normalize_source_store_id()
     |> validate_base_url()
     |> validate_metadata_map(:settings)
     |> validate_metadata_map(:metadata)
@@ -138,6 +143,9 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     |> validate_no_sensitive_keys(:metadata)
     |> foreign_key_constraint(:tenant_id)
     |> unique_constraint(:name, name: :ecommerce_connection_settings_active_name_index)
+    |> unique_constraint(:source_store_id,
+      name: :ecommerce_connection_settings_active_source_store_index
+    )
     |> check_constraint(:status, name: :ecommerce_connection_settings_status_check)
     |> check_constraint(:auth_strategy, name: :ecommerce_connection_settings_auth_strategy_check)
     |> check_constraint(:credential_source,
@@ -261,6 +269,18 @@ defmodule ChatbotHubVe.Ecommerce.ConnectionSetting do
     end)
   end
 
+  defp normalize_source_store_id(changeset) do
+    update_change(changeset, :source_store_id, fn
+      source_store_id when is_binary(source_store_id) ->
+        source_store_id
+        |> String.trim()
+        |> empty_to_nil()
+
+      value ->
+        value
+    end)
+  end
+
   defp empty_to_nil(""), do: nil
   defp empty_to_nil(value), do: value
 
@@ -325,6 +345,7 @@ defimpl Inspect, for: ChatbotHubVe.Ecommerce.ConnectionSetting do
           tenant_id: setting.tenant_id,
           name: setting.name,
           provider: setting.provider,
+          source_store_id: setting.source_store_id,
           base_url: setting.base_url,
           status: setting.status,
           auth_strategy: setting.auth_strategy,

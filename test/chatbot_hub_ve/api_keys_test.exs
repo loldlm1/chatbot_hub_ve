@@ -68,7 +68,7 @@ defmodule ChatbotHubVe.ApiKeysTest do
       assert String.starts_with?(integration_token, "chv_int_")
 
       assert integration_key.scopes ==
-               ~w(integration:catalog:read integration:live_facts:read integration:policies:read)
+               ~w(integration:catalog:events integration:catalog:read integration:live_facts:read integration:policies:read)
 
       assert {:ok, %{api_key: admin_key, raw_token: admin_token}} =
                ApiKeys.create_key(scope, "admin", %{name: "Tenant admin"})
@@ -96,7 +96,7 @@ defmodule ChatbotHubVe.ApiKeysTest do
       assert {:error, changeset} =
                ApiKeys.create_key(scope, "widget", %{
                  name: "Bad widget",
-                 scopes: ["integration:catalog:read"]
+                 scopes: ["integration:catalog:events"]
                })
 
       assert "contains scopes that are not allowed for this token type" in errors_on(changeset).scopes

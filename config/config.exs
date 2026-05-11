@@ -131,6 +131,8 @@ config :chatbot_hub_ve, :widget_rate_limits,
   message_stream: [scale: :timer.minutes(1), limit: 30],
   auth_failure: [scale: :timer.minutes(1), limit: 5]
 
+config :chatbot_hub_ve, :integration_webhooks, timestamp_tolerance_seconds: 300
+
 config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
 
 # Configure the endpoint

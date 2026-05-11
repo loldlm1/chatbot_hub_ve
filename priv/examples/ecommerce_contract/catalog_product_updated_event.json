@@ -1,0 +1,11 @@
+{
+  "event_type": "catalog.product_updated",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "external_id": "prod_123",
+  "sku": "SKU-123",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "admin_update"
+  }
+}

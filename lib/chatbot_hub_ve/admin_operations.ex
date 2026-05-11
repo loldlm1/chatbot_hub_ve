@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Ecommerce
+  alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -69,6 +70,8 @@ defmodule ChatbotHubVe.AdminOperations do
       summaries: scoped_count(SessionSummary, scope),
       retrieval_traces: scoped_count(RetrievalTrace, scope),
       llm_attempts: scoped_count_by(Attempt, scope, :status),
+      integration_events: scoped_count_by(Event, scope, :status),
+      recent_integration_events: recent_integration_events(scope),
       estimated_cost_micros: estimated_cost_micros(scope)
     }
   end
@@ -159,6 +162,15 @@ defmodule ChatbotHubVe.AdminOperations do
     |> Enum.map(&safe_job/1)
   end
 
+  def recent_integration_events(%Scope{} = scope, limit \\ @recent_limit) do
+    Event
+    |> where([event], event.tenant_id == ^scope.tenant_id)
+    |> order_by([event], desc: event.received_at, desc: event.id)
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.map(&safe_integration_event/1)
+  end
+
   defp count_by(schema, field) do
     schema
     |> group_by([row], field(row, ^field))
@@ -242,6 +254,21 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   defp safe_job_error(error), do: %{"error" => safe_error_text(inspect(error))}
+
+  defp safe_integration_event(%Event{} = event) do
+    %{
+      id: event.public_id,
+      event_type: event.event_type,
+      status: event.status,
+      source: event.source,
+      source_store_id: event.source_store_id,
+      external_id: event.external_id,
+      occurred_at: event.occurred_at,
+      received_at: event.received_at,
+      processed_at: event.processed_at,
+      error_code: event.error_code
+    }
+  end
 
   defp safe_error_text(nil), do: nil
 

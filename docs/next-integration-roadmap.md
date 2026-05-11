@@ -19,8 +19,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan archived at `docs/archive/phase-12-custom-tenant-chat-widget-plan.md`.
 - Phase 13 Widget AI Product Polish And Tenant Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`.
 - Phase 14 Staging Deployment And Cross-App QA: complete. Detailed implementation plan archived at `docs/archive/phase-14-staging-deployment-and-cross-app-qa-plan.md`.
-- Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: next.
-- Phase 16 Usage, Retention, And Observability: planned.
+- Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-15-encrypted-ecommerce-credentials-and-connection-onboarding-plan.md`.
+- Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan at `docs/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
+- Phase 17 Usage, Retention, And Observability: next.
 
 ## Planning Principles
 
@@ -31,6 +32,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Build the owned tenant widget before staging cross-app QA so the real browser integration path is testable.
 - Polish the customer-facing AI widget and admin tenant onboarding before staging so QA validates the intended product experience.
 - Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
+- Add inbound e-commerce event callbacks after encrypted outbound credentials so source stores can notify the hub without making browser widgets or admin operators trigger every sync manually.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -400,7 +402,38 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Tenant scoping prevents one tenant from resolving another tenant's connection or credential.
 - The integration contract explains Spree-owned token creation, one-time token copy, hub encrypted storage, rotation, and staging/production guidance.
 
-## Phase 16: Usage, Retention, And Observability
+## Phase 16: Inbound E-Commerce Webhooks And Incremental Sync
+
+**Status:** Complete.
+
+**Goal:** Let external e-commerce systems notify the hub about catalog changes through authenticated, idempotent inbound callbacks.
+
+**Scope:**
+
+- Keep the integration contract framework-neutral so Spree Store VE and any custom e-commerce project can implement it later.
+- Add inbound hub endpoints under `/api/v1/integrations/catalog`.
+- Authenticate inbound events with tenant-scoped `integration` API keys, not browser widget tokens and not e-commerce connection credentials.
+- Add event-specific integration scopes such as `integration:catalog:events`.
+- Infer tenant identity from the integration token digest instead of request params.
+- Require idempotency keys and safe timestamp validation for event endpoints.
+- Persist sanitized integration event records for duplicate detection and processing status.
+- Use Oban to process events outside the controller request path.
+- Support catalog sync-request, product-updated, and product-deleted events first.
+- Treat product-updated payloads as signals; fetch current product data from the source store through the existing encrypted connection credential.
+- Keep policy callbacks documented as reserved/future unless policy sync becomes lightweight enough to include safely.
+
+**Done when:**
+
+- A valid integration token can call a catalog webhook endpoint and receive a safe `202 Accepted` response.
+- Duplicate idempotency keys do not enqueue duplicate work.
+- Wrong token type, revoked/expired token, insufficient scope, missing idempotency key, stale timestamp, and cross-tenant connection IDs are rejected safely.
+- Product-updated events enqueue focused product sync/reindex work.
+- Product-deleted events soft-delete or mark local catalog/RAG data stale without hard-deleting records.
+- Operators can inspect safe event status summaries without raw payloads or secrets.
+- `docs/ecommerce-integration-contract.md` clearly explains outbound connection credentials versus inbound integration tokens.
+- Staging smoke proves simulated events work without exposing raw tokens in logs, responses, Oban args, or admin pages.
+
+## Phase 17: Usage, Retention, And Observability
 
 **Status:** Next.
 

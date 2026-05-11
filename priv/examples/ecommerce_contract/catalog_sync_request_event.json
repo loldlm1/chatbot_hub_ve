@@ -1,0 +1,9 @@
+{
+  "event_type": "catalog.sync_request",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "bulk_catalog_import"
+  }
+}

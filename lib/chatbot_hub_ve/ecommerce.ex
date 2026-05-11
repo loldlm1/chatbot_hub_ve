@@ -38,6 +38,34 @@ defmodule ChatbotHubVe.Ecommerce do
     end
   end
 
+  def get_active_connection_setting(%Scope{} = scope, id) do
+    with %ConnectionSetting{status: "active"} = setting <- raw_connection_setting(scope, id) do
+      ConnectionSetting.redact_credential(setting)
+    else
+      %ConnectionSetting{} -> nil
+      nil -> nil
+    end
+  end
+
+  def resolve_connection_setting_by_source_store(%Scope{} = scope, source, source_store_id) do
+    with {:ok, source} <- normalize_source(source),
+         {:ok, source_store_id} <- normalize_source_store_id(source_store_id) do
+      query =
+        ConnectionSetting
+        |> where([setting], setting.tenant_id == ^scope.tenant_id)
+        |> where([setting], setting.provider == ^source)
+        |> where([setting], setting.source_store_id == ^source_store_id)
+        |> where([setting], setting.status == "active")
+        |> limit(2)
+
+      case Repo.all(query) do
+        [setting] -> {:ok, ConnectionSetting.redact_credential(setting)}
+        [] -> {:error, :connection_not_found}
+        [_first, _second | _rest] -> {:error, :ambiguous_connection}
+      end
+    end
+  end
+
   def create_connection_setting(%Scope{} = scope, attrs \\ %{}) do
     %ConnectionSetting{tenant_id: scope.tenant_id}
     |> ConnectionSetting.create_changeset(attrs)
@@ -106,6 +134,30 @@ defmodule ChatbotHubVe.Ecommerce do
   defp raw_connection_setting(%Scope{} = scope, id) do
     Repo.get_by(ConnectionSetting, id: id, tenant_id: scope.tenant_id)
   end
+
+  defp normalize_source(source) when is_binary(source) do
+    source = String.trim(source)
+
+    cond do
+      source == "" -> {:error, :missing_source}
+      source in ConnectionSetting.providers() -> {:ok, source}
+      true -> {:error, :unsupported_source}
+    end
+  end
+
+  defp normalize_source(_source), do: {:error, :missing_source}
+
+  defp normalize_source_store_id(source_store_id) when is_binary(source_store_id) do
+    source_store_id = String.trim(source_store_id)
+
+    if source_store_id == "" do
+      {:error, :missing_source_store_id}
+    else
+      {:ok, source_store_id}
+    end
+  end
+
+  defp normalize_source_store_id(_source_store_id), do: {:error, :missing_source_store_id}
 
   defp redact_credential_result({:ok, %ConnectionSetting{} = setting}),
     do: {:ok, ConnectionSetting.redact_credential(setting)}

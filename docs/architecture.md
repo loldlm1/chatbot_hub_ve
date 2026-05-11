@@ -24,6 +24,12 @@ The app name stays broader than e-commerce so the core can support future vertic
 
 The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
 
+The `Integrations` boundary owns inbound store-to-hub webhook events. It accepts
+small authenticated catalog signals, infers tenant identity from hub integration
+API keys, enforces idempotency and timestamp freshness, persists sanitized event
+state, and delegates catalog work to Oban. It does not trust webhook payloads as
+catalog writes.
+
 The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable legacy product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Admin sync controls are intentionally narrow and enqueue known jobs only. Store policies, public API sync controls, and e-commerce mutations are deferred to later phases.
 
 ## API Strategy
@@ -46,15 +52,25 @@ User-message submit stores the redacted user message, calls the internal `LLM` b
 Server-to-server identity uses:
 
 - integration/admin token in `Authorization: Bearer <token>`
-- optional HMAC signature for callbacks
 - timestamp header and idempotency key
 - tenant inferred from token digest
+
+Inbound catalog webhooks live under `/api/v1/integrations/catalog`. They require
+an `integration` token scoped to `integration:catalog:events`, a fresh
+`X-Chatbot-Hub-Timestamp`, and `X-Idempotency-Key`. Controllers store the event
+and enqueue work, then return `202 Accepted`; e-commerce calls happen in Oban
+workers.
 
 ## Data Strategy
 
 The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
 Product sync stores no raw outbound provider token in Oban args, logs, telemetry, or rendered admin data. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, metadata, and an encrypted outbound credential field. Public context reads and admin LiveView assigns redact encrypted credentials.
+
+Connection settings may include a non-secret `source_store_id`. Inbound
+webhooks use `source + source_store_id` to resolve the correct active
+tenant-owned connection without requiring external systems to know hub database
+IDs.
 
 Admin-enqueued catalog sync resolves credentials server-side from tenant-scoped connection settings. The preferred path is a source-owned e-commerce token stored encrypted at rest; `settings.runtime_env_var` remains only as an explicit external-provider fallback.
 

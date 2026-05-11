@@ -47,6 +47,43 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
           <h2 class="font-semibold">LLM attempts</h2>
           <.count_table rows={@activity.llm_attempts} />
         </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Integration events</h2>
+          <.count_table rows={@activity.integration_events} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Recent integration events</h2>
+            <p class="text-xs text-base-content/60">
+              Safe catalog webhook status only.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Product</th>
+                  <th>Received</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={event <- @activity.recent_integration_events}>
+                  <td>{event.event_type}</td>
+                  <td><span class="badge badge-ghost">{event.status}</span></td>
+                  <td>{event.source}/{event.source_store_id}</td>
+                  <td>{event.external_id || "Catalog"}</td>
+                  <td>{format_datetime(event.received_at)}</td>
+                </tr>
+                <tr :if={@activity.recent_integration_events == []}>
+                  <td colspan="5" class="text-base-content/60">No integration events yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
 
       <p class="rounded-lg border border-base-300 bg-base-100 p-4 text-sm text-base-content/70">

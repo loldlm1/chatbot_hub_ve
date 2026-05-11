@@ -211,4 +211,54 @@ defmodule ChatbotHubVe.CatalogTest do
       assert failed_run.error_type == "bad_pagination"
     end
   end
+
+  describe "sync_product/5 and soft_delete_product/4" do
+    test "fetches one provider product and upserts it through the catalog path" do
+      scope = scope_fixture()
+      setting = connection_setting_fixture(scope)
+      token = "chv_int_runtime_secret"
+      product = ecommerce_product(external_id: "prod_one", checksum: "sha256:one")
+
+      expect(ChatbotHubVe.Ecommerce.MockProvider, :get_product, fn connection,
+                                                                   external_id,
+                                                                   _opts ->
+        assert connection.token == token
+        assert external_id == "prod_one"
+        {:ok, product}
+      end)
+
+      assert {:ok, {:inserted, %ProductDocument{} = document}} =
+               Catalog.sync_product(scope, setting, token, "prod_one",
+                 enqueue_chunk_index?: false
+               )
+
+      assert document.external_id == "prod_one"
+      assert document.catalog_status == "active"
+    end
+
+    test "soft_delete_product/4 is tenant scoped and idempotent" do
+      scope = scope_fixture()
+      other_scope = scope_fixture()
+      setting = connection_setting_fixture(scope)
+      product = ecommerce_product(external_id: "prod_deleted")
+
+      assert {:ok, {:inserted, document}} =
+               Catalog.upsert_product(scope, setting, product, enqueue_chunk_index?: false)
+
+      assert {:error, :not_found} =
+               Catalog.soft_delete_product(other_scope, setting, "prod_deleted")
+
+      assert {:ok, {:deleted, deleted}} =
+               Catalog.soft_delete_product(scope, setting, "prod_deleted")
+
+      assert deleted.id == document.id
+      assert deleted.catalog_status == "deleted"
+      assert deleted.source_status == "deleted"
+
+      assert {:ok, {:deleted, _deleted_again}} =
+               Catalog.soft_delete_product(scope, setting, "prod_deleted")
+
+      assert {:ok, :not_found} = Catalog.soft_delete_product(scope, setting, "missing")
+    end
+  end
 end

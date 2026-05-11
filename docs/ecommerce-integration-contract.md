@@ -17,10 +17,12 @@ Use this flow when connecting a new storefront to the hub. It is written for hum
 3. Open **API keys** and create a `widget` token. The raw widget token is shown once. Store it in the storefront configuration and do not expect to retrieve it later.
 4. In the source e-commerce admin, create a read-only chatbot-hub integration token for this storefront. The source e-commerce system owns token creation and revocation.
 5. Open **Connections** and create an e-commerce connection. Paste the source-owned bearer token once in the `Bearer token` field. The hub stores it encrypted at rest and never renders it again.
-6. Open **Sync runs** and enqueue catalog sync after the connection shows a stored credential.
-7. Open **Catalog** and **RAG** to confirm products and product chunks are available. Reindex products or the tenant if the RAG status is stale.
-8. Open **Widget experience**, adjust safe appearance settings, check the iframe preview, and copy the install snippet.
-9. Install the snippet in the storefront layout, usually near the end of `<body>`.
+6. Set the connection `source_store_id` to the stable store reference that the source e-commerce backend will include in webhook payloads.
+7. Optional but recommended: open **API keys** and create an `integration` token scoped to `integration:catalog:events` for store-to-hub catalog webhooks. The raw token is shown once and must be stored only in the e-commerce backend.
+8. Open **Sync runs** and enqueue catalog sync after the connection shows a stored credential.
+9. Open **Catalog** and **RAG** to confirm products and product chunks are available. Reindex products or the tenant if the RAG status is stale.
+10. Open **Widget experience**, adjust safe appearance settings, check the iframe preview, and copy the install snippet.
+11. Install the snippet in the storefront layout, usually near the end of `<body>`.
 
 Minimal widget snippet shape:
 
@@ -42,8 +44,9 @@ Minimal widget snippet shape:
 5. Keep product URLs absolute when possible so widget citation chips can link shoppers to product pages.
 6. Implement `POST /chatbot-hub/v1/live-facts` as a read-only query for volatile price, stock, availability, and purchasability. It must not create carts, orders, checkouts, or product mutations.
 7. Redact bearer tokens and customer content from e-commerce logs, errors, telemetry, and exception reports.
-8. Add the widget script only with the browser-safe widget token. Never put the server-to-server e-commerce token in HTML or JavaScript.
-9. Test from the real staging storefront origin because widget session and message requests are origin-locked.
+8. If webhook callbacks are enabled, store the hub-created `integration:catalog:events` token server-side and send only compact catalog event signals to the hub.
+9. Add the widget script only with the browser-safe widget token. Never put server-to-server e-commerce or hub integration tokens in HTML or JavaScript.
+10. Test from the real staging storefront origin because widget session and message requests are origin-locked.
 
 ### Credential Boundaries
 
@@ -51,6 +54,7 @@ Minimal widget snippet shape:
 | --- | --- | --- | --- | --- |
 | Widget token | Storefront browser to hub widget API | Digest only | Yes, by design | Low-privilege token tied to tenant origin checks. |
 | E-commerce integration token | Hub server to e-commerce contract API | Encrypted at rest | Never | Created and revoked by the source e-commerce admin; pasted once into the hub connection form. |
+| Hub integration API key | E-commerce backend to hub webhook API | Digest only | Never | Created in hub admin with `integration:catalog:events`; installed server-side in the source backend. |
 | External env fallback token | Hub server to e-commerce contract API | No raw token; env var name only | Never | Compatibility path for external providers that cannot yet create source-owned admin tokens. |
 | Admin/operator session | Internal admin UI | Session token digest | Browser cookie only | Used only for authenticated operators. |
 
@@ -92,7 +96,8 @@ credential field; only server-side outbound e-commerce clients resolve it.
 Operators rotate credentials by replacing the token in the hub connection form
 and revoking the old token in the source e-commerce admin.
 
-For optional future callbacks into the hub, the hub will infer tenant identity from its own integration token digest. Request params are not trusted for tenant identity.
+For callbacks into the hub, the hub infers tenant identity from its own
+integration token digest. Request params are not trusted for tenant identity.
 
 ## Troubleshooting
 
@@ -135,6 +140,9 @@ Example files live under `priv/examples/ecommerce_contract/`.
 - `policies.json`: simple policy documents.
 - `live_facts_request.json`: read-only live facts query body.
 - `live_facts_response.json`: current volatile product facts.
+- `catalog_sync_request_event.json`: store-to-hub full catalog sync signal.
+- `catalog_product_updated_event.json`: store-to-hub focused product sync signal.
+- `catalog_product_deleted_event.json`: store-to-hub soft-delete signal.
 
 ## Profile Fields
 
@@ -195,17 +203,144 @@ Those actions require a later contract version and a separate security review.
 - `image_urls`
 - `metadata`
 
-## Optional Hub-Side Callbacks
+## Hub-Side Catalog Webhooks
 
-These callbacks update the hub's derived read model only. They are optional for MVP because polling/manual sync can work first.
+These callbacks update the hub's derived read model only. They are optional
+because polling/manual sync can still work, but they are recommended once a
+source store can call the hub.
 
-They are not part of Phase 3 or Phase 4.
+Webhook payloads are signals, not trusted catalog writes. For product-updated
+events, the hub stores the event and later fetches the current product through
+the outbound e-commerce contract using the encrypted connection credential.
 
-Phase 4 uses internal context-level product sync only. Phase 7 uses the synced product catalog for product RAG and safe citations. It does not expose public/admin callback endpoints and does not sync policies yet.
+Authentication:
+
+```http
+Authorization: Bearer <hub_integration_token>
+X-Idempotency-Key: source-event-uuid
+X-Chatbot-Hub-Timestamp: 2026-05-11T13:00:00Z
+Content-Type: application/json
+```
+
+- The token must be a hub `integration` API key with `integration:catalog:events`.
+- `X-Idempotency-Key` is required and unique per tenant.
+- `X-Chatbot-Hub-Timestamp` is required for replay protection. The default
+  allowed clock skew is 5 minutes.
+- Payload `occurred_at` is required and records when the source-store event
+  happened. The header timestamp records request freshness.
+- Tenant identity comes from the token digest, not from request params.
+- Payloads must not include raw tokens, customer data, carts, orders, or full
+  product dumps.
+
+Implemented catalog webhook paths:
 
 ```http
 POST /api/v1/integrations/catalog/sync-request
 POST /api/v1/integrations/catalog/product-updated
 POST /api/v1/integrations/catalog/product-deleted
+```
+
+Reserved future policy callback path:
+
+```http
 POST /api/v1/integrations/policies/updated
 ```
+
+### Catalog Sync Request
+
+Use this when the source store knows the catalog changed but does not want to
+send a product-specific event.
+
+```http
+POST /api/v1/integrations/catalog/sync-request
+```
+
+```json
+{
+  "event_type": "catalog.sync_request",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "bulk_catalog_import"
+  }
+}
+```
+
+The hub responds quickly with `202 Accepted` after the event is stored and the
+sync worker is enqueued.
+
+### Product Updated
+
+```http
+POST /api/v1/integrations/catalog/product-updated
+```
+
+```json
+{
+  "event_type": "catalog.product_updated",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "external_id": "prod_123",
+  "sku": "SKU-123",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "admin_update"
+  }
+}
+```
+
+The hub maps `source + source_store_id` to exactly one active tenant-owned
+connection, then fetches `external_id` from the source contract in an Oban job.
+
+### Product Deleted
+
+```http
+POST /api/v1/integrations/catalog/product-deleted
+```
+
+```json
+{
+  "event_type": "catalog.product_deleted",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "external_id": "prod_123",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "deleted_or_unpublished"
+  }
+}
+```
+
+The hub soft-deletes the local derived product and marks related RAG chunks
+deleted/skipped. Missing local products are treated as idempotent ignored
+events.
+
+Success response shape:
+
+```json
+{
+  "event": {
+    "id": "int_evt_abc123",
+    "event_type": "catalog.product_updated",
+    "status": "accepted",
+    "duplicate": false,
+    "received_at": "2026-05-11T13:00:03Z"
+  }
+}
+```
+
+Duplicate idempotency keys return `202 Accepted` with `"duplicate": true` and
+do not enqueue another worker.
+
+Stable error codes include:
+
+- `unauthorized`
+- `insufficient_scope`
+- `missing_timestamp`
+- `invalid_timestamp`
+- `stale_timestamp`
+- `missing_idempotency_key`
+- `invalid_event`
+- `missing_external_id`
+- `connection_not_found`

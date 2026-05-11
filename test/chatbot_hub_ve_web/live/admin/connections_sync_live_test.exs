@@ -20,6 +20,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
         "connection" => %{
           "name" => "Spree Store",
           "provider" => "spree_store_ve",
+          "source_store_id" => "spree_store_staging",
           "base_url" => "https://store.example.com/",
           "status" => "active",
           "auth_strategy" => "bearer",
@@ -33,6 +34,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
     refute html =~ raw_token
     [setting] = Ecommerce.list_connection_settings(scope)
     assert setting.base_url == "https://store.example.com"
+    assert setting.source_store_id == "spree_store_staging"
     assert setting.settings == %{}
     assert setting.credential_source == "encrypted"
     assert setting.encrypted_credential == nil

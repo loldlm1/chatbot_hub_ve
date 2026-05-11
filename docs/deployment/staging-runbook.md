@@ -292,9 +292,11 @@ In `/admin`:
 3. Create a widget token and copy the raw value only once.
 4. Create the read-only integration token in the source e-commerce admin.
 5. Configure the e-commerce connection to the staging store API and paste the source-owned bearer token once. The hub stores it encrypted and never renders it again.
-6. Run catalog sync.
-7. Run RAG product chunk indexing.
-8. Install the generated widget snippet into the staging e-commerce app.
+6. Set the connection source reference to the stable e-commerce store ID, for example `spree-main-ve`.
+7. Create a hub integration API key scoped to `integration:catalog:events` if the e-commerce backend will send webhook callbacks.
+8. Run catalog sync.
+9. Run RAG product chunk indexing.
+10. Install the generated widget snippet into the staging e-commerce app.
 
 `CHATBOT_HUB_CREDENTIALS_KEY` is required for staging releases so encrypted
 connection credentials can be decrypted after deploy/restart. Generate a
@@ -307,6 +309,35 @@ mix run -e 'IO.puts(32 |> :crypto.strong_rand_bytes() |> Base.encode64())'
 Keep staging and future production values separate. `SPREE_STORE_TOKEN` remains
 only as an explicit external-provider fallback for integrations that cannot yet
 create source-owned tokens through their own admin.
+
+## Webhook Smoke
+
+After creating a hub integration API key with `integration:catalog:events`, send
+a compact product signal from a safe shell. Do not paste the raw token into logs
+or committed files.
+
+```bash
+export HUB_INTEGRATION_TOKEN='chv_int_one_time_revealed_token'
+export IDEMPOTENCY_KEY="staging-product-updated-$(date +%s)"
+
+curl -fsS \
+  -H "Authorization: Bearer $HUB_INTEGRATION_TOKEN" \
+  -H "X-Idempotency-Key: $IDEMPOTENCY_KEY" \
+  -H "X-Chatbot-Hub-Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event_type": "catalog.product_updated",
+    "source": "spree_store_ve",
+    "source_store_id": "spree-main-ve",
+    "external_id": "prod_123",
+    "occurred_at": "2026-05-11T13:00:00Z",
+    "metadata": {"reason": "staging_smoke"}
+  }' \
+  http://82.39.186.26:34160/api/v1/integrations/catalog/product-updated
+```
+
+Repeat the same request with the same idempotency key to confirm the response
+returns `"duplicate": true` and does not enqueue duplicate work.
 
 ## Browser QA
 

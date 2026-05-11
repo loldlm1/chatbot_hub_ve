@@ -29,6 +29,11 @@ defmodule ChatbotHubVeWeb.Router do
     plug ChatbotHubVeWeb.Plugs.WidgetAuth
   end
 
+  pipeline :integration_catalog_events do
+    plug ChatbotHubVeWeb.Plugs.IntegrationAuth, scopes: ["integration:catalog:events"]
+    plug ChatbotHubVeWeb.Plugs.IntegrationTimestamp
+  end
+
   pipeline :admin_authenticated do
     plug :require_authenticated_operator
   end
@@ -97,6 +102,15 @@ defmodule ChatbotHubVeWeb.Router do
     get "/sessions/:session_id", Widget.SessionController, :show
     post "/sessions/:session_id/messages", Widget.MessageController, :create
     post "/sessions/:session_id/messages/stream", Widget.MessageStreamController, :create
+  end
+
+  scope "/api/v1/integrations/catalog", ChatbotHubVeWeb.Api.V1.Integrations,
+    as: :api_v1_integrations_catalog do
+    pipe_through [:api, :integration_catalog_events]
+
+    post "/sync-request", CatalogController, :sync_request
+    post "/product-updated", CatalogController, :product_updated
+    post "/product-deleted", CatalogController, :product_deleted
   end
 
   scope "/widget/v1", ChatbotHubVeWeb.Widget, as: :widget do

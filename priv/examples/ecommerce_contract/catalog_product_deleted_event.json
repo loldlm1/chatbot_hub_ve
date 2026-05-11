@@ -1,0 +1,10 @@
+{
+  "event_type": "catalog.product_deleted",
+  "source": "spree_store_ve",
+  "source_store_id": "spree-main-ve",
+  "external_id": "prod_123",
+  "occurred_at": "2026-05-11T13:00:00Z",
+  "metadata": {
+    "reason": "deleted_or_unpublished"
+  }
+}

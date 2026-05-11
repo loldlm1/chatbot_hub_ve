@@ -30,7 +30,7 @@ for outbound calls to a source store.
 | Type | Scopes | Intended use |
 | --- | --- | --- |
 | `widget` | `widget:chat` | Browser-safe storefront widget access. Requires tenant public ID, bearer token, and allowed origin. |
-| `integration` | `integration:catalog:read`, `integration:policies:read`, `integration:live_facts:read` | Server-to-server read integration access for hub-owned integration endpoints. Not for browser use. |
+| `integration` | `integration:catalog:read`, `integration:policies:read`, `integration:live_facts:read`, `integration:catalog:events` | Server-to-server integration access for read endpoints and store-to-hub catalog event callbacks. Not for browser use. |
 | `admin` | `admin:tenant:read`, `admin:tenant:write`, `admin:tokens:write` | Server-side admin automation or future internal admin API access. Not for widget or storefront browser use. |
 
 Raw API keys are shown only once at create/rotation time. Persisted records keep
@@ -113,3 +113,14 @@ Persisted e-commerce connection settings store provider/base URL metadata, safe 
 Admin-enqueued catalog sync resolves credentials server-side from encrypted connection settings. `settings.runtime_env_var` remains an explicit external-provider compatibility fallback only; the variable name may be stored, but the raw provider token must stay in environment configuration or a secret manager and must not be stored in Oban args.
 
 Catalog product sync uses soft deletion for products that disappear from a successful full sync. Failed or partial syncs must not soft-delete unseen products.
+
+Inbound e-commerce webhooks use a separate hub-owned `integration` API key with
+`integration:catalog:events`. The hub resolves tenant identity from the token
+digest, requires `X-Idempotency-Key`, requires a fresh
+`X-Chatbot-Hub-Timestamp`, and stores only sanitized event metadata. Webhook
+payloads are signals; product-updated processing fetches current product data
+server-side through the encrypted e-commerce connection credential. Payload
+`source_store_id` is a non-secret source reference used with the provider/source
+name to resolve exactly one active tenant-owned connection. Webhook payloads,
+event metadata, Oban args, admin pages, and logs must not contain raw bearer
+tokens, API keys, credentials, carts, orders, or customer data.

@@ -10,7 +10,7 @@ defmodule ChatbotHubVe.ApiKeys.ApiKey do
   @allowed_scopes %{
     "widget" => ~w(widget:chat),
     "integration" =>
-      ~w(integration:catalog:read integration:policies:read integration:live_facts:read),
+      ~w(integration:catalog:events integration:catalog:read integration:policies:read integration:live_facts:read),
     "admin" => ~w(admin:tenant:read admin:tenant:write admin:tokens:write)
   }
 

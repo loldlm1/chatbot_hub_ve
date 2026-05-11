@@ -4,7 +4,9 @@ defmodule ChatbotHubVe.Catalog do
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SearchText
   alias ChatbotHubVe.Catalog.Sync
+  alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.Error, as: EcommerceError
   alias ChatbotHubVe.Ecommerce.Product
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Workers.ProductChunkIndexWorker
@@ -87,6 +89,59 @@ defmodule ChatbotHubVe.Catalog do
   def sync_products(%Scope{} = scope, %ConnectionSetting{} = setting, token, opts \\ []) do
     Sync.sync_products(scope, setting, token, opts)
   end
+
+  def sync_product(
+        %Scope{} = scope,
+        %ConnectionSetting{} = setting,
+        token,
+        external_id,
+        opts \\ []
+      )
+      when is_binary(external_id) do
+    with :ok <- ensure_connection_tenant(scope, setting),
+         {:ok, connection} <- Ecommerce.build_connection(scope, setting, token, opts),
+         {:ok, %Product{} = product} <- Ecommerce.get_product(connection, external_id, opts) do
+      upsert_product(scope, setting, product, opts)
+    end
+  end
+
+  def soft_delete_product(
+        %Scope{} = scope,
+        %ConnectionSetting{} = setting,
+        external_id,
+        opts \\ []
+      )
+      when is_binary(external_id) do
+    with :ok <- ensure_connection_tenant(scope, setting) do
+      case get_product_by_external_id(scope, setting, external_id) do
+        %ProductDocument{} = product ->
+          now = Keyword.get(opts, :synced_at, utc_now())
+
+          product
+          |> ProductDocument.tracking_changeset(%{
+            last_seen_at: now,
+            synced_at: now,
+            catalog_status: "deleted",
+            source_status: Keyword.get(opts, :source_status, "deleted")
+          })
+          |> Repo.update()
+          |> case do
+            {:ok, product} ->
+              mark_chunks_deleted(scope, [product.id], now)
+              {:ok, {:deleted, product}}
+
+            {:error, changeset} ->
+              {:error, changeset}
+          end
+
+        nil ->
+          {:ok, :not_found}
+      end
+    end
+  end
+
+  def source_not_found?(%EcommerceError{type: :not_found}), do: true
+  def source_not_found?(_error), do: false
 
   defp do_upsert_product(
          %Scope{} = scope,

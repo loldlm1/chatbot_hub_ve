@@ -85,6 +85,38 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     refute html =~ "private customer message"
   end
 
+  test "activity summary shows safe integration event status without raw tokens", %{conn: conn} do
+    operator = operator_fixture()
+    scope = scope_fixture()
+    raw_token = "test-activity-integration-token"
+    %{api_key: api_key} = integration_key_fixture(scope)
+    connection_setting_fixture(scope, source_store_id: "store_ve_1")
+
+    assert {:ok, %{event: event}} =
+             ChatbotHubVe.Integrations.accept_event(scope, api_key, %{
+               "event_type" => "catalog.product_updated",
+               "idempotency_key" => "activity-event-1",
+               "source" => "custom",
+               "source_store_id" => "store_ve_1",
+               "external_id" => "prod_123",
+               "occurred_at" => "2026-05-11T13:00:00Z",
+               "metadata" => %{"note" => "safe"}
+             })
+
+    assert {:ok, _event} = ChatbotHubVe.Integrations.mark_processing(scope, event)
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/activity")
+
+    assert html =~ "Integration events"
+    assert html =~ "catalog.product_updated"
+    assert html =~ "prod_123"
+    refute html =~ raw_token
+    refute html =~ "activity-event-1"
+  end
+
   test "jobs page renders read-only queue state without raw args", %{conn: conn} do
     operator = operator_fixture()
     scope = scope_fixture()

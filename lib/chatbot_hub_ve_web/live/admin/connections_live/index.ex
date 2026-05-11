@@ -35,7 +35,8 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
               provider: setting.provider,
               base_url: setting.base_url,
               credential_source: setting.credential_source,
-              credential_status: setting.credential_status
+              credential_status: setting.credential_status,
+              source_store_id: setting.source_store_id
             }
           )
 
@@ -79,7 +80,8 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
               status: setting.status,
               credential_source: setting.credential_source,
               credential_status: setting.credential_status,
-              credential_rotated: credential_submitted?(params)
+              credential_rotated: credential_submitted?(params),
+              source_store_id: setting.source_store_id
             }
           )
 
@@ -147,6 +149,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
     |> Map.take([
       "name",
       "provider",
+      "source_store_id",
       "base_url",
       "status",
       "auth_strategy",
@@ -169,6 +172,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
     to_form(
       %{
         "provider" => "custom",
+        "source_store_id" => "",
         "status" => "active",
         "auth_strategy" => "bearer",
         "raw_credential" => "",
@@ -207,6 +211,11 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             type="select"
             label="Provider"
             options={ConnectionSetting.providers()}
+          />
+          <.input
+            field={f[:source_store_id]}
+            label="Source store ID"
+            placeholder="store_abc123"
           />
           <.input field={f[:base_url]} label="Base URL" />
           <.input
@@ -272,6 +281,11 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
               disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
+              field={f[:source_store_id]}
+              label="Source store ID"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
               field={f[:base_url]}
               label="Base URL"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
@@ -323,6 +337,9 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
           <p class="mt-2 text-xs text-base-content/60">
             Auth strategy: {setting.auth_strategy} · Inserted {format_datetime(setting.inserted_at)}
           </p>
+          <p :if={setting.source_store_id} class="mt-1 text-xs text-base-content/60">
+            Webhook source reference: {setting.provider}/{setting.source_store_id}
+          </p>
         </div>
         <p
           :if={@connections == []}
@@ -339,6 +356,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
     %{
       "name" => setting.name,
       "provider" => setting.provider,
+      "source_store_id" => setting.source_store_id || "",
       "base_url" => setting.base_url,
       "status" => setting.status,
       "auth_strategy" => setting.auth_strategy,
