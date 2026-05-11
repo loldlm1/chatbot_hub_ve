@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-10
 **Estimated Complexity**: High
-**Status**: Staging Deployed - Cross-App QA Pending
+**Status**: Complete - Archived
 
 ## Overview
 
@@ -35,7 +35,7 @@ Initial VPS deployment completed:
 - `chatbot-hub-ve-staging-postgres` is running as the staging Postgres accessory.
 - Database migrations are up.
 - The initial operator bootstrap command created or updated the configured owner operator.
-- Remaining Phase 14 work is cross-app QA: tenant setup, staging e-commerce origin/token/connection, catalog sync, RAG indexing, and widget installation in the staging e-commerce app.
+- Staging is now the default browser/runtime QA target when future tasks request QA. Cross-app storefront checks continue as requested from later integration phases instead of keeping this deployment plan active.
 
 ## Environment File Strategy
 
@@ -67,8 +67,8 @@ For future UI/widget/admin QA requests, use staging as the primary browser targe
 ## Current Context
 
 - Phase 13 is complete and archived.
-- `docs/next-integration-roadmap.md` marks Phase 14 as the next phase.
-- The repo currently has no `Dockerfile`, `.dockerignore`, Kamal config, compose config, or tracked Playwright QA harness.
+- Phase 14 is complete and archived.
+- The repo now has Phoenix release/Docker/Kamal staging deployment files.
 - Production runtime config already expects:
   - `DATABASE_URL`
   - `SECRET_KEY_BASE`

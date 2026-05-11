@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.EcommerceFixtures do
       status: "active",
       auth_strategy: "bearer",
       credential_hint: "chv_int_1234",
+      raw_credential: "test-ecommerce-token-#{System.unique_integer([:positive])}",
       settings: %{},
       metadata: %{}
     })

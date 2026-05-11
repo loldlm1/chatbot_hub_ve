@@ -18,8 +18,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 11 Admin Operations: complete. Detailed implementation plan archived at `docs/archive/phase-11-admin-operations-plan.md`.
 - Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan archived at `docs/archive/phase-12-custom-tenant-chat-widget-plan.md`.
 - Phase 13 Widget AI Product Polish And Tenant Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`.
-- Phase 14 Staging Deployment And Cross-App QA: in progress; staging deploy healthy, cross-app QA pending.
-- Phase 15 Usage, Retention, And Observability: planned.
+- Phase 14 Staging Deployment And Cross-App QA: complete. Detailed implementation plan archived at `docs/archive/phase-14-staging-deployment-and-cross-app-qa-plan.md`.
+- Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: next.
+- Phase 16 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
 
@@ -349,7 +350,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 14: Staging Deployment And Cross-App QA
 
-**Status:** In Progress - staging deploy healthy, cross-app QA pending.
+**Status:** Complete.
 
 **Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging e-commerce to chatbot hub integration path.
 
@@ -374,9 +375,34 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Deploy and rollback steps are repeatable.
 - No secrets are committed or exposed in browser payloads, logs, or admin screens.
 
-## Phase 15: Usage, Retention, And Observability
+## Phase 15: Encrypted E-Commerce Credentials And Connection Onboarding
 
-**Status:** Planned.
+**Status:** Complete.
+
+**Goal:** Replace env-var-only e-commerce bearer credentials with a secure admin onboarding flow where Spree or another e-commerce system owns the token and the hub stores it encrypted for server-side sync.
+
+**Scope:**
+
+- Keep the e-commerce platform as the source of truth for read-only integration tokens.
+- Add encrypted server-side credential storage for e-commerce connection settings.
+- Require a credential when creating or activating an e-commerce connection, while allowing core tenants to exist before they have a store connection.
+- Preserve or migrate the current `runtime_env_var` path as a staging/backward-compatible fallback until encrypted credentials are verified.
+- Update admin connection forms so operators can paste a token once, rotate it later, and never view it again.
+- Update catalog sync and live-facts token resolution to use encrypted credentials first, then any intentional fallback.
+- Update `docs/ecommerce-integration-contract.md` with the new onboarding and credential ownership model.
+- Do not add tenant hard-delete behavior in this phase; use tenant disable/archive and token revocation instead.
+
+**Done when:**
+
+- Operators can create a tenant, add a connection, paste a source-owned bearer token, and run catalog sync without touching `.env.staging`.
+- Raw e-commerce credentials are encrypted at rest and never exposed in rendered HTML, LiveView assigns, logs, telemetry, Oban args, audit metadata, or inspect output.
+- Rotation replaces the encrypted credential safely and records a non-sensitive audit event.
+- Tenant scoping prevents one tenant from resolving another tenant's connection or credential.
+- The integration contract explains Spree-owned token creation, one-time token copy, hub encrypted storage, rotation, and staging/production guidance.
+
+## Phase 16: Usage, Retention, And Observability
+
+**Status:** Next.
 
 **Goal:** Make the system operable before production traffic.
 

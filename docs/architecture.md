@@ -54,9 +54,9 @@ Server-to-server identity uses:
 
 The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
-Phase 4 product sync stores no raw outbound provider token. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, and metadata. Internal sync builds runtime provider connections from those settings plus an explicit token supplied by the caller.
+Product sync stores no raw outbound provider token in Oban args, logs, telemetry, or rendered admin data. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, metadata, and an encrypted outbound credential field. Public context reads and admin LiveView assigns redact encrypted credentials.
 
-Admin-enqueued catalog sync stores only a safe environment variable name in connection settings and Oban args. The raw e-commerce provider token is read from runtime environment configuration by the worker and is not persisted.
+Admin-enqueued catalog sync resolves credentials server-side from tenant-scoped connection settings. The preferred path is a source-owned e-commerce token stored encrypted at rest; `settings.runtime_env_var` remains only as an explicit external-provider fallback.
 
 Use live e-commerce calls only for volatile facts such as current stock and price. Do not call the e-commerce API for every stable catalog fact during every chat turn.
 

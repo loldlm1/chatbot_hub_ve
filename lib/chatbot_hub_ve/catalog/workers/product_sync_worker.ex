@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.Catalog.Workers.ProductSyncWorker do
 
     with setting when not is_nil(setting) <-
            Ecommerce.get_connection_setting(scope, connection_setting_id),
-         {:ok, token} <- runtime_token(setting) do
+         {:ok, token} <- Ecommerce.resolve_connection_token(scope, setting) do
       case Catalog.sync_products(scope, setting, token) do
         {:ok, _result} -> :ok
         {:error, %{reason: %Error{} = error}} -> handle_provider_error(error)
@@ -32,18 +32,6 @@ defmodule ChatbotHubVe.Catalog.Workers.ProductSyncWorker do
     %{"tenant_id" => tenant_id, "connection_setting_id" => connection_setting_id}
     |> new(unique: [period: Keyword.get(opts, :unique_period, 60)])
     |> Oban.insert()
-  end
-
-  defp runtime_token(setting) do
-    with env_var when is_binary(env_var) and env_var != "" <-
-           get_in(setting.settings || %{}, ["runtime_env_var"]),
-         token when is_binary(token) and token != "" <- System.get_env(env_var) do
-      {:ok, token}
-    else
-      nil -> {:error, :missing_runtime_token}
-      "" -> {:error, :missing_runtime_token}
-      _other -> {:error, :missing_runtime_token}
-    end
   end
 
   defp handle_provider_error(%Error{type: type} = error)

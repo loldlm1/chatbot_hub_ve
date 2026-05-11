@@ -42,12 +42,12 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
       {:error, :forbidden} ->
         {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue sync.")}
 
-      {:error, :missing_runtime_env_var} ->
+      {:error, :missing_credential} ->
         {:noreply,
          put_flash(
            socket,
            :error,
-           "Connection needs a runtime_env_var setting before sync can be enqueued."
+           "Connection needs a stored credential or configured external env fallback before sync can be enqueued."
          )}
 
       {:error, _reason} ->
@@ -101,7 +101,7 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
           </button>
         </.form>
         <p class="mt-2 text-xs text-base-content/60">
-          Sync jobs read the runtime token from the configured environment variable. Raw provider tokens are never stored in the database.
+          Sync jobs resolve credentials server-side. Tokens are never stored in Oban args.
         </p>
       </section>
 

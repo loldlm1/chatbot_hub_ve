@@ -290,11 +290,23 @@ In `/admin`:
 1. Create a tenant for the staging e-commerce app.
 2. Add exact origin `http://82.39.186.26:34159`.
 3. Create a widget token and copy the raw value only once.
-4. Configure the e-commerce connection to the staging store API.
-5. Keep the raw e-commerce token in `SPREE_STORE_TOKEN` or a similarly named runtime env var.
+4. Create the read-only integration token in the source e-commerce admin.
+5. Configure the e-commerce connection to the staging store API and paste the source-owned bearer token once. The hub stores it encrypted and never renders it again.
 6. Run catalog sync.
 7. Run RAG product chunk indexing.
 8. Install the generated widget snippet into the staging e-commerce app.
+
+`CHATBOT_HUB_CREDENTIALS_KEY` is required for staging releases so encrypted
+connection credentials can be decrypted after deploy/restart. Generate a
+staging-only value with:
+
+```bash
+mix run -e 'IO.puts(32 |> :crypto.strong_rand_bytes() |> Base.encode64())'
+```
+
+Keep staging and future production values separate. `SPREE_STORE_TOKEN` remains
+only as an explicit external-provider fallback for integrations that cannot yet
+create source-owned tokens through their own admin.
 
 ## Browser QA
 

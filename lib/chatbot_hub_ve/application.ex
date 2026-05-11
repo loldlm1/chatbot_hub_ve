@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.Application do
     children =
       [
         ChatbotHubVeWeb.Telemetry,
+        ChatbotHubVe.Vault,
         ChatbotHubVe.Repo,
         {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
         {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},

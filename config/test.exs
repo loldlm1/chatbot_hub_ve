@@ -46,6 +46,8 @@ config :chatbot_hub_ve, Oban, testing: :manual
 config :chatbot_hub_ve,
   token_digest_secret: "test-token-digest-secret-for-hmac-only"
 
+config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
 config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.MockProvider
 
 config :bcrypt_elixir, log_rounds: 1

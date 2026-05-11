@@ -3,9 +3,12 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
 
   alias ChatbotHubVe.Ecommerce
 
-  test "creates connection settings without raw credentials", %{conn: conn} do
+  test "creates connection settings with encrypted credential without rendering raw token", %{
+    conn: conn
+  } do
     operator = admin_operator_fixture()
     scope = scope_fixture()
+    raw_token = "test-liveview-ecommerce-token"
 
     {:ok, view, _html} =
       conn
@@ -20,24 +23,26 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
           "base_url" => "https://store.example.com/",
           "status" => "active",
           "auth_strategy" => "bearer",
-          "credential_hint" => "server env var",
-          "runtime_env_var" => "SPREE_STORE_TOKEN"
+          "credential_hint" => "Spree admin token",
+          "raw_credential" => raw_token,
+          "runtime_env_var" => ""
         }
       })
 
     assert html =~ "Connection created"
+    refute html =~ raw_token
     [setting] = Ecommerce.list_connection_settings(scope)
     assert setting.base_url == "https://store.example.com"
-    assert setting.settings == %{"runtime_env_var" => "SPREE_STORE_TOKEN"}
-    refute inspect(setting) =~ "SPREE_STORE_TOKEN"
+    assert setting.settings == %{}
+    assert setting.credential_source == "encrypted"
+    assert setting.encrypted_credential == nil
+    refute inspect(setting) =~ raw_token
   end
 
-  test "sync now requires runtime env var metadata and enqueues known worker", %{conn: conn} do
+  test "sync now enqueues known worker when encrypted credential exists", %{conn: conn} do
     operator = admin_operator_fixture()
     scope = scope_fixture()
-
-    setting =
-      connection_setting_fixture(scope, settings: %{"runtime_env_var" => "SPREE_STORE_TOKEN"})
+    setting = connection_setting_fixture(scope, raw_credential: "test-liveview-sync-token")
 
     {:ok, view, _html} =
       conn

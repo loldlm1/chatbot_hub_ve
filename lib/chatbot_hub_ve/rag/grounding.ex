@@ -20,6 +20,8 @@ defmodule ChatbotHubVe.RAG.Grounding do
     case Keyword.get(opts, :live_facts) do
       %{setting: setting, token: token} -> LiveFacts.enrich(scope, context, setting, token, opts)
       [setting: setting, token: token] -> LiveFacts.enrich(scope, context, setting, token, opts)
+      %{setting: setting} -> LiveFacts.enrich(scope, context, setting, opts)
+      [setting: setting] -> LiveFacts.enrich(scope, context, setting, opts)
       _other -> {:ok, context}
     end
   end

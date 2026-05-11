@@ -5,7 +5,19 @@ defmodule ChatbotHubVe.RAG.LiveFacts do
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.Tenants.Scope
 
-  def enrich(scope, context, setting, token, opts \\ [])
+  def enrich(%Scope{} = scope, %Context{} = context, %ConnectionSetting{} = setting, opts)
+      when is_list(opts) do
+    case Ecommerce.resolve_connection_token(scope, setting) do
+      {:ok, token} -> enrich(scope, context, setting, token, opts)
+      {:error, :not_found} -> {:error, :not_found}
+      {:error, _reason} -> {:ok, %{context | live_facts_status: "skipped"}}
+    end
+  end
+
+  def enrich(%Scope{}, %Context{} = context, _setting, opts) when is_list(opts),
+    do: {:ok, %{context | live_facts_status: "unavailable"}}
+
+  def enrich(scope, context, setting, token), do: enrich(scope, context, setting, token, [])
 
   def enrich(
         %Scope{} = scope,

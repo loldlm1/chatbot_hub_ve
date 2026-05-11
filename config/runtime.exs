@@ -29,6 +29,12 @@ if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
 end
 
 if config_env() != :test do
+  if credentials_key = System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") do
+    config :chatbot_hub_ve, ChatbotHubVe.Vault, key: credentials_key
+  end
+end
+
+if config_env() != :test do
   if openrouter_api_key = System.get_env("OPENROUTER_API_KEY") do
     llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
     openrouter_config = Keyword.get(llm_config, :openrouter, [])
@@ -108,6 +114,14 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  credentials_key =
+    System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") ||
+      raise """
+      environment variable CHATBOT_HUB_CREDENTIALS_KEY is missing.
+      You can generate one by calling:
+      mix run -e 'IO.puts(32 |> :crypto.strong_rand_bytes() |> Base.encode64())'
+      """
+
   host = System.get_env("PHX_HOST") || "example.com"
   scheme = System.get_env("PHX_SCHEME") || "https"
 
@@ -121,6 +135,7 @@ if config_env() == :prod do
 
   config :chatbot_hub_ve, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
   config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
+  config :chatbot_hub_ve, ChatbotHubVe.Vault, key: credentials_key
 
   config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
     url: [host: host, port: url_port, scheme: scheme],

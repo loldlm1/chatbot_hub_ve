@@ -21,6 +21,21 @@ Security decisions are part of the architecture, not optional hardening.
 - Token prefixes are for ergonomics and early rejection only. Authorization must still check digest, tenant scope, token type, token scopes, status, expiration, and origin where required.
 - Widget token validation must combine an active tenant, active widget token, required widget scope, and a matching active `tenant_origins` entry.
 
+## API Key Types And Scopes
+
+Hub API keys are tenant-scoped credentials for requests into the hub. They are
+separate from encrypted e-commerce connection credentials, which the hub uses
+for outbound calls to a source store.
+
+| Type | Scopes | Intended use |
+| --- | --- | --- |
+| `widget` | `widget:chat` | Browser-safe storefront widget access. Requires tenant public ID, bearer token, and allowed origin. |
+| `integration` | `integration:catalog:read`, `integration:policies:read`, `integration:live_facts:read` | Server-to-server read integration access for hub-owned integration endpoints. Not for browser use. |
+| `admin` | `admin:tenant:read`, `admin:tenant:write`, `admin:tokens:write` | Server-side admin automation or future internal admin API access. Not for widget or storefront browser use. |
+
+Raw API keys are shown only once at create/rotation time. Persisted records keep
+the token prefix, digest, scopes, status, expiration metadata, and timestamps.
+
 ## Admin Operations
 
 - `Accounts` users are internal hub operators, not tenant customer accounts.
@@ -91,10 +106,10 @@ Hub outbound e-commerce requests use server-only integration credentials. These 
 
 `POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
 
-The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Phase 7 live-facts enrichment requires an explicit server-side runtime token passed to the context function.
+The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Live-facts enrichment resolves credentials server-side from a tenant-scoped connection setting.
 
-Persisted e-commerce connection settings store provider/base URL metadata and safe credential hints only. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata.
+Persisted e-commerce connection settings store provider/base URL metadata, safe credential hints, and encrypted outbound credentials. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata. Public context reads and admin LiveView assigns must redact encrypted credential fields.
 
-Admin-enqueued catalog sync uses a safe `runtime_env_var` setting to locate the provider token at runtime. The variable name may be stored; the raw provider token must stay in environment configuration or a secret manager and must not be stored in Oban args.
+Admin-enqueued catalog sync resolves credentials server-side from encrypted connection settings. `settings.runtime_env_var` remains an explicit external-provider compatibility fallback only; the variable name may be stored, but the raw provider token must stay in environment configuration or a secret manager and must not be stored in Oban args.
 
 Catalog product sync uses soft deletion for products that disappear from a successful full sync. Failed or partial syncs must not soft-delete unseen products.

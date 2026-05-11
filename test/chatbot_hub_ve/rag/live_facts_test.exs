@@ -57,4 +57,23 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
 
     assert skipped.live_facts_status == "skipped"
   end
+
+  test "enrich/4 resolves encrypted connection credential server-side" do
+    scope = scope_fixture()
+    token = "test-live-facts-encrypted-token"
+    setting = connection_setting_fixture(scope, raw_credential: token)
+    product = ecommerce_product(external_id: "prod_blue", name: "Camisa azul")
+
+    assert {:ok, {:inserted, _document}} = Catalog.upsert_product(scope, setting, product)
+    assert {:ok, context} = RAG.retrieve_products(scope, "camisa azul", use_embeddings: false)
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
+      assert connection.token == token
+      assert [%{external_id: "prod_blue"}] = products
+      {:ok, []}
+    end)
+
+    assert {:ok, enriched} = LiveFacts.enrich(scope, context, setting, [])
+    assert enriched.live_facts_status == "partial"
+  end
 end

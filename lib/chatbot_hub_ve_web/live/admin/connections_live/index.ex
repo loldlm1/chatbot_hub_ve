@@ -31,7 +31,12 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             tenant_id: socket.assigns.tenant.id,
             target_type: "ecommerce_connection_setting",
             target_id: setting.id,
-            metadata: %{provider: setting.provider, base_url: setting.base_url}
+            metadata: %{
+              provider: setting.provider,
+              base_url: setting.base_url,
+              credential_source: setting.credential_source,
+              credential_status: setting.credential_status
+            }
           )
 
           {:noreply,
@@ -41,7 +46,12 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
            |> load_connections()}
 
         {:error, changeset} ->
-          {:noreply, assign(socket, :connection_form, to_form(changeset, as: :connection))}
+          {:noreply,
+           assign(
+             socket,
+             :connection_form,
+             to_form(ConnectionSetting.redact_credential_changes(changeset), as: :connection)
+           )}
       end
     else
       {:error, :forbidden} ->
@@ -66,14 +76,24 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             metadata: %{
               provider: setting.provider,
               base_url: setting.base_url,
-              status: setting.status
+              status: setting.status,
+              credential_source: setting.credential_source,
+              credential_status: setting.credential_status,
+              credential_rotated: credential_submitted?(params)
             }
           )
 
           {:noreply, socket |> put_flash(:info, "Connection updated.") |> load_connections()}
 
         {:error, changeset} ->
-          {:noreply, put_flash(socket, :error, inspect(changeset.errors))}
+          changeset = ConnectionSetting.redact_credential_changes(changeset)
+
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Connection could not be updated: #{inspect(changeset.errors)}"
+           )}
       end
     else
       {:error, :forbidden} ->
@@ -124,9 +144,25 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
       end
 
     params
-    |> Map.take(["name", "provider", "base_url", "status", "auth_strategy", "credential_hint"])
+    |> Map.take([
+      "name",
+      "provider",
+      "base_url",
+      "status",
+      "auth_strategy",
+      "credential_hint",
+      "raw_credential",
+      "bearer_token"
+    ])
     |> Map.put("settings", settings)
     |> Map.put("metadata", %{})
+  end
+
+  defp credential_submitted?(params) do
+    params
+    |> Map.get("raw_credential", "")
+    |> String.trim()
+    |> then(&(&1 != ""))
   end
 
   defp new_form do
@@ -135,6 +171,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
         "provider" => "custom",
         "status" => "active",
         "auth_strategy" => "bearer",
+        "raw_credential" => "",
         "runtime_env_var" => ""
       },
       as: :connection,
@@ -173,6 +210,13 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
           />
           <.input field={f[:base_url]} label="Base URL" />
           <.input
+            field={f[:raw_credential]}
+            type="password"
+            label="Bearer token"
+            value=""
+            autocomplete="new-password"
+          />
+          <.input
             field={f[:status]}
             type="select"
             label="Status"
@@ -181,8 +225,8 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
           <.input field={f[:credential_hint]} label="Credential hint" />
           <.input
             field={f[:runtime_env_var]}
-            label="Runtime token env var"
-            placeholder="SPREE_STORE_TOKEN"
+            label="External env fallback"
+            placeholder="EXTERNAL_STORE_TOKEN"
           />
           <div class="flex items-end">
             <button
@@ -198,6 +242,14 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
 
       <section class="space-y-3">
         <div :for={setting <- @connections} class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <span class={"badge #{credential_badge_class(setting)}"}>
+              {credential_label(setting)}
+            </span>
+            <span :if={setting.credential_last_rotated_at} class="text-xs text-base-content/60">
+              Rotated {format_datetime(setting.credential_last_rotated_at)}
+            </span>
+          </div>
           <.form
             :let={f}
             for={
@@ -237,8 +289,16 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
               disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
+              field={f[:raw_credential]}
+              type="password"
+              label="Rotate bearer token"
+              value=""
+              autocomplete="new-password"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
               field={f[:runtime_env_var]}
-              label="Runtime token env var"
+              label="External env fallback"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <div class="flex items-end gap-2">
@@ -283,7 +343,21 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
       "status" => setting.status,
       "auth_strategy" => setting.auth_strategy,
       "credential_hint" => setting.credential_hint,
+      "raw_credential" => "",
       "runtime_env_var" => get_in(setting.settings || %{}, ["runtime_env_var"]) || ""
     }
   end
+
+  defp credential_label(%ConnectionSetting{credential_source: "encrypted"}),
+    do: "Stored credential"
+
+  defp credential_label(%ConnectionSetting{credential_source: "runtime_env_var"}),
+    do: "External env fallback"
+
+  defp credential_label(%ConnectionSetting{}), do: "Needs credential"
+
+  defp credential_badge_class(%ConnectionSetting{credential_status: "configured"}),
+    do: "badge-success"
+
+  defp credential_badge_class(%ConnectionSetting{}), do: "badge-warning"
 end

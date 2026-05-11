@@ -4,27 +4,34 @@ defmodule ChatbotHubVe.EcommerceConnectionSettingsTest do
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Ecommerce.Connection
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.Credentials
 
   describe "connection settings" do
     test "creates and lists tenant-scoped e-commerce connection settings" do
       scope = scope_fixture()
       other_scope = scope_fixture()
+      raw_token = "test-source-owned-ecommerce-token"
 
       assert {:ok, %ConnectionSetting{} = setting} =
                Ecommerce.create_connection_setting(scope, %{
                  name: "Primary Store",
                  provider: "custom",
                  base_url: "https://store.example.com/",
-                 credential_hint: "chv_int_1234"
+                 credential_hint: "source-owned token",
+                 raw_credential: raw_token
                })
 
       assert setting.tenant_id == scope.tenant_id
       assert setting.base_url == "https://store.example.com"
       assert setting.auth_strategy == "bearer"
+      assert setting.credential_source == "encrypted"
+      assert setting.credential_status == "configured"
+      assert setting.encrypted_credential == nil
 
       assert [^setting] = Ecommerce.list_connection_settings(scope)
       assert [] = Ecommerce.list_connection_settings(other_scope)
       assert Ecommerce.get_connection_setting(other_scope, setting.id) == nil
+      assert {:ok, ^raw_token} = Credentials.resolve(scope, setting)
     end
 
     test "updates and disables connection settings through tenant-scoped functions" do
@@ -51,7 +58,8 @@ defmodule ChatbotHubVe.EcommerceConnectionSettingsTest do
                Ecommerce.create_connection_setting(scope, %{
                  name: "Bad Store",
                  provider: "custom",
-                 base_url: "store.example.com"
+                 base_url: "store.example.com",
+                 raw_credential: "test-source-owned-ecommerce-token"
                })
 
       assert "must be an absolute http or https URL" in errors_on(changeset).base_url
@@ -61,24 +69,60 @@ defmodule ChatbotHubVe.EcommerceConnectionSettingsTest do
                  name: "Bad Secret Store",
                  provider: "custom",
                  base_url: "https://store.example.com",
+                 raw_credential: "test-source-owned-ecommerce-token",
                  settings: %{"token" => "raw-secret"}
                })
 
       assert "must not contain raw credentials or secrets" in errors_on(changeset).settings
     end
 
-    test "does not expose raw runtime tokens through persisted settings or inspect output" do
+    test "requires a credential for active connections without env fallback" do
       scope = scope_fixture()
-      setting = connection_setting_fixture(scope, credential_hint: "chv_int_abcd")
+
+      assert {:error, changeset} =
+               Ecommerce.create_connection_setting(scope, %{
+                 name: "Missing Credential Store",
+                 provider: "custom",
+                 base_url: "https://store.example.com"
+               })
+
+      assert "is required for active e-commerce connections" in errors_on(changeset).raw_credential
+    end
+
+    test "encrypts raw credentials and keeps public context results redacted" do
+      scope = scope_fixture()
+      raw_token = "test-source-owned-ecommerce-token"
+
+      setting =
+        connection_setting_fixture(scope,
+          credential_hint: "source-owned token",
+          raw_credential: raw_token
+        )
 
       refute Map.has_key?(Map.from_struct(setting), :token)
       refute Map.has_key?(Map.from_struct(setting), :token_digest)
+      assert setting.encrypted_credential == nil
 
       inspected = inspect(setting)
 
       assert inspected =~ "ConnectionSetting"
       assert inspected =~ "[REDACTED]"
-      refute inspected =~ "raw-secret"
+      refute inspected =~ raw_token
+
+      public_setting = Ecommerce.get_connection_setting(scope, setting.id)
+      assert public_setting.encrypted_credential == nil
+      refute inspect(public_setting) =~ raw_token
+
+      %{rows: [[ciphertext]]} =
+        Ecto.Adapters.SQL.query!(
+          Repo,
+          "SELECT encrypted_credential FROM ecommerce_connection_settings WHERE id = $1",
+          [setting.id]
+        )
+
+      assert is_binary(ciphertext)
+      refute ciphertext == raw_token
+      assert {:ok, ^raw_token} = Credentials.resolve(scope, setting)
     end
 
     test "build_connection/4 uses explicit runtime tokens without persisting them" do
@@ -113,6 +157,29 @@ defmodule ChatbotHubVe.EcommerceConnectionSettingsTest do
 
       assert {:error, :connection_inactive} =
                Ecommerce.build_connection(scope, disabled, "chv_int_runtime_secret")
+    end
+
+    test "updates preserve existing encrypted credential and rotation replaces it" do
+      scope = scope_fixture()
+      setting = connection_setting_fixture(scope, raw_credential: "test-original-token-value")
+
+      assert {:ok, updated} =
+               Ecommerce.update_connection_setting(scope, setting, %{
+                 name: "Updated Store",
+                 base_url: "https://updated.example.com"
+               })
+
+      assert {:ok, "test-original-token-value"} = Credentials.resolve(scope, updated)
+      assert updated.credential_source == "encrypted"
+
+      assert {:ok, rotated} =
+               Ecommerce.update_connection_setting(scope, updated, %{
+                 raw_credential: "test-rotated-token-value",
+                 base_url: "https://updated.example.com"
+               })
+
+      assert {:ok, "test-rotated-token-value"} = Credentials.resolve(scope, rotated)
+      assert rotated.credential_last_rotated_at
     end
   end
 end

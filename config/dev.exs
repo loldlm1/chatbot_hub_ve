@@ -28,6 +28,8 @@ database_config =
 # Configure your database
 config :chatbot_hub_ve, ChatbotHubVe.Repo, database_config
 
+config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
 # For development, we disable any cache and enable
 # debugging and code reloading.
 #

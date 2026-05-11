@@ -134,7 +134,7 @@ defmodule ChatbotHubVe.AdminOperations do
   def enqueue_catalog_sync(%Scope{} = scope, connection_setting_id) do
     with setting when not is_nil(setting) <-
            Ecommerce.get_connection_setting(scope, connection_setting_id),
-         {:ok, _env_var} <- runtime_env_var(setting) do
+         {:ok, _token} <- Ecommerce.resolve_connection_token(scope, setting) do
       ProductSyncWorker.enqueue(scope.tenant_id, setting.id)
     else
       nil -> {:error, :not_found}
@@ -157,16 +157,6 @@ defmodule ChatbotHubVe.AdminOperations do
     |> limit(^limit)
     |> Repo.all()
     |> Enum.map(&safe_job/1)
-  end
-
-  defp runtime_env_var(setting) do
-    case get_in(setting.settings || %{}, ["runtime_env_var"]) do
-      value when is_binary(value) and value != "" ->
-        {:ok, value}
-
-      _other ->
-        {:error, :missing_runtime_env_var}
-    end
   end
 
   defp count_by(schema, field) do

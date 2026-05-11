@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Ecommerce do
 
   alias ChatbotHubVe.Ecommerce.Connection
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.Credentials
   alias ChatbotHubVe.Ecommerce.HttpClient
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
@@ -27,37 +28,59 @@ defmodule ChatbotHubVe.Ecommerce do
     |> filter_connection_settings(opts)
     |> order_by([setting], asc: setting.name)
     |> Repo.all()
+    |> Enum.map(&ConnectionSetting.redact_credential/1)
   end
 
   def get_connection_setting(%Scope{} = scope, id) do
-    Repo.get_by(ConnectionSetting, id: id, tenant_id: scope.tenant_id)
+    case raw_connection_setting(scope, id) do
+      %ConnectionSetting{} = setting -> ConnectionSetting.redact_credential(setting)
+      nil -> nil
+    end
   end
 
   def create_connection_setting(%Scope{} = scope, attrs \\ %{}) do
     %ConnectionSetting{tenant_id: scope.tenant_id}
     |> ConnectionSetting.create_changeset(attrs)
     |> Repo.insert()
+    |> redact_credential_result()
   end
 
   def update_connection_setting(%Scope{} = scope, %ConnectionSetting{} = setting, attrs) do
-    with :ok <- ensure_setting_tenant(scope, setting) do
+    with :ok <- ensure_setting_tenant(scope, setting),
+         %ConnectionSetting{} = setting <- raw_connection_setting(scope, setting.id) do
       setting
       |> ConnectionSetting.update_changeset(attrs)
       |> Repo.update()
+      |> redact_credential_result()
+    else
+      nil -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
     end
   end
 
   def disable_connection_setting(%Scope{} = scope, id) do
-    case get_connection_setting(scope, id) do
+    case raw_connection_setting(scope, id) do
       %ConnectionSetting{} = setting ->
         setting
         |> ConnectionSetting.lifecycle_changeset(%{status: "disabled"})
         |> Repo.update()
+        |> redact_credential_result()
 
       nil ->
         {:error, :not_found}
     end
   end
+
+  def resolve_connection_token(%Scope{} = scope, %ConnectionSetting{} = setting),
+    do: Credentials.resolve(scope, setting)
+
+  def resolve_connection_token(%Scope{} = scope, id), do: Credentials.resolve(scope, id)
+
+  def connection_credential_configured?(%Scope{} = scope, %ConnectionSetting{} = setting),
+    do: Credentials.configured?(scope, setting)
+
+  def connection_credential_configured?(%Scope{} = scope, id),
+    do: Credentials.configured?(scope, id)
 
   def build_connection(%Scope{} = scope, %ConnectionSetting{} = setting, token, opts \\ []) do
     with :ok <- ensure_setting_tenant(scope, setting),
@@ -79,6 +102,15 @@ defmodule ChatbotHubVe.Ecommerce do
   defp ensure_setting_tenant(%Scope{} = scope, %ConnectionSetting{} = setting) do
     if setting.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
+
+  defp raw_connection_setting(%Scope{} = scope, id) do
+    Repo.get_by(ConnectionSetting, id: id, tenant_id: scope.tenant_id)
+  end
+
+  defp redact_credential_result({:ok, %ConnectionSetting{} = setting}),
+    do: {:ok, ConnectionSetting.redact_credential(setting)}
+
+  defp redact_credential_result(result), do: result
 
   defp ensure_setting_active(%ConnectionSetting{status: "active"}), do: :ok
   defp ensure_setting_active(%ConnectionSetting{}), do: {:error, :connection_inactive}
