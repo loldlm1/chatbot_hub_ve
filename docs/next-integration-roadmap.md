@@ -18,7 +18,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 11 Admin Operations: complete. Detailed implementation plan archived at `docs/archive/phase-11-admin-operations-plan.md`.
 - Phase 12 Custom Tenant Chat Widget: complete. Detailed implementation plan archived at `docs/archive/phase-12-custom-tenant-chat-widget-plan.md`.
 - Phase 13 Widget AI Product Polish And Tenant Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`.
-- Phase 14 Staging Deployment And Cross-App QA: next.
+- Phase 14 Staging Deployment And Cross-App QA: in progress; staging deploy healthy, cross-app QA pending.
 - Phase 15 Usage, Retention, And Observability: planned.
 
 ## Planning Principles
@@ -349,7 +349,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 14: Staging Deployment And Cross-App QA
 
-**Status:** Next.
+**Status:** In Progress - staging deploy healthy, cross-app QA pending.
 
 **Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging e-commerce to chatbot hub integration path.
 
@@ -358,11 +358,13 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Add Phoenix release/Docker deployment configuration suitable for the VPS.
 - Add Kamal or similarly repeatable deployment configuration after inspecting the existing VPS deployment shape.
 - Configure staging secrets and environment variables without committing credentials.
+- Keep staging and future production environment files separate; `.envrc` should source only one active target at a time.
 - Run database migrations and Oban safely in staging.
 - Configure staging host/TLS/proxy health checks.
 - Add the staging e-commerce origin to the tenant origin allowlist.
 - Install the polished Phase 13 widget into the staging e-commerce app.
 - Run staging smoke checks across widget load, session start, message submit, retrieval, LLM response, admin, and health endpoints.
+- After staging is healthy, use staging as the default browser/runtime QA target and reserve local app runs for focused checks only.
 
 **Done when:**
 

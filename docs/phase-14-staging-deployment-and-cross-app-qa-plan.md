@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-10
 **Estimated Complexity**: High
-**Status**: Implementation Prepared - Deploy Pending Secrets
+**Status**: Staging Deployed - Cross-App QA Pending
 
 ## Overview
 
@@ -25,7 +25,44 @@ Implemented locally for Phase 14:
 - Kamal staging config with direct app port publishing on `34160`, GHCR registry settings, and a `pgvector/pgvector:pg16` Postgres accessory.
 - Kamal secrets example, `.gitignore` safety for real secret files, staging env docs, and a deployment runbook.
 
-Deployment is intentionally pending until stable `SECRET_KEY_BASE` and `CHATBOT_HUB_DATABASE_PASSWORD` values are loaded locally. Those values must be stable across deploys and should stay in `.envrc` or a secret manager, not in tracked files.
+The previously missing staging environment values were confirmed as available locally by the operator before deployment. Those values must be stable across deploys and should stay in `.envrc`, an ignored environment file, or a secret manager, not in tracked files.
+
+Initial VPS deployment completed:
+
+- `chatbot_hub_ve_staging` is running at `http://82.39.186.26:34160`.
+- `/up` returns `{"status":"ok","app":"chatbot_hub_ve"}`.
+- Admin root redirects to `/admin/login`.
+- `chatbot-hub-ve-staging-postgres` is running as the staging Postgres accessory.
+- Database migrations are up.
+- The initial operator bootstrap command created or updated the configured owner operator.
+- Remaining Phase 14 work is cross-app QA: tenant setup, staging e-commerce origin/token/connection, catalog sync, RAG indexing, and widget installation in the staging e-commerce app.
+
+## Environment File Strategy
+
+Keep staging and future production deployment values physically and operationally separate:
+
+- Treat `.envrc` as the active local loader only. It remains untracked and should source exactly one target environment at a time.
+- Preferred private files:
+  - `.env.staging` for the current raw `IP:PORT` staging deployment.
+  - `.env.production` when a production deployment phase exists.
+- In `.envrc`, load only one environment file, for example `source_env .env.staging` while deploying staging. Do not source staging and production values in the same shell.
+- Keep tracked examples as executable-looking templates:
+  - `.envrc.example` shows the minimal active loader.
+  - `.env.staging.example` shows the full staging deploy shell shape.
+  - `.env.production.example` shows the future production shell shape without reusing staging secrets.
+- Keep Kamal destination secret files separate:
+  - `.kamal/secrets.staging`
+  - `.kamal/secrets.production`
+- Commit only `.example` files. Never commit real `SECRET_KEY_BASE`, `TOKEN_DIGEST_SECRET`, database passwords, registry tokens, OpenRouter keys, e-commerce tokens, widget tokens, or admin passwords.
+- Production must use its own `SECRET_KEY_BASE`, `TOKEN_DIGEST_SECRET`, `DATABASE_URL`, database password, provider keys, e-commerce credentials, host, scheme, and deploy service identity. Do not promote staging secrets into production.
+- The registry token can technically be shared if it is intentionally scoped, but a separate least-privilege production registry token is preferred.
+- The current Phase 14 files are staging-first. A later production deploy phase should add an explicit production destination/config instead of reusing the staging raw-port setup with production secrets.
+
+## QA Environment Policy
+
+After the staging deployment is working, browser/runtime QA should target staging by default because this local environment is slow for full app runs. Local execution should be limited to narrow checks that are still useful before deploy, such as docs review, formatting, compile/test checks for code changes, Kamal config validation, Docker build validation, or focused commands needed to debug a specific failure.
+
+For future UI/widget/admin QA requests, use staging as the primary browser target unless the user explicitly asks for local QA or the issue cannot be reproduced on staging.
 
 ## Current Context
 
@@ -52,6 +89,7 @@ Deployment is intentionally pending until stable `SECRET_KEY_BASE` and `CHATBOT_
 - Existing Spree staging containers use GHCR under `ghcr.io/loldlm1/spree_store_ve`.
 - Existing Kamal proxy publishes Spree staging on host ports `34159` and `34443`.
 - Local `.envrc` now provides loaded Kamal registry/server/user/password variables.
+- The operator has confirmed the previously missing staging secrets are now set locally.
 - Confirmed hub-specific Kamal app values:
   - `KAMAL_IMAGE=loldlm1/chatbot_hub_ve`
   - `KAMAL_SERVICE=chatbot_hub_ve_staging`
@@ -61,6 +99,8 @@ Deployment is intentionally pending until stable `SECRET_KEY_BASE` and `CHATBOT_
 Observed non-invasive server state:
 
 - Hostname: `tradingsniperpanel`.
+- Hardware: 3 vCPU, 7.7 GiB RAM, 8 GiB swap, 49 GiB root disk.
+- Disk is tight for image-heavy deploys and should be watched during staging rollout.
 - SSH users tested: `admin` and `root`.
 - `admin` has Docker access and can inspect containers.
 - Docker network `kamal` already exists.
@@ -73,9 +113,27 @@ Observed non-invasive server state:
 - Recommended first hub HTTP port: `34160`, pending final deploy config validation.
 - Recommended reserved hub HTTPS/proxy port if needed later: `34444`.
 
+## Container Resource Plan
+
+Phase 14 staging uses a shared VPS, not dedicated per-container hardware. No hard Docker CPU or memory limits are set in the initial Kamal config. Containers can use available host resources, while runtime settings keep the hub conservative:
+
+- `chatbot_hub_ve_staging` web: one Phoenix release node, direct host port `34160`, `POOL_SIZE=5`, fake LLM by default, local Bumblebee embeddings enabled for QA.
+- `chatbot-hub-ve-staging-postgres`: one `pgvector/pgvector:pg16` accessory, dedicated Docker volume, staging-only database.
+- Existing Spree staging web/Postgres/search and Kamal proxy remain on the same host.
+
+Operational budget for staging QA:
+
+- Hub web should normally stay under about 1.5-2.5 GiB RAM, with first embedding model load allowed to spike.
+- Hub Postgres should normally stay under about 512 MiB-1 GiB for staging catalog/RAG QA.
+- The host must keep enough headroom for Spree staging, Docker, SSH, OS services, and swap.
+
+Production resource sizing is intentionally deferred. It should not reuse this shared raw-port staging shape. The production phase should choose a dedicated host or explicit container limits after deciding traffic expectations, real LLM mode, Oban concurrency, database placement, and whether embeddings run in the web release or a separate worker.
+
 ## Key Decisions To Preserve
 
 - Do not commit real secrets, VPS credentials, registry credentials, app tokens, OpenRouter keys, or e-commerce runtime tokens.
+- Keep staging and production secrets in separate ignored environment/secret files. Never use one shell session that mixes both target environments.
+- Do not reuse staging `SECRET_KEY_BASE`, `TOKEN_DIGEST_SECRET`, database credentials, provider keys, or e-commerce credentials for production.
 - The public VPS IP may appear in this plan because it is required for raw `IP:PORT` staging, but real secrets, tokens, and passwords must never be committed.
 - Prefer SSH/deploy operations through the safer `admin` user if it has enough access; use `root` only for server setup tasks that require it.
 - Prefer Kamal first, after inspecting the VPS. Use another Docker-based approach only if Kamal would add avoidable complexity for this raw-port staging target.
@@ -118,6 +176,7 @@ Observed non-invasive server state:
 - Confirm the staging e-commerce URL remains `http://82.39.186.26:34159`.
 - Confirm local `KAMAL_REGISTRY_USERNAME`, `KAMAL_REGISTRY_PASSWORD`, and `KAMAL_REGISTRY_SERVER` remain loaded before deploy.
 - Use confirmed hub-specific `KAMAL_IMAGE` and `KAMAL_SERVICE` values before deploy.
+- Confirm the active shell has sourced the staging environment only, not future production values.
 - Confirm the raw hub port can be opened on firewall/security rules if needed.
 
 ## Sprint 1: Deployment Discovery And Safety Baseline
@@ -434,7 +493,7 @@ Observed non-invasive server state:
 
 **Demo/Validation**:
 
-- A single command can run compact Chromium smoke checks against local or staging URLs without committing Playwright harness files.
+- A single command can run compact Chromium smoke checks against staging URLs without committing Playwright harness files.
 - Failures report a short useful error and artifact path.
 
 ### Task 6.1: Bootstrap Ephemeral QA Harness
@@ -477,10 +536,12 @@ Observed non-invasive server state:
 
 - **Location**:
   - `docs/deployment/staging-runbook.md`
-- **Description**: Document exactly how to run local and staging browser smoke checks.
+- **Description**: Document exactly how to run staging browser smoke checks after deployment. Local browser QA is no longer the default once staging is healthy because the local environment is too slow for routine runtime QA.
 - **Dependencies**: Task 6.2.
 - **Acceptance Criteria**:
-  - Commands include local and staging base URL examples.
+  - Commands include staging base URL examples.
+  - The runbook says to prefer staging browser QA after deployment is healthy.
+  - Local browser QA is reserved for focused debugging or cases where staging cannot reproduce the issue.
   - Required env vars for authenticated smoke are listed without values.
   - Output expectations match `token-efficient-web-qa` compact rules.
   - Artifact paths are named but not pasted into docs as long logs.
@@ -547,13 +608,13 @@ Observed non-invasive server state:
 
 ## Test And Verification Strategy
 
-- **Local Elixir**: `mix precommit`.
+- **Local Elixir**: `mix precommit` for code changes when practical; documentation-only changes may skip it.
 - **Focused tests**: Add or run specific tests only if deployment config changes app code, runtime behavior, or security-sensitive paths.
 - **Assets**: `mix assets.deploy` through Docker/release build.
-- **Container**: local `docker build` and release boot smoke.
+- **Container**: local `docker build` and release boot smoke only when deployment packaging changes or staging deploy cannot isolate the issue.
 - **Database**: staging migrations plus extension verification.
 - **Admin**: login page, authenticated dashboard, tenant detail, jobs, sync, and RAG pages.
-- **Widget**: loader script, iframe render, session start, message submit, response state, citation chips, mobile viewport, and raw `IP:PORT` origin handling.
+- **Widget**: loader script, iframe render, session start, message submit, response state, citation chips, mobile viewport, and raw `IP:PORT` origin handling against staging by default.
 - **Security**: origin rejection, invalid widget token rejection, no secret leakage in browser payloads/logs.
 - **Output discipline**: Use `token-efficient-web-qa` compact output; report pass/fail counts, failed test names, first useful error line, and artifact paths only.
 
@@ -563,6 +624,8 @@ Observed non-invasive server state:
 - `force_ssl` is enabled in production config; raw HTTP `IP:PORT` staging needs an explicit staging-safe config path or it may redirect to HTTPS and break QA.
 - `PHX_HOST` must match the staging host/IP behavior or generated URLs/widget assets can be wrong.
 - Staging Postgres must support `pgvector`, `pg_trgm`, `citext`, and `pgcrypto`.
+- Brand-new staging databases can make the first web boot restart until migrations create Oban tables. Run migrations promptly during first setup and then let Kamal health checks recover or retry the deploy.
+- Direct port publishing means one-off `kamal app exec` containers also try to bind `34160:4000`. Use `--reuse` only for release commands that do not start the Phoenix endpoint, or use a manual `docker run` without `--publish`.
 - Bumblebee/EXLA local embeddings can consume meaningful CPU/RAM on a small VPS. Staging should enable embeddings, but with conservative worker/concurrency settings after resource inspection.
 - OpenRouter real-provider QA can spend money. Fake provider mode is the default for deployment smoke; real provider mode should be a deliberate later smoke with constrained prompts.
 - Widget origin validation requires exact e-commerce staging origin. Mixed `http`/`https`, port, or subdomain differences will fail by design.
@@ -591,8 +654,11 @@ Observed non-invasive server state:
 9. Use GHCR to match the existing Spree staging deployment. Recommended image namespace: `ghcr.io/loldlm1/chatbot_hub_ve`.
 10. Use `34160` as the preferred first raw HTTP port for `chatbot_hub_ve` staging.
 11. Use `admin@82.39.186.26` as the default deploy user; it already has Docker access.
+12. Use separate ignored environment files for staging and future production values. `.envrc` should source only the target environment being operated.
+13. After staging is confirmed healthy, prefer staging for browser/runtime QA and reserve local app runs for focused checks only.
 
-## Remaining Questions Before Implementation
+## Resolved Implementation Inputs
 
-1. Should `34160` be the final staging HTTP port, or do you want a different high port reserved before implementation starts?
-2. Should Phase 14 keep `KAMAL_SERVICE=chatbot_hub_ve_staging` as the final service name, or do you prefer another staging service name before implementation starts?
+1. Use `34160` as the Phase 14 staging HTTP port.
+2. Keep `KAMAL_SERVICE=chatbot_hub_ve_staging`.
+3. Use staging-specific env/secrets now; add production-specific env/secrets only when the production deployment phase exists.

@@ -74,6 +74,6 @@ accessories:
         - POSTGRES_PASSWORD:CHATBOT_HUB_DATABASE_PASSWORD
 
 aliases:
-  migrate: app exec -p "bin/migrate"
+  migrate: app exec -p --reuse "bin/migrate"
   shell: app exec -i --reuse "bin/chatbot_hub_ve remote"
   logs: app logs -f

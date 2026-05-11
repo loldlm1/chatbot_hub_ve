@@ -14,19 +14,55 @@ This is a staging-only setup. A future domain/TLS deployment should re-enable
 Phoenix force SSL at build time and use Kamal proxy routing instead of direct
 port publishing.
 
+Current status:
+
+- Staging hub is deployed and healthy at `http://82.39.186.26:34160`.
+- `/up` returns `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `/admin` redirects to `/admin/login`.
+- Database migrations are up.
+- Initial owner operator bootstrap has been run with the configured staging env.
+- Cross-app storefront/widget QA is still pending.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.
 - `config/deploy.yml`: Kamal app, registry, direct-port staging, env, and Postgres accessory config.
 - `config/deploy.staging.yml`: destination marker for `kamal ... -d staging`.
 - `.kamal/secrets.staging.example`: copy to `.kamal/secrets.staging`.
-- `.envrc.example`: safe local variable examples.
+- `.envrc.example`: minimal `direnv` loader example.
+- `.env.staging.example`: staging deployment environment example.
+- `.env.production.example`: future production environment example.
 
 ## Local Environment
 
 Load the local deployment variables through `direnv`:
 
 ```bash
+direnv allow
+```
+
+Keep target environments separate. The recommended pattern is:
+
+- Keep `.envrc` untracked as the active loader.
+- Keep staging values in an ignored `.env.staging`.
+- Keep future production values in an ignored `.env.production`.
+- Source exactly one target from `.envrc`:
+
+```bash
+source_env .env.staging
+```
+
+Do not load staging and production values in the same shell. Production must use
+its own `SECRET_KEY_BASE`, `TOKEN_DIGEST_SECRET`, database credentials, provider
+keys, e-commerce credentials, host, scheme, and deploy service identity. The
+current Phase 14 deployment is staging-only; production should get its own
+Kamal destination/config and `.kamal/secrets.production` file later.
+
+To initialize from examples:
+
+```bash
+cp .envrc.example .envrc
+cp .env.staging.example .env.staging
 direnv allow
 ```
 
@@ -88,6 +124,14 @@ Do not commit `.kamal/secrets.staging`.
 The file references local environment variables. It should not contain raw
 literal secrets unless you intentionally keep it untracked and private.
 
+For production later, use a separate ignored file:
+
+```bash
+.kamal/secrets.production
+```
+
+Do not reuse `.kamal/secrets.staging` for production.
+
 ## Preflight
 
 Confirm local tooling:
@@ -118,6 +162,37 @@ docker build --build-arg PHX_FORCE_SSL=false -t chatbot_hub_ve:staging-local .
 The Dockerfile sets `XDG_CACHE_HOME=/app/.cache` so Bumblebee/EXLA can cache
 model artifacts in a writable directory at runtime.
 
+## Container Resource Plan
+
+The current VPS staging host is shared with the Spree staging stack:
+
+- CPU: 3 vCPU.
+- Memory: 7.7 GiB total with swap enabled.
+- Disk: 49 GiB root volume, currently tight and should be monitored before image-heavy deploys.
+
+Phase 14 does not set hard Docker CPU or memory limits. The app and Postgres
+containers share host resources with the existing Spree containers. The
+conservative staging runtime controls are:
+
+- `chatbot_hub_ve_staging` web container: one Phoenix node, `POOL_SIZE=5`,
+  fake LLM by default, local embeddings enabled for QA.
+- `chatbot-hub-ve-staging-postgres`: one `pgvector/pgvector:pg16` accessory
+  container with a dedicated Docker volume.
+- Existing Spree staging containers remain on the same VPS and are not modified
+  by this deployment.
+
+Expected staging resource budget:
+
+- Hub web/release: target under 1.5-2.5 GiB RAM during normal smoke QA, with
+  short spikes possible on first Bumblebee/EXLA model load.
+- Hub Postgres accessory: target under 512 MiB-1 GiB for staging catalog/RAG QA.
+- Host reserve: leave capacity for Spree, Docker, SSH, OS services, and swap.
+
+Production should not blindly reuse this shared raw-port staging budget. The
+production phase should choose either a dedicated VPS or explicit Docker
+resource limits after expected traffic, OpenRouter mode, Oban queue volume,
+embedding strategy, and database placement are known.
+
 ## First Deploy
 
 Boot the Postgres accessory and deploy the app:
@@ -138,13 +213,22 @@ directly as `34160:4000`. That avoids changing the existing Spree proxy on
 `34159`, but future redeploys may have short downtime because Docker cannot
 bind the same host port for two app containers at once.
 
+On a brand-new database, the first web boot may restart until migrations create
+the Oban tables. If that happens during `kamal setup`, run the migration command
+from another shell, then let `kamal setup` continue or retry `kamal deploy`.
+
 ## Migrations
 
 Run migrations after the first successful deploy:
 
 ```bash
-kamal app exec -d staging -p "bin/migrate"
+kamal app exec -d staging -p --reuse "bin/migrate"
 ```
+
+This staging config publishes the app directly on `34160:4000`, so one-off
+`kamal app exec` containers would try to bind the same port and fail. Use
+`--reuse` for release commands that can safely run inside the active web
+container.
 
 Check app health:
 
@@ -154,19 +238,50 @@ curl -fsS http://82.39.186.26:34160/up
 
 ## Operator Bootstrap
 
-Create or update the first internal operator through the release:
+Create or update the first internal operator through a one-off container that
+does not publish the app port:
 
 ```bash
-kamal app exec -d staging -p \
-  -e ADMIN_EMAIL:$ADMIN_EMAIL \
-  -e ADMIN_PASSWORD:$ADMIN_PASSWORD \
-  -e ADMIN_ROLE:${ADMIN_ROLE:-owner} \
-  "bin/chatbot_hub_ve eval 'ChatbotHubVe.Release.create_operator_from_env()'"
+tmp_env="$(mktemp)"
+chmod 600 "$tmp_env"
+printf 'ADMIN_EMAIL=%s\n' "$ADMIN_EMAIL" >> "$tmp_env"
+printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD" >> "$tmp_env"
+printf 'ADMIN_ROLE=%s\n' "${ADMIN_ROLE:-owner}" >> "$tmp_env"
+
+remote_tmp="$(ssh admin@82.39.186.26 'mktemp')"
+scp "$tmp_env" "admin@82.39.186.26:$remote_tmp"
+rm -f "$tmp_env"
+
+ssh admin@82.39.186.26 "
+  chmod 600 '$remote_tmp'
+  image=\$(docker ps \
+    --filter label=service=chatbot_hub_ve_staging \
+    --filter label=role=web \
+    --format '{{.Image}}' | head -1)
+  docker run --rm \
+    --network kamal \
+    --env PORT=4000 \
+    --env PHX_HOST=82.39.186.26 \
+    --env PHX_SCHEME=http \
+    --env PHX_URL_PORT=34160 \
+    --env-file .kamal/apps/chatbot_hub_ve_staging-staging/env/roles/web.env \
+    --env-file '$remote_tmp' \
+    \"\$image\" \
+    bin/chatbot_hub_ve eval 'ChatbotHubVe.Release.create_operator_from_env()'
+  status=\$?
+  rm -f '$remote_tmp'
+  exit \$status
+"
 ```
 
 Before running this, provide `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_ROLE`
 through a safe shell environment. Do not persist the admin password in Kamal app
 secrets; pass it only for this one release eval command.
+
+Do not use `kamal app exec --reuse` for this operator bootstrap until the
+release helper is changed to avoid starting the full Phoenix endpoint. The
+current helper starts the app, so running it inside the active web container
+would conflict with port `4000`.
 
 ## Tenant And Integration Setup
 
@@ -182,6 +297,13 @@ In `/admin`:
 8. Install the generated widget snippet into the staging e-commerce app.
 
 ## Browser QA
+
+After this staging deployment is healthy, use staging as the default browser QA
+target. The local environment is intentionally no longer the routine browser QA
+target because full local app runs are slow on the current machine. Keep local
+commands for narrow checks only: docs review, formatting, compile/test checks
+for code changes, Kamal config validation, Docker build validation, or focused
+debugging that cannot be isolated on staging.
 
 Do not commit a Playwright harness for this phase. Generate it outside the repo:
 

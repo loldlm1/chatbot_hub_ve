@@ -27,6 +27,7 @@ erl_crash.dump
 .env.*
 .envrc
 !.envrc.example
+!.env.*.example
 
 # Kamal secret files may reference or contain deployment secrets.
 .kamal/secrets*
