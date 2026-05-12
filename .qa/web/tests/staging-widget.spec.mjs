@@ -50,15 +50,31 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
   expect(closedBox.width, "closed launcher width").toBeLessThanOrEqual(96);
   expect(closedBox.height, "closed launcher height").toBeLessThanOrEqual(96);
 
-  if (project === "chromium" || project === "tablet") {
+  if (project === "chromium") {
     await frame.locator(".chv-launcher").hover();
     await expect
-      .poll(async () => (await boxFor(iframe)).width, { message: "desktop/tablet hover expands launcher" })
+      .poll(async () => (await boxFor(iframe)).width, { message: "desktop hover expands launcher" })
       .toBeGreaterThan(180);
+
+    const expandedBox = await boxFor(iframe);
+    expect(Math.abs(expandedBox.y - closedBox.y), "desktop hover does not shift launcher vertically").toBeLessThanOrEqual(1);
+  } else if (project === "tablet") {
+    await frame.locator(".chv-launcher").hover();
+    await page.waitForTimeout(250);
+    const tabletHoverBox = await boxFor(iframe);
+    expect(tabletHoverBox.width, "tablet hover remains compact").toBeLessThanOrEqual(96);
+    expect(tabletHoverBox.height, "tablet hover remains compact").toBeLessThanOrEqual(96);
   }
 
   await frame.locator(".chv-launcher").click();
   await expect(frame.locator(".chv-panel")).toBeVisible();
+
+  if (project === "phone" || project === "short-phone") {
+    const composerAutofocused = await frame.locator("#chv-message-input").evaluate((element) => {
+      return document.activeElement === element;
+    });
+    expect(composerAutofocused, "phone does not auto-focus composer on open").toBe(false);
+  }
 
   const promptCount = await frame.locator(".chv-prompt").count();
   expect(promptCount, "Hub-controlled prompts").toBeGreaterThan(0);
@@ -67,6 +83,11 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
     return Number.parseFloat(window.getComputedStyle(element).borderTopLeftRadius);
   });
   expect(panelRadius, "open panel radius").toBeGreaterThan(0);
+
+  const panelShadow = await frame.locator(".chv-panel").evaluate((element) => {
+    return window.getComputedStyle(element).boxShadow;
+  });
+  expect(panelShadow, "open panel avoids clipped square shadow").toBe("none");
 
   const openBox = await boxFor(iframe);
 
@@ -90,4 +111,11 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
 
   await expect(iframeLocator(page)).toHaveCount(1);
   await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
+
+  await frameLocator(page).locator("[data-action='close']").click();
+  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+  await expect
+    .poll(async () => (await boxFor(iframeLocator(page))).width, { message: "close returns to compact shell" })
+    .toBeLessThanOrEqual(96);
+  expect((await boxFor(iframeLocator(page))).height, "closed shell height after close").toBeLessThanOrEqual(96);
 });

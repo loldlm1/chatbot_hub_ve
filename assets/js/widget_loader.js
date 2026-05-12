@@ -77,8 +77,9 @@
     const width = Math.round(visual?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
     const height = Math.round(visual?.height || window.innerHeight || document.documentElement.clientHeight || 768);
     const layout = width <= 520 ? "phone" : width <= 900 ? "tablet" : "desktop";
+    const canHover = window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches === true;
 
-    return { width, height, layout };
+    return { width, height, layout, canHover };
   };
 
   const pageContext = () => ({
@@ -139,9 +140,9 @@
       const height = Math.min(680, Math.max(500, frameViewport.height - gutter * 2));
       container.style.width = `${width}px`;
       container.style.height = `${height}px`;
-    } else if (currentMode === "expanded" && frameViewport.layout !== "phone") {
-      container.style.width = "268px";
-      container.style.height = "78px";
+    } else if (currentMode === "expanded" && frameViewport.layout === "desktop") {
+      container.style.width = "236px";
+      container.style.height = "72px";
     } else {
       container.style.width = "72px";
       container.style.height = "72px";

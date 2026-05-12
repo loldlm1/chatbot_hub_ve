@@ -31,7 +31,8 @@
     statusText: "Conectando...",
     streaming: false,
     abortController: null,
-    restorePromise: null
+    restorePromise: null,
+    canHover: false
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
@@ -85,12 +86,33 @@
     return "desktop";
   };
 
+  const canHoverFromViewport = (viewport) => {
+    if (typeof viewport?.canHover === "boolean") {
+      return viewport.canHover;
+    }
+
+    return window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches === true;
+  };
+
   const applyViewport = (viewport) => {
+    const previousLayout = state.layout;
+    const previousCanHover = state.canHover;
+
     state.layout = layoutFromViewport(viewport);
+    state.canHover = canHoverFromViewport(viewport);
+
     if (state.layout === "phone") {
       state.launcherExpanded = false;
     }
+
+    if (!canUseLauncherExpansion()) {
+      state.launcherExpanded = false;
+    }
+
     root.dataset.layout = state.layout;
+    root.dataset.canHover = state.canHover ? "true" : "false";
+
+    return previousLayout !== state.layout || previousCanHover !== state.canHover;
   };
 
   const headers = () => ({
@@ -348,6 +370,8 @@
 
   const render = () => {
     root.dataset.layout = state.layout;
+    root.dataset.open = state.open ? "true" : "false";
+    root.dataset.canHover = state.canHover ? "true" : "false";
 
     if (state.status === "disabled") {
       root.innerHTML = "";
@@ -368,8 +392,16 @@
   const bindEvents = () => {
     const launcher = root.querySelector("[data-action='open']");
     launcher?.addEventListener("click", openPanel);
-    launcher?.addEventListener("pointerenter", () => setLauncherExpanded(true));
-    launcher?.addEventListener("pointerleave", () => setLauncherExpanded(false));
+    launcher?.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse") {
+        setLauncherExpanded(true);
+      }
+    });
+    launcher?.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse") {
+        setLauncherExpanded(false);
+      }
+    });
     launcher?.addEventListener("focus", () => setLauncherExpanded(true));
     launcher?.addEventListener("blur", () => setLauncherExpanded(false));
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
@@ -401,8 +433,12 @@
     });
   };
 
+  const canUseLauncherExpansion = () => state.layout === "desktop" && state.canHover;
+
+  const shouldAutoFocusComposer = () => state.layout === "desktop" && state.canHover;
+
   const setLauncherExpanded = (expanded) => {
-    const next = expanded && state.layout !== "phone";
+    const next = expanded && canUseLauncherExpansion();
     if (state.open || state.launcherExpanded === next) {
       return;
     }
@@ -433,16 +469,21 @@
       state.statusText = "";
     }
     render();
-    window.requestAnimationFrame(() => {
-      root.querySelector("#chv-message-input")?.focus();
-    });
+    if (shouldAutoFocusComposer()) {
+      window.requestAnimationFrame(() => {
+        root.querySelector("#chv-message-input")?.focus();
+      });
+    }
   };
 
   const closePanel = () => {
     state.open = false;
     state.launcherExpanded = false;
     saveUiState();
-    render();
+    root.dataset.open = "false";
+    root.innerHTML = "";
+    postResize();
+    window.requestAnimationFrame(render);
   };
 
   const cancelStream = () => {
@@ -853,8 +894,10 @@
 
     if (data.type === "chv:viewport") {
       if (messageFromParent(event)) {
-        applyViewport(data.viewport);
-        render();
+        const changed = applyViewport(data.viewport);
+        if (changed) {
+          render();
+        }
       }
       return;
     }
@@ -898,6 +941,7 @@
     }
   });
 
+  root.dataset.open = "false";
   applyViewport();
   root.innerHTML = `<div class="chv-boot" role="status" aria-label="Preparando chat">${renderSparkles()}</div>`;
   window.parent.postMessage({ type: "chv:ready" }, "*");

@@ -596,6 +596,140 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - `cd .qa/web && npm ci && npx playwright install chromium`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium`
 
+## Sprint 7: Manual QA Follow-up, Visual Shell Polish, And Mobile Input Stability
+
+**Goal**: Close the post-deploy manual QA issues found on the Rails staging storefront and Hub admin live preview before Phase 17 is considered complete.
+
+**Demo/Validation**:
+
+- Closed launcher renders as a compact circular bubble without a clipped rectangular shadow surface.
+- Desktop hover expansion is restrained, desktop-only, and does not shift the launcher upward.
+- Open panel keeps rounded shape without an obvious square shadow box.
+- Closing the panel does not briefly render a large open-size launcher shell.
+- Hub admin live preview closed state matches the storefront launcher behavior instead of stretching into a large oval.
+- Touch devices do not run hover expansion and do not lose composer focus when the visual viewport changes for the soft keyboard.
+- Compact Playwright smoke covers desktop, tablet, phone, short phone, close/reopen, and touch no-hover regressions after staging deploy.
+
+### Task 7.1: Document And Reproduce Manual QA Findings
+
+- **Location**:
+  - `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+- **Description**: Classify the desktop, admin preview, mobile, and tablet findings as Hub widget shell issues unless implementation proves a Rails storefront conflict.
+- **Dependencies**: Sprint 6 staging signoff.
+- **Acceptance Criteria**:
+  - Findings are captured as Phase 17 completion work, not moved to Phase 18.
+  - Rails ownership is reserved only for snippet duplication, stale token rendering, or storefront-specific event conflicts.
+  - Hub-owned issues have direct CSS, loader, frame, or preview acceptance criteria.
+- **Validation**:
+  - Manual review of this sprint section before implementation.
+
+### Task 7.2: Remove Clipped Shadow Box From Closed Launcher And Open Panel
+
+- **Location**:
+  - `assets/css/widget.css`
+  - `assets/js/widget_loader.js`
+- **Description**: Reduce or remove shadows that are clipped by the iframe boundary and make the launcher/panel read as rectangular boxes. Keep enough border/elevation to separate the widget from the storefront without visible square clipping.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - Compact launcher has no obvious rectangular shadow surface.
+  - Expanded launcher keeps its pill outline without a heavy glow.
+  - Open panel keeps rounded corners and does not show a square shadow box at the iframe edge.
+  - Existing high z-index isolation and transparent iframe background remain unchanged.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright closed/open shell checks.
+  - Manual desktop screenshot check on staging.
+
+### Task 7.3: Make Desktop Hover Expansion Restrained And Desktop-Only
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Allow hover/focus expansion only for desktop fine-pointer environments. Remove vertical movement and soften the expanded launcher dimensions so it does not feel aggressive.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Desktop mouse hover expands the launcher without translating upward.
+  - Tablet and phone touch modes never expand the launcher before open.
+  - Keyboard focus expansion is limited to desktop/fine-pointer conditions.
+  - Expanded launcher remains aligned with the same bottom edge as the compact launcher.
+- **Validation**:
+  - `mix assets.build`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium`
+  - Full compact viewport smoke after staging deploy.
+
+### Task 7.4: Remove Close-State Large Launcher Flash
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Reorder close rendering so the parent iframe is resized back to compact before the closed launcher is painted. Avoid the open-size shell briefly showing a large centered bubble.
+- **Dependencies**: Task 7.3.
+- **Acceptance Criteria**:
+  - Closing the panel leaves no visible large oval or open-size launcher flash.
+  - Final closed iframe size returns to compact dimensions.
+  - The persisted open/closed UI state still works across route reloads and Turbo navigation.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright close/reopen check.
+  - Manual desktop close animation check on staging.
+
+### Task 7.5: Fix Hub Admin Live Preview Closed State
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+- **Description**: Keep preview mode using the same frame code while constraining the closed launcher to storefront-like compact dimensions inside the full preview iframe. Preserve the currently correct open preview panel behavior.
+- **Dependencies**: Task 7.4.
+- **Acceptance Criteria**:
+  - Closed live preview shows the compact launcher at the preview edge, not a full-card oval.
+  - Open live preview still fills the preview card as a representative panel.
+  - Preview mode does not require a widget token and does not expose any raw token values.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  - Manual admin live preview check after staging deploy.
+
+### Task 7.6: Stabilize Mobile And Tablet Composer Focus
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Prevent touch hover expansion and avoid re-rendering the composer during visual viewport resize events caused by mobile keyboards. Do not auto-focus the composer on phone/tablet open; let the customer tap the input intentionally.
+- **Dependencies**: Task 7.5.
+- **Acceptance Criteria**:
+  - Tapping the launcher on phone/tablet opens the panel directly without an expanded intermediate launcher.
+  - The soft keyboard does not immediately collapse because the textarea was replaced during visual viewport resize.
+  - Desktop may still focus the composer after open.
+  - Phone short-viewport sizing continues to keep the composer visible.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright phone and short-phone smoke.
+  - Manual real phone/tablet keyboard QA after staging deploy.
+
+### Task 7.7: Staging Redeploy And Manual QA Signoff
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `.qa/web/`
+- **Description**: Deploy the Sprint 7 Hub fixes to staging, run Rails smoke and compact Playwright smoke, then hand off the remaining manual browser QA checklist.
+- **Dependencies**: Tasks 7.2-7.6.
+- **Acceptance Criteria**:
+  - Staging Hub runs the Sprint 7 commit.
+  - Rails widget smoke still returns script/config PASS without printing raw tokens.
+  - Full compact Playwright viewport smoke passes.
+  - Manual QA is explicitly requested for desktop close animation, admin live preview, and real mobile/tablet keyboard behavior.
+- **Validation**:
+  - `mix precommit`
+  - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.
