@@ -17,6 +17,8 @@
     preview: script.dataset.preview === "true" || root.dataset.preview === "true",
     widgetToken: null,
     parentOrigin: null,
+    parentUrl: "",
+    pageTitle: "",
     config: null,
     sessionId: null,
     open: false,
@@ -28,7 +30,8 @@
     status: "connecting",
     statusText: "Conectando...",
     streaming: false,
-    abortController: null
+    abortController: null,
+    restorePromise: null
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
@@ -197,11 +200,8 @@
   const renderMessages = () => {
     if (state.messages.length === 0) {
       const prompts = state.config?.suggested_prompts || [];
-
-      return `
-        <div class="chv-empty">
-          <div class="chv-empty__icon">${renderSparkles()}</div>
-          <p>${safeText(welcomeMessage())}</p>
+      const promptMarkup = prompts.length
+        ? `
           <div class="chv-prompts">
             ${prompts
               .map(
@@ -210,6 +210,14 @@
               )
               .join("")}
           </div>
+        `
+        : "";
+
+      return `
+        <div class="chv-empty">
+          <div class="chv-empty__icon">${renderSparkles()}</div>
+          <p>${safeText(welcomeMessage())}</p>
+          ${promptMarkup}
         </div>
       `;
     }
@@ -485,6 +493,50 @@
     return state.sessionId;
   };
 
+  const restoreSession = async () => {
+    if (state.preview || state.sessionId || !state.widgetToken) {
+      return;
+    }
+
+    const existing = readStoredText(storageKey());
+    if (!existing) {
+      return;
+    }
+
+    if (state.restorePromise) {
+      return state.restorePromise;
+    }
+
+    state.restorePromise = (async () => {
+      const response = await fetch(
+        apiUrl(
+          `/api/v1/widget/sessions/${encodeURIComponent(existing)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
+        ),
+        { headers: headers() }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        const error = publicError(data);
+        if (["not_found", "session_expired", "session_closed"].includes(error.code)) {
+          removeStorage(storageKey());
+          return;
+        }
+        throw error;
+      }
+
+      state.sessionId = data.session.id;
+      hydrateMessages(data.messages || []);
+      render();
+    })();
+
+    try {
+      await state.restorePromise;
+    } finally {
+      state.restorePromise = null;
+    }
+  };
+
   const readStoredText = (key) => {
     try {
       return window.localStorage.getItem(key);
@@ -534,6 +586,12 @@
       });
       markAssistantReady("");
       return;
+    }
+
+    try {
+      await restoreSession();
+    } catch (_error) {
+      // A restore miss should not block a new customer message.
     }
 
     state.messages.push({ role: "user", content });
@@ -752,6 +810,30 @@
 
   const messageFromParent = (event) => state.parentOrigin && event.origin === state.parentOrigin;
 
+  const applyPageContext = (data) => {
+    state.parentUrl = data.parentUrl || state.parentUrl;
+    state.pageTitle = data.pageTitle || state.pageTitle;
+    if (data.parentViewport) {
+      applyViewport(data.parentViewport);
+    }
+  };
+
+  const refreshFromParentPage = async (data) => {
+    applyPageContext(data);
+
+    if (state.preview || !state.widgetToken) {
+      render();
+      return;
+    }
+
+    try {
+      await loadConfig();
+      await restoreSession();
+    } catch (error) {
+      setStatus("error", statusText(error));
+    }
+  };
+
   window.addEventListener("message", async (event) => {
     const data = event.data || {};
 
@@ -777,6 +859,13 @@
       return;
     }
 
+    if (data.type === "chv:page") {
+      if (messageFromParent(event)) {
+        await refreshFromParentPage(data);
+      }
+      return;
+    }
+
     if (data.type !== "chv:init") {
       return;
     }
@@ -787,7 +876,7 @@
 
     state.parentOrigin = event.origin;
     state.widgetToken = data.widgetToken || null;
-    applyViewport(data.parentViewport);
+    applyPageContext(data);
     loadUiState();
 
     if (!state.preview && !state.widgetToken) {
@@ -797,6 +886,7 @@
 
     try {
       await loadConfig();
+      await restoreSession();
     } catch (error) {
       setStatus("error", statusText(error));
     }

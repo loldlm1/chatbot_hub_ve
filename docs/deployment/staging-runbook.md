@@ -21,7 +21,77 @@ Current status:
 - `/admin` redirects to `/admin/login`.
 - Database migrations are up.
 - Initial owner operator bootstrap has been run with the configured staging env.
-- Cross-app storefront/widget QA is still pending.
+- Rails storefront widget smoke passed on May 12, 2026 after rotating the Hub widget token in the Spree operator admin.
+- Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that changes widget assets.
+
+## Phase 17 Widget Recovery And Signoff
+
+The current staging widget install has three separate credential classes:
+
+- Browser widget token: Hub `widget` token with `widget:chat`, rendered by Spree in the storefront snippet. This is browser-safe but still origin-restricted and stored in Hub as a digest.
+- E-commerce read token: Spree-side token used by Hub for read-only catalog, policy, and live-fact calls. This must never be rendered in HTML or JavaScript.
+- Catalog event token: Hub `integration` token used by Spree for store-to-Hub catalog event callbacks. This is server-only and must never be rendered in HTML or JavaScript.
+
+If the storefront shows `No disponible` or Hub returns `401` for widget config:
+
+1. In Hub admin, open the tenant detail page and confirm the storefront origin is active. For staging the origin is `http://82.39.186.26:34159`.
+2. In Hub admin, create or rotate a `widget` token for the tenant. Copy the raw token only during the one-time reveal.
+3. In the Spree operator admin, update the Chatbot Hub widget token for the store. Do not place integration or e-commerce tokens in the widget token field.
+4. Run the Hub tenant detail **Widget diagnostics** panel with the storefront origin and pasted widget token. The diagnostic should report `Widget install is valid.`
+5. Run the Rails redaction-safe smoke from the Spree repo:
+
+```bash
+cd /home/loldlm/rails_projects/spree_store_ve
+CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 bin/chatbot-hub-widget-smoke
+```
+
+Expected compact output shape:
+
+```bash
+PASS widget.script src=http://82.39.186.26:34160/widget/v1/embed.js tenant=ten_... token=chv_wgt_...last4
+PASS widget.config status=200 enabled=true label=Asistente_IA prompts=3 position=bottom_right
+```
+
+For a direct Hub config check without echoing the token, read it silently:
+
+```bash
+read -rsp "Widget token: " WIDGET_TOKEN
+printf "\n"
+curl -fsS \
+  -H "Authorization: Bearer ${WIDGET_TOKEN}" \
+  -H "X-Widget-Parent-Origin: http://82.39.186.26:34159" \
+  "http://82.39.186.26:34160/api/v1/widget/config?tenant_public_id=ten_g6PuNsp2Cjaz4cpT" \
+  | jq '{enabled: .config.enabled, label: .config.launcher_label, prompts: (.config.suggested_prompts | length), position: .config.position}'
+unset WIDGET_TOKEN
+```
+
+Expected meanings:
+
+- `200`: token, tenant, origin, and widget settings are aligned.
+- `401`: token is missing, stale, revoked, wrong type, wrong tenant, missing required scope, tenant disabled, or origin rejected. Use Hub admin diagnostics for the safe reason.
+- `403`: preflight or frame/origin policy failed before widget auth. Confirm exact origin and frame CSP.
+- `429`: widget auth or session/message rate limit was reached. Wait for the retry window and check for repeated bad tokens.
+
+After a Hub widget asset deploy, run the compact Playwright smoke:
+
+```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+npm ci
+npx playwright install chromium
+BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium
+```
+
+The smoke should verify one script, one iframe, successful config, compact closed launcher, prompts, rounded desktop/tablet panel, phone bottom sheet, short-viewport composer visibility, and route/context refresh behavior. It captures screenshots only on failure and keeps Playwright traces disabled so DOM snapshots do not store widget tokens.
+
+Manual screenshot checklist for operator QA:
+
+- Desktop: compact launcher when closed, expanded label on hover/focus, rounded open panel, prompts visible after config.
+- iPhone SE: compact launcher, bottom-sheet open mode, reachable close control, composer visible.
+- Tablet portrait: floating rounded panel, not full-screen phone mode.
+- Short keyboard-like viewport: composer and send button remain inside the visible widget frame.
+- Route navigation: no duplicate widget iframes and no repeated full boot copy after the first valid config load.
+
+Do not include raw tokens, e-commerce credentials, provider prompts, customer messages, or server-only admin/integration tokens in screenshots, logs, or smoke output.
 
 ## Files
 
@@ -348,7 +418,8 @@ commands for narrow checks only: docs review, formatting, compile/test checks
 for code changes, Kamal config validation, Docker build validation, or focused
 debugging that cannot be isolated on staging.
 
-Do not commit a Playwright harness for this phase. Generate it outside the repo:
+For general Hub app smoke checks that are not specific to the storefront widget,
+you can still generate a temporary harness outside the repo:
 
 ```bash
 bash /home/loldlm/.agents/skills/token-efficient-web-qa/scripts/qa-bootstrap.sh \
@@ -370,14 +441,18 @@ bash /home/loldlm/.agents/skills/token-efficient-web-qa/scripts/qa-run.sh \
   --browsers chromium
 ```
 
-For the e-commerce embed path, point the harness or a one-off spec at:
+For the e-commerce embed path, prefer the committed Phase 17 harness:
 
 ```bash
-http://82.39.186.26:34159
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+npm ci
+npx playwright install chromium
+BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium
 ```
 
 Report only pass/fail counts, failed test names, first useful error line, and
-artifact paths.
+artifact paths. If the committed harness fails before the new Hub image is
+deployed, the expected first failure is the old 268px closed launcher width.
 
 ## Logs And Status
 

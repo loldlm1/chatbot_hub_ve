@@ -45,3 +45,6 @@ chatbot_hub_ve-*.tar
 # In case you use Node.js/npm, you want to ignore these.
 npm-debug.log
 /assets/node_modules/
+/.qa/web/node_modules/
+/.qa/web/test-results/
+/.qa/web/playwright-report/

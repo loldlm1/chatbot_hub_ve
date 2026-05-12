@@ -16,7 +16,8 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
 
     case params["session_id"] do
       value when is_binary(value) and value != "" ->
-        with {:ok, %Session{} = session} <- Chat.resume_session(scope, value) do
+        with {:ok, %Session{} = session} <-
+               Chat.resume_widget_session(scope, value, conn.assigns.widget_origin) do
           conn
           |> put_status(:ok)
           |> json(session_payload(scope, session))
@@ -42,7 +43,12 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   end
 
   def show(conn, %{"session_id" => session_id}) do
-    with {:ok, %Session{} = session} <- Chat.resume_session(conn.assigns.tenant_scope, session_id) do
+    with {:ok, %Session{} = session} <-
+           Chat.resume_widget_session(
+             conn.assigns.tenant_scope,
+             session_id,
+             conn.assigns.widget_origin
+           ) do
       json(conn, session_payload(conn.assigns.tenant_scope, session))
     else
       error -> handle_session_error(conn, error)
@@ -96,10 +102,61 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       role: message.role,
       sequence: message.sequence,
       content_redacted: message.content_redacted,
-      metadata: message.metadata,
+      metadata: public_message_metadata(message),
       inserted_at: message.inserted_at
     }
   end
+
+  defp public_message_metadata(%Message{role: "assistant", metadata: metadata})
+       when is_map(metadata) do
+    case public_grounding_metadata(metadata) do
+      grounding when map_size(grounding) > 0 -> %{grounding: grounding}
+      _empty -> %{}
+    end
+  end
+
+  defp public_message_metadata(_message), do: %{}
+
+  defp public_grounding_metadata(metadata) do
+    metadata
+    |> grounding_value()
+    |> case do
+      grounding when is_map(grounding) ->
+        grounding
+        |> Map.take(["citations"])
+        |> normalize_public_citations()
+
+      _other ->
+        %{}
+    end
+  end
+
+  defp normalize_public_citations(%{"citations" => citations}) when is_list(citations) do
+    safe_citations =
+      citations
+      |> Enum.filter(&is_map/1)
+      |> Enum.map(
+        &Map.take(&1, [
+          "key",
+          "title",
+          "url",
+          "image_url",
+          "price",
+          "currency",
+          "available",
+          "in_stock",
+          "purchasable"
+        ])
+      )
+      |> Enum.reject(&(map_size(&1) == 0))
+      |> Enum.take(5)
+
+    if safe_citations == [], do: %{}, else: %{"citations" => safe_citations}
+  end
+
+  defp normalize_public_citations(_metadata), do: %{}
+
+  defp grounding_value(map), do: Map.get(map, "grounding") || Map.get(map, :grounding)
 
   defp public_metadata(metadata) when is_map(metadata) do
     Map.take(metadata, ["locale", "external_visitor_id"])

@@ -224,6 +224,22 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert session_json["origin"] == origin
     end
 
+    test "does not resume sessions from another allowed storefront origin", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      other_origin = "https://other-store.example.com"
+      origin_fixture(scope, origin: other_origin)
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, other_origin)
+        |> get(
+          "/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}"
+        )
+
+      assert %{"error" => %{"code" => "not_found"}} = json_response(conn, 404)
+    end
+
     test "returns recent redacted messages for route reload restore", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
@@ -236,7 +252,28 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                )
 
       assert {:ok, %{message: _assistant}} =
-               Chat.append_assistant_message(scope, session, "Puedo ayudarte con disponibilidad.")
+               Chat.append_assistant_message(
+                 scope,
+                 session,
+                 "Puedo ayudarte con disponibilidad.",
+                 metadata: %{
+                   "provider" => "fake",
+                   "model" => "fake:test",
+                   "estimated_cost_micros" => 10,
+                   "grounding" => %{
+                     "retrieval_trace_public_id" => "rag_trace_hidden",
+                     "citations" => [
+                       %{
+                         "key" => "P1",
+                         "title" => "Zapatos rojos",
+                         "url" => "https://store.example.com/products/zapatos",
+                         "ecommerce_connection_setting_id" => scope.tenant_id,
+                         "tenant_id" => scope.tenant_id
+                       }
+                     ]
+                   }
+                 }
+               )
 
       conn =
         conn
@@ -251,6 +288,25 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert user_json["content_redacted"] =~ "[TOKEN]"
       assert assistant_json["role"] == "assistant"
       assert assistant_json["content_redacted"] == "Puedo ayudarte con disponibilidad."
+
+      assert assistant_json["metadata"] == %{
+               "grounding" => %{
+                 "citations" => [
+                   %{
+                     "key" => "P1",
+                     "title" => "Zapatos rojos",
+                     "url" => "https://store.example.com/products/zapatos"
+                   }
+                 ]
+               }
+             }
+
+      assert user_json["metadata"] == %{}
+      refute inspect(assistant_json) =~ "provider"
+      refute inspect(assistant_json) =~ "estimated_cost_micros"
+      refute inspect(assistant_json) =~ "retrieval_trace_public_id"
+      refute inspect(assistant_json) =~ "ecommerce_connection_setting_id"
+      refute inspect(assistant_json) =~ "#{scope.tenant_id}"
       refute inspect(json_response(conn, 200)) =~ raw_token
     end
   end

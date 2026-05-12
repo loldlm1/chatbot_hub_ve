@@ -8,6 +8,8 @@ defmodule ChatbotHubVe.ApiKeys do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Tenants.TenantOrigin
+  alias ChatbotHubVe.Widget
+  alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
 
   @key_collision_attempts 3
   @widget_scopes ["widget:chat"]
@@ -70,6 +72,7 @@ defmodule ChatbotHubVe.ApiKeys do
 
     {tenant_check, expected_scope} = diagnose_tenant(tenant_public_id)
     origin_check = diagnose_origin(expected_scope, origin)
+    widget_settings_check = diagnose_widget_settings(expected_scope)
     {format_check, parsed_type} = diagnose_token_format(raw_token)
     {lookup_check, api_key} = diagnose_token_lookup(raw_token, format_check.status)
     type_check = diagnose_token_type(parsed_type, api_key, lookup_check.status)
@@ -80,6 +83,7 @@ defmodule ChatbotHubVe.ApiKeys do
     checks = [
       tenant_check,
       origin_check,
+      widget_settings_check,
       format_check,
       lookup_check,
       type_check,
@@ -255,6 +259,38 @@ defmodule ChatbotHubVe.ApiKeys do
 
   defp diagnose_origin(nil, _origin) do
     diagnostic_check("origin", "Storefront origin", "skipped", "Tenant must be valid first.")
+  end
+
+  defp diagnose_widget_settings(%Scope{} = scope) do
+    case Widget.get_settings(scope) do
+      %WidgetSettings{enabled: true} ->
+        diagnostic_check("widget_settings", "Widget settings", "ok", "Widget is enabled.")
+
+      %WidgetSettings{enabled: false} ->
+        diagnostic_check(
+          "widget_settings",
+          "Widget settings",
+          "error",
+          "Widget is disabled for this tenant."
+        )
+
+      nil ->
+        diagnostic_check(
+          "widget_settings",
+          "Widget settings",
+          "ok",
+          "Widget settings use enabled defaults."
+        )
+    end
+  end
+
+  defp diagnose_widget_settings(nil) do
+    diagnostic_check(
+      "widget_settings",
+      "Widget settings",
+      "skipped",
+      "Tenant must be valid first."
+    )
   end
 
   defp diagnose_token_format(raw_token) do

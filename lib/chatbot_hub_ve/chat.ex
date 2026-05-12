@@ -50,6 +50,16 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
+  def resume_widget_session(%Scope{} = scope, public_id, origin)
+      when is_binary(public_id) and is_binary(origin) do
+    with {:ok, %Session{} = session} <- resume_session(scope, public_id),
+         :ok <- ensure_session_origin(session, origin) do
+      {:ok, session}
+    end
+  end
+
+  def resume_widget_session(%Scope{}, _public_id, _origin), do: {:error, :not_found}
+
   def close_session(%Scope{} = scope, public_id) do
     case get_session_by_public_id(scope, public_id) do
       %Session{} = session ->
@@ -1156,6 +1166,10 @@ defmodule ChatbotHubVe.Chat do
 
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
     if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp ensure_session_origin(%Session{origin: session_origin}, request_origin) do
+    if session_origin == request_origin, do: :ok, else: {:error, :not_found}
   end
 
   defp ensure_session_active(%Session{status: "active"} = session) do

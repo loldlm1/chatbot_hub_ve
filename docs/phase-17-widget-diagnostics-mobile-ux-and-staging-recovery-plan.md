@@ -487,6 +487,115 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - Staging Playwright smoke.
   - Rails redaction-safe widget smoke.
 
+## Sprint 6: Phase 17 Completion, Turbo-Aware Runtime, And Staging Signoff
+
+**Goal**: Close the remaining Phase 17 audit gaps without moving Usage, Retention, And Observability out of Phase 18 again.
+
+**Demo/Validation**:
+
+- Hub diagnostics distinguish disabled widget settings from token/origin failures.
+- Session restore hydrates bounded redacted messages before the next customer send after route reload or Turbo navigation.
+- Snapshot JSON exposes only redacted message text and public citation metadata.
+- Loader remains idempotent across full reloads, history navigation, Turbo navigation, and future SPA-style history changes.
+- Phone bottom sheet prioritizes composer visibility when the keyboard creates a short visual viewport.
+- Compact Playwright smoke validates the real Rails staging storefront after deploy.
+
+### Task 6.1: Finish Disabled Widget Diagnostics
+
+- **Location**:
+  - `lib/chatbot_hub_ve/api_keys.ex`
+  - `test/chatbot_hub_ve/api_keys_test.exs`
+- **Description**: Add a widget settings diagnostic check to the admin-only token diagnostic path without changing public widget API auth behavior.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Enabled widget settings return an `ok` check.
+  - Disabled widget settings return an explicit `widget_settings` error.
+  - Missing settings are treated as default enabled settings without creating rows as a side effect.
+  - Audit metadata still excludes raw token values and token hints.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/api_keys_test.exs`
+
+### Task 6.2: Make Widget Session Restore Safe And Origin-Owned
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/session_controller.ex`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - `assets/js/widget_frame.js`
+- **Description**: Restore existing sessions before a new message is appended, enforce session origin ownership, and keep expired or closed sessions recoverable by clearing the browser session key.
+- **Dependencies**: Task 4.3.
+- **Acceptance Criteria**:
+  - Restore requires valid widget auth, tenant scope, origin allowlist, and matching session origin.
+  - Route reload or Turbo navigation hydrates prior safe messages before the next send.
+  - Cross-origin session replay inside the same tenant returns the existing safe `not_found` response.
+  - Missing, closed, or expired stored sessions do not block a new session.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - Compact Playwright route-navigation smoke after deploy.
+
+### Task 6.3: Narrow Session Snapshot Metadata
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/session_controller.ex`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+- **Description**: Keep the session snapshot payload limited to redacted message content and public product citation metadata.
+- **Dependencies**: Task 6.2.
+- **Acceptance Criteria**:
+  - User messages return no user metadata beyond redacted text and sequence.
+  - Assistant restore payload omits provider, model, token counts, cost, retrieval trace IDs, tenant IDs, and internal e-commerce IDs.
+  - Assistant restore payload may include up to five public citation maps with browser-safe product fields.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+
+### Task 6.4: Add Turbo And Future Framework Navigation Hooks
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+- **Description**: Make the loader idempotent and refresh page context across full reloads, browser history navigation, Turbo events, and future frameworks that use `history.pushState` or `history.replaceState`.
+- **Dependencies**: Tasks 4.1 and 4.2.
+- **Acceptance Criteria**:
+  - Re-rendered snippets reuse a matching mounted widget instead of duplicating iframes.
+  - Stale Turbo snapshot containers are removed before mounting a new widget.
+  - `pushState`, `replaceState`, `popstate`, `hashchange`, `turbo:load`, and `turbo:render` refresh page context.
+  - The frame accepts page-context refresh messages only from the established parent origin.
+  - Existing `open`, `close`, `destroy`, and `refresh` APIs keep working.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright route-navigation smoke after deploy.
+
+### Task 6.5: Finalize Phone Bottom Sheet Keyboard Safety
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/css/widget.css`
+- **Description**: Remove hard phone open-state minimums that can exceed the visual viewport and follow the selected UX rule: preserve a storefront sliver when height allows, but prioritize composer visibility when keyboard height is short.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - Normal phone viewport uses a bottom sheet around 90dvh.
+  - Short visual viewport never forces the iframe taller than the available viewport minus gutters.
+  - Header close/minimize control and composer remain inside the visible frame.
+  - Tablet remains a floating rounded panel.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright phone and short-viewport smoke after deploy.
+
+### Task 6.6: Add Compact Staging Playwright Smoke
+
+- **Location**:
+  - `.qa/web/`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a small Playwright harness that targets the real Rails storefront and validates the Hub-owned widget shell from outside the iframe.
+- **Dependencies**: Tasks 6.1-6.5.
+- **Acceptance Criteria**:
+  - Smoke defaults to `http://82.39.186.26:34159/` and accepts `BASE_URL`.
+  - Checks one loader script, one iframe, successful config response, compact launcher, prompts, desktop/tablet rounded panel, phone bottom sheet, short viewport composer visibility, and route/context refresh behavior.
+  - Output remains compact and artifacts are captured only on failure.
+  - No raw widget token is printed or stored by the smoke.
+- **Validation**:
+  - `cd .qa/web && npm ci && npx playwright install chromium`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.

@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.ApiKeysTest do
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.ApiKeys.TokenCrypto
   alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Widget
 
   describe "token crypto" do
     test "generate_token/1 creates prefixed raw tokens and digest metadata" do
@@ -311,6 +312,26 @@ defmodule ChatbotHubVe.ApiKeysTest do
 
       assert origin_result.status == "invalid"
       assert origin_result.reason == "origin"
+    end
+
+    test "diagnoses disabled widget settings" do
+      tenant = tenant_fixture()
+      scope = Tenants.scope_for_tenant(tenant)
+      origin_fixture(scope, origin: "https://store.example.com")
+      %{raw_token: raw_token} = widget_key_fixture(scope)
+      {:ok, settings} = Widget.get_or_create_settings(scope)
+      assert {:ok, _settings} = Widget.update_settings(scope, settings, %{enabled: false})
+
+      result =
+        ApiKeys.diagnose_widget_token(
+          tenant.public_id,
+          raw_token,
+          "https://store.example.com"
+        )
+
+      assert result.status == "invalid"
+      assert result.reason == "widget_settings"
+      assert Enum.find(result.checks, &(&1.key == "widget_settings")).status == "error"
     end
   end
 

@@ -3,6 +3,7 @@
   const CONTAINER_ID = "chv-widget-iframe-container";
   const API_NAME = "ChatbotHubVeWidget";
   const DEFAULT_Z_INDEX = 2147483000;
+  const LOCATION_EVENT = "chv:location-change";
 
   const script = document.currentScript;
 
@@ -38,6 +39,8 @@
   if (previous && typeof previous.destroy === "function") {
     previous.destroy();
   }
+
+  document.getElementById(CONTAINER_ID)?.remove();
 
   const container = document.createElement("div");
   container.id = CONTAINER_ID;
@@ -78,8 +81,17 @@
     return { width, height, layout };
   };
 
+  const pageContext = () => ({
+    parentUrl: window.location.href,
+    pageTitle: document.title || ""
+  });
+
   const postViewport = () => {
     postToFrame({ type: "chv:viewport", viewport: viewport() });
+  };
+
+  const postPageContext = () => {
+    postToFrame({ type: "chv:page", ...pageContext(), parentViewport: viewport() });
   };
 
   const applyFrameBox = (payload = {}) => {
@@ -99,10 +111,13 @@
     container.style.maxHeight = "none";
 
     if (frameViewport.layout === "phone" && isOpen) {
-      const width = Math.max(300, frameViewport.width - gutter * 2);
+      const width = Math.max(240, frameViewport.width - gutter * 2);
+      const heightRatio = frameViewport.height >= 620 ? 0.9 : 0.96;
+      const availableHeight = Math.max(120, frameViewport.height - gutter * 2);
+      const preferredHeight = Math.max(120, Math.round(frameViewport.height * heightRatio));
       const height = Math.min(
-        Math.max(300, frameViewport.height - gutter * 2),
-        Math.max(300, Math.round(frameViewport.height * 0.88))
+        availableHeight,
+        preferredHeight
       );
 
       container.style.width = `${width}px`;
@@ -151,8 +166,7 @@
         type: "chv:init",
         tenantPublicId,
         widgetToken,
-        parentUrl: window.location.href,
-        pageTitle: document.title || "",
+        ...pageContext(),
         parentViewport: viewport()
       });
       postViewport();
@@ -174,6 +188,37 @@
     postViewport();
   });
 
+  const refreshPageContext = () => {
+    window.requestAnimationFrame(() => {
+      postPageContext();
+      postViewport();
+    });
+  };
+
+  const patchHistory = () => {
+    if (window.__ChatbotHubVeHistoryPatched) {
+      return;
+    }
+
+    window.__ChatbotHubVeHistoryPatched = true;
+
+    ["pushState", "replaceState"].forEach((method) => {
+      const original = window.history[method];
+      window.history[method] = function patchedHistoryMethod(...args) {
+        const result = original.apply(this, args);
+        window.dispatchEvent(new Event(LOCATION_EVENT));
+        return result;
+      };
+    });
+  };
+
+  patchHistory();
+  window.addEventListener(LOCATION_EVENT, refreshPageContext);
+  window.addEventListener("popstate", refreshPageContext);
+  window.addEventListener("hashchange", refreshPageContext);
+  document.addEventListener("turbo:load", refreshPageContext);
+  document.addEventListener("turbo:render", refreshPageContext);
+
   window[API_NAME] = {
     matches(config = {}) {
       return (
@@ -187,12 +232,7 @@
       return document.body.contains(container);
     },
     refresh() {
-      postToFrame({
-        type: "chv:page",
-        parentUrl: window.location.href,
-        pageTitle: document.title || ""
-      });
-      postViewport();
+      refreshPageContext();
     },
     open() {
       postToFrame({ type: "chv:open" });
@@ -202,6 +242,11 @@
     },
     destroy() {
       window.removeEventListener("message", handleMessage);
+      window.removeEventListener(LOCATION_EVENT, refreshPageContext);
+      window.removeEventListener("popstate", refreshPageContext);
+      window.removeEventListener("hashchange", refreshPageContext);
+      document.removeEventListener("turbo:load", refreshPageContext);
+      document.removeEventListener("turbo:render", refreshPageContext);
       container.remove();
       if (window[API_NAME] === this) {
         window[API_NAME] = null;
