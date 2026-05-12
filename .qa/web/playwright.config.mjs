@@ -33,14 +33,21 @@ export default defineConfig({
     {
       name: "phone",
       use: {
-        ...devices["iPhone SE"]
+        browserName: "chromium",
+        viewport: { width: 375, height: 667 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true
       }
     },
     {
       name: "short-phone",
       use: {
-        ...devices["iPhone SE"],
-        viewport: { width: 375, height: 430 }
+        browserName: "chromium",
+        viewport: { width: 375, height: 430 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true
       }
     }
   ]
