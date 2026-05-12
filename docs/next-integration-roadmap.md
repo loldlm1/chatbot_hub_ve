@@ -21,7 +21,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 14 Staging Deployment And Cross-App QA: complete. Detailed implementation plan archived at `docs/archive/phase-14-staging-deployment-and-cross-app-qa-plan.md`.
 - Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-15-encrypted-ecommerce-credentials-and-connection-onboarding-plan.md`.
 - Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan at `docs/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
-- Phase 17 Usage, Retention, And Observability: next.
+- Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: next. Detailed implementation plan at `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
+- Phase 18 Usage, Retention, And Observability: queued.
 
 ## Planning Principles
 
@@ -33,6 +34,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Polish the customer-facing AI widget and admin tenant onboarding before staging so QA validates the intended product experience.
 - Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
 - Add inbound e-commerce event callbacks after encrypted outbound credentials so source stores can notify the hub without making browser widgets or admin operators trigger every sync manually.
+- Treat staging widget failures as product and operations feedback before usage/retention work, so operators can diagnose install, token, origin, and responsive UX issues safely.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -433,9 +435,41 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - `docs/ecommerce-integration-contract.md` clearly explains outbound connection credentials versus inbound integration tokens.
 - Staging smoke proves simulated events work without exposing raw tokens in logs, responses, Oban args, or admin pages.
 
-## Phase 17: Usage, Retention, And Observability
+## Phase 17: Widget Diagnostics, Mobile UX, And Staging Recovery
 
 **Status:** Next.
+
+**Goal:** Repair the current staging widget failure, add permanent diagnostics for widget install/auth issues, and make the embedded assistant feel stable across desktop, tablet, phone, keyboard, and storefront route changes.
+
+**Scope:**
+
+- Add authenticated admin diagnostics that validate widget token, tenant, scope, status, origin allowlist, and widget enabled state without storing or exposing raw tokens.
+- Keep public widget API auth errors generic so browsers cannot enumerate token or tenant state.
+- Document the staging recovery flow for rotating/correcting the widget token and verifying Hub config from the storefront origin.
+- Replace the oversized closed launcher with a compact icon/status bubble that expands on desktop hover or keyboard focus only.
+- Remove redundant open-panel header copy when the tenant assistant label already says `Asistente IA`.
+- Keep suggested prompts, assistant label, welcome copy, and theme controlled by Hub tenant widget settings.
+- Replace iframe-width responsive CSS with parent viewport/layout mode so desktop and tablet panels keep rounded corners.
+- Use floating rounded panel behavior for desktop/tablet and keyboard-safe bottom-sheet behavior for phones.
+- Cache public widget config and restore safe session/UI state so storefront route changes do not repeatedly show a jarring boot state.
+- Add bounded safe recent-message resume for existing widget sessions without expanding transcript retention or exposing raw prompts.
+- Add deterministic browser/staging smoke coverage for launcher size, config status, prompts, panel radius, mobile composer, and route navigation.
+
+**Done when:**
+
+- The staging storefront-rendered widget token can fetch Hub config with a 200 response after token/origin repair.
+- Operators can diagnose stale, revoked, wrong-tenant, wrong-origin, disabled-tenant, and disabled-widget states from the Hub admin without exposing token values.
+- Browser API errors remain safe and generic.
+- Desktop and tablet open panels have rounded corners.
+- Phone open mode is not visually truncated and keeps the composer reachable with a short viewport or mobile keyboard.
+- Closed launcher is compact by default and expands only on desktop hover/focus.
+- Suggested prompts appear when configured and widget config auth succeeds.
+- Route navigation uses cached public config/session state to avoid repeated visible `Preparando chat...` after the first valid load.
+- Staging browser smoke validates the real Hub-to-Spree embed path.
+
+## Phase 18: Usage, Retention, And Observability
+
+**Status:** Queued.
 
 **Goal:** Make the system operable before production traffic.
 

@@ -4,6 +4,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   import ChatbotHubVeWeb.AdminComponents
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Widget
@@ -23,6 +24,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
      |> assign(:settings_json, safe_json(tenant.settings || %{}))
      |> assign(:tenant_form, to_form(Tenants.change_tenant(tenant)))
      |> assign(:origin_form, to_form(%{"origin" => ""}, as: :origin))
+     |> assign(:widget_diagnostic_form, widget_diagnostic_form())
+     |> assign(:widget_diagnostic_result, nil)
      |> load_tenant_data()}
   end
 
@@ -137,6 +140,41 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end
   end
 
+  def handle_event("diagnose_widget", %{"diagnostic" => attrs}, socket) do
+    with :ok <- ensure_mutation(socket) do
+      origin = Map.get(attrs, "origin", "")
+      widget_token = Map.get(attrs, "widget_token", "")
+
+      result =
+        ApiKeys.diagnose_widget_token(
+          socket.assigns.tenant.public_id,
+          widget_token,
+          origin,
+          ["widget:chat"]
+        )
+
+      AdminAudit.record_socket(socket, "admin.widget_install.diagnose",
+        tenant_id: socket.assigns.tenant.id,
+        target_type: "tenant",
+        target_id: socket.assigns.tenant.id,
+        metadata: %{
+          status: result.status,
+          reason: result.reason,
+          origin: result.normalized_origin,
+          token_type: result.token_type
+        }
+      )
+
+      {:noreply,
+       socket
+       |> assign(:widget_diagnostic_form, widget_diagnostic_form(origin))
+       |> assign(:widget_diagnostic_result, result)}
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot run widget diagnostics.")}
+    end
+  end
+
   defp load_tenant_data(socket) do
     {:ok, widget_settings} = Widget.get_or_create_settings(socket.assigns.scope)
 
@@ -201,6 +239,20 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
     ~s(<script async src="#{src}" data-tenant-public-id="#{tenant_public_id}" data-widget-token="#{token}"></script>)
   end
+
+  defp widget_diagnostic_form(origin \\ "") do
+    to_form(%{"origin" => origin || "", "widget_token" => ""}, as: :diagnostic)
+  end
+
+  defp diagnostic_badge_class("ok"), do: "badge badge-success badge-sm"
+  defp diagnostic_badge_class("error"), do: "badge badge-error badge-sm"
+  defp diagnostic_badge_class(_status), do: "badge badge-neutral badge-sm"
+
+  defp diagnostic_summary_class("valid"),
+    do: "rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-success-content"
+
+  defp diagnostic_summary_class(_status),
+    do: "rounded-lg border border-error/30 bg-error/10 p-3 text-sm text-error-content"
 
   @impl true
   def render(assigns) do
@@ -500,6 +552,73 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               >
                 {@widget_embed_snippet}
               </code>
+            </div>
+
+            <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
+              <div>
+                <h3 class="font-semibold">Widget diagnostics</h3>
+                <p class="text-sm text-base-content/60">
+                  Validate the storefront origin and one-time revealed widget token before release.
+                </p>
+              </div>
+
+              <.form
+                :let={f}
+                for={@widget_diagnostic_form}
+                phx-submit="diagnose_widget"
+                class="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+              >
+                <.input
+                  field={f[:origin]}
+                  type="url"
+                  label="Storefront origin"
+                  placeholder="https://store.example.com"
+                  disabled={!AdminAuth.can_mutate?(@current_operator)}
+                />
+                <.input
+                  field={f[:widget_token]}
+                  type="password"
+                  label="Widget token"
+                  placeholder="chv_wgt_..."
+                  autocomplete="off"
+                  disabled={!AdminAuth.can_mutate?(@current_operator)}
+                />
+                <button
+                  :if={AdminAuth.can_mutate?(@current_operator)}
+                  type="submit"
+                  class="btn btn-outline mt-6"
+                >
+                  Check
+                </button>
+              </.form>
+
+              <div :if={@widget_diagnostic_result} class="mt-4 space-y-3">
+                <div class={diagnostic_summary_class(@widget_diagnostic_result.status)}>
+                  <p class="font-semibold">
+                    {if @widget_diagnostic_result.status == "valid",
+                      do: "Widget install is valid.",
+                      else: "Widget install needs attention."}
+                  </p>
+                  <p class="mt-1 text-xs opacity-80">
+                    Token prefix: {@widget_diagnostic_result.token_prefix || "unavailable"}.
+                    Origin: {@widget_diagnostic_result.normalized_origin || "invalid"}.
+                  </p>
+                </div>
+
+                <div class="overflow-x-auto rounded-lg border border-base-300 bg-base-100">
+                  <table class="table table-sm">
+                    <tbody>
+                      <tr :for={check <- @widget_diagnostic_result.checks}>
+                        <td class="font-medium">{check.label}</td>
+                        <td>
+                          <span class={diagnostic_badge_class(check.status)}>{check.status}</span>
+                        </td>
+                        <td class="text-base-content/70">{check.detail}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
 

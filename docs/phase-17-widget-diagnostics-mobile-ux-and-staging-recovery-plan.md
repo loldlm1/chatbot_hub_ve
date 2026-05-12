@@ -1,0 +1,515 @@
+# Plan: Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery
+
+**Generated**: 2026-05-12
+**Estimated Complexity**: High
+
+## Overview
+
+Phase 17 fixes the currently observed staging widget failure and turns that failure mode into a permanent, operator-visible diagnostic workflow. The immediate staging symptom is that the Spree Store VE storefront renders the Chatbot Hub widget loader, but Hub returns `401 Unauthorized` for `GET /api/v1/widget/config`, so the widget falls back to default copy, shows `No disponible`, hides tenant suggested prompts, and cannot answer messages.
+
+This phase should improve the Hub-owned iframe widget without expanding the read-only e-commerce contract. The widget remains Hub-hosted, iframe-isolated, token-authenticated, origin-validated, and tenant-configured. Rails continues to render the install snippet and owns the current stored browser widget token, but Hub owns token validation, admin diagnostics, widget UI, frame sizing, session resume, RAG, LLM calls, and public widget APIs.
+
+The UX target is a compact, non-intrusive ecommerce assistant:
+
+- Closed state is a small icon/status bubble by default.
+- Desktop hover or keyboard focus may expand the closed bubble to show label and status.
+- Mobile closed state does not hover-expand.
+- Open desktop and tablet state is a floating rounded panel.
+- Open phone state is a keyboard-safe bottom sheet that keeps a small amount of storefront context visible when possible.
+- Suggested prompts, welcome copy, assistant label, and theme continue to come only from Hub tenant widget settings.
+
+## Research Findings
+
+- Staging storefront `http://82.39.186.26:34159/` renders `http://82.39.186.26:34160/widget/v1/embed.js` with tenant `ten_g6PuNsp2Cjaz4cpT`.
+- Hub health endpoints are up:
+  - `GET /up` returns 200.
+  - `GET /api/v1/status` returns 200.
+- Hub frame CSP allows the storefront origin:
+  - `frame-ancestors 'self' http://82.39.186.26:34159`.
+- Widget config requests return 401 with the currently rendered Rails widget token.
+- Browser smoke confirmed repeated `401 /api/v1/widget/config?tenant_public_id=...` across desktop, phone, tablet, and short keyboard-like viewport.
+- Browser smoke confirmed the open desktop panel has `border-radius: 0px` because the iframe is 410px wide and the internal CSS `@media (max-width: 520px)` rule treats the frame as mobile.
+- Browser smoke confirmed route navigation re-creates the frame and re-runs config load, so users see the boot/error state again.
+- Current widget settings support suggested prompts, but prompts cannot render when config authentication fails.
+
+## Planning References
+
+- `AGENTS.md`
+- `docs/security.md`
+- `docs/ecommerce-integration-contract.md`
+- `docs/next-integration-roadmap.md`
+- `docs/archive/phase-12-custom-tenant-chat-widget-plan.md`
+- `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`
+- Current widget runtime:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `lib/chatbot_hub_ve/widget.ex`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `lib/chatbot_hub_ve_web/controllers/widget/frame_controller.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/*`
+  - `lib/chatbot_hub_ve_web/plugs/widget_auth.ex`
+  - `lib/chatbot_hub_ve_web/plugs/widget_cors.ex`
+- Current admin surfaces:
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/api_keys_live/index.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/connections_live/index.ex`
+- Current tests:
+  - `test/chatbot_hub_ve/widget_test.exs`
+  - `test/chatbot_hub_ve/api_keys_test.exs`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - `test/chatbot_hub_ve_web/controllers/widget/frame_controller_test.exs`
+  - `test/chatbot_hub_ve_web/plugs/widget_auth_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/api_keys_live_test.exs`
+
+## External Reference Notes
+
+- Phoenix 1.8 docs keep API requests in JSON pipelines and browser/frame requests in explicit HTML pipelines, which matches the current route split.
+- Rails 8 docs continue to support ERB partial rendering and integration tests for response assertions, which informs the connected Spree plan.
+- Current major widget products expose separate desktop/mobile visibility or position options, custom launchers, home screens/conversation starters, and install snippets on every page. Phase 17 should adopt the interaction principles, not copy third-party UI.
+
+## Clarified Decisions
+
+- Include both immediate staging recovery and permanent diagnostics.
+- Immediate config repair means rotate or correct the invalid staging widget token/origin setup.
+- Permanent diagnostics means authenticated operators can detect stale, revoked, wrong-tenant, wrong-origin, disabled-tenant, and disabled-widget conditions before release.
+- Phone UX should use a bottom-sheet model by default, not an automatic full-screen takeover. It may temporarily use the full visual viewport only when the browser keyboard leaves too little space.
+- Tablet UX should use the desktop-style floating rounded panel.
+- Closed launcher should be compact by default and desktop hover/focus expands it. Responsive/mobile should not expand on hover.
+- Suggested prompts remain Hub-controlled.
+- This plan becomes Phase 17 and moves existing Usage, Retention, And Observability to Phase 18.
+- The connected Rails plan should add a secure staging smoke/admin check for the rendered widget token without printing the raw token.
+
+## Prerequisites
+
+- Phase 16 is complete.
+- Current staging Hub and Spree deployments remain reachable:
+  - Hub: `http://82.39.186.26:34160/`
+  - Storefront: `http://82.39.186.26:34159/`
+- An operator can create or rotate a Hub widget token and update the matching Spree store setting.
+- No cart, checkout, order mutation, product mutation, or support handoff behavior is added in this phase.
+- No React, shadcn/ui, Radix, or new frontend runtime is introduced.
+- Raw widget tokens, integration tokens, provider keys, e-commerce credentials, prompts, and customer messages remain excluded from logs, telemetry, rendered HTML, and admin diagnostics output.
+
+## Sprint 1: Widget Auth Diagnostics And Staging Recovery
+
+**Goal**: Make the current `401` staging failure diagnosable and repairable without exposing raw tokens.
+
+**Demo/Validation**:
+
+- An operator can run a Hub admin diagnostic for a tenant, storefront origin, and pasted widget token.
+- The diagnostic reports safe failure categories such as token not found, token revoked, wrong token type, missing scope, tenant inactive, origin not allowed, or widget disabled.
+- The public widget API still returns generic safe errors to browsers.
+- Staging token repair can be verified with a 200 widget config response.
+
+### Task 1.1: Add Safe Widget Token Diagnostic Domain Function
+
+- **Location**:
+  - `lib/chatbot_hub_ve/api_keys.ex`
+  - `lib/chatbot_hub_ve/widget.ex`
+  - `test/chatbot_hub_ve/api_keys_test.exs`
+  - `test/chatbot_hub_ve/widget_test.exs`
+- **Description**: Add a diagnostic function that validates a raw widget token against tenant public ID, origin, required widget scope, tenant status, origin allowlist, and widget enabled state. It should return typed safe results for admin use only.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Valid token plus allowed origin returns `{:ok, diagnostic}`.
+  - Revoked token, wrong token type, missing `widget:chat`, wrong tenant, inactive tenant, missing origin, disallowed origin, and disabled widget settings return typed safe errors.
+  - The raw token is never returned in the diagnostic struct/map.
+  - Digest, full token, and token prefix/last-four are not logged by the diagnostic.
+  - Existing `ApiKeys.verify_widget_token/4` behavior remains unchanged for browser API auth.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/api_keys_test.exs`
+  - `mix test test/chatbot_hub_ve/widget_test.exs`
+
+### Task 1.2: Add Admin Diagnostic UI On Tenant Detail
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+  - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  - optional shared component in `lib/chatbot_hub_ve_web/components/admin_components.ex`
+- **Description**: Add an operator-only diagnostic panel on tenant detail that accepts storefront origin and widget token, runs the diagnostic function, and displays safe actionable results.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Owner/admin operators can run the check.
+  - Viewer operators can see safe connection status summaries but cannot submit raw tokens.
+  - The form uses `type="password"` or equivalent masked input for the pasted widget token.
+  - The raw token is not stored in assigns after validation beyond the active event handler.
+  - Results are explicit enough to distinguish "rotate token" from "add origin" from "enable widget".
+  - Audit metadata records that a diagnostic was run without storing token values.
+- **Validation**:
+  - LiveView tests for valid diagnostic, revoked token, disallowed origin, wrong tenant, and viewer denial.
+
+### Task 1.3: Add Staging Recovery Runbook Section
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `docs/ecommerce-integration-contract.md`
+- **Description**: Document the operational recovery steps for the current staging issue: create/rotate Hub widget token, update Spree store widget token, verify origin allowlist, and confirm widget config returns 200.
+- **Dependencies**: Task 1.2.
+- **Acceptance Criteria**:
+  - Runbook explains the difference between browser-safe widget token, Spree e-commerce token, and Hub integration event token.
+  - Runbook includes a redaction-safe `curl` example that uses env vars and does not echo token values.
+  - Runbook includes expected 200 and safe 401/403 failure meanings.
+  - Runbook points to the connected Rails smoke command once that plan is implemented.
+- **Validation**:
+  - Documentation review against `docs/security.md`.
+
+### Task 1.4: Keep Browser-Facing Errors Generic
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/plugs/widget_auth.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/error_helpers.ex`
+  - `test/chatbot_hub_ve_web/plugs/widget_auth_test.exs`
+- **Description**: Confirm or tighten the public widget auth boundary so detailed diagnostic reasons are not exposed to unauthenticated browser requests.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Browser widget API still returns safe `unauthorized`, `forbidden`, or `rate_limited` responses.
+  - No response reveals whether a token exists, belongs to another tenant, is revoked, or has an origin mismatch.
+  - Auth failure rate limiting still applies.
+  - Diagnostic detail is available only in authenticated admin context.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/plugs/widget_auth_test.exs`
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs`
+
+## Sprint 2: Closed Launcher And Status UX
+
+**Goal**: Replace the oversized closed launcher with a compact bubble that expands only on desktop hover/focus and aligns status copy cleanly.
+
+**Demo/Validation**:
+
+- Closed desktop launcher defaults to a compact bubble.
+- Desktop hover or keyboard focus expands the launcher to show assistant label and status.
+- Closed mobile launcher remains compact and does not expand.
+- Error state no longer looks like a broken pill with misaligned `No disponible`.
+
+### Task 2.1: Add Loader Resize Modes For Compact, Expanded, And Open States
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `test/chatbot_hub_ve_web/controllers/widget/frame_controller_test.exs`
+- **Description**: Extend frame-to-loader resize messages so the iframe can request distinct closed compact, closed expanded, and open sizes. Use parent viewport data to decide mobile/tablet/desktop behavior.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Loader starts with compact closed dimensions, for example icon-sized with safe touch target.
+  - Frame can request expanded closed dimensions on desktop hover/focus.
+  - Mobile never requests hover expansion.
+  - Open panel sizing still respects `position` and `zIndex`.
+  - Resize messages are ignored unless they come from the Hub frame.
+  - Existing `open`, `close`, and `destroy` public API methods keep working.
+- **Validation**:
+  - `mix assets.build`
+  - Browser smoke on desktop and phone.
+
+### Task 2.2: Redesign Closed Launcher Mark, Label, And Status
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Update the closed launcher markup/CSS so compact state shows the assistant icon plus status affordance, and expanded desktop state shows label and status with stable alignment.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Compact state has no large shadow rectangle behind the icon.
+  - Expanded desktop state truncates gracefully without covering nearby storefront content unexpectedly.
+  - `No disponible` is represented as a clear status, not as misaligned copy.
+  - Focus-visible styles remain obvious.
+  - Button has a meaningful accessible name containing assistant label and status.
+  - Reduced-motion users do not get nonessential animation.
+- **Validation**:
+  - Browser smoke screenshots for desktop, phone, and tablet.
+  - Manual keyboard tab/focus check.
+
+### Task 2.3: Remove Redundant Header Copy
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `test/chatbot_hub_ve/widget_test.exs`
+- **Description**: Avoid rendering `Asistente IA` twice when the kicker and tenant launcher label are identical or semantically redundant.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Header has one primary assistant name.
+  - Secondary text is either a short role label such as `Asistente de tienda` or omitted when redundant.
+  - Existing tenant `launcher_label` remains the primary display name.
+  - Long labels still truncate cleanly.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/widget_test.exs`
+  - Browser smoke screenshot review.
+
+### Task 2.4: Preserve Hub-Controlled Suggested Prompts
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs`
+- **Description**: Ensure prompt chips appear when widget config loads and stay hidden only when no prompts are configured or config auth fails.
+- **Dependencies**: Sprint 1 staging recovery for real staging prompts.
+- **Acceptance Criteria**:
+  - Configured prompts render in the empty state.
+  - Empty prompt arrays produce a balanced welcome state without a blank prompt container.
+  - Prompt click sends the prompt text.
+  - Prompt text is escaped and bounded.
+  - Prompts remain Hub tenant settings only; no Rails prompt override is added.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs`
+  - Browser smoke after staging token repair.
+
+## Sprint 3: Responsive Panel, Rounded Corners, And Keyboard Safety
+
+**Goal**: Fix desktop rounded corners and mobile/tablet open chat truncation.
+
+**Demo/Validation**:
+
+- Desktop open panel is rounded.
+- Tablet open panel is a floating rounded panel.
+- Phone open panel is a bottom sheet, not a broken full-page overlay.
+- Composer remains reachable when the on-screen keyboard shrinks the visual viewport.
+
+### Task 3.1: Replace Iframe-Width Media Query With Parent Layout Mode
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Stop using the iframe width as the responsive breakpoint for panel styling. Have the loader pass parent viewport/layout mode to the frame, and render CSS based on explicit data attributes such as `data-layout="desktop|tablet|phone"`.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Desktop 410px iframe no longer triggers mobile panel styles.
+  - Desktop and tablet panels retain border and radius.
+  - Phone layout receives phone-specific styles regardless of iframe internal width.
+  - Resize/orientation changes update layout mode.
+- **Validation**:
+  - Browser smoke confirms desktop `.chv-panel` radius is nonzero.
+  - Browser smoke confirms phone bottom sheet uses expected dimensions.
+
+### Task 3.2: Implement Phone Bottom Sheet Mode
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Define phone open mode as a bottom sheet with safe-area padding, top rounded corners, and a small visible storefront sliver when viewport height allows.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Phone sheet width is viewport-safe, for example `calc(100vw - 16px)` with 8px side gutters.
+  - Height targets roughly 88-92dvh when enough space is available.
+  - When the visual viewport is short, the sheet adapts so the composer remains visible.
+  - Header close/minimize control is always reachable.
+  - No content is hidden behind safe-area inset or browser UI.
+  - Body scroll behind the iframe is not trapped by the widget.
+- **Validation**:
+  - Browser smoke at iPhone SE dimensions.
+  - Browser smoke at short keyboard-like viewport.
+
+### Task 3.3: Keep Tablet As Floating Panel
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/css/widget.css`
+- **Description**: Treat tablet-width viewports as floating panel mode rather than phone sheet mode.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Tablet open panel uses fixed/floating width and rounded corners.
+  - Tablet panel stays within viewport with margins.
+  - Tablet panel does not cover the entire storefront unless the viewport is genuinely narrow.
+- **Validation**:
+  - Browser smoke at 768x1024 and a landscape tablet-like viewport.
+
+### Task 3.4: Make Composer Keyboard-Safe
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Use visual viewport sizing where available and CSS grid constraints so the message composer stays visible on mobile keyboards.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - Composer remains inside the visible sheet.
+  - Textarea and send button do not overlap.
+  - Long placeholder text truncates or wraps cleanly.
+  - Touch targets remain at least practical mobile size.
+  - Enter/send behavior still works.
+- **Validation**:
+  - Browser smoke at short viewport.
+  - Manual real-device or emulator check before staging signoff.
+
+## Sprint 4: Route Reload, Config Cache, And Session Resume
+
+**Goal**: Make route changes feel continuous even when the storefront performs full page navigations and recreates the iframe.
+
+**Demo/Validation**:
+
+- First page load may show a brief boot state.
+- Later route changes render from cached safe config immediately and refresh in the background.
+- Existing session ID and recent safe UI state resume without exposing transcripts or secrets.
+
+### Task 4.1: Cache Public Widget Config In Browser Storage
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs`
+- **Description**: Cache successful public widget config by tenant and parent origin with a conservative TTL. Use the cached config for immediate paint on route changes, then refresh from the API.
+- **Dependencies**: Sprint 1 for valid staging config.
+- **Acceptance Criteria**:
+  - Cache key includes tenant public ID and parent origin.
+  - Cache stores only public config fields already returned to the widget.
+  - Cache does not store raw tokens.
+  - Disabled widget state invalidates or overrides cached enabled state after refresh.
+  - Expired cache falls back to normal boot.
+- **Validation**:
+  - Browser smoke route navigation shows no repeated visible `Preparando chat...` after first valid load.
+
+### Task 4.2: Persist Open/Closed State Conservatively
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+- **Description**: Persist whether the panel was open for same-tenant, same-origin navigation, while avoiding surprise reopening after long idle periods.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - State key includes tenant and origin.
+  - Open state has a short TTL.
+  - Closed remains the default for first-time visitors.
+  - Checkout/cart paths can opt out later through config if needed, but no checkout mutation is added now.
+- **Validation**:
+  - Browser smoke home to product route.
+  - Browser smoke product route back to home.
+
+### Task 4.3: Add Safe Recent Message Resume
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/session_controller.ex`
+  - `test/chatbot_hub_ve/chat_test.exs`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - `assets/js/widget_frame.js`
+- **Description**: Provide a bounded safe recent-message snapshot for an existing widget session so the UI can restore recent redacted turns after a route change.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Snapshot requires valid widget auth, tenant scope, origin validation, and session ownership.
+  - Snapshot returns only bounded redacted recent messages and public citation metadata.
+  - Snapshot does not return raw prompts, raw provider payloads, internal message IDs, token metadata, or credentials.
+  - Expired/closed sessions return existing safe session errors.
+  - The frontend handles missing snapshot support gracefully.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat_test.exs`
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+
+### Task 4.4: Make Boot/Error Copy Less Jarring
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Replace repeated full boot copy with a compact loading affordance and keep errors recoverable.
+- **Dependencies**: Tasks 4.1 and 4.2.
+- **Acceptance Criteria**:
+  - Closed cached state does not visibly show `Preparando chat...`.
+  - Open loading state is understandable but compact.
+  - Error state offers retry through normal message send or a visible retry action if config failed.
+  - Public copy does not expose auth internals.
+- **Validation**:
+  - Browser smoke with valid config.
+  - Browser smoke with intentionally invalid token in test/stub context.
+
+## Sprint 5: Automated QA, Staging Smoke, And Release Readiness
+
+**Goal**: Make the widget fix testable locally and against staging before Phase 18 begins.
+
+**Demo/Validation**:
+
+- Mix tests cover auth diagnostics, public auth privacy, widget config, session resume, and admin diagnostic UI.
+- Asset build succeeds.
+- Browser QA validates desktop, phone, tablet, short viewport, route navigation, prompts, rounded corners, and error states.
+- Staging smoke proves Hub and Spree are aligned.
+
+### Task 5.1: Add Focused Widget Browser Smoke Harness
+
+- **Location**:
+  - `.qa/web/` or project-native QA path if introduced later
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add or document a deterministic Playwright smoke that targets a base storefront URL and validates the embedded widget from outside the iframe.
+- **Dependencies**: Sprints 2-4.
+- **Acceptance Criteria**:
+  - Smoke can target staging storefront `http://82.39.186.26:34159/`.
+  - Checks widget script presence, iframe presence, config status, closed size, open size, panel radius, prompt count, and route navigation behavior.
+  - Artifacts are captured only on failure.
+  - Output is compact PASS/FAIL and redacts tokens.
+- **Validation**:
+  - `BASE_URL=http://82.39.186.26:34159 ...` smoke command documented and run after deploy.
+
+### Task 5.2: Add Visual Regression Checklist For Manual Screenshots
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a short screenshot checklist for the exact viewport classes that failed during research.
+- **Dependencies**: Sprints 2-4.
+- **Acceptance Criteria**:
+  - Checklist includes desktop, iPhone SE, tablet portrait, and short keyboard viewport.
+  - Checklist names what must be visible: compact launcher, no redundant header, prompts after config, rounded desktop/tablet panel, keyboard-safe composer.
+  - Checklist avoids storing tokens or sensitive chat content in screenshots.
+- **Validation**:
+  - Documentation review.
+
+### Task 5.3: Run Focused Local Verification
+
+- **Location**:
+  - Existing test files and assets.
+- **Description**: Run the narrowest meaningful local checks after implementation.
+- **Dependencies**: All implementation tasks.
+- **Acceptance Criteria**:
+  - Relevant Mix tests pass.
+  - `mix assets.build` passes.
+  - `mix format --check-formatted` or `mix format` is clean.
+  - Any skipped `mix precommit` reason is documented.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/api_keys_test.exs test/chatbot_hub_ve/widget_test.exs`
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_config_controller_test.exs test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - `mix test test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  - `mix assets.build`
+
+### Task 5.4: Run Cross-App Staging Smoke
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - connected Spree plan smoke command
+- **Description**: After Hub and Spree deployments, verify that the storefront-rendered widget token can fetch Hub config and the UI renders expected tenant settings.
+- **Dependencies**: Hub deployment plus connected Rails smoke plan.
+- **Acceptance Criteria**:
+  - Hub config endpoint returns 200 for the storefront-rendered token.
+  - Prompt count is greater than zero when tenant settings include prompts.
+  - Closed launcher is compact.
+  - Desktop/tablet panel radius is nonzero.
+  - Phone composer is visible in short viewport.
+  - Message send reaches the configured assistant path or returns a safe expected provider/budget error.
+- **Validation**:
+  - Staging Playwright smoke.
+  - Rails redaction-safe widget smoke.
+
+## Testing Strategy
+
+- Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.
+- Use controller/plug tests for public API auth privacy, config loading, session resume, and safe error responses.
+- Use LiveView tests for admin diagnostic permissions and result rendering.
+- Use asset build checks for widget JS/CSS.
+- Use staging browser smoke for layout issues that only appear in the real iframe/storefront composition.
+- Keep screenshots token-free and customer-message-free.
+
+## Potential Risks And Gotchas
+
+- A stale staging widget token is an operational config issue, but without diagnostics it will recur. This phase must include both repair and prevention.
+- The iframe only knows its own width, so CSS breakpoints based only on iframe width misclassify desktop panels as mobile. Parent viewport/layout mode is required.
+- Full page navigations cannot keep a live iframe alive. The realistic UX improvement is cached immediate paint plus session/message resume, unless the storefront later adopts a persistent Turbo-compatible loader.
+- Browser widget API errors must stay generic. Detailed token diagnostics belong only in authenticated admin flows.
+- Local browser QA may not reproduce mobile keyboard behavior perfectly. Staging plus real device or mobile emulator validation should remain part of release signoff.
+- Caching widget config can briefly show stale settings. Use conservative TTL and background refresh, and let disabled/error states override cache after refresh.
+- Recent message resume must not expand retention beyond existing bounded redacted message policy.
+
+## Rollback Plan
+
+- Revert widget JS/CSS changes to the previous loader/frame assets and rebuild/digest assets.
+- Disable the admin diagnostic panel route/rendering while keeping underlying token verification unchanged.
+- Clear browser storage keys with prefix `chv:` during QA if cached config causes confusion.
+- Rotate the staging widget token again if a bad token was copied to Spree.
+- If session snapshot behavior causes risk, disable the frontend restore path while keeping existing session creation/resume behavior.

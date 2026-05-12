@@ -223,6 +223,36 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert session_json["id"] == session.public_id
       assert session_json["origin"] == origin
     end
+
+    test "returns recent redacted messages for route reload restore", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{message: _message}} =
+               Chat.append_user_message(
+                 scope,
+                 session,
+                 "Reach me at ana@example.com with token #{raw_token}"
+               )
+
+      assert {:ok, %{message: _assistant}} =
+               Chat.append_assistant_message(scope, session, "Puedo ayudarte con disponibilidad.")
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> get(
+          "/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}"
+        )
+
+      assert %{"messages" => [user_json, assistant_json]} = json_response(conn, 200)
+      assert user_json["role"] == "user"
+      assert user_json["content_redacted"] =~ "[EMAIL]"
+      assert user_json["content_redacted"] =~ "[TOKEN]"
+      assert assistant_json["role"] == "assistant"
+      assert assistant_json["content_redacted"] == "Puedo ayudarte con disponibilidad."
+      refute inspect(json_response(conn, 200)) =~ raw_token
+    end
   end
 
   describe "POST /api/v1/widget/sessions/:session_id/messages" do

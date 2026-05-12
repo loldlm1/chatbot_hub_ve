@@ -138,13 +138,26 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  def list_recent_messages(%Scope{} = scope, %Session{} = session) do
+  def list_recent_messages(%Scope{} = scope, %Session{} = session, opts \\ []) do
     with :ok <- ensure_session_tenant(scope, session) do
-      Message
-      |> where([message], message.tenant_id == ^scope.tenant_id)
-      |> where([message], message.chat_session_id == ^session.id)
-      |> order_by([message], asc: message.sequence)
-      |> Repo.all()
+      base_query =
+        Message
+        |> where([message], message.tenant_id == ^scope.tenant_id)
+        |> where([message], message.chat_session_id == ^session.id)
+
+      case Keyword.get(opts, :limit) do
+        limit when is_integer(limit) and limit > 0 ->
+          base_query
+          |> order_by([message], desc: message.sequence)
+          |> limit(^limit)
+          |> Repo.all()
+          |> Enum.reverse()
+
+        _other ->
+          base_query
+          |> order_by([message], asc: message.sequence)
+          |> Repo.all()
+      end
     end
   end
 

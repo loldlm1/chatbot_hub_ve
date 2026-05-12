@@ -20,6 +20,8 @@
     config: null,
     sessionId: null,
     open: false,
+    launcherExpanded: false,
+    layout: "desktop",
     attention: false,
     messages: [],
     input: "",
@@ -30,10 +32,62 @@
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
+  const CONFIG_TTL_MS = 5 * 60 * 1000;
+  const UI_TTL_MS = 15 * 60 * 1000;
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
     return `chv:session:${state.tenantPublicId}:${origin}`;
+  };
+
+  const configStorageKey = () => {
+    const origin = state.parentOrigin || "preview";
+    return `chv:config:${state.tenantPublicId}:${origin}`;
+  };
+
+  const uiStorageKey = () => {
+    const origin = state.parentOrigin || "preview";
+    return `chv:ui:${state.tenantPublicId}:${origin}`;
+  };
+
+  const readJson = (key) => {
+    try {
+      const value = window.localStorage.getItem(key);
+      return value ? JSON.parse(value) : null;
+    } catch (_error) {
+      return null;
+    }
+  };
+
+  const writeJson = (key, value) => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (_error) {
+      // Storage can be unavailable in strict privacy modes.
+    }
+  };
+
+  const removeStorage = (key) => {
+    try {
+      window.localStorage.removeItem(key);
+    } catch (_error) {
+      // Storage can be unavailable in strict privacy modes.
+    }
+  };
+
+  const layoutFromViewport = (viewport) => {
+    const width = Number(viewport?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
+    if (width <= 520) return "phone";
+    if (width <= 900) return "tablet";
+    return "desktop";
+  };
+
+  const applyViewport = (viewport) => {
+    state.layout = layoutFromViewport(viewport);
+    if (state.layout === "phone") {
+      state.launcherExpanded = false;
+    }
+    root.dataset.layout = state.layout;
   };
 
   const headers = () => ({
@@ -47,6 +101,8 @@
       {
         type: "chv:resize",
         open: state.open,
+        mode: state.open ? "open" : state.launcherExpanded ? "expanded" : "compact",
+        layout: state.layout,
         position: state.config?.position || "bottom_right",
         zIndex: 2147483000
       },
@@ -83,6 +139,10 @@
   const launcherLabel = () => state.config?.launcher_label || DEFAULT_LABEL;
   const welcomeMessage = () => state.config?.welcome_message || DEFAULT_WELCOME;
   const inputPlaceholder = () => state.config?.input_placeholder || DEFAULT_PLACEHOLDER;
+  const assistantKicker = () =>
+    launcherLabel().trim().toLowerCase() === DEFAULT_LABEL.toLowerCase()
+      ? "Asistente de tienda"
+      : DEFAULT_LABEL;
 
   const assistantStatus = () => {
     if (state.status === "streaming") return "Escribiendo";
@@ -103,13 +163,15 @@
 
   const renderLauncher = () => {
     const label = launcherLabel();
+    const expanded = state.launcherExpanded && state.layout !== "phone";
     const badge = state.attention
       ? `<span class="chv-launcher__badge" aria-label="Respuesta lista">Lista</span>`
       : "";
 
     return `
-      <button class="chv-launcher" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)}" data-action="open">
+      <button class="chv-launcher ${expanded ? "chv-launcher--expanded" : ""}" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(assistantStatus())}" data-action="open">
         <span class="chv-launcher__mark" aria-hidden="true">${renderSparkles()}</span>
+        <span class="chv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
         <span class="chv-launcher__copy">
           <span class="chv-launcher__text">${safeText(label)}</span>
           <span class="chv-launcher__meta">
@@ -251,7 +313,7 @@
         <header class="chv-panel__header">
           <div class="chv-avatar" aria-hidden="true">${renderAvatar()}</div>
           <div class="chv-panel__title">
-            <p class="chv-kicker">Asistente IA</p>
+            <p class="chv-kicker">${safeText(assistantKicker())}</p>
             <h1>${safeText(launcherLabel())}</h1>
           </div>
           <span class="chv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
@@ -277,6 +339,8 @@
   };
 
   const render = () => {
+    root.dataset.layout = state.layout;
+
     if (state.status === "disabled") {
       root.innerHTML = "";
       postResize();
@@ -294,7 +358,12 @@
   };
 
   const bindEvents = () => {
-    root.querySelector("[data-action='open']")?.addEventListener("click", openPanel);
+    const launcher = root.querySelector("[data-action='open']");
+    launcher?.addEventListener("click", openPanel);
+    launcher?.addEventListener("pointerenter", () => setLauncherExpanded(true));
+    launcher?.addEventListener("pointerleave", () => setLauncherExpanded(false));
+    launcher?.addEventListener("focus", () => setLauncherExpanded(true));
+    launcher?.addEventListener("blur", () => setLauncherExpanded(false));
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
 
@@ -324,9 +393,34 @@
     });
   };
 
+  const setLauncherExpanded = (expanded) => {
+    const next = expanded && state.layout !== "phone";
+    if (state.open || state.launcherExpanded === next) {
+      return;
+    }
+
+    state.launcherExpanded = next;
+    render();
+  };
+
+  const loadUiState = () => {
+    const stored = readJson(uiStorageKey());
+    if (!stored || Date.now() - Number(stored.ts || 0) > UI_TTL_MS) {
+      return;
+    }
+
+    state.open = stored.open === true;
+  };
+
+  const saveUiState = () => {
+    writeJson(uiStorageKey(), { open: state.open, ts: Date.now() });
+  };
+
   const openPanel = () => {
     state.open = true;
+    state.launcherExpanded = false;
     state.attention = false;
+    saveUiState();
     if (state.status === "ready") {
       state.statusText = "";
     }
@@ -338,6 +432,8 @@
 
   const closePanel = () => {
     state.open = false;
+    state.launcherExpanded = false;
+    saveUiState();
     render();
   };
 
@@ -360,7 +456,7 @@
       return state.sessionId;
     }
 
-    const existing = window.localStorage.getItem(storageKey());
+    const existing = readStoredText(storageKey());
     const payload = {
       tenant_public_id: state.tenantPublicId,
       session_id: existing || undefined,
@@ -375,12 +471,49 @@
 
     const data = await response.json();
     if (!response.ok) {
-      throw publicError(data);
+      const error = publicError(data);
+      if (existing && ["not_found", "session_expired", "session_closed"].includes(error.code)) {
+        removeStorage(storageKey());
+        return ensureSession();
+      }
+      throw error;
     }
 
     state.sessionId = data.session.id;
-    window.localStorage.setItem(storageKey(), state.sessionId);
+    writeStoredText(storageKey(), state.sessionId);
+    hydrateMessages(data.messages || []);
     return state.sessionId;
+  };
+
+  const readStoredText = (key) => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (_error) {
+      return null;
+    }
+  };
+
+  const writeStoredText = (key, value) => {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (_error) {
+      // Storage can be unavailable in strict privacy modes.
+    }
+  };
+
+  const hydrateMessages = (messages) => {
+    if (state.messages.length > 0 || !Array.isArray(messages) || messages.length === 0) {
+      return;
+    }
+
+    state.messages = messages
+      .filter((message) => message && ["user", "assistant"].includes(message.role))
+      .map((message) => ({
+        role: message.role,
+        content: message.content_redacted || "",
+        citations: message.role === "assistant" ? citationsFromPayload({ assistant_response: message }) : [],
+        streaming: false
+      }));
   };
 
   const sendMessage = async (rawContent) => {
@@ -577,6 +710,11 @@
       return;
     }
 
+    const cached = readCachedConfig();
+    if (cached) {
+      applyConfig(cached);
+    }
+
     const response = await fetch(
       apiUrl(`/api/v1/widget/config?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`),
       { headers: headers() }
@@ -587,8 +725,22 @@
       throw publicError(data);
     }
 
-    state.config = data.config;
-    if (state.config.enabled === false) {
+    writeJson(configStorageKey(), { config: data.config, ts: Date.now() });
+    applyConfig(data.config);
+  };
+
+  const readCachedConfig = () => {
+    const cached = readJson(configStorageKey());
+    if (!cached || !cached.config || Date.now() - Number(cached.ts || 0) > CONFIG_TTL_MS) {
+      return null;
+    }
+
+    return cached.config;
+  };
+
+  const applyConfig = (config) => {
+    state.config = config;
+    if (config.enabled === false) {
       state.status = "disabled";
       state.statusText = "";
     } else {
@@ -617,6 +769,14 @@
       return;
     }
 
+    if (data.type === "chv:viewport") {
+      if (messageFromParent(event)) {
+        applyViewport(data.viewport);
+        render();
+      }
+      return;
+    }
+
     if (data.type !== "chv:init") {
       return;
     }
@@ -627,6 +787,8 @@
 
     state.parentOrigin = event.origin;
     state.widgetToken = data.widgetToken || null;
+    applyViewport(data.parentViewport);
+    loadUiState();
 
     if (!state.preview && !state.widgetToken) {
       setStatus("error", "No se pudo inicializar el chat.");
@@ -646,7 +808,8 @@
     }
   });
 
-  root.innerHTML = `<div class="chv-boot" role="status">Preparando chat...</div>`;
+  applyViewport();
+  root.innerHTML = `<div class="chv-boot" role="status" aria-label="Preparando chat">${renderSparkles()}</div>`;
   window.parent.postMessage({ type: "chv:ready" }, "*");
   postResize();
 

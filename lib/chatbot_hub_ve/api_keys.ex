@@ -7,8 +7,10 @@ defmodule ChatbotHubVe.ApiKeys do
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Tenants.TenantOrigin
 
   @key_collision_attempts 3
+  @widget_scopes ["widget:chat"]
 
   def list_keys(%Scope{} = scope, opts \\ []) do
     ApiKey
@@ -53,6 +55,52 @@ defmodule ChatbotHubVe.ApiKeys do
          :ok <- ensure_same_tenant(expected_scope, token_scope) do
       {:ok, %{api_key: api_key, scope: token_scope}}
     end
+  end
+
+  def diagnose_widget_token(
+        tenant_public_id,
+        raw_token,
+        origin,
+        required_scopes \\ @widget_scopes
+      ) do
+    required_scopes =
+      required_scopes
+      |> List.wrap()
+      |> Enum.map(&to_string/1)
+
+    {tenant_check, expected_scope} = diagnose_tenant(tenant_public_id)
+    origin_check = diagnose_origin(expected_scope, origin)
+    {format_check, parsed_type} = diagnose_token_format(raw_token)
+    {lookup_check, api_key} = diagnose_token_lookup(raw_token, format_check.status)
+    type_check = diagnose_token_type(parsed_type, api_key, lookup_check.status)
+    usability_check = diagnose_token_usability(api_key, lookup_check.status)
+    scope_check = diagnose_token_scopes(api_key, lookup_check.status, required_scopes)
+    tenant_match_check = diagnose_token_tenant(expected_scope, api_key, lookup_check.status)
+
+    checks = [
+      tenant_check,
+      origin_check,
+      format_check,
+      lookup_check,
+      type_check,
+      usability_check,
+      scope_check,
+      tenant_match_check
+    ]
+
+    valid? = Enum.all?(checks, &(&1.status == "ok"))
+    reason = checks |> Enum.find(&(&1.status == "error")) |> check_reason(valid?)
+
+    %{
+      valid?: valid?,
+      status: if(valid?, do: "valid", else: "invalid"),
+      reason: reason,
+      tenant_public_id: tenant_public_id,
+      normalized_origin: normalized_origin(origin),
+      token_prefix: token_prefix(api_key, raw_token),
+      token_type: token_type(api_key, parsed_type),
+      checks: checks
+    }
   end
 
   def revoke_key(%Scope{} = scope, id) do
@@ -163,6 +211,216 @@ defmodule ChatbotHubVe.ApiKeys do
       nil -> {:error, :invalid_token}
     end
   end
+
+  defp diagnose_tenant(tenant_public_id) do
+    case Tenants.fetch_scope_by_public_id(tenant_public_id) do
+      {:ok, scope} ->
+        case Tenants.ensure_active_scope(scope) do
+          {:ok, scope} ->
+            {diagnostic_check("tenant", "Tenant public id", "ok", "Tenant is active."), scope}
+
+          {:error, :tenant_inactive} ->
+            {diagnostic_check("tenant", "Tenant public id", "error", "Tenant is disabled."),
+             scope}
+        end
+
+      {:error, :not_found} ->
+        {diagnostic_check("tenant", "Tenant public id", "error", "Tenant was not found."), nil}
+    end
+  end
+
+  defp diagnose_origin(%Scope{} = scope, origin) do
+    case TenantOrigin.normalize_origin(origin) do
+      {:ok, normalized} ->
+        if Tenants.origin_allowed?(scope, normalized) do
+          diagnostic_check("origin", "Storefront origin", "ok", "Origin is allowed.")
+        else
+          diagnostic_check(
+            "origin",
+            "Storefront origin",
+            "error",
+            "Origin is not active for this tenant."
+          )
+        end
+
+      :error ->
+        diagnostic_check(
+          "origin",
+          "Storefront origin",
+          "error",
+          "Origin must be an http or https origin without a path."
+        )
+    end
+  end
+
+  defp diagnose_origin(nil, _origin) do
+    diagnostic_check("origin", "Storefront origin", "skipped", "Tenant must be valid first.")
+  end
+
+  defp diagnose_token_format(raw_token) do
+    case TokenCrypto.parse_token_type(raw_token) do
+      {:ok, token_type} ->
+        {diagnostic_check("token_format", "Token format", "ok", "Token prefix is recognized."),
+         token_type}
+
+      {:error, :invalid_token} ->
+        {diagnostic_check(
+           "token_format",
+           "Token format",
+           "error",
+           "Token must use a known Chatbot Hub prefix."
+         ), nil}
+    end
+  end
+
+  defp diagnose_token_lookup(raw_token, "ok") do
+    raw_token
+    |> TokenCrypto.digest_token()
+    |> fetch_key_by_digest()
+    |> case do
+      {:ok, %ApiKey{} = api_key} ->
+        {diagnostic_check("token_lookup", "Token lookup", "ok", "Token digest exists."), api_key}
+
+      {:error, :invalid_token} ->
+        {diagnostic_check(
+           "token_lookup",
+           "Token lookup",
+           "error",
+           "Token digest was not found."
+         ), nil}
+    end
+  end
+
+  defp diagnose_token_lookup(_raw_token, _status) do
+    {diagnostic_check(
+       "token_lookup",
+       "Token lookup",
+       "skipped",
+       "Token format must be valid first."
+     ), nil}
+  end
+
+  defp diagnose_token_type(_parsed_type, %ApiKey{token_type: "widget"}, "ok") do
+    diagnostic_check("token_type", "Token type", "ok", "Token is a widget token.")
+  end
+
+  defp diagnose_token_type(_parsed_type, %ApiKey{}, "ok") do
+    diagnostic_check("token_type", "Token type", "error", "Token is not a widget token.")
+  end
+
+  defp diagnose_token_type("widget", _api_key, _status) do
+    diagnostic_check("token_type", "Token type", "skipped", "Token lookup must succeed first.")
+  end
+
+  defp diagnose_token_type(_parsed_type, _api_key, _status) do
+    diagnostic_check("token_type", "Token type", "error", "Token is not a widget token.")
+  end
+
+  defp diagnose_token_usability(%ApiKey{} = api_key, "ok") do
+    case ensure_key_usable(api_key) do
+      :ok ->
+        diagnostic_check("token_status", "Token status", "ok", "Token is active.")
+
+      {:error, :revoked} ->
+        diagnostic_check("token_status", "Token status", "error", "Token is revoked.")
+
+      {:error, :expired} ->
+        diagnostic_check("token_status", "Token status", "error", "Token is expired.")
+
+      {:error, _reason} ->
+        diagnostic_check("token_status", "Token status", "error", "Token is not usable.")
+    end
+  end
+
+  defp diagnose_token_usability(_api_key, _status) do
+    diagnostic_check(
+      "token_status",
+      "Token status",
+      "skipped",
+      "Token lookup must succeed first."
+    )
+  end
+
+  defp diagnose_token_scopes(%ApiKey{} = api_key, "ok", required_scopes) do
+    case ensure_scopes(api_key, required_scopes) do
+      :ok ->
+        diagnostic_check(
+          "token_scopes",
+          "Token scopes",
+          "ok",
+          "Required widget scopes are present."
+        )
+
+      {:error, :insufficient_scope} ->
+        diagnostic_check(
+          "token_scopes",
+          "Token scopes",
+          "error",
+          "Token is missing required widget scopes."
+        )
+    end
+  end
+
+  defp diagnose_token_scopes(_api_key, _status, _required_scopes) do
+    diagnostic_check(
+      "token_scopes",
+      "Token scopes",
+      "skipped",
+      "Token lookup must succeed first."
+    )
+  end
+
+  defp diagnose_token_tenant(%Scope{} = expected_scope, %ApiKey{} = api_key, "ok") do
+    case scope_for_key(api_key) do
+      {:ok, token_scope} ->
+        if expected_scope.tenant_id == token_scope.tenant_id do
+          diagnostic_check("tenant_match", "Token tenant", "ok", "Token belongs to this tenant.")
+        else
+          diagnostic_check(
+            "tenant_match",
+            "Token tenant",
+            "error",
+            "Token belongs to a different tenant."
+          )
+        end
+
+      {:error, :tenant_inactive} ->
+        diagnostic_check("tenant_match", "Token tenant", "error", "Token tenant is disabled.")
+    end
+  end
+
+  defp diagnose_token_tenant(nil, _api_key, _status) do
+    diagnostic_check("tenant_match", "Token tenant", "skipped", "Tenant must be valid first.")
+  end
+
+  defp diagnose_token_tenant(_expected_scope, _api_key, _status) do
+    diagnostic_check(
+      "tenant_match",
+      "Token tenant",
+      "skipped",
+      "Token lookup must succeed first."
+    )
+  end
+
+  defp diagnostic_check(key, label, status, detail) do
+    %{key: key, label: label, status: status, detail: detail}
+  end
+
+  defp check_reason(nil, true), do: nil
+  defp check_reason(%{key: key}, _valid?), do: key
+
+  defp normalized_origin(origin) do
+    case TenantOrigin.normalize_origin(origin) do
+      {:ok, normalized} -> normalized
+      :error -> nil
+    end
+  end
+
+  defp token_prefix(%ApiKey{token_prefix: token_prefix}, _raw_token), do: token_prefix
+  defp token_prefix(_api_key, _raw_token), do: nil
+
+  defp token_type(%ApiKey{token_type: token_type}, _parsed_type), do: token_type
+  defp token_type(_api_key, parsed_type), do: parsed_type
 
   defp compare_digest(%ApiKey{} = api_key, token_digest) do
     if TokenCrypto.secure_compare(api_key.token_digest, token_digest) do

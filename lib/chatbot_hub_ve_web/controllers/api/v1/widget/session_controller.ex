@@ -2,9 +2,12 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   use ChatbotHubVeWeb, :controller
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
+
+  @recent_message_limit 12
 
   plug WidgetRateLimit, [mode: :session_create] when action in [:create, :show]
 
@@ -16,7 +19,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
         with {:ok, %Session{} = session} <- Chat.resume_session(scope, value) do
           conn
           |> put_status(:ok)
-          |> json(%{session: session_json(session)})
+          |> json(session_payload(scope, session))
         else
           error -> handle_session_error(conn, error)
         end
@@ -31,7 +34,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
         with {:ok, %Session{} = session} <- Chat.start_session(scope, attrs) do
           conn
           |> put_status(:created)
-          |> json(%{session: session_json(session)})
+          |> json(session_payload(scope, session))
         else
           error -> handle_session_error(conn, error)
         end
@@ -40,7 +43,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
 
   def show(conn, %{"session_id" => session_id}) do
     with {:ok, %Session{} = session} <- Chat.resume_session(conn.assigns.tenant_scope, session_id) do
-      json(conn, %{session: session_json(session)})
+      json(conn, session_payload(conn.assigns.tenant_scope, session))
     else
       error -> handle_session_error(conn, error)
     end
@@ -71,6 +74,30 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       metadata: public_metadata(session.metadata),
       last_seen_at: session.last_seen_at,
       expires_at: session.expires_at
+    }
+  end
+
+  defp session_payload(scope, %Session{} = session) do
+    %{
+      session: session_json(session),
+      messages: messages_json(scope, session)
+    }
+  end
+
+  defp messages_json(scope, %Session{} = session) do
+    case Chat.list_recent_messages(scope, session, limit: @recent_message_limit) do
+      messages when is_list(messages) -> Enum.map(messages, &message_json/1)
+      {:error, _reason} -> []
+    end
+  end
+
+  defp message_json(%Message{} = message) do
+    %{
+      role: message.role,
+      sequence: message.sequence,
+      content_redacted: message.content_redacted,
+      metadata: message.metadata,
+      inserted_at: message.inserted_at
     }
   end
 

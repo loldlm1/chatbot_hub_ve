@@ -180,6 +180,41 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute inspect(event.metadata) =~ "cdn.example.com"
   end
 
+  test "admin can diagnose widget installs without storing the raw token", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Diagnostic Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    origin_fixture(scope, origin: "https://store.example.com")
+    %{api_key: api_key, raw_token: raw_token} = widget_key_fixture(scope)
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    assert html =~ "Widget diagnostics"
+
+    html =
+      render_submit(view, "diagnose_widget", %{
+        "diagnostic" => %{
+          "origin" => "https://store.example.com",
+          "widget_token" => raw_token
+        }
+      })
+
+    assert html =~ "Widget install is valid."
+    assert html =~ "Token status"
+    assert html =~ "Token tenant"
+    refute html =~ raw_token
+
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_install.diagnose")
+    assert event.metadata["status"] == "valid"
+    assert event.metadata["origin"] == "https://store.example.com"
+    refute Map.has_key?(event.metadata, "token_prefix")
+    refute inspect(event.metadata) =~ raw_token
+    refute inspect(event.metadata) =~ api_key.token_prefix
+  end
+
   test "viewer cannot update widget settings", %{conn: conn} do
     viewer = viewer_operator_fixture()
     tenant = tenant_fixture(name: "Viewer Widget Store")
@@ -195,5 +230,25 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       })
 
     assert html =~ "Viewer role cannot mutate"
+  end
+
+  test "viewer cannot run widget diagnostics", %{conn: conn} do
+    viewer = viewer_operator_fixture()
+    tenant = tenant_fixture(name: "Viewer Diagnostic Store")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(viewer)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    html =
+      render_submit(view, "diagnose_widget", %{
+        "diagnostic" => %{
+          "origin" => "https://store.example.com",
+          "widget_token" => "chv_wgt_hidden"
+        }
+      })
+
+    assert html =~ "Viewer role cannot run widget diagnostics"
   end
 end

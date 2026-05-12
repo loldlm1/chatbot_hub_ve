@@ -24,6 +24,17 @@
   }
 
   const previous = window[API_NAME];
+  if (
+    previous &&
+    typeof previous.matches === "function" &&
+    previous.matches({ tenantPublicId, widgetToken, hubOrigin, framePath }) &&
+    typeof previous.isMounted === "function" &&
+    previous.isMounted()
+  ) {
+    previous.refresh?.();
+    return;
+  }
+
   if (previous && typeof previous.destroy === "function") {
     previous.destroy();
   }
@@ -33,8 +44,8 @@
   container.style.position = "fixed";
   container.style.right = "16px";
   container.style.bottom = "16px";
-  container.style.width = "268px";
-  container.style.height = "96px";
+  container.style.width = "72px";
+  container.style.height = "72px";
   container.style.border = "0";
   container.style.zIndex = String(zIndex);
   container.style.background = "transparent";
@@ -55,40 +66,70 @@
   document.body.appendChild(container);
 
   let currentPosition = "bottom_right";
+  let currentMode = "compact";
+  let currentOpen = false;
+
+  const viewport = () => {
+    const visual = window.visualViewport;
+    const width = Math.round(visual?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
+    const height = Math.round(visual?.height || window.innerHeight || document.documentElement.clientHeight || 768);
+    const layout = width <= 520 ? "phone" : width <= 900 ? "tablet" : "desktop";
+
+    return { width, height, layout };
+  };
+
+  const postViewport = () => {
+    postToFrame({ type: "chv:viewport", viewport: viewport() });
+  };
 
   const applyFrameBox = (payload = {}) => {
-    const isOpen = payload.open === true;
+    const isOpen = payload.open === true || (payload.open == null && currentOpen);
+    currentOpen = isOpen;
     currentPosition = payload.position || currentPosition;
+    currentMode = payload.mode || (isOpen ? "open" : currentMode);
+    const frameViewport = viewport();
     const margin = 16;
-    const mobile = window.innerWidth <= 520;
+    const gutter = frameViewport.layout === "phone" ? 8 : margin;
 
     container.style.zIndex = String(payload.zIndex || zIndex);
     container.style.left = "auto";
     container.style.right = "auto";
-    container.style.bottom = `${margin}px`;
+    container.style.bottom = `${gutter}px`;
+    container.style.maxWidth = "none";
+    container.style.maxHeight = "none";
 
-    if (mobile && isOpen) {
-      container.style.width = "100vw";
-      container.style.height = "100dvh";
-      container.style.left = "0";
-      container.style.right = "0";
-      container.style.bottom = "0";
+    if (frameViewport.layout === "phone" && isOpen) {
+      const width = Math.max(300, frameViewport.width - gutter * 2);
+      const height = Math.min(
+        Math.max(300, frameViewport.height - gutter * 2),
+        Math.max(300, Math.round(frameViewport.height * 0.88))
+      );
+
+      container.style.width = `${width}px`;
+      container.style.height = `${height}px`;
+      container.style.left = `${gutter}px`;
+      container.style.right = `${gutter}px`;
+      container.style.bottom = `${gutter}px`;
       return;
     }
 
     if (currentPosition === "bottom_left") {
-      container.style.left = `${margin}px`;
+      container.style.left = `${gutter}px`;
     } else {
-      container.style.right = `${margin}px`;
+      container.style.right = `${gutter}px`;
     }
 
     if (isOpen) {
-      const height = Math.min(680, Math.max(520, window.innerHeight - margin * 2));
-      container.style.width = "410px";
+      const width = Math.min(410, Math.max(320, frameViewport.width - gutter * 2));
+      const height = Math.min(680, Math.max(500, frameViewport.height - gutter * 2));
+      container.style.width = `${width}px`;
       container.style.height = `${height}px`;
-    } else {
+    } else if (currentMode === "expanded" && frameViewport.layout !== "phone") {
       container.style.width = "268px";
-      container.style.height = "96px";
+      container.style.height = "78px";
+    } else {
+      container.style.width = "72px";
+      container.style.height = "72px";
     }
   };
 
@@ -111,8 +152,10 @@
         tenantPublicId,
         widgetToken,
         parentUrl: window.location.href,
-        pageTitle: document.title || ""
+        pageTitle: document.title || "",
+        parentViewport: viewport()
       });
+      postViewport();
     }
 
     if (data.type === "chv:resize") {
@@ -121,9 +164,36 @@
   };
 
   window.addEventListener("message", handleMessage);
-  window.addEventListener("resize", () => applyFrameBox({ position: currentPosition }));
+  window.addEventListener("resize", () => {
+    applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
+    postViewport();
+  });
+
+  window.visualViewport?.addEventListener("resize", () => {
+    applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
+    postViewport();
+  });
 
   window[API_NAME] = {
+    matches(config = {}) {
+      return (
+        config.tenantPublicId === tenantPublicId &&
+        config.widgetToken === widgetToken &&
+        config.hubOrigin === hubOrigin &&
+        config.framePath === framePath
+      );
+    },
+    isMounted() {
+      return document.body.contains(container);
+    },
+    refresh() {
+      postToFrame({
+        type: "chv:page",
+        parentUrl: window.location.href,
+        pageTitle: document.title || ""
+      });
+      postViewport();
+    },
     open() {
       postToFrame({ type: "chv:open" });
     },
