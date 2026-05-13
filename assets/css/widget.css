@@ -126,6 +126,7 @@ textarea {
 .chv-icon-button:focus-visible,
 .chv-send:focus-visible,
 .chv-prompt:focus-visible,
+.chv-jump-latest:focus-visible,
 .chv-product-card:focus-visible,
 #chv-message-input:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--chv-primary) 38%, white);
@@ -147,10 +148,12 @@ textarea {
 .chv-launcher__mark {
   width: 48px;
   height: 48px;
+  justify-self: center;
 }
 
 .chv-assistant-glyph {
   display: block;
+  overflow: visible;
 }
 
 .chv-glyph-bubble {
@@ -163,6 +166,7 @@ textarea {
 
 .chv-launcher__copy {
   display: grid;
+  justify-items: center;
   min-width: 0;
   max-width: 0;
   gap: 3px;
@@ -190,6 +194,7 @@ textarea {
   font-size: 14px;
   font-weight: 760;
   line-height: 1.15;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -198,7 +203,8 @@ textarea {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
   overflow: hidden;
   color: var(--chv-muted);
   font-size: 12px;
@@ -206,6 +212,11 @@ textarea {
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chv-launcher__status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chv-launcher__dot {
@@ -411,14 +422,55 @@ textarea {
   line-height: 1;
 }
 
+.chv-thread-wrap {
+  position: relative;
+  min-height: 0;
+}
+
 .chv-thread {
   display: flex;
+  height: 100%;
   min-height: 0;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
-  padding: 16px;
-  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+  padding: 16px 18px 16px 16px;
+  scroll-behavior: auto;
+  scrollbar-color: color-mix(in srgb, var(--chv-primary) 28%, white) transparent;
+  scrollbar-width: thin;
+}
+
+.chv-thread::-webkit-scrollbar {
+  width: 8px;
+}
+
+.chv-thread::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chv-thread::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chv-primary) 28%, white);
+  background-clip: content-box;
+}
+
+.chv-jump-latest {
+  position: absolute;
+  right: 50%;
+  bottom: 10px;
+  transform: translateX(50%);
+  border: 1px solid color-mix(in srgb, var(--chv-primary) 28%, white);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: color-mix(in srgb, var(--chv-primary) 78%, #102A43);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 780;
+  line-height: 1;
+  padding: 8px 11px;
+  white-space: nowrap;
 }
 
 .chv-empty {

@@ -869,6 +869,109 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
 
+## Sprint 9: Final Visual Alignment, Streaming Scroll, And Admin Product Preview
+
+**Goal**: Close the final manual QA polish findings before Phase 17 signoff: optical launcher glyph centering, clearer expanded status placement, stable live-response scroll behavior, and an admin-only product recommendation preview that can render one to five sample products.
+
+**Demo/Validation**:
+
+- Compact launcher glyph is optically centered inside the blue mark.
+- Expanded launcher renders `Asistente IA` and `En linea` as a centered two-line stack instead of a floating status row.
+- Live assistant responses stay visible while streaming when the user is already at the bottom of the transcript.
+- If a user manually scrolls away from the bottom during streaming, the widget preserves their scroll position and offers a small jump-to-latest control.
+- Hub admin live preview includes the prompt `Vista previa de 3 productos`; typing `Vista previa de 1 producto` through `Vista previa de 5 productos` renders that exact number of sample read-only product cards.
+- Product preview remains admin/preview-only and does not add fake recommendation behavior to the Rails storefront.
+- Add-to-cart remains out of Phase 17 because the current e-commerce integration contract is read-only.
+
+### Task 9.1: Optical Center Launcher Glyph
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Adjust the chat-plus-AI SVG and mark layout so the white bubble reads centered inside the circular avatar in compact launcher, expanded launcher, panel header, and admin live preview.
+- **Dependencies**: Sprint 8.
+- **Acceptance Criteria**:
+  - The glyph no longer appears shifted down or left inside the blue mark.
+  - The status dot remains anchored to the outer ring and does not affect icon centering.
+  - The icon still includes a visible AI sparkle and reads as a chat mark at compact size.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright glyph presence check.
+  - Manual desktop/admin preview screenshot QA.
+
+### Task 9.2: Center Expanded Launcher Status Stack
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Rework the expanded launcher copy into a title/status stack where the status row is centered under the assistant label. Keep the compact status dot separate from the expanded status row.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - `Asistente IA` is the primary row.
+  - `En linea`, `Buscando`, `Respuesta lista`, `Detenido`, and error/degraded statuses align visually under the title.
+  - Expanded status text does not drift toward the icon or compete with the unread badge.
+  - Mobile/tablet launcher remains compact with no hover expansion.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright hover check.
+  - Manual desktop hover QA.
+
+### Task 9.3: Stabilize Streaming Transcript Scroll
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Replace unconditional transcript scroll-to-bottom with pinned-scroll behavior. Keep the newest streaming text visible only when the user was already near the bottom; preserve manual scroll position otherwise and expose a small jump-to-latest control.
+- **Dependencies**: Sprint 8.
+- **Acceptance Criteria**:
+  - Sending a message pins the thread to the newest assistant response.
+  - Streaming deltas do not visibly scroll up and down.
+  - Manual upward scrolling during streaming is respected.
+  - Jump-to-latest returns the transcript to the current response.
+  - Reduced-motion users do not get smooth scrolling animations.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright transcript/composer visibility checks.
+  - Manual staging QA while the assistant is building a response.
+
+### Task 9.4: Add Admin-Only Product Recommendation Preview Prompt
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `lib/chatbot_hub_ve_web/controllers/widget/frame_controller.ex`
+  - `lib/chatbot_hub_ve_web/controllers/widget/frame_html/show.html.heex`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Add a deterministic preview-mode prompt for product-card QA. The admin preview should show `Vista previa de 3 productos` by default and accept typed counts from one to five products.
+- **Dependencies**: Task 9.3.
+- **Acceptance Criteria**:
+  - Admin live preview shows `Vista previa de 3 productos` as a suggested prompt.
+  - Typing `Vista previa de 1 producto`, `Vista previa de 2 productos`, `Vista previa de 3 productos`, `Vista previa de 4 productos`, or `Vista previa de 5 productos` renders the matching number of cards.
+  - The same product-card renderer is used as real assistant citations.
+  - Sample cards can show `Ver producto` links using safe public placeholder URLs.
+  - The storefront widget path with a real widget token does not use preview-only fake product responses.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright direct preview product-count check.
+  - Manual admin live preview QA.
+
+### Task 9.5: Staging Redeploy And Final Manual QA Handoff
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `.qa/web/`
+- **Description**: Deploy the Sprint 9 Hub polish to staging, rerun Rails widget smoke and compact Playwright smoke, then hand off the exact admin preview product prompts and final manual QA checklist.
+- **Dependencies**: Tasks 9.1-9.4.
+- **Acceptance Criteria**:
+  - Staging Hub runs the Sprint 9 commit.
+  - Rails widget smoke still returns script/config PASS without printing raw tokens.
+  - Full compact Playwright viewport smoke passes.
+  - Manual QA explicitly covers compact glyph centering, expanded launcher status alignment, streaming scroll, admin preview product counts, and mobile keyboard regression.
+- **Validation**:
+  - `mix precommit`
+  - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.

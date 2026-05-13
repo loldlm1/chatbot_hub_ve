@@ -11,10 +11,24 @@
   const DEFAULT_WELCOME =
     "Hola, soy el asistente IA de la tienda. Puedo ayudarte a encontrar productos y resolver dudas.";
   const DEFAULT_PLACEHOLDER = "Pregunta por productos...";
+  const PREVIEW_PRODUCT_PROMPT = "Vista previa de 3 productos";
+  const PREVIEW_PRODUCT_MIN = 1;
+  const PREVIEW_PRODUCT_MAX = 5;
+  const SCROLL_PIN_THRESHOLD = 48;
+
+  const boundedPreviewProductCount = (value, fallback = 3) => {
+    const parsed = Number.parseInt(value, 10);
+    const count = Number.isFinite(parsed) ? parsed : fallback;
+    return Math.min(PREVIEW_PRODUCT_MAX, Math.max(PREVIEW_PRODUCT_MIN, count));
+  };
 
   const state = {
     tenantPublicId: script.dataset.tenantPublicId || root.dataset.tenantPublicId || "",
     preview: script.dataset.preview === "true" || root.dataset.preview === "true",
+    previewProductCount: boundedPreviewProductCount(
+      script.dataset.previewProductCount || root.dataset.previewProductCount,
+      3
+    ),
     widgetToken: null,
     parentOrigin: null,
     parentUrl: "",
@@ -33,7 +47,10 @@
     abortController: null,
     restorePromise: null,
     closeRenderTimer: null,
-    canHover: false
+    canHover: false,
+    threadPinned: true,
+    showJumpToBottom: false,
+    forceScrollBottom: false
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
@@ -166,6 +183,11 @@
   const launcherLabel = () => state.config?.launcher_label || DEFAULT_LABEL;
   const welcomeMessage = () => state.config?.welcome_message || DEFAULT_WELCOME;
   const inputPlaceholder = () => state.config?.input_placeholder || DEFAULT_PLACEHOLDER;
+  const previewProductPrompt = (count = state.previewProductCount) => {
+    const productCount = boundedPreviewProductCount(count, 3);
+    if (productCount === 3) return PREVIEW_PRODUCT_PROMPT;
+    return `Vista previa de ${productCount} ${productCount === 1 ? "producto" : "productos"}`;
+  };
   const assistantKicker = () =>
     launcherLabel().trim().toLowerCase() === DEFAULT_LABEL.toLowerCase()
       ? "Asistente de tienda"
@@ -182,11 +204,13 @@
   };
 
   const renderAssistantGlyph = () => `
-    <svg class="chv-assistant-glyph" viewBox="0 0 24 24" width="25" height="25" fill="none" aria-hidden="true">
-      <path class="chv-glyph-bubble" d="M5.3 8.1c0-2.4 1.9-4.2 4.3-4.2h5.6c2.4 0 4.3 1.8 4.3 4.2v3.3c0 2.4-1.9 4.2-4.3 4.2h-3.3l-3.3 2.8c-.5.4-1.2 0-1.2-.6v-2.6a4.2 4.2 0 0 1-2.1-3.8V8.1Z"/>
-      <path class="chv-glyph-detail" d="m12.7 6.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>
-      <circle class="chv-glyph-detail" cx="9.4" cy="12.5" r="1.05"/>
-      <circle class="chv-glyph-detail" cx="15.6" cy="12.5" r="1.05"/>
+    <svg class="chv-assistant-glyph" viewBox="0 0 24 24" width="25" height="25" fill="none" aria-hidden="true" focusable="false">
+      <g transform="translate(0.8 -0.45)">
+        <path class="chv-glyph-bubble" d="M5.3 8.1c0-2.4 1.9-4.2 4.3-4.2h5.6c2.4 0 4.3 1.8 4.3 4.2v3.3c0 2.4-1.9 4.2-4.3 4.2h-3.3l-3.3 2.8c-.5.4-1.2 0-1.2-.6v-2.6a4.2 4.2 0 0 1-2.1-3.8V8.1Z"/>
+        <path class="chv-glyph-detail" d="m12.7 6.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>
+        <circle class="chv-glyph-detail" cx="9.4" cy="12.5" r="1.05"/>
+        <circle class="chv-glyph-detail" cx="15.6" cy="12.5" r="1.05"/>
+      </g>
     </svg>
   `;
 
@@ -212,7 +236,7 @@
           <span class="chv-launcher__text">${safeText(label)}</span>
           <span class="chv-launcher__meta">
             <span class="chv-launcher__dot" data-state="${safeText(state.status)}"></span>
-            <span>${safeText(launcherMetaText())}</span>
+            <span class="chv-launcher__status-text">${safeText(launcherMetaText())}</span>
           </span>
         </span>
         ${badge}
@@ -344,28 +368,94 @@
         };
       });
 
-  const previewCitations = () => [
-    {
-      key: "P1",
-      title: "Producto recomendado",
-      image_url: null,
-      price: "Vista previa",
-      in_stock: true,
-      reason: "Tarjeta de ejemplo para recomendaciones"
-    },
-    {
-      key: "P2",
-      title: "Opcion alternativa",
-      image_url: null,
-      price: "Precio publico",
-      in_stock: true,
-      reason: "Formato read-only antes de carrito"
-    }
-  ];
+  const previewCitations = (count = state.previewProductCount) =>
+    [
+      {
+        key: "P1",
+        title: "Camiseta casual de algodon",
+        url: "https://example.com/products/camiseta-casual-algodon",
+        image_url: null,
+        price: "USD 24.99",
+        in_stock: true,
+        reason: "Coincide con una busqueda de ropa casual"
+      },
+      {
+        key: "P2",
+        title: "Sneakers urbanos blancos",
+        url: "https://example.com/products/sneakers-urbanos-blancos",
+        image_url: null,
+        price: "USD 59.00",
+        in_stock: true,
+        reason: "Opcion popular para combinar con outfits diarios"
+      },
+      {
+        key: "P3",
+        title: "Mochila compacta impermeable",
+        url: "https://example.com/products/mochila-compacta-impermeable",
+        image_url: null,
+        price: "USD 38.50",
+        in_stock: true,
+        reason: "Buena alternativa para uso diario y viajes cortos"
+      },
+      {
+        key: "P4",
+        title: "Gorra clasica ajustable",
+        url: "https://example.com/products/gorra-clasica-ajustable",
+        image_url: null,
+        price: "USD 18.00",
+        in_stock: true,
+        reason: "Complemento ligero para recomendaciones de estilo"
+      },
+      {
+        key: "P5",
+        title: "Botella termica de acero",
+        url: "https://example.com/products/botella-termica-acero",
+        image_url: null,
+        price: "USD 21.75",
+        in_stock: false,
+        reason: "Ejemplo de tarjeta con disponibilidad limitada"
+      }
+    ].slice(0, boundedPreviewProductCount(count, 3));
 
   const citationsFromPayload = (payload) => {
     const grounding = payload?.grounding || payload?.assistant_response?.metadata?.grounding || {};
     return Array.isArray(grounding.citations) ? grounding.citations : [];
+  };
+
+  const normalizeIntentText = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const previewProductCountFromPrompt = (content) => {
+    const normalized = normalizeIntentText(content);
+    const asksForPreview = normalized.includes("vista previa") || normalized.includes("preview");
+    const asksForProducts = normalized.includes("producto") || normalized.includes("recomendacion");
+
+    if (!asksForPreview || !asksForProducts) {
+      return null;
+    }
+
+    const match = normalized.match(/\b([1-5])\b/);
+    return boundedPreviewProductCount(match?.[1], state.previewProductCount);
+  };
+
+  const withPreviewPrompts = (config) => {
+    if (!state.preview || !config) {
+      return config;
+    }
+
+    const prompts = Array.isArray(config.suggested_prompts) ? config.suggested_prompts : [];
+    const previewPrompt = previewProductPrompt();
+
+    return {
+      ...config,
+      suggested_prompts: [
+        previewPrompt,
+        ...prompts.filter((prompt) => normalizeIntentText(prompt) !== normalizeIntentText(previewPrompt))
+      ].slice(0, 5)
+    };
   };
 
   const renderStatus = () => {
@@ -392,8 +482,15 @@
             <span aria-hidden="true">x</span>
           </button>
         </header>
-        <div class="chv-thread" id="chv-thread" aria-live="polite">
-          ${renderMessages()}
+        <div class="chv-thread-wrap">
+          <div class="chv-thread" id="chv-thread" aria-live="polite">
+            ${renderMessages()}
+          </div>
+          ${
+            state.showJumpToBottom
+              ? `<button class="chv-jump-latest" type="button" data-action="jump-bottom">Nueva respuesta</button>`
+              : ""
+          }
         </div>
         ${renderStatus()}
         <form class="chv-composer" data-role="composer">
@@ -409,7 +506,58 @@
     `;
   };
 
+  const isThreadNearBottom = (thread) =>
+    !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= SCROLL_PIN_THRESHOLD;
+
+  const captureThreadSnapshot = () => {
+    const thread = document.getElementById("chv-thread");
+
+    if (!thread) {
+      return null;
+    }
+
+    return {
+      distanceFromBottom: Math.max(0, thread.scrollHeight - thread.scrollTop - thread.clientHeight),
+      nearBottom: isThreadNearBottom(thread)
+    };
+  };
+
+  const syncThreadScroll = (snapshot) => {
+    const thread = document.getElementById("chv-thread");
+
+    if (!thread) {
+      state.forceScrollBottom = false;
+      return;
+    }
+
+    const shouldPin = state.forceScrollBottom || !snapshot || snapshot.nearBottom;
+
+    const applyScroll = () => {
+      if (shouldPin) {
+        thread.scrollTop = thread.scrollHeight;
+        state.threadPinned = true;
+        state.showJumpToBottom = false;
+      } else {
+        thread.scrollTop = Math.max(0, thread.scrollHeight - snapshot.distanceFromBottom - thread.clientHeight);
+        state.threadPinned = isThreadNearBottom(thread);
+      }
+
+      state.forceScrollBottom = false;
+    };
+
+    applyScroll();
+    window.requestAnimationFrame(applyScroll);
+  };
+
   const render = () => {
+    const threadSnapshot = captureThreadSnapshot();
+
+    if (threadSnapshot?.nearBottom) {
+      state.showJumpToBottom = false;
+    } else if (state.open && state.streaming) {
+      state.showJumpToBottom = true;
+    }
+
     root.dataset.layout = state.layout;
     root.dataset.open = state.open ? "true" : "false";
     root.dataset.canHover = state.canHover ? "true" : "false";
@@ -424,11 +572,7 @@
     root.innerHTML = state.open ? renderPanel() : renderLauncher();
     bindEvents();
     postResize();
-
-    const thread = document.getElementById("chv-thread");
-    if (thread) {
-      thread.scrollTop = thread.scrollHeight;
-    }
+    syncThreadScroll(threadSnapshot);
   };
 
   const bindEvents = () => {
@@ -448,6 +592,18 @@
     launcher?.addEventListener("blur", () => setLauncherExpanded(false));
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
+    root.querySelector("[data-action='jump-bottom']")?.addEventListener("click", jumpToBottom);
+
+    const thread = root.querySelector("#chv-thread");
+    thread?.addEventListener("scroll", () => {
+      const pinned = isThreadNearBottom(thread);
+      state.threadPinned = pinned;
+
+      if (pinned && state.showJumpToBottom) {
+        state.showJumpToBottom = false;
+        render();
+      }
+    });
 
     root.querySelectorAll("[data-prompt]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -523,6 +679,7 @@
     if (state.status === "ready") {
       state.statusText = "";
     }
+    state.forceScrollBottom = true;
     render();
     if (shouldAutoFocusComposer()) {
       window.requestAnimationFrame(() => {
@@ -544,6 +701,12 @@
       root.dataset.closing = "false";
       render();
     }, prefersReducedMotion() ? 0 : CLOSE_RENDER_DELAY_MS);
+  };
+
+  const jumpToBottom = () => {
+    state.showJumpToBottom = false;
+    state.forceScrollBottom = true;
+    render();
   };
 
   const cancelStream = () => {
@@ -677,14 +840,19 @@
 
     state.input = "";
     if (state.preview && !state.widgetToken) {
+      const previewProductCount = previewProductCountFromPrompt(content);
+      const isProductPreview = previewProductCount != null;
+
       state.messages.push({ role: "user", content });
       state.messages.push({
         role: "assistant",
-        content:
-          "Vista previa: instala un widget token para probar respuestas reales desde la tienda.",
-        citations: previewCitations(),
+        content: isProductPreview
+          ? `Vista previa: renderizando ${previewProductCount} ${previewProductCount === 1 ? "producto recomendado" : "productos recomendados"} con el diseno final de tarjetas.`
+          : "Vista previa: instala un widget token para probar respuestas reales desde la tienda.",
+        citations: isProductPreview ? previewCitations(previewProductCount) : [],
         streaming: false
       });
+      state.forceScrollBottom = true;
       markAssistantReady("");
       return;
     }
@@ -699,6 +867,7 @@
     const assistant = { role: "assistant", content: "", citations: [], streaming: true };
     state.messages.push(assistant);
     state.streaming = true;
+    state.forceScrollBottom = true;
     setStatus("searching", "Buscando productos y contexto de tienda...");
 
     try {
@@ -866,8 +1035,7 @@
 
   const loadConfig = async () => {
     if (state.preview && root.dataset.previewConfig) {
-      state.config = JSON.parse(root.dataset.previewConfig);
-      setStatus("ready", "");
+      applyConfig(JSON.parse(root.dataset.previewConfig));
       return;
     }
 
@@ -900,7 +1068,7 @@
   };
 
   const applyConfig = (config) => {
-    state.config = config;
+    state.config = withPreviewPrompts(config);
     if (config.enabled === false) {
       state.status = "disabled";
       state.statusText = "";

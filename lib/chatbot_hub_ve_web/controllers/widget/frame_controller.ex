@@ -9,13 +9,17 @@ defmodule ChatbotHubVeWeb.Widget.FrameController do
     preview = params["preview"] == "true"
     preview_config = if preview, do: preview_config(tenant_public_id), else: nil
 
+    preview_product_count =
+      if preview, do: preview_product_count(params["preview_products"]), else: nil
+
     conn
     |> put_widget_headers(tenant_public_id)
     |> render(:show,
       layout: false,
       tenant_public_id: tenant_public_id,
       preview: preview,
-      preview_config: preview_config
+      preview_config: preview_config,
+      preview_product_count: preview_product_count
     )
   end
 
@@ -65,6 +69,13 @@ defmodule ChatbotHubVeWeb.Widget.FrameController do
       Jason.encode!(config)
     else
       _error -> nil
+    end
+  end
+
+  defp preview_product_count(value) do
+    case Integer.parse(to_string(value || "")) do
+      {count, _rest} when count in 1..5 -> count
+      _other -> 3
     end
   end
 end

@@ -61,6 +61,12 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
 
     const expandedBox = await boxFor(iframe);
     expect(Math.abs(expandedBox.y - closedBox.y), "desktop hover does not shift launcher vertically").toBeLessThanOrEqual(1);
+
+    const titleBox = await boxFor(frame.locator(".chv-launcher__text"));
+    const statusBox = await boxFor(frame.locator(".chv-launcher__meta"));
+    const titleCenter = titleBox.x + titleBox.width / 2;
+    const statusCenter = statusBox.x + statusBox.width / 2;
+    expect(Math.abs(titleCenter - statusCenter), "expanded status is centered under title").toBeLessThanOrEqual(5);
   } else if (project === "tablet") {
     await frame.locator(".chv-launcher").hover();
     await page.waitForTimeout(250);
@@ -145,8 +151,10 @@ test("staging preview exposes unread badge and product card rendering", async ({
   await expect(page.locator(".chv-panel")).toBeVisible();
   await expect(page.locator(".chv-launcher__badge")).toHaveCount(0);
 
-  await page.locator(".chv-prompt").first().click();
-  await expect(page.locator(".chv-product-card")).toHaveCount(2);
-  await expect(page.locator(".chv-product-card__action")).toHaveCount(0);
-  await expect(page.locator(".chv-product-card").first()).toContainText("Producto recomendado");
+  await expect(page.locator(".chv-prompt").first()).toHaveText("Vista previa de 3 productos");
+  await page.locator("#chv-message-input").fill("Vista previa de 5 productos");
+  await page.locator(".chv-send").click();
+  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card")).toHaveCount(5);
+  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card__action")).toHaveCount(5);
+  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card").first()).toContainText("Camiseta casual");
 });

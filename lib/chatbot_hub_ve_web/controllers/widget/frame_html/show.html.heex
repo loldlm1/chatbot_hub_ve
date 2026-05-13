@@ -11,6 +11,7 @@
       src={~p"/assets/js/widget_frame.js"}
       data-tenant-public-id={@tenant_public_id}
       data-preview={if @preview, do: "true", else: "false"}
+      data-preview-product-count={@preview_product_count}
     >
     </script>
   </head>
@@ -19,6 +20,7 @@
       id="chv-widget-root"
       data-tenant-public-id={@tenant_public_id}
       data-preview={@preview}
+      data-preview-product-count={@preview_product_count}
       data-preview-config={@preview_config}
     >
       <div class="chv-shell chv-shell--booting" aria-live="polite">
