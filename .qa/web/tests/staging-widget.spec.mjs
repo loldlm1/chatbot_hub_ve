@@ -13,6 +13,52 @@ async function boxFor(locator) {
   return box;
 }
 
+function intersectionArea(first, second) {
+  const width = Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x);
+  const height = Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y);
+
+  return Math.max(0, width) * Math.max(0, height);
+}
+
+async function expectNoHostOverlap(page, target, label) {
+  await page.evaluate((targetName) => {
+    document
+      .querySelector(`[data-chatbot-hub-clearance-target="${targetName}"]`)
+      ?.scrollIntoView({ block: "end", inline: "nearest" });
+  }, target);
+  await page.waitForTimeout(350);
+
+  const widgetBox = await boxFor(iframeLocator(page));
+  const targetBoxes = await page.locator(`[data-chatbot-hub-clearance-target="${target}"]`).evaluateAll((elements) => {
+    return elements
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+
+        return {
+          visible:
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.bottom > 0 &&
+            rect.top < window.innerHeight &&
+            style.visibility !== "hidden" &&
+            style.display !== "none",
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height
+        };
+      })
+      .filter((box) => box.visible);
+  });
+
+  expect(targetBoxes.length, `${label} has visible host clearance targets`).toBeGreaterThan(0);
+
+  for (const targetBox of targetBoxes) {
+    expect(intersectionArea(targetBox, widgetBox), `${label} does not overlap the Hub iframe`).toBe(0);
+  }
+}
+
 test("staging storefront renders a healthy Hub widget shell", async ({ page }, testInfo) => {
   const project = testInfo.project.name;
   const viewport = page.viewportSize() || { width: 1366, height: 900 };
@@ -138,6 +184,22 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
     .poll(async () => (await boxFor(iframeLocator(page))).width, { message: "close returns to compact shell" })
     .toBeLessThanOrEqual(96);
   expect((await boxFor(iframeLocator(page))).height, "closed shell height after close").toBeLessThanOrEqual(96);
+});
+
+test("staging widget respects host clearance targets", async ({ page }) => {
+  await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
+
+  const script = page.locator('script[src*="/widget/v1/embed.js"]');
+  await expect(script).toHaveCount(1);
+  await expect(script).toHaveAttribute("data-clearance-selector", /data-chatbot-hub-clearance-target/);
+
+  await expect(iframeLocator(page)).toBeVisible();
+  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+  await expectNoHostOverlap(page, "product-quick-add", "closed launcher");
+
+  await frameLocator(page).locator(".chv-launcher").click();
+  await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
+  await expectNoHostOverlap(page, "product-quick-add", "open panel");
 });
 
 test("staging preview exposes unread badge and product card rendering", async ({ page }, testInfo) => {

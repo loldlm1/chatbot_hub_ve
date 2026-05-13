@@ -19,6 +19,7 @@
   const hubOrigin = script.dataset.hubOrigin || new URL(script.src, window.location.href).origin;
   const framePath = script.dataset.framePath || "/widget/v1/frame";
   const zIndex = Number.parseInt(script.dataset.zIndex || "", 10) || DEFAULT_Z_INDEX;
+  const clearanceSelector = (script.dataset.clearanceSelector || "").trim();
 
   if (!tenantPublicId || !widgetToken) {
     return;
@@ -72,6 +73,9 @@
   let currentPosition = "bottom_right";
   let currentMode = "compact";
   let currentOpen = false;
+  let frameBoxScheduled = false;
+  let shouldPostViewport = false;
+  let mutationObserver = null;
 
   const viewport = () => {
     const visual = window.visualViewport;
@@ -96,6 +100,90 @@
     postToFrame({ type: "chv:page", ...pageContext(), parentViewport: viewport() });
   };
 
+  const visibleClearanceRects = (frameViewport) => {
+    if (!clearanceSelector) {
+      return [];
+    }
+
+    let elements = [];
+
+    try {
+      elements = Array.from(document.querySelectorAll(clearanceSelector));
+    } catch (_error) {
+      return [];
+    }
+
+    return elements
+      .filter((element) => !container.contains(element))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          rect.bottom <= 0 ||
+          rect.top >= frameViewport.height ||
+          rect.right <= 0 ||
+          rect.left >= frameViewport.width ||
+          style.visibility === "hidden" ||
+          style.display === "none"
+        ) {
+          return null;
+        }
+
+        return {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom
+        };
+      })
+      .filter(Boolean);
+  };
+
+  const frameRectForBox = (box, frameViewport) => {
+    const left = box.left == null ? frameViewport.width - box.right - box.width : box.left;
+    const bottom = frameViewport.height - box.bottom;
+
+    return {
+      left,
+      top: bottom - box.height,
+      right: left + box.width,
+      bottom
+    };
+  };
+
+  const intersects = (first, second) => {
+    const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+    const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+
+    return width > 4 && height > 4;
+  };
+
+  const applyClearance = (box, frameViewport, gutter) => {
+    const clearanceGap = frameViewport.layout === "phone" ? 10 : 12;
+    let next = { ...box };
+
+    for (const target of visibleClearanceRects(frameViewport)) {
+      const frameRect = frameRectForBox(next, frameViewport);
+
+      if (!intersects(frameRect, target)) {
+        continue;
+      }
+
+      next.bottom = Math.max(next.bottom, frameViewport.height - target.top + clearanceGap);
+    }
+
+    const maxHeight = Math.max(84, frameViewport.height - next.bottom - gutter);
+
+    if (next.height > maxHeight) {
+      next.height = maxHeight;
+    }
+
+    return next;
+  };
+
   const applyFrameBox = (payload = {}) => {
     const isOpen = payload.open === true || (payload.open == null && currentOpen);
     currentOpen = isOpen;
@@ -110,11 +198,16 @@
 
     container.style.transition = frameViewport.layout === "desktop" ? motion : "none";
     container.style.zIndex = String(payload.zIndex || zIndex);
-    container.style.left = "auto";
-    container.style.right = "auto";
-    container.style.bottom = `${gutter}px`;
     container.style.maxWidth = "none";
     container.style.maxHeight = "none";
+
+    let box = {
+      width: 84,
+      height: 84,
+      bottom: gutter,
+      left: null,
+      right: gutter
+    };
 
     if (frameViewport.layout === "phone" && isOpen) {
       const width = Math.max(240, frameViewport.width - gutter * 2);
@@ -126,32 +219,31 @@
         preferredHeight
       );
 
-      container.style.width = `${width}px`;
-      container.style.height = `${height}px`;
-      container.style.left = `${gutter}px`;
-      container.style.right = `${gutter}px`;
-      container.style.bottom = `${gutter}px`;
-      return;
+      box = { width, height, bottom: gutter, left: gutter, right: gutter };
+    } else {
+      const side = currentPosition === "bottom_left" ? { left: gutter, right: null } : { left: null, right: gutter };
+
+      if (isOpen) {
+        box = {
+          ...side,
+          width: Math.min(410, Math.max(320, frameViewport.width - gutter * 2)),
+          height: Math.min(680, Math.max(500, frameViewport.height - gutter * 2)),
+          bottom: gutter
+        };
+      } else if (currentMode === "expanded" && frameViewport.layout === "desktop") {
+        box = { ...side, width: 236, height: 84, bottom: gutter };
+      } else {
+        box = { ...side, width: 84, height: 84, bottom: gutter };
+      }
     }
 
-    if (currentPosition === "bottom_left") {
-      container.style.left = `${gutter}px`;
-    } else {
-      container.style.right = `${gutter}px`;
-    }
+    box = applyClearance(box, frameViewport, gutter);
 
-    if (isOpen) {
-      const width = Math.min(410, Math.max(320, frameViewport.width - gutter * 2));
-      const height = Math.min(680, Math.max(500, frameViewport.height - gutter * 2));
-      container.style.width = `${width}px`;
-      container.style.height = `${height}px`;
-    } else if (currentMode === "expanded" && frameViewport.layout === "desktop") {
-      container.style.width = "236px";
-      container.style.height = "84px";
-    } else {
-      container.style.width = "84px";
-      container.style.height = "84px";
-    }
+    container.style.left = box.left == null ? "auto" : `${box.left}px`;
+    container.style.right = box.right == null ? "auto" : `${box.right}px`;
+    container.style.bottom = `${box.bottom}px`;
+    container.style.width = `${box.width}px`;
+    container.style.height = `${box.height}px`;
   };
 
   const postToFrame = (message) => {
@@ -183,21 +275,59 @@
     }
   };
 
-  window.addEventListener("message", handleMessage);
-  window.addEventListener("resize", () => {
-    applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
-    postViewport();
-  });
+  const scheduleFrameBox = (notifyViewport = false) => {
+    shouldPostViewport = shouldPostViewport || notifyViewport;
 
-  window.visualViewport?.addEventListener("resize", () => {
-    applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
-    postViewport();
-  });
+    if (frameBoxScheduled) {
+      return;
+    }
+
+    frameBoxScheduled = true;
+
+    window.requestAnimationFrame(() => {
+      frameBoxScheduled = false;
+      applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
+
+      if (shouldPostViewport) {
+        shouldPostViewport = false;
+        postViewport();
+      }
+    });
+  };
+
+  const handleResize = () => {
+    scheduleFrameBox(true);
+  };
+
+  const handleScroll = () => {
+    scheduleFrameBox(false);
+  };
+
+  window.addEventListener("message", handleMessage);
+  window.addEventListener("resize", handleResize);
+  window.addEventListener("scroll", handleScroll, { passive: true });
+
+  window.visualViewport?.addEventListener("resize", handleResize);
+  window.visualViewport?.addEventListener("scroll", handleScroll);
+
+  if (clearanceSelector) {
+    mutationObserver = new MutationObserver(() => {
+      scheduleFrameBox(false);
+    });
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "data-chatbot-hub-clearance-target"]
+    });
+  }
+
+  applyFrameBox({ open: currentOpen, position: currentPosition, mode: currentMode });
 
   const refreshPageContext = () => {
     window.requestAnimationFrame(() => {
+      scheduleFrameBox(true);
       postPageContext();
-      postViewport();
     });
   };
 
@@ -248,11 +378,16 @@
     },
     destroy() {
       window.removeEventListener("message", handleMessage);
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll);
+      window.visualViewport?.removeEventListener("resize", handleResize);
+      window.visualViewport?.removeEventListener("scroll", handleScroll);
       window.removeEventListener(LOCATION_EVENT, refreshPageContext);
       window.removeEventListener("popstate", refreshPageContext);
       window.removeEventListener("hashchange", refreshPageContext);
       document.removeEventListener("turbo:load", refreshPageContext);
       document.removeEventListener("turbo:render", refreshPageContext);
+      mutationObserver?.disconnect();
       container.remove();
       if (window[API_NAME] === this) {
         window[API_NAME] = null;
