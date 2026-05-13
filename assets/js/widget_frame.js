@@ -230,15 +230,17 @@
 
     return `
       <button class="chv-launcher ${expanded ? "chv-launcher--expanded" : ""}" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(ariaStatus)}" data-action="open">
-        <span class="chv-launcher__mark" aria-hidden="true">${renderAssistantGlyph()}</span>
-        <span class="chv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
-        <span class="chv-launcher__copy">
-          <span class="chv-launcher__text">${safeText(label)}</span>
-          <span class="chv-launcher__meta">
-            <span class="chv-launcher__dot" data-state="${safeText(state.status)}"></span>
-            <span class="chv-launcher__status-text">${safeText(launcherMetaText())}</span>
+        <span class="chv-launcher__surface" aria-hidden="true">
+          <span class="chv-launcher__mark">${renderAssistantGlyph()}</span>
+          <span class="chv-launcher__copy">
+            <span class="chv-launcher__text">${safeText(label)}</span>
+            <span class="chv-launcher__meta">
+              <span class="chv-launcher__dot" data-state="${safeText(state.status)}"></span>
+              <span class="chv-launcher__status-text">${safeText(launcherMetaText())}</span>
+            </span>
           </span>
         </span>
+        <span class="chv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
         ${badge}
       </button>
     `;
@@ -287,10 +289,12 @@
           message.content || message.streaming
             ? `<p>${safeText(message.content)}${streaming}</p>`
             : `<p>Listo.</p>`;
-        const citations = message.role === "assistant" ? renderCitations(message.citations || []) : "";
+        const citationItems = message.role === "assistant" ? normalizeCitations(message.citations || []) : [];
+        const citations = renderCitations(citationItems);
+        const productModifier = citationItems.length > 0 ? "chv-message--has-products" : "";
 
         return `
-          <div class="chv-message ${modifier}">
+          <div class="chv-message ${modifier} ${productModifier}">
             ${content}
             ${citations}
           </div>
@@ -299,16 +303,26 @@
       .join("");
   };
 
-  const renderCitations = (citations) => {
-    const items = normalizeCitations(citations);
-
+  const renderCitations = (items) => {
     if (items.length === 0) {
       return "";
     }
 
+    const countLabel = items.length === 1 ? "1 producto" : `${items.length} productos`;
+    const affordance = items.length > 1
+      ? `<span class="chv-product-carousel__hint" aria-hidden="true">Desliza</span>`
+      : "";
+
     return `
-      <div class="chv-product-strip" aria-label="Productos relacionados">
-        ${items.map(renderCitation).join("")}
+      <div class="chv-product-carousel ${items.length === 1 ? "chv-product-carousel--single" : "chv-product-carousel--multi"}" aria-label="Productos relacionados">
+        <div class="chv-product-carousel__header">
+          <span>Recomendaciones</span>
+          <span>${safeText(countLabel)}</span>
+        </div>
+        <div class="chv-product-carousel__rail" tabindex="0" aria-label="Carrusel de ${safeText(countLabel)}">
+          ${items.map(renderCitation).join("")}
+        </div>
+        ${affordance}
       </div>
     `;
   };

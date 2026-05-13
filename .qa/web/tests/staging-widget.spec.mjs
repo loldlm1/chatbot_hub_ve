@@ -53,6 +53,17 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
   expect(closedBox.width, "closed launcher width").toBeLessThanOrEqual(96);
   expect(closedBox.height, "closed launcher height").toBeLessThanOrEqual(96);
 
+  const surfaceBox = await boxFor(frame.locator(".chv-launcher__surface"));
+  const markBox = await boxFor(frame.locator(".chv-launcher__mark"));
+  const glyphBox = await boxFor(frame.locator(".chv-assistant-glyph").first());
+  const surfaceCenter = { x: surfaceBox.x + surfaceBox.width / 2, y: surfaceBox.y + surfaceBox.height / 2 };
+  const markCenter = { x: markBox.x + markBox.width / 2, y: markBox.y + markBox.height / 2 };
+  const glyphCenter = { x: glyphBox.x + glyphBox.width / 2, y: glyphBox.y + glyphBox.height / 2 };
+  expect(Math.abs(surfaceCenter.x - markCenter.x), "blue mark is centered in launcher surface").toBeLessThanOrEqual(1);
+  expect(Math.abs(surfaceCenter.y - markCenter.y), "blue mark is vertically centered in launcher surface").toBeLessThanOrEqual(1);
+  expect(Math.abs(markCenter.x - glyphCenter.x), "assistant glyph is centered in blue mark").toBeLessThanOrEqual(3);
+  expect(Math.abs(markCenter.y - glyphCenter.y), "assistant glyph is vertically centered in blue mark").toBeLessThanOrEqual(3);
+
   if (project === "chromium") {
     await frame.locator(".chv-launcher").hover();
     await expect
@@ -132,6 +143,8 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
 test("staging preview exposes unread badge and product card rendering", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "direct preview rendering check runs once");
 
+  await page.setViewportSize({ width: 384, height: 620 });
+
   await page.addInitScript(({ tenantPublicId }) => {
     window.localStorage.setItem(
       `chv:ui:${tenantPublicId}:preview`,
@@ -147,14 +160,52 @@ test("staging preview exposes unread badge and product card rendering", async ({
   await expect(page.locator(".chv-launcher__badge")).toHaveText("1");
   await expect(page.locator(".chv-assistant-glyph").first()).toBeVisible();
 
+  const launcherBox = await boxFor(page.locator(".chv-launcher"));
+  const badgeBox = await boxFor(page.locator(".chv-launcher__badge"));
+  expect(badgeBox.x, "badge left edge is not clipped").toBeGreaterThanOrEqual(launcherBox.x);
+  expect(badgeBox.y, "badge top edge is not clipped").toBeGreaterThanOrEqual(launcherBox.y);
+  expect(badgeBox.x + badgeBox.width, "badge right edge is not clipped").toBeLessThanOrEqual(
+    launcherBox.x + launcherBox.width
+  );
+
   await page.locator(".chv-launcher").click();
   await expect(page.locator(".chv-panel")).toBeVisible();
   await expect(page.locator(".chv-launcher__badge")).toHaveCount(0);
 
+  const panelBox = await boxFor(page.locator(".chv-panel"));
+  const closeBox = await boxFor(page.locator("[data-action='close']"));
+  expect(closeBox.x + closeBox.width, "preview close button stays inside panel").toBeLessThanOrEqual(
+    panelBox.x + panelBox.width
+  );
+
   await expect(page.locator(".chv-prompt").first()).toHaveText("Vista previa de 3 productos");
   await page.locator("#chv-message-input").fill("Vista previa de 5 productos");
   await page.locator(".chv-send").click();
-  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card")).toHaveCount(5);
-  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card__action")).toHaveCount(5);
-  await expect(page.locator(".chv-message--assistant").last().locator(".chv-product-card").first()).toContainText("Camiseta casual");
+
+  const sendBox = await boxFor(page.locator(".chv-send"));
+  expect(sendBox.x + sendBox.width, "preview send button stays inside panel").toBeLessThanOrEqual(
+    panelBox.x + panelBox.width
+  );
+
+  const assistantMessage = page.locator(".chv-message--assistant").last();
+  await expect(assistantMessage.locator(".chv-product-card")).toHaveCount(5);
+  await expect(assistantMessage.locator(".chv-product-card__action")).toHaveCount(5);
+  await expect(assistantMessage.locator(".chv-product-card").first()).toContainText("Camiseta casual");
+  await expect(assistantMessage.locator(".chv-product-carousel__header")).toContainText("5 productos");
+
+  const rail = assistantMessage.locator(".chv-product-carousel__rail");
+  expect(
+    await rail.evaluate((element) => element.scrollWidth > element.clientWidth),
+    "multi-product preview is intentionally scrollable"
+  ).toBe(true);
+  await rail.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const lastReachable = await assistantMessage.locator(".chv-product-card").last().evaluate((card) => {
+    const railElement = card.closest(".chv-product-carousel__rail");
+    const cardBox = card.getBoundingClientRect();
+    const railBox = railElement.getBoundingClientRect();
+    return cardBox.left < railBox.right && cardBox.right > railBox.left;
+  });
+  expect(lastReachable, "last product card is reachable by horizontal scroll").toBe(true);
 });

@@ -68,10 +68,10 @@ textarea {
 #chv-widget-root[data-preview] .chv-boot,
 #chv-widget-root[data-preview][data-open="false"] .chv-launcher {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
-  width: 72px;
-  height: 72px;
+  right: 10px;
+  bottom: 10px;
+  width: 84px;
+  height: 84px;
 }
 
 .chv-launcher {
@@ -79,9 +79,25 @@ textarea {
   display: grid;
   width: 100%;
   height: 100%;
-  min-height: 64px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--chv-fg);
+  cursor: pointer;
+  overflow: visible;
+  padding: 0;
+  outline: none;
+}
+
+.chv-launcher__surface {
+  position: relative;
+  display: grid;
+  width: 72px;
+  height: 72px;
   grid-template-columns: 48px;
-  align-items: center;
+  place-items: center;
+  place-content: center;
+  align-content: center;
   justify-content: center;
   gap: 11px;
   border: 1px solid color-mix(in srgb, var(--chv-primary) 34%, white);
@@ -89,14 +105,10 @@ textarea {
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--chv-primary) 15%, white), white 62%),
     var(--chv-bg);
-  color: var(--chv-fg);
-  cursor: pointer;
-  overflow: hidden;
-  padding: 8px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.72),
     0 0 0 1px rgba(255, 255, 255, 0.42);
-  outline: none;
+  overflow: hidden;
   transition:
     background-color 140ms ease,
     box-shadow 140ms ease,
@@ -105,7 +117,7 @@ textarea {
     padding 210ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.chv-launcher:hover {
+.chv-launcher:hover .chv-launcher__surface {
   border-color: color-mix(in srgb, var(--chv-primary) 54%, white);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
@@ -113,7 +125,13 @@ textarea {
 }
 
 .chv-launcher--expanded {
-  min-height: 0;
+  place-items: stretch;
+}
+
+.chv-launcher--expanded .chv-launcher__surface {
+  width: 100%;
+  height: 72px;
+  align-self: center;
   grid-template-columns: 48px minmax(0, 1fr) auto;
   justify-content: stretch;
   padding: 8px 11px 8px 8px;
@@ -127,6 +145,7 @@ textarea {
 .chv-send:focus-visible,
 .chv-prompt:focus-visible,
 .chv-jump-latest:focus-visible,
+.chv-product-carousel__rail:focus-visible,
 .chv-product-card:focus-visible,
 #chv-message-input:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--chv-primary) 38%, white);
@@ -165,7 +184,7 @@ textarea {
 }
 
 .chv-launcher__copy {
-  display: grid;
+  display: none;
   justify-items: center;
   min-width: 0;
   max-width: 0;
@@ -181,6 +200,7 @@ textarea {
 }
 
 .chv-launcher--expanded .chv-launcher__copy {
+  display: grid;
   max-width: 142px;
   opacity: 1;
   transform: translateX(0);
@@ -230,8 +250,8 @@ textarea {
 
 .chv-launcher__state-dot {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  right: 12px;
+  bottom: 12px;
   width: 10px;
   height: 10px;
   border: 2px solid white;
@@ -282,8 +302,8 @@ textarea {
 
 .chv-launcher__badge {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 3px;
+  right: 3px;
   display: grid;
   min-width: 20px;
   height: 20px;
@@ -307,6 +327,7 @@ textarea {
   display: grid;
   width: 100%;
   height: 100%;
+  min-width: 0;
   grid-template-rows: auto 1fr auto auto;
   overflow: hidden;
   border: 1px solid var(--chv-border);
@@ -318,6 +339,7 @@ textarea {
 
 .chv-panel__header {
   display: grid;
+  min-width: 0;
   grid-template-columns: 44px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
@@ -424,12 +446,14 @@ textarea {
 
 .chv-thread-wrap {
   position: relative;
+  min-width: 0;
   min-height: 0;
 }
 
 .chv-thread {
   display: flex;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
   gap: 10px;
@@ -567,6 +591,12 @@ textarea {
   box-shadow: 0 8px 26px rgba(12, 31, 43, 0.06);
 }
 
+.chv-message--has-products {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .chv-cursor {
   display: inline-block;
   width: 7px;
@@ -578,25 +608,94 @@ textarea {
   animation: chv-blink 1s step-end infinite;
 }
 
-.chv-product-strip {
-  display: grid;
-  grid-auto-columns: minmax(178px, 76%);
-  grid-auto-flow: column;
-  gap: 9px;
+.chv-product-carousel {
   margin-top: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chv-product-carousel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: var(--chv-muted);
+  font-size: 11px;
+  font-weight: 760;
+  line-height: 1;
+}
+
+.chv-product-carousel__rail {
+  display: flex;
+  gap: 9px;
+  min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding-bottom: 2px;
+  padding: 1px 2px 10px 1px;
+  scrollbar-color: color-mix(in srgb, var(--chv-primary) 36%, white) transparent;
+  scrollbar-width: thin;
   scroll-snap-type: x proximity;
+}
+
+.chv-product-carousel--single .chv-product-carousel__rail {
+  display: block;
+  overflow-x: visible;
+  padding: 0;
+}
+
+.chv-product-carousel__rail::-webkit-scrollbar {
+  height: 8px;
+}
+
+.chv-product-carousel__rail::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--chv-primary) 8%, white);
+  border-radius: 999px;
+}
+
+.chv-product-carousel__rail::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chv-primary) 42%, white);
+  background-clip: content-box;
+}
+
+.chv-product-carousel__hint {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: -4px;
+  color: var(--chv-muted);
+  font-size: 10px;
+  font-weight: 760;
+  line-height: 1;
+}
+
+.chv-product-carousel__hint::before,
+.chv-product-carousel__hint::after {
+  color: color-mix(in srgb, var(--chv-primary) 72%, var(--chv-muted));
+  font-size: 14px;
+  line-height: 1;
+}
+
+.chv-product-carousel__hint::before {
+  content: "<";
+}
+
+.chv-product-carousel__hint::after {
+  content: ">";
 }
 
 .chv-product-card {
   display: grid;
+  width: 218px;
+  flex: 0 0 218px;
   min-width: 0;
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
   align-items: stretch;
-  gap: 9px;
+  gap: 8px;
   border: 1px solid color-mix(in srgb, var(--chv-primary) 20%, white);
   border-radius: 14px;
   background:
@@ -608,14 +707,19 @@ textarea {
   text-decoration: none;
 }
 
+.chv-product-carousel--single .chv-product-card {
+  width: 100%;
+  flex-basis: 100%;
+}
+
 .chv-product-card[href]:hover {
   border-color: color-mix(in srgb, var(--chv-primary) 44%, white);
 }
 
 .chv-product-card__image {
   display: grid;
-  width: 54px;
-  height: 62px;
+  width: 48px;
+  height: 58px;
   place-items: center;
   overflow: hidden;
   border-radius: 11px;
@@ -644,14 +748,12 @@ textarea {
 }
 
 .chv-product-card__title {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
+  overflow: visible;
   color: var(--chv-fg);
   font-size: 12px;
   font-weight: 780;
   line-height: 1.22;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .chv-product-card__meta {
@@ -699,6 +801,7 @@ textarea {
 }
 
 .chv-status {
+  min-width: 0;
   border-top: 1px solid var(--chv-border);
   background: color-mix(in srgb, var(--chv-soft) 34%, white);
   color: var(--chv-muted);
@@ -719,6 +822,7 @@ textarea {
 
 .chv-composer {
   display: grid;
+  min-width: 0;
   grid-template-columns: 1fr auto;
   gap: 8px;
   border-top: 1px solid var(--chv-border);

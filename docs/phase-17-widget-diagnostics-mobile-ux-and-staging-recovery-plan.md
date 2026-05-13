@@ -972,6 +972,105 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
 
+## Sprint 10: Final Launcher Geometry And Product Carousel Polish
+
+**Goal**: Close the final visual QA findings around launcher concentric alignment, unread-badge clipping, and admin preview product-card presentation for three to five products.
+
+**Demo/Validation**:
+
+- Compact launcher reads as clean concentric layers: outer ring, centered blue mark, centered chat AI glyph.
+- Unread badge floats above the launcher and is not clipped by the main bubble, iframe, or preview card edge.
+- One product renders as a readable single card.
+- Two to five products render as a deliberate carousel with visible scroll affordance, all cards reachable, and no accidental right-edge clipping.
+- Admin preview close button, send button, product cards, and carousel controls stay inside the iframe shell.
+- Rails storefront behavior remains unchanged except for the same launcher/product UI polish.
+
+### Task 10.1: Rebuild Launcher Concentric Geometry
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `assets/js/widget_loader.js`
+- **Description**: Split the launcher into an outer overflow-visible button and an inner visual surface so the compact launcher can center the ring, blue mark, and glyph independently from overlay badges/dots.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - Outer closed iframe size gives overlays enough room without changing the visible 72px bubble target.
+  - Blue mark is centered inside the outer ring.
+  - Chat AI glyph is centered inside the blue mark.
+  - Expanded desktop launcher remains smooth and does not shift vertically.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright launcher geometry checks.
+  - Manual compact/expanded launcher QA.
+
+### Task 10.2: Float Unread Badge Without Clipping
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `assets/js/widget_loader.js`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Render the unread count as an overlay outside the launcher surface and reserve compact iframe space so `1`, `2`, and `9+` badges are fully visible.
+- **Dependencies**: Task 10.1.
+- **Acceptance Criteria**:
+  - Badge is not clipped by launcher overflow.
+  - Badge is not clipped by the iframe container in storefront or admin preview.
+  - Expanded launcher hides the badge while `Respuesta lista` remains visible in the status row.
+- **Validation**:
+  - Compact Playwright unread badge bounds check.
+  - Manual closed-response QA.
+
+### Task 10.3: Polish Product Recommendation Carousel
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Replace the product strip with a clearer carousel presentation for two to five products. Keep the single-card layout readable when only one product is returned.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - One product renders as a single readable card.
+  - Two or more products render in a horizontal carousel with deliberate partial next-card hint and scroll controls/affordance.
+  - All one to five admin preview cards exist in the DOM and can be reached by horizontal scroll.
+  - Cards avoid accidental text clipping for core fields: title, price, stock, reason, and `Ver producto`.
+  - `Agregar al carrito` remains out of scope.
+- **Validation**:
+  - Compact Playwright direct preview product-count and scrollability checks.
+  - Manual admin live preview QA with `Vista previa de 1 producto` through `Vista previa de 5 productos`.
+
+### Task 10.4: Add Admin Preview Overflow Regression Checks
+
+- **Location**:
+  - `.qa/web/tests/staging-widget.spec.mjs`
+  - `assets/css/widget.css`
+- **Description**: Strengthen compact browser QA so the preview panel does not clip the close button, send button, carousel controls, or product cards at the right edge.
+- **Dependencies**: Tasks 10.1-10.3.
+- **Acceptance Criteria**:
+  - Close button remains fully visible in admin preview.
+  - Send button remains fully visible in admin preview.
+  - Product carousel remains inside the panel bounds.
+  - Staging viewport smoke still passes for desktop, tablet, phone, and short-phone.
+- **Validation**:
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
+### Task 10.5: Staging Cleanup, Redeploy, And Final Manual QA Handoff
+
+- **Location**:
+  - `.qa/web/`
+  - staging Kamal host
+- **Description**: Prune Hub staging containers/images safely, deploy Sprint 10, rerun Rails and Playwright smoke, and hand off the final manual QA checklist.
+- **Dependencies**: Tasks 10.1-10.4.
+- **Acceptance Criteria**:
+  - Cleanup is scoped to Hub staging app artifacts and does not remove Postgres volumes or unrelated app containers.
+  - Staging Hub runs the Sprint 10 commit.
+  - Rails widget smoke still returns script/config PASS without printing raw tokens.
+  - Compact Playwright smoke passes.
+  - Manual QA explicitly covers launcher concentric alignment, unread badge visibility, and 1-5 product preview carousel behavior.
+- **Validation**:
+  - `mix precommit`
+  - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.

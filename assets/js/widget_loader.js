@@ -47,8 +47,8 @@
   container.style.position = "fixed";
   container.style.right = "16px";
   container.style.bottom = "16px";
-  container.style.width = "72px";
-  container.style.height = "72px";
+  container.style.width = "84px";
+  container.style.height = "84px";
   container.style.border = "0";
   container.style.zIndex = String(zIndex);
   container.style.background = "transparent";
@@ -147,10 +147,10 @@
       container.style.height = `${height}px`;
     } else if (currentMode === "expanded" && frameViewport.layout === "desktop") {
       container.style.width = "236px";
-      container.style.height = "72px";
+      container.style.height = "84px";
     } else {
-      container.style.width = "72px";
-      container.style.height = "72px";
+      container.style.width = "84px";
+      container.style.height = "84px";
     }
   };
 
