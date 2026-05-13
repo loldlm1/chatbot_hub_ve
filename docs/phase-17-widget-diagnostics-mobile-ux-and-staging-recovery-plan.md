@@ -730,6 +730,145 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
 
+## Sprint 8: Final Launcher Microinteractions, Notification Badge, And Product Card Preview
+
+**Goal**: Complete the final Phase 17 widget polish pass after manual QA confirmed mobile keyboard stability and identified remaining desktop launcher, unread notification, icon, and product recommendation preview gaps.
+
+**Demo/Validation**:
+
+- Desktop hover expands with a smooth reveal, not a sudden or bouncing size jump.
+- Expanded launcher status text is optically aligned and uses a single clear status row.
+- Closing the open panel does not paint a large closed launcher during iframe resize.
+- Compact launcher uses a chat-plus-AI glyph instead of a sparkle-only mark.
+- Assistant-ready state uses an unread badge/count rather than changing the availability dot color.
+- Product recommendations render as read-only product cards with safe links only; cart mutation remains out of scope.
+- Compact Playwright smoke covers hover smoothness basics, unread badge behavior, icon presence, product card preview, close-to-compact behavior, and all existing viewport checks.
+
+### Task 8.1: Smooth Desktop Launcher Reveal
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Replace the abrupt expanded launcher hover with a restrained desktop-only reveal. The avatar should stay visually anchored while the label and status text fade/slide in.
+- **Dependencies**: Sprint 7.
+- **Acceptance Criteria**:
+  - Hover expansion remains desktop/fine-pointer only.
+  - Width transitions around 180-220ms with non-bouncy easing.
+  - Height and bottom edge remain stable.
+  - Label/status copy appears smoothly without layout jump.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright desktop hover checks.
+  - Manual desktop hover QA after staging deploy.
+
+### Task 8.2: Align Expanded Launcher Status Row
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Render the expanded launcher copy as a clear two-row stack with the availability dot aligned to the secondary status label.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - `Asistente IA` and the status row are vertically centered inside the pill.
+  - The secondary dot is centered with the status text.
+  - The compact state dot is hidden only when expanded copy is visible.
+  - `Respuesta lista` appears as text only when an unread assistant response exists.
+- **Validation**:
+  - `mix assets.build`
+  - Manual desktop expanded launcher QA.
+
+### Task 8.3: Add Chat Plus AI Launcher Glyph
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Replace the sparkle-only launcher mark with a white chat glyph that includes one AI sparkle and two message dots, while preserving the current blue circular avatar and separate status dot.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Compact icon clearly reads as a chat at 48px.
+  - Icon keeps at least one AI sparkle.
+  - No mascot or robot styling is introduced.
+  - The same glyph renders in compact launcher, expanded launcher, panel header avatar, and admin live preview.
+  - No external image asset is added.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright icon presence check.
+  - Manual screenshot QA.
+
+### Task 8.4: Replace Ready Color Shift With Unread Badge
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Follow common chat launcher behavior by showing a numeric unread badge when an assistant response finishes while the panel is closed. Keep availability status color separate from unread state.
+- **Dependencies**: Tasks 8.2 and 8.3.
+- **Acceptance Criteria**:
+  - Compact launcher shows `1`, `2`, ... `9+` for unread assistant responses.
+  - The unread badge clears when the customer opens the widget.
+  - `ready` state keeps the availability dot green.
+  - `cancelled`, `degraded`, and `error` keep their status colors.
+  - Unread count can survive same-origin route reload or Turbo navigation through existing UI state storage.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright unread badge check.
+  - Manual closed-response QA on staging.
+
+### Task 8.5: Reduce Close-State Launcher Flash Further
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/js/widget_loader.js`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Add a short closing transition state so the parent iframe returns to compact size before the closed launcher is painted. Avoid rendering a large closed bubble during the resize window.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Close action paints no large compact launcher inside the open-size frame.
+  - Reduced-motion users do not get unnecessary delayed rendering.
+  - Final iframe size is compact and still passes the existing close check.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright close check.
+  - Manual desktop close animation QA.
+
+### Task 8.6: Render Read-Only Product Recommendation Cards
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Upgrade assistant citation rendering from compact source chips to product recommendation cards with browser-safe public fields. Keep `View product` as the only customer action for Phase 17.
+- **Dependencies**: Task 8.3.
+- **Acceptance Criteria**:
+  - Product recommendations render as horizontally scrollable cards when citation payloads include title and public URL or public metadata.
+  - Cards can show title, price, stock, optional image, and a short recommendation reason when available.
+  - Primary action is `Ver producto` for safe public URLs.
+  - `Agregar al carrito` is not implemented in Phase 17 and remains documented as future contract work.
+  - Assistant citation payload handling remains limited to browser-safe public fields.
+- **Validation**:
+  - `mix assets.build`
+  - Compact Playwright direct preview/product-card rendering check.
+  - Manual product recommendation preview QA.
+
+### Task 8.7: Staging Redeploy And Final Phase 17 Manual QA
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `.qa/web/`
+- **Description**: Deploy the Sprint 8 Hub polish to staging, rerun Rails and Playwright smoke, and hand off the final manual QA checklist for desktop microinteractions and product card presentation.
+- **Dependencies**: Tasks 8.1-8.6.
+- **Acceptance Criteria**:
+  - Staging Hub runs the Sprint 8 commit.
+  - Rails widget smoke still returns script/config PASS without printing raw tokens.
+  - Full compact Playwright viewport smoke passes.
+  - Manual QA is explicitly requested for desktop hover feel, close flash, unread badge, admin live preview, and real product recommendation presentation.
+- **Validation**:
+  - `mix precommit`
+  - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.

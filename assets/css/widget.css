@@ -91,6 +91,7 @@ textarea {
     var(--chv-bg);
   color: var(--chv-fg);
   cursor: pointer;
+  overflow: hidden;
   padding: 8px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.72),
@@ -99,7 +100,9 @@ textarea {
   transition:
     background-color 140ms ease,
     box-shadow 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    grid-template-columns 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    padding 210ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .chv-launcher:hover {
@@ -123,7 +126,7 @@ textarea {
 .chv-icon-button:focus-visible,
 .chv-send:focus-visible,
 .chv-prompt:focus-visible,
-.chv-citation:focus-visible,
+.chv-product-card:focus-visible,
 #chv-message-input:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--chv-primary) 38%, white);
   outline-offset: 2px;
@@ -131,6 +134,7 @@ textarea {
 
 .chv-launcher__mark,
 .chv-avatar {
+  --chv-glyph-detail: color-mix(in srgb, var(--chv-primary) 62%, var(--chv-accent));
   display: grid;
   place-items: center;
   border-radius: 999px;
@@ -145,13 +149,37 @@ textarea {
   height: 48px;
 }
 
+.chv-assistant-glyph {
+  display: block;
+}
+
+.chv-glyph-bubble {
+  fill: currentColor;
+}
+
+.chv-glyph-detail {
+  fill: var(--chv-glyph-detail);
+}
+
 .chv-launcher__copy {
-  display: none;
+  display: grid;
   min-width: 0;
+  max-width: 0;
+  gap: 3px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-4px);
+  transition:
+    max-width 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 170ms ease 40ms,
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .chv-launcher--expanded .chv-launcher__copy {
-  display: block;
+  max-width: 142px;
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .chv-launcher__text {
@@ -171,12 +199,11 @@ textarea {
   min-width: 0;
   align-items: center;
   gap: 6px;
-  margin-top: 4px;
   overflow: hidden;
   color: var(--chv-muted);
   font-size: 12px;
   font-weight: 620;
-  line-height: 1.1;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -243,19 +270,26 @@ textarea {
 }
 
 .chv-launcher__badge {
-  display: none;
-  border: 1px solid color-mix(in srgb, var(--chv-primary) 28%, white);
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 2px solid white;
   border-radius: 999px;
-  background: var(--chv-soft);
-  color: color-mix(in srgb, var(--chv-primary) 76%, #102A43);
+  background: color-mix(in srgb, var(--chv-accent) 82%, var(--chv-primary));
+  color: white;
   font-size: 11px;
   font-weight: 800;
   line-height: 1;
-  padding: 7px 9px;
+  padding: 0 5px;
+  animation: chv-unread-pulse 900ms ease-out 1;
 }
 
 .chv-launcher--expanded .chv-launcher__badge {
-  display: inline-flex;
+  display: none;
 }
 
 .chv-panel {
@@ -398,6 +432,7 @@ textarea {
 }
 
 .chv-empty__icon {
+  --chv-glyph-detail: white;
   display: grid;
   width: 38px;
   height: 38px;
@@ -491,68 +526,124 @@ textarea {
   animation: chv-blink 1s step-end infinite;
 }
 
-.chv-citations {
+.chv-product-strip {
   display: grid;
-  gap: 7px;
+  grid-auto-columns: minmax(178px, 76%);
+  grid-auto-flow: column;
+  gap: 9px;
   margin-top: 10px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
+  scroll-snap-type: x proximity;
 }
 
-.chv-citation {
+.chv-product-card {
   display: grid;
   min-width: 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--chv-primary) 18%, white);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--chv-soft) 52%, white);
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 9px;
+  border: 1px solid color-mix(in srgb, var(--chv-primary) 20%, white);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, white, color-mix(in srgb, var(--chv-soft) 38%, white)),
+    white;
   color: var(--chv-fg);
   padding: 8px;
+  scroll-snap-align: start;
   text-decoration: none;
 }
 
-.chv-citation[href]:hover {
-  border-color: color-mix(in srgb, var(--chv-primary) 42%, white);
+.chv-product-card[href]:hover {
+  border-color: color-mix(in srgb, var(--chv-primary) 44%, white);
 }
 
-.chv-citation__key {
+.chv-product-card__image {
   display: grid;
-  min-width: 30px;
-  height: 24px;
+  width: 54px;
+  height: 62px;
   place-items: center;
-  border-radius: 999px;
-  background: white;
-  color: var(--chv-primary);
-  font-size: 11px;
-  font-weight: 820;
-}
-
-.chv-citation__body {
-  min-width: 0;
-}
-
-.chv-citation__title {
-  display: block;
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 760;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--chv-soft) 64%, white);
+  color: var(--chv-primary);
+  object-fit: cover;
 }
 
-.chv-citation__meta {
+.chv-product-card__image--empty {
+  --chv-glyph-detail: white;
+}
+
+.chv-product-card__body {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+}
+
+.chv-product-card__key {
+  color: color-mix(in srgb, var(--chv-primary) 74%, var(--chv-muted));
+  font-size: 10px;
+  font-weight: 820;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.chv-product-card__title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--chv-fg);
+  font-size: 12px;
+  font-weight: 780;
+  line-height: 1.22;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.chv-product-card__meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
   color: var(--chv-muted);
   font-size: 11px;
   line-height: 1.2;
 }
 
-.chv-citation__meta:empty {
+.chv-product-card__meta:empty {
   display: none;
+}
+
+.chv-product-card__price {
+  color: var(--chv-fg);
+  font-weight: 760;
+}
+
+.chv-product-card__stock {
+  color: #087443;
+}
+
+.chv-product-card__reason {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--chv-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.chv-product-card__action {
+  justify-self: start;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chv-primary) 12%, white);
+  color: color-mix(in srgb, var(--chv-primary) 78%, #102A43);
+  font-size: 11px;
+  font-weight: 820;
+  line-height: 1;
+  padding: 6px 8px;
 }
 
 .chv-status {
@@ -640,6 +731,20 @@ textarea {
 @keyframes chv-blink {
   50% {
     opacity: 0;
+  }
+}
+
+@keyframes chv-unread-pulse {
+  0% {
+    transform: scale(0.82);
+  }
+
+  45% {
+    transform: scale(1.08);
+  }
+
+  100% {
+    transform: scale(1);
   }
 }
 

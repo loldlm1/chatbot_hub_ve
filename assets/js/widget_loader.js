@@ -53,6 +53,7 @@
   container.style.zIndex = String(zIndex);
   container.style.background = "transparent";
   container.style.colorScheme = "normal";
+  container.style.transition = "none";
 
   const iframe = document.createElement("iframe");
   iframe.title = script.dataset.title || "Chat de soporte";
@@ -103,7 +104,11 @@
     const frameViewport = viewport();
     const margin = 16;
     const gutter = frameViewport.layout === "phone" ? 8 : margin;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true
+      ? "none"
+      : "width 210ms cubic-bezier(0.2, 0.8, 0.2, 1), height 210ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
+    container.style.transition = frameViewport.layout === "desktop" ? motion : "none";
     container.style.zIndex = String(payload.zIndex || zIndex);
     container.style.left = "auto";
     container.style.right = "auto";

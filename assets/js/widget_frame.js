@@ -24,7 +24,7 @@
     open: false,
     launcherExpanded: false,
     layout: "desktop",
-    attention: false,
+    unreadCount: 0,
     messages: [],
     input: "",
     status: "connecting",
@@ -32,12 +32,14 @@
     streaming: false,
     abortController: null,
     restorePromise: null,
+    closeRenderTimer: null,
     canHover: false
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
   const CONFIG_TTL_MS = 5 * 60 * 1000;
   const UI_TTL_MS = 15 * 60 * 1000;
+  const CLOSE_RENDER_DELAY_MS = 220;
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
@@ -179,29 +181,38 @@
     return "En linea";
   };
 
-  const renderSparkles = () => `
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-      <path d="M12 3.8 13.4 8l4.2 1.4-4.2 1.4L12 15l-1.4-4.2L6.4 9.4 10.6 8 12 3.8Z" fill="currentColor"/>
-      <path d="m18.2 13.8.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2ZM5.4 13l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9Z" fill="currentColor" opacity=".78"/>
+  const renderAssistantGlyph = () => `
+    <svg class="chv-assistant-glyph" viewBox="0 0 24 24" width="25" height="25" fill="none" aria-hidden="true">
+      <path class="chv-glyph-bubble" d="M5.3 8.1c0-2.4 1.9-4.2 4.3-4.2h5.6c2.4 0 4.3 1.8 4.3 4.2v3.3c0 2.4-1.9 4.2-4.3 4.2h-3.3l-3.3 2.8c-.5.4-1.2 0-1.2-.6v-2.6a4.2 4.2 0 0 1-2.1-3.8V8.1Z"/>
+      <path class="chv-glyph-detail" d="m12.7 6.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>
+      <circle class="chv-glyph-detail" cx="9.4" cy="12.5" r="1.05"/>
+      <circle class="chv-glyph-detail" cx="15.6" cy="12.5" r="1.05"/>
     </svg>
   `;
 
+  const hasUnread = () => state.unreadCount > 0;
+  const unreadBadgeLabel = () => (state.unreadCount > 9 ? "9+" : String(state.unreadCount));
+  const launcherMetaText = () => (hasUnread() ? "Respuesta lista" : assistantStatus());
+
   const renderLauncher = () => {
     const label = launcherLabel();
-    const expanded = state.launcherExpanded && state.layout !== "phone";
-    const badge = state.attention
-      ? `<span class="chv-launcher__badge" aria-label="Respuesta lista">Lista</span>`
+    const expanded = state.launcherExpanded && canUseLauncherExpansion();
+    const badge = hasUnread()
+      ? `<span class="chv-launcher__badge" aria-label="${safeText(unreadBadgeLabel())} respuesta lista">${safeText(unreadBadgeLabel())}</span>`
       : "";
+    const ariaStatus = hasUnread()
+      ? `${unreadBadgeLabel()} respuesta lista`
+      : assistantStatus();
 
     return `
-      <button class="chv-launcher ${expanded ? "chv-launcher--expanded" : ""}" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(assistantStatus())}" data-action="open">
-        <span class="chv-launcher__mark" aria-hidden="true">${renderSparkles()}</span>
+      <button class="chv-launcher ${expanded ? "chv-launcher--expanded" : ""}" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(ariaStatus)}" data-action="open">
+        <span class="chv-launcher__mark" aria-hidden="true">${renderAssistantGlyph()}</span>
         <span class="chv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
         <span class="chv-launcher__copy">
           <span class="chv-launcher__text">${safeText(label)}</span>
           <span class="chv-launcher__meta">
             <span class="chv-launcher__dot" data-state="${safeText(state.status)}"></span>
-            ${state.attention ? "Respuesta lista" : safeText(assistantStatus())}
+            <span>${safeText(launcherMetaText())}</span>
           </span>
         </span>
         ${badge}
@@ -216,7 +227,7 @@
       return `<img class="chv-avatar__image" src="${safeText(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
     }
 
-    return `<span class="chv-avatar__glyph">${renderSparkles()}</span>`;
+    return `<span class="chv-avatar__glyph">${renderAssistantGlyph()}</span>`;
   };
 
   const renderMessages = () => {
@@ -237,7 +248,7 @@
 
       return `
         <div class="chv-empty">
-          <div class="chv-empty__icon">${renderSparkles()}</div>
+          <div class="chv-empty__icon">${renderAssistantGlyph()}</div>
           <p>${safeText(welcomeMessage())}</p>
           ${promptMarkup}
         </div>
@@ -272,25 +283,34 @@
     }
 
     return `
-      <div class="chv-citations" aria-label="Productos relacionados">
+      <div class="chv-product-strip" aria-label="Productos relacionados">
         ${items.map(renderCitation).join("")}
       </div>
     `;
   };
 
   const renderCitation = (citation) => {
-    const tag = citation.url ? "a" : "span";
+    const tag = citation.url ? "a" : "article";
     const href = citation.url ? ` href="${safeText(citation.url)}" target="_blank" rel="noopener noreferrer"` : "";
-    const price = citation.price ? `<span>${safeText(citation.price)}</span>` : "";
-    const stock = citation.stock ? `<span>${safeText(citation.stock)}</span>` : "";
-    const meta = [price, stock].filter(Boolean).join("");
+    const image = citation.imageUrl
+      ? `<img class="chv-product-card__image" src="${safeText(citation.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+      : `<span class="chv-product-card__image chv-product-card__image--empty">${renderAssistantGlyph()}</span>`;
+    const price = citation.price ? `<span class="chv-product-card__price">${safeText(citation.price)}</span>` : "";
+    const stock = citation.stock ? `<span class="chv-product-card__stock">${safeText(citation.stock)}</span>` : "";
+    const reason = citation.reason
+      ? `<span class="chv-product-card__reason">${safeText(citation.reason)}</span>`
+      : "";
+    const action = citation.url ? `<span class="chv-product-card__action">Ver producto</span>` : "";
 
     return `
-      <${tag} class="chv-citation"${href}>
-        <span class="chv-citation__key">${safeText(citation.key)}</span>
-        <span class="chv-citation__body">
-          <span class="chv-citation__title">${safeText(citation.title)}</span>
-          <span class="chv-citation__meta">${meta}</span>
+      <${tag} class="chv-product-card"${href}>
+        ${image}
+        <span class="chv-product-card__body">
+          <span class="chv-product-card__key">${safeText(citation.key)}</span>
+          <span class="chv-product-card__title">${safeText(citation.title)}</span>
+          <span class="chv-product-card__meta">${price}${stock}</span>
+          ${reason}
+          ${action}
         </span>
       </${tag}>
     `;
@@ -317,10 +337,31 @@
           key: citation.key || `P${index + 1}`,
           title: citation.title,
           url: safeUrl(citation.url),
+          imageUrl: safeUrl(citation.image_url || citation.imageUrl),
           price,
-          stock
+          stock,
+          reason: citation.reason || citation.match_reason || null
         };
       });
+
+  const previewCitations = () => [
+    {
+      key: "P1",
+      title: "Producto recomendado",
+      image_url: null,
+      price: "Vista previa",
+      in_stock: true,
+      reason: "Tarjeta de ejemplo para recomendaciones"
+    },
+    {
+      key: "P2",
+      title: "Opcion alternativa",
+      image_url: null,
+      price: "Precio publico",
+      in_stock: true,
+      reason: "Formato read-only antes de carrito"
+    }
+  ];
 
   const citationsFromPayload = (payload) => {
     const grounding = payload?.grounding || payload?.assistant_response?.metadata?.grounding || {};
@@ -372,6 +413,7 @@
     root.dataset.layout = state.layout;
     root.dataset.open = state.open ? "true" : "false";
     root.dataset.canHover = state.canHover ? "true" : "false";
+    root.dataset.closing = state.closeRenderTimer ? "true" : "false";
 
     if (state.status === "disabled") {
       root.innerHTML = "";
@@ -454,16 +496,29 @@
     }
 
     state.open = stored.open === true;
+    state.unreadCount = Math.max(0, Number.parseInt(stored.unreadCount || "0", 10) || 0);
   };
 
   const saveUiState = () => {
-    writeJson(uiStorageKey(), { open: state.open, ts: Date.now() });
+    writeJson(uiStorageKey(), { open: state.open, unreadCount: state.unreadCount, ts: Date.now() });
+  };
+
+  const prefersReducedMotion = () =>
+    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+
+  const clearCloseRenderTimer = () => {
+    if (state.closeRenderTimer) {
+      window.clearTimeout(state.closeRenderTimer);
+      state.closeRenderTimer = null;
+    }
+    root.dataset.closing = "false";
   };
 
   const openPanel = () => {
+    clearCloseRenderTimer();
     state.open = true;
     state.launcherExpanded = false;
-    state.attention = false;
+    state.unreadCount = 0;
     saveUiState();
     if (state.status === "ready") {
       state.statusText = "";
@@ -481,9 +536,14 @@
     state.launcherExpanded = false;
     saveUiState();
     root.dataset.open = "false";
+    root.dataset.closing = "true";
     root.innerHTML = "";
     postResize();
-    window.requestAnimationFrame(render);
+    state.closeRenderTimer = window.setTimeout(() => {
+      state.closeRenderTimer = null;
+      root.dataset.closing = "false";
+      render();
+    }, prefersReducedMotion() ? 0 : CLOSE_RENDER_DELAY_MS);
   };
 
   const cancelStream = () => {
@@ -622,7 +682,7 @@
         role: "assistant",
         content:
           "Vista previa: instala un widget token para probar respuestas reales desde la tienda.",
-        citations: [],
+        citations: previewCitations(),
         streaming: false
       });
       markAssistantReady("");
@@ -659,7 +719,8 @@
         assistant.streaming = false;
         state.streaming = false;
         if (!state.open) {
-          state.attention = true;
+          state.unreadCount = Math.min(10, state.unreadCount + 1);
+          saveUiState();
         }
         setStatus("degraded", "Respondimos sin transmision en vivo.");
       } catch (fallbackError) {
@@ -676,7 +737,8 @@
     state.streaming = false;
     state.abortController = null;
     if (!state.open) {
-      state.attention = true;
+      state.unreadCount = Math.min(10, state.unreadCount + 1);
+      saveUiState();
     }
     setStatus("ready", text || "");
   };
@@ -943,11 +1005,12 @@
 
   root.dataset.open = "false";
   applyViewport();
-  root.innerHTML = `<div class="chv-boot" role="status" aria-label="Preparando chat">${renderSparkles()}</div>`;
+  root.innerHTML = `<div class="chv-boot" role="status" aria-label="Preparando chat">${renderAssistantGlyph()}</div>`;
   window.parent.postMessage({ type: "chv:ready" }, "*");
   postResize();
 
   if (state.preview) {
+    loadUiState();
     loadConfig().catch((error) => {
       setStatus("error", statusText(error));
     });
