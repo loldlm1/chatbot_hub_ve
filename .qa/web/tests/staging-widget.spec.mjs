@@ -59,6 +59,42 @@ async function expectNoHostOverlap(page, target, label) {
   }
 }
 
+async function expectNoProtectedContentOverlap(page, label) {
+  await page.waitForTimeout(350);
+
+  const widgetBox = await boxFor(iframeLocator(page));
+  const protectedBoxes = await page.locator("[data-chatbot-hub-protected-content]").evaluateAll((elements) => {
+    return elements
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+
+        return {
+          visible:
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.bottom > 0 &&
+            rect.top < window.innerHeight &&
+            rect.right > 0 &&
+            rect.left < window.innerWidth &&
+            style.visibility !== "hidden" &&
+            style.display !== "none",
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height
+        };
+      })
+      .filter((box) => box.visible);
+  });
+
+  expect(protectedBoxes.length, `${label} has visible protected content`).toBeGreaterThan(0);
+
+  for (const protectedBox of protectedBoxes) {
+    expect(intersectionArea(protectedBox, widgetBox), `${label} does not overlap protected content`).toBe(0);
+  }
+}
+
 test("staging storefront renders a healthy Hub widget shell", async ({ page }, testInfo) => {
   const project = testInfo.project.name;
   const viewport = page.viewportSize() || { width: 1366, height: 900 };
@@ -192,14 +228,16 @@ test("staging widget respects host clearance targets", async ({ page }) => {
   const script = page.locator('script[src*="/widget/v1/embed.js"]');
   await expect(script).toHaveCount(1);
   await expect(script).toHaveAttribute("data-clearance-selector", /data-chatbot-hub-clearance-target/);
+  await expect(script).toHaveAttribute("data-protected-content-selector", /data-chatbot-hub-protected-content/);
+  await expect(script).toHaveAttribute("data-clearance-policy", "ecommerce-stable-v2");
 
   await expect(iframeLocator(page)).toBeVisible();
   await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
   await expectNoHostOverlap(page, "product-quick-add", "closed launcher");
+  await expectNoProtectedContentOverlap(page, "closed launcher");
 
   await frameLocator(page).locator(".chv-launcher").click();
   await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
-  await expectNoHostOverlap(page, "product-quick-add", "open panel");
 });
 
 test("staging preview exposes unread badge and product card rendering", async ({ page }, testInfo) => {

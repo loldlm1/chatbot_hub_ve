@@ -20,6 +20,9 @@
   const framePath = script.dataset.framePath || "/widget/v1/frame";
   const zIndex = Number.parseInt(script.dataset.zIndex || "", 10) || DEFAULT_Z_INDEX;
   const clearanceSelector = (script.dataset.clearanceSelector || "").trim();
+  const protectedContentSelector = (script.dataset.protectedContentSelector || "").trim();
+  const clearancePolicy = (script.dataset.clearancePolicy || "").trim();
+  const usesStablePlacement = clearancePolicy === "ecommerce-stable-v2" || protectedContentSelector.length > 0;
 
   if (!tenantPublicId || !widgetToken) {
     return;
@@ -100,65 +103,157 @@
     postToFrame({ type: "chv:page", ...pageContext(), parentViewport: viewport() });
   };
 
-  const visibleClearanceRects = (frameViewport) => {
-    if (!clearanceSelector) {
+  const visibleElementsForSelector = (selector) => {
+    if (!selector) {
       return [];
     }
 
-    let elements = [];
-
     try {
-      elements = Array.from(document.querySelectorAll(clearanceSelector));
+      return Array.from(document.querySelectorAll(selector));
     } catch (_error) {
       return [];
     }
+  };
 
-    return elements
-      .filter((element) => !container.contains(element))
+  const visibleRectForElement = (element, frameViewport) => {
+    if (container.contains(element)) {
+      return null;
+    }
+
+    const rect = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+
+    if (
+      rect.width <= 0 ||
+      rect.height <= 0 ||
+      rect.bottom <= 0 ||
+      rect.top >= frameViewport.height ||
+      rect.right <= 0 ||
+      rect.left >= frameViewport.width ||
+      style.visibility === "hidden" ||
+      style.display === "none"
+    ) {
+      return null;
+    }
+
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom
+    };
+  };
+
+  const clearancePriorityForElement = (element) => {
+    const explicitPriority = (element.dataset.chatbotHubClearancePriority || "").trim().toLowerCase();
+
+    if (explicitPriority === "soft" || explicitPriority === "hard") {
+      return explicitPriority;
+    }
+
+    const target = (element.dataset.chatbotHubClearanceTarget || "").trim();
+
+    if (target === "product-quick-add" || target === "product-view-options") {
+      return "soft";
+    }
+
+    return "hard";
+  };
+
+  const visibleClearanceRects = (frameViewport) => {
+    return visibleElementsForSelector(clearanceSelector)
+      .map((element) => visibleRectForElement(element, frameViewport))
+      .filter(Boolean);
+  };
+
+  const visiblePlacementRegions = (frameViewport) => {
+    const clearanceRegions = visibleElementsForSelector(clearanceSelector)
       .map((element) => {
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
+        const rect = visibleRectForElement(element, frameViewport);
 
-        if (
-          rect.width <= 0 ||
-          rect.height <= 0 ||
-          rect.bottom <= 0 ||
-          rect.top >= frameViewport.height ||
-          rect.right <= 0 ||
-          rect.left >= frameViewport.width ||
-          style.visibility === "hidden" ||
-          style.display === "none"
-        ) {
+        if (!rect) {
           return null;
         }
 
         return {
-          left: rect.left,
-          top: rect.top,
-          right: rect.right,
-          bottom: rect.bottom
+          ...rect,
+          kind: "clearance",
+          priority: clearancePriorityForElement(element),
+          target: (element.dataset.chatbotHubClearanceTarget || "").trim()
         };
       })
       .filter(Boolean);
+
+    const protectedRegions = visibleElementsForSelector(protectedContentSelector)
+      .map((element) => {
+        const rect = visibleRectForElement(element, frameViewport);
+
+        if (!rect) {
+          return null;
+        }
+
+        return {
+          ...rect,
+          kind: "protected",
+          priority: "hard",
+          target: (element.dataset.chatbotHubProtectedContent || "").trim()
+        };
+      })
+      .filter(Boolean);
+
+    return clearanceRegions.concat(protectedRegions);
   };
 
   const frameRectForBox = (box, frameViewport) => {
     const left = box.left == null ? frameViewport.width - box.right - box.width : box.left;
-    const bottom = frameViewport.height - box.bottom;
+    const top = box.top == null ? frameViewport.height - box.bottom - box.height : box.top;
 
     return {
       left,
-      top: bottom - box.height,
+      top,
       right: left + box.width,
-      bottom
+      bottom: top + box.height
     };
   };
 
-  const intersects = (first, second) => {
+  const intersectionArea = (first, second) => {
     const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
     const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
 
-    return width > 4 && height > 4;
+    if (width <= 4 || height <= 4) {
+      return 0;
+    }
+
+    return width * height;
+  };
+
+  const intersects = (first, second) => intersectionArea(first, second) > 0;
+
+  const placementScore = (box, regions, frameViewport) => {
+    const frameRect = frameRectForBox(box, frameViewport);
+    let hardOverlapArea = 0;
+    let softOverlapArea = 0;
+    let protectedOverlapArea = 0;
+
+    for (const region of regions) {
+      const area = intersectionArea(frameRect, region);
+
+      if (area <= 0) {
+        continue;
+      }
+
+      if (region.priority === "soft") {
+        softOverlapArea += area;
+      } else {
+        hardOverlapArea += area;
+      }
+
+      if (region.kind === "protected") {
+        protectedOverlapArea += area;
+      }
+    }
+
+    return { hardOverlapArea, softOverlapArea, protectedOverlapArea };
   };
 
   const applyClearance = (box, frameViewport, gutter) => {
@@ -182,6 +277,116 @@
     }
 
     return next;
+  };
+
+  const boxWithSide = (box, side, gutter) => ({
+    ...box,
+    left: side === "left" ? gutter : null,
+    right: side === "right" ? gutter : null
+  });
+
+  const clamp = (value, minimum, maximum) => Math.min(Math.max(value, minimum), maximum);
+
+  const edgeTabBox = (side, frameViewport, gutter) => {
+    const size = 84;
+    const exposedWidth = frameViewport.layout === "desktop" ? 64 : 56;
+    const hiddenWidth = size - exposedWidth;
+    const top = clamp(
+      Math.round(frameViewport.height * 0.58 - size / 2),
+      gutter,
+      Math.max(gutter, frameViewport.height - size - gutter)
+    );
+
+    return {
+      width: size,
+      height: size,
+      top,
+      bottom: null,
+      left: side === "left" ? -hiddenWidth : null,
+      right: side === "right" ? -hiddenWidth : null
+    };
+  };
+
+  const commerceSurfaceForRegions = (regions) => {
+    const path = window.location.pathname.toLowerCase();
+
+    if (path.includes("checkout") || regions.some((region) => region.target?.startsWith("checkout-"))) {
+      return "checkout";
+    }
+
+    if (path.includes("cart") || regions.some((region) => region.target === "cart-checkout")) {
+      return "cart";
+    }
+
+    return "storefront";
+  };
+
+  const chooseStablePlacement = (baseBox, frameViewport, gutter, isOpen) => {
+    const regions = visiblePlacementRegions(frameViewport);
+
+    if (regions.length === 0) {
+      return { box: baseBox, hidden: false };
+    }
+
+    const preferredSide = baseBox.left == null ? "right" : "left";
+    const oppositeSide = preferredSide === "right" ? "left" : "right";
+    const candidates = [
+      { box: baseBox, hidden: false, rank: 0 }
+    ];
+
+    if (!(frameViewport.layout === "phone" && isOpen)) {
+      candidates.push({ box: boxWithSide(baseBox, oppositeSide, gutter), hidden: false, rank: 1 });
+    }
+
+    if (!isOpen) {
+      candidates.push(
+        { box: edgeTabBox(preferredSide, frameViewport, gutter), hidden: false, rank: 2 },
+        { box: edgeTabBox(oppositeSide, frameViewport, gutter), hidden: false, rank: 3 }
+      );
+    }
+
+    const scoredCandidates = candidates.map((candidate) => ({
+      ...candidate,
+      score: placementScore(candidate.box, regions, frameViewport)
+    }));
+
+    const visibleSafeCandidates = scoredCandidates
+      .filter((candidate) => !candidate.hidden && candidate.score.hardOverlapArea === 0)
+      .sort((first, second) => {
+        if (first.score.softOverlapArea !== second.score.softOverlapArea) {
+          return first.score.softOverlapArea - second.score.softOverlapArea;
+        }
+
+        return first.rank - second.rank;
+      });
+
+    if (visibleSafeCandidates.length > 0) {
+      return { box: visibleSafeCandidates[0].box, hidden: false };
+    }
+
+    const surface = commerceSurfaceForRegions(regions);
+
+    if (!isOpen && (surface === "cart" || surface === "checkout")) {
+      return { box: baseBox, hidden: true };
+    }
+
+    const fallback = scoredCandidates.sort((first, second) => {
+      if (first.score.protectedOverlapArea !== second.score.protectedOverlapArea) {
+        return first.score.protectedOverlapArea - second.score.protectedOverlapArea;
+      }
+
+      if (first.score.hardOverlapArea !== second.score.hardOverlapArea) {
+        return first.score.hardOverlapArea - second.score.hardOverlapArea;
+      }
+
+      if (first.score.softOverlapArea !== second.score.softOverlapArea) {
+        return first.score.softOverlapArea - second.score.softOverlapArea;
+      }
+
+      return first.rank - second.rank;
+    })[0];
+
+    return { box: fallback.box, hidden: false };
   };
 
   const applyFrameBox = (payload = {}) => {
@@ -237,13 +442,20 @@
       }
     }
 
-    box = applyClearance(box, frameViewport, gutter);
+    const placement = usesStablePlacement
+      ? chooseStablePlacement(box, frameViewport, gutter, isOpen)
+      : { box: applyClearance(box, frameViewport, gutter), hidden: false };
+
+    box = placement.box;
 
     container.style.left = box.left == null ? "auto" : `${box.left}px`;
     container.style.right = box.right == null ? "auto" : `${box.right}px`;
-    container.style.bottom = `${box.bottom}px`;
+    container.style.top = box.top == null ? "auto" : `${box.top}px`;
+    container.style.bottom = box.top == null ? `${box.bottom}px` : "auto";
     container.style.width = `${box.width}px`;
     container.style.height = `${box.height}px`;
+    container.style.visibility = placement.hidden ? "hidden" : "visible";
+    container.style.pointerEvents = placement.hidden ? "none" : "auto";
   };
 
   const postToFrame = (message) => {
@@ -310,7 +522,7 @@
   window.visualViewport?.addEventListener("resize", handleResize);
   window.visualViewport?.addEventListener("scroll", handleScroll);
 
-  if (clearanceSelector) {
+  if (clearanceSelector || protectedContentSelector) {
     mutationObserver = new MutationObserver(() => {
       scheduleFrameBox(false);
     });
@@ -318,7 +530,14 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class", "style", "hidden", "data-chatbot-hub-clearance-target"]
+      attributeFilter: [
+        "class",
+        "style",
+        "hidden",
+        "data-chatbot-hub-clearance-priority",
+        "data-chatbot-hub-clearance-target",
+        "data-chatbot-hub-protected-content"
+      ]
     });
   }
 
