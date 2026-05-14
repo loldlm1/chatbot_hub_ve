@@ -27,8 +27,20 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
 
   defp maybe_put_models(config) do
     case System.get_env("OPENROUTER_MODELS") do
-      value when is_binary(value) -> Keyword.put(config, :models, parse_csv(value))
-      _other -> config
+      value when is_binary(value) ->
+        config
+        |> Keyword.put(:models, parse_csv(value))
+        |> maybe_clear_optional_models()
+
+      _other ->
+        config
+    end
+  end
+
+  defp maybe_clear_optional_models(config) do
+    case System.get_env("OPENROUTER_OPTIONAL_MODELS") do
+      value when is_binary(value) -> config
+      _other -> Keyword.put(config, :optional_models, [])
     end
   end
 

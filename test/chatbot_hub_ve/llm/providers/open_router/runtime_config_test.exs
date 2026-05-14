@@ -28,7 +28,6 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
     System.put_env("OPENROUTER_API_KEY", "sk-runtime-test")
     System.put_env("OPENROUTER_MODELS", "openai/gpt-oss-20b:free, google/gemma-4-26b-a4b-it:free")
-    System.put_env("OPENROUTER_OPTIONAL_MODELS", "")
     System.put_env("OPENROUTER_MAX_PROMPT_PRICE", "0.0")
     System.put_env("OPENROUTER_MAX_COMPLETION_PRICE", "0.0")
 
