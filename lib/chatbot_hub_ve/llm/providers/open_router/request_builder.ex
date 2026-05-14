@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
 
@@ -143,6 +144,6 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   defp maybe_put(map, _key, ""), do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
-  defp openrouter_config, do: Keyword.get(llm_config(), :openrouter, [])
+  defp openrouter_config, do: RuntimeConfig.config()
   defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
 end

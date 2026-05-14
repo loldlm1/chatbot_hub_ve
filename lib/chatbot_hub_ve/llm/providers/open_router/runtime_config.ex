@@ -1,0 +1,74 @@
+defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
+  def config do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:openrouter, [])
+    |> merge_system_env()
+  end
+
+  def merge_system_env(config) do
+    if system_env_enabled?() do
+      config
+      |> maybe_put_api_key()
+      |> maybe_put_models()
+      |> maybe_put_optional_models()
+      |> maybe_put_provider_max_price()
+    else
+      config
+    end
+  end
+
+  defp maybe_put_api_key(config) do
+    case System.get_env("OPENROUTER_API_KEY") do
+      value when is_binary(value) and value != "" -> Keyword.put(config, :api_key, value)
+      _other -> config
+    end
+  end
+
+  defp maybe_put_models(config) do
+    case System.get_env("OPENROUTER_MODELS") do
+      value when is_binary(value) -> Keyword.put(config, :models, parse_csv(value))
+      _other -> config
+    end
+  end
+
+  defp maybe_put_optional_models(config) do
+    case System.get_env("OPENROUTER_OPTIONAL_MODELS") do
+      value when is_binary(value) -> Keyword.put(config, :optional_models, parse_csv(value))
+      _other -> config
+    end
+  end
+
+  defp maybe_put_provider_max_price(config) do
+    prompt_price = parse_float(System.get_env("OPENROUTER_MAX_PROMPT_PRICE"))
+    completion_price = parse_float(System.get_env("OPENROUTER_MAX_COMPLETION_PRICE"))
+
+    if is_float(prompt_price) and is_float(completion_price) do
+      provider_config = Keyword.get(config, :provider, %{})
+      max_price = %{prompt: prompt_price, completion: completion_price}
+      Keyword.put(config, :provider, Map.put(provider_config, :max_price, max_price))
+    else
+      config
+    end
+  end
+
+  defp parse_csv(value) do
+    value
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp parse_float(value) when is_binary(value) do
+    case Float.parse(value) do
+      {price, ""} when price >= 0 -> price
+      _other -> nil
+    end
+  end
+
+  defp parse_float(_value), do: nil
+
+  defp system_env_enabled? do
+    Application.get_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
+  end
+end

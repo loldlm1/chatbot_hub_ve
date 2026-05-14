@@ -69,20 +69,7 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
     if Health.semantic_ready?(scope), do: :ok, else: {:error, :semantic_rag_not_ready}
   end
 
-  defp check_free_model(nil) do
-    configured_models =
-      :chatbot_hub_ve
-      |> Application.get_env(:llm, [])
-      |> Keyword.get(:openrouter, [])
-      |> Keyword.get(:models, [])
-
-    if configured_models != [] and Enum.all?(configured_models, &(&1 in @free_models)) do
-      :ok
-    else
-      {:error, :non_free_model}
-    end
-  end
-
+  defp check_free_model(nil), do: {:error, :non_free_model}
   defp check_free_model(model) when model in @free_models, do: :ok
   defp check_free_model(_model), do: {:error, :non_free_model}
 

@@ -29,13 +29,18 @@ defmodule Mix.Tasks.Llm.StagingSmoke do
     origin = Keyword.get(opts, :origin) || Mix.raise("Pass --origin")
     execute? = Keyword.get(opts, :execute, false)
     attempt_limit = Keyword.get(opts, :attempt_limit, 3)
+    model = Keyword.get(opts, :model)
+
+    if execute? and is_nil(model) do
+      Mix.raise("Pass --model with an approved OpenRouter Free model id")
+    end
 
     with {:ok, _scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id) do
       if execute? do
         run_live(
           tenant_public_id,
           origin,
-          Keyword.get(opts, :model),
+          model,
           attempt_limit,
           Keyword.get(opts, :daily_attempt_limit)
         )

@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   alias ChatbotHubVe.LLM.CostEstimator
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
@@ -34,7 +35,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   end
 
   defp config(opts) do
-    openrouter_config = openrouter_config()
+    openrouter_config = RuntimeConfig.config()
 
     api_key = opts[:api_key] || openrouter_config[:api_key]
 
@@ -291,10 +292,4 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   defp error_message(%{"error" => %{"message" => message}}) when is_binary(message), do: message
   defp error_message(%{"error" => message}) when is_binary(message), do: message
   defp error_message(_body), do: "OpenRouter request failed"
-
-  defp openrouter_config do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:openrouter, [])
-  end
 end
