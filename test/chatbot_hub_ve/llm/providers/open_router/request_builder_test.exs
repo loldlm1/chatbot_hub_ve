@@ -90,4 +90,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert {:ok, body} = RequestBuilder.build(request, reasoning: false)
     refute Map.has_key?(body, "reasoning")
   end
+
+  test "does not serialize the internal provider routing option as provider policy" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request, provider: :openrouter)
+    assert is_map(body["provider"])
+    assert body["provider"].data_collection == "deny"
+  end
 end

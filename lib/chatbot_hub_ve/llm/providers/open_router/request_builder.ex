@@ -98,7 +98,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
     end
   end
 
-  defp provider_policy(opts), do: opts[:provider] || openrouter_config()[:provider]
+  defp provider_policy(opts), do: opts[:provider_policy] || openrouter_config()[:provider]
 
   defp metadata(%Request{} = request) do
     base = %{
