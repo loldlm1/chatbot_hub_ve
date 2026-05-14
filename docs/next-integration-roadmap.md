@@ -22,7 +22,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-15-encrypted-ecommerce-credentials-and-connection-onboarding-plan.md`.
 - Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan archived at `docs/archive/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
 - Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: complete. Detailed implementation plan archived at `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
-- Phase 18 Usage, Retention, And Observability: implemented locally, staging signoff pending. Detailed implementation plan at `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
+- Phase 18 Usage, Retention, And Observability: staging PASS with live OpenRouter and Sentry deferred. Detailed implementation plan at `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
 
 ## Planning Principles
 
@@ -471,7 +471,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 18: Usage, Retention, And Observability
 
-**Status:** Implemented Locally - Staging Signoff Pending.
+**Status:** Staging PASS - Live OpenRouter And Sentry Deferred.
 
 **Goal:** Make the system operable before production traffic.
 

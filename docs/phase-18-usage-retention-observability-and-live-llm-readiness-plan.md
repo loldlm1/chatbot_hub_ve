@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-14
 **Estimated Complexity**: High
-**Status**: Implemented Locally - Staging Signoff Pending
+**Status**: Staging PASS - Live OpenRouter And Sentry Deferred
 
 ## Overview
 
@@ -51,17 +51,55 @@ The local implementation adds the Phase 18 operational foundation:
 - Admin dashboard, tenant activity, and RAG screens with usage, retention, and
   embedding health summaries.
 
-Remaining staging signoff items:
+Deferred external signoff items:
 
-- Deploy the implementation to staging and run migrations.
-- Confirm whether Bumblebee/Nx/EXLA is active in staging or record the safe
-  blocker before live LLM QA.
-- Reindex active staging catalog chunks if they were previously indexed with
-  `local:hash-v1`.
-- Run the capped live OpenRouter Free-model smoke only after the semantic RAG
-  gate passes or is explicitly waived.
+- Run the capped live OpenRouter Free-model smoke after a staging
+  `OPENROUTER_API_KEY` is configured intentionally.
 - Enable Sentry event sending only when a staging DSN exists and the scrubber is
   verified in that environment.
+
+## Staging Verification Audit - 2026-05-14
+
+- PASS: Committed local Phase 18 implementation as `5104fec` with usage
+  rollups, retention workers, telemetry/Sentry scrubbing, semantic RAG health,
+  capped live LLM smoke helpers, admin operations UI, and documentation.
+- PASS: Deployed `5104fec` to staging after `kamal app stop -d staging`; the
+  first deploy built and pushed the release image, booted the web container, and
+  passed container health.
+- PASS: Ran the Phase 18 migration on staging. Migration
+  `20260514131046_create_usage_events_and_daily_rollups` created
+  `usage_events` and `usage_daily_rollups`.
+- PASS: Identified the semantic RAG blocker: staging runtime selected
+  `:bumblebee`, but embedding model resolution still used `local:hash-v1`.
+- PASS: Applied and committed fix `838d75c`, making Bumblebee model resolution
+  and RAG cache keys use the configured Bumblebee `model_id` unless explicitly
+  overridden.
+- PASS: Redeployed `838d75c` after `kamal app stop -d staging`; staging health
+  endpoint returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Verified staging embedding runtime with a port-safe release eval:
+  provider `:bumblebee`, model
+  `sentence-transformers/all-MiniLM-L6-v2`, dimensions `384`, Bumblebee
+  enabled, semantic expected, and serving running.
+- PASS: Reindexed staging tenant `ten_g6PuNsp2Cjaz4cpT`. Final index summary:
+  `active_local_hash_chunks=0`, `active_pending_chunks=0`,
+  `active_failed_chunks=0`, `ready_chunks=378`,
+  `chunks_by_model=sentence-transformers/all-MiniLM-L6-v2:378`,
+  `semantic_ready=true`.
+- PASS: Cancelled two stale duplicate embedding jobs after their affected
+  chunks were repaired inline. Final Oban summary had no executing embedding
+  jobs; embedding queue showed `502` completed and `2` cancelled.
+- PASS: Live LLM smoke dry-run passed with `planned_attempts=3` for origin
+  `http://82.39.186.26:34159`.
+- DEFERRED: Real OpenRouter live smoke was not run because staging currently has
+  `openrouter_api_key_present=false` and live QA config remains disabled. No
+  OpenRouter quota was consumed.
+- PASS: Daily usage rollup worker returned `:ok` on staging.
+- PASS: Chat retention worker dry-run returned `:ok` on staging.
+- PASS: Usage event prune worker dry-run returned `:ok` on staging.
+- PASS: RAG retrieval trace prune worker dry-run returned `:ok` on staging.
+- PASS: Integration event prune worker dry-run returned `:ok` on staging.
+- DEFERRED: Sentry event sending remains disabled because no staging DSN is
+  configured. Scrubbing code is deployed and tested locally.
 
 ## Clarified Decisions
 

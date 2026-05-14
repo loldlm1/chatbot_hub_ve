@@ -474,9 +474,9 @@ RAG health. This is especially important when the catalog was synced while the
 embedding provider was still `local:hash-v1`.
 
 ```bash
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(Application.get_env(:chatbot_hub_ve, :rag) |> Keyword.take([:embedding_provider, :embedding_model, :embedding_dimensions]))'"
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.runtime_summary())'"
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval '{:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(Application.get_env(:chatbot_hub_ve, :rag) |> Keyword.take([:embedding_provider, :embedding_model, :embedding_dimensions]))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.runtime_summary())'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
 ```
 
 The output must not contain product payloads, prompts, customer messages,
@@ -493,14 +493,14 @@ spent accidentally.
 Dry-run the planned smoke:
 
 ```bash
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.dry_run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.dry_run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
 ```
 
 Run the live smoke only when the semantic RAG gate passes and the operator has
 confirmed current OpenRouter Free-model quota:
 
 ```bash
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
 ```
 
 The default cap is 3 automated OpenRouter attempts per tenant/day. Configure
@@ -514,8 +514,8 @@ Usage rollups and retention jobs run through Oban cron. Operator repair commands
 should stay tenant-scoped and compact:
 
 ```bash
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'ChatbotHubVe.Usage.Workers.DailyRollupWorker.enqueue(%{\"date\" => Date.utc_today() |> Date.to_iso8601()})'"
-kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'ChatbotHubVe.Chat.Workers.RetentionWorker.enqueue(%{\"dry_run\" => true})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); ChatbotHubVe.Usage.Workers.DailyRollupWorker.enqueue(%{\"date\" => Date.utc_today() |> Date.to_iso8601()})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); ChatbotHubVe.Chat.Workers.RetentionWorker.enqueue(%{\"dry_run\" => true})'"
 ```
 
 Set `SENTRY_DSN` only after the scrubber is deployed. Sentry events pass through
