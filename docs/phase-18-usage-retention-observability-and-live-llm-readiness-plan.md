@@ -885,6 +885,94 @@ turning the admin UI into a transcript viewer or secret viewer.
 - **Validation**:
   - Final diff review.
 
+## Sprint 8: Deferred Live QA And Worker Hardening
+
+**Goal**: Close the two deferred staging items without expanding Phase 18 into
+tenant niche assistant behavior.
+
+**Demo/Validation**:
+
+- Staging can run exactly one operator-approved OpenRouter Free-model smoke
+  after the API key and live QA flag are intentionally injected into the
+  container.
+- Embedding reindex jobs have bounded runtime behavior and do not leave stale
+  `executing` rows after a timeout, deploy, or manual inline repair.
+- Sentry remains production-only unless a future staging DSN is intentionally
+  approved.
+
+### Task 8.1: Wire Staging OpenRouter Live QA Secrets Explicitly
+
+- **Location**:
+  - `config/deploy.yml`
+  - `.kamal/secrets.staging.example`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add the missing Kamal secret wiring for
+  `OPENROUTER_API_KEY` and explicit live QA environment controls without making
+  real OpenRouter calls part of routine staging smoke.
+- **Dependencies**: Phase 18 staging semantic RAG gate remains green.
+- **Acceptance Criteria**:
+  - `OPENROUTER_API_KEY` is listed under Kamal `env.secret`.
+  - `.kamal/secrets.staging.example` documents how to source the key from the
+    local deployment shell without committing it.
+  - `LLM_LIVE_QA_ENABLED` remains disabled by default and is enabled only for
+    an intentional smoke deploy or one-off operator run.
+  - Verification command prints only `openrouter_api_key_present=true/false`,
+    live QA enabled state, and the attempt cap.
+  - The key is never printed, rendered, logged, or stored in docs.
+- **Validation**:
+  - Deploy with the secret wired.
+  - Run the safe presence check.
+  - Run live smoke only after confirming current OpenRouter Free-model quota.
+
+### Task 8.2: Run One Capped OpenRouter Free-Model Smoke
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/live_llm_smoke.ex`
+  - `docs/deployment/staging-runbook.md`
+  - optional safe QA notes in the Phase 18 audit section
+- **Description**: Execute one three-attempt maximum smoke through the existing
+  chat path using OpenRouter Free models only.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Semantic RAG gate passes immediately before the smoke.
+  - The smoke uses only OpenRouter Free model routing configured for staging.
+  - The run stops on first auth, quota, timeout, provider, or semantic gate
+    failure.
+  - Output includes safe attempt IDs, provider, actual model, token counts,
+    latency, status, and error type only.
+  - No prompts, raw messages, assistant content, provider payloads, tokens, or
+    credentials are printed.
+  - At least a few OpenRouter daily requests remain available for manual QA.
+- **Validation**:
+  - Run `ChatbotHubVe.Operations.LiveLlmSmoke.dry_run/2`.
+  - Run `ChatbotHubVe.Operations.LiveLlmSmoke.run/2` once when approved.
+  - Inspect `LLM.BudgetPolicy.daily_openrouter_attempts/2`.
+
+### Task 8.3: Bound Embedding Worker Runtime And Stale Job Recovery
+
+- **Location**:
+  - `lib/chatbot_hub_ve/rag/workers/product_chunk_index_worker.ex`
+  - `lib/chatbot_hub_ve/rag/embeddings/providers/bumblebee.ex`
+  - `config/config.exs`
+  - focused worker tests
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add explicit worker-level timeouts or safe cancellation
+  guidance so a small number of long-running Bumblebee jobs cannot leave the
+  operations dashboard with stale `executing` rows after the chunks are repaired
+  another way.
+- **Dependencies**: Sprint 1 semantic RAG readiness and Task 8.2 live QA do not
+  depend on this unless the queue is actively stuck.
+- **Acceptance Criteria**:
+  - Product chunk indexing has a bounded runtime per job or a documented Oban
+    stale-job recovery flow.
+  - Timeout failures are retryable when safe and cancelled when the product is
+    no longer relevant.
+  - Inline repair or reindex does not require printing raw product content.
+  - Admin job summaries distinguish real failures from stale duplicate jobs.
+- **Validation**:
+  - Focused worker timeout tests.
+  - Staging reindex smoke on a small product subset.
+
 ## Testing Strategy
 
 - Use context/unit tests for usage events, rollups, retention policies,
