@@ -500,13 +500,16 @@ Run the live smoke only when the semantic RAG gate passes and the operator has
 confirmed current OpenRouter Free-model quota:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-20b:free\", attempt_limit: 3, daily_attempt_limit: 9))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"google/gemma-4-26b-a4b-it:free\", attempt_limit: 3, daily_attempt_limit: 9))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-120b:free\", attempt_limit: 3, daily_attempt_limit: 9))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-20b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"google/gemma-4-26b-a4b-it:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-120b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
 ```
 
-The default cap is 3 automated OpenRouter attempts per tenant/day. Passing
-`daily_attempt_limit: 9` is only for the explicit three-model smoke above.
+The default cap is 3 automated OpenRouter attempts per tenant/day. Use
+`attempt_limit: 1` for the first three-model pass because Free endpoints can
+return transient `429` responses when several requests are sent back-to-back.
+Increase `daily_attempt_limit` only when the operator has confirmed available
+quota and wants to run the fuller three-prompt smoke.
 Staging runtime constrains `OPENROUTER_MODELS` to the Free model IDs and sets
 `OPENROUTER_MAX_PROMPT_PRICE=0.0` plus `OPENROUTER_MAX_COMPLETION_PRICE=0.0`.
 Configure staging with `LLM_LIVE_QA_ENABLED=true` and optionally

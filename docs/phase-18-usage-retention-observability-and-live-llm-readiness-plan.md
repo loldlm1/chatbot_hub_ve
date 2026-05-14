@@ -90,9 +90,21 @@ Deferred external signoff items:
   jobs; embedding queue showed `502` completed and `2` cancelled.
 - PASS: Live LLM smoke dry-run passed with `planned_attempts=3` for origin
   `http://82.39.186.26:34159`.
-- DEFERRED: Real OpenRouter live smoke was not run because staging currently has
-  `openrouter_api_key_present=false` and live QA config remains disabled. No
-  OpenRouter quota was consumed.
+- PASS: Real OpenRouter Free-model smoke ran against staging with
+  `openrouter_api_key_present=true`, `optional_models=[]`, zero max price, and
+  semantic RAG ready. Successful attempts:
+  `openai/gpt-oss-20b:free` attempt `62` (`1478` input tokens, `294` output
+  tokens, `22347ms`), `google/gemma-4-26b-a4b-it:free` attempt `64` (`1527`
+  input tokens, `244` output tokens, `6110ms`), and
+  `openai/gpt-oss-120b:free` attempt `65` (`1478` input tokens, `217` output
+  tokens, `14551ms`).
+- NOTE: The initial live probes exposed and fixed two request-shape/config
+  issues before content was returned: internal provider routing was leaking into
+  OpenRouter's `provider` object, and strict provider routing excluded the Free
+  endpoints. A follow-up `openai/gpt-oss-20b:free` back-to-back run then hit a
+  retryable OpenRouter `429`, so the final three-model verification used one
+  live request per model to preserve quota. Final daily OpenRouter attempts for
+  the tenant: `6`.
 - PASS: Daily usage rollup worker returned `:ok` on staging.
 - PASS: Chat retention worker dry-run returned `:ok` on staging.
 - PASS: Usage event prune worker dry-run returned `:ok` on staging.
