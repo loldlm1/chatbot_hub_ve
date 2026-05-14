@@ -35,7 +35,13 @@ defmodule ChatbotHubVe.RAG.Embeddings do
   end
 
   def embedding_dimensions(opts \\ []), do: dimensions(opts)
-  def embedding_model(opts \\ []), do: Keyword.get(opts, :model) || rag_config()[:embedding_model]
+
+  def embedding_model(opts \\ []) do
+    case Keyword.get(opts, :model) do
+      model when is_binary(model) and model != "" -> model
+      _other -> configured_model(provider_name(opts))
+    end
+  end
 
   defp validate_response(%Response{} = response, provider_name, model, dimensions) do
     if response.dimensions == dimensions and
@@ -47,7 +53,7 @@ defmodule ChatbotHubVe.RAG.Embeddings do
   end
 
   defp resolve_provider(opts) do
-    provider_name = Keyword.get(opts, :provider, rag_config()[:embedding_provider])
+    provider_name = provider_name(opts)
 
     cond do
       module = opts[:provider_module] ->
@@ -65,11 +71,21 @@ defmodule ChatbotHubVe.RAG.Embeddings do
   end
 
   defp resolve_model(opts) do
-    case Keyword.get(opts, :model, rag_config()[:embedding_model]) do
+    case embedding_model(opts) do
       model when is_binary(model) and model != "" -> {:ok, model}
       _other -> {:error, Error.configuration_error("Embedding model is not configured")}
     end
   end
+
+  defp provider_name(opts), do: Keyword.get(opts, :provider, rag_config()[:embedding_provider])
+
+  defp configured_model(:bumblebee) do
+    rag_config()
+    |> Keyword.get(:bumblebee, [])
+    |> Keyword.get(:model_id, rag_config()[:embedding_model])
+  end
+
+  defp configured_model(_provider), do: rag_config()[:embedding_model]
 
   defp dimensions(opts) do
     Keyword.get(opts, :dimensions, rag_config()[:embedding_dimensions] || 384)

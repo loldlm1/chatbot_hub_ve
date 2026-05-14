@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.RAG.Cache do
   use GenServer
 
+  alias ChatbotHubVe.RAG.Embeddings
   alias ChatbotHubVe.RAG.Query
 
   @default_table :chatbot_hub_ve_rag_cache
@@ -49,8 +50,7 @@ defmodule ChatbotHubVe.RAG.Cache do
       query.tenant_scope.tenant_id,
       query.query_hash,
       query.top_k,
-      Keyword.get(opts, :embedding_model) || Keyword.get(opts, :model) ||
-        rag_config()[:embedding_model],
+      Keyword.get(opts, :embedding_model) || Embeddings.embedding_model(opts),
       version
     }
   end
@@ -84,6 +84,4 @@ defmodule ChatbotHubVe.RAG.Cache do
     |> Application.get_env(:rag, [])
     |> Keyword.get(:retrieval_cache, [])
   end
-
-  defp rag_config, do: Application.get_env(:chatbot_hub_ve, :rag, [])
 end

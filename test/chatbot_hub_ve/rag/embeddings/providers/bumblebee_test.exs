@@ -3,6 +3,42 @@ defmodule ChatbotHubVe.RAG.Embeddings.Providers.BumblebeeTest do
 
   alias ChatbotHubVe.RAG.Embeddings
 
+  test "uses configured bumblebee model id when no model override is provided" do
+    scope = scope_fixture()
+    previous_rag_config = Application.get_env(:chatbot_hub_ve, :rag)
+
+    on_exit(fn ->
+      Application.put_env(:chatbot_hub_ve, :rag, previous_rag_config)
+    end)
+
+    Application.put_env(
+      :chatbot_hub_ve,
+      :rag,
+      previous_rag_config
+      |> Keyword.put(:embedding_provider, :bumblebee)
+      |> Keyword.put(:embedding_model, "local:hash-v1")
+      |> Keyword.put(
+        :bumblebee,
+        previous_rag_config
+        |> Keyword.get(:bumblebee, [])
+        |> Keyword.put(:model_id, "sentence-transformers/test-model")
+      )
+    )
+
+    serving = fn _texts -> [%{embedding: Nx.tensor([1, 2, 3])}] end
+
+    assert Embeddings.embedding_model() == "sentence-transformers/test-model"
+
+    assert {:ok, response} =
+             Embeddings.embed_texts(scope, ["zapatos rojos"],
+               serving: serving,
+               dimensions: 3
+             )
+
+    assert response.provider == "bumblebee"
+    assert response.model == "sentence-transformers/test-model"
+  end
+
   test "embed_texts/3 uses an injected serving and returns float vectors" do
     scope = scope_fixture()
 

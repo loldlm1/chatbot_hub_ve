@@ -77,6 +77,17 @@ bumblebee_config =
     end
   end)
 
+rag_config =
+  if rag_config[:embedding_provider] == :bumblebee do
+    Keyword.put(
+      rag_config,
+      :embedding_model,
+      Keyword.get(bumblebee_config, :model_id, rag_config[:embedding_model])
+    )
+  else
+    rag_config
+  end
+
 config :chatbot_hub_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
 
 live_qa_config =
