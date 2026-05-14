@@ -33,6 +33,14 @@ defmodule ChatbotHubVe.LLM.CostEstimatorTest do
     assert estimate.worst_model == "google/gemma-4-26b-a4b-it"
   end
 
+  test "estimates staging free models at zero cost" do
+    assert {:ok, estimate} = CostEstimator.estimate("openai/gpt-oss-120b:free", 1_500, 500)
+
+    assert estimate.input_tokens == 1_500
+    assert estimate.output_tokens == 500
+    assert estimate.estimated_cost_micros == 0
+  end
+
   test "rejects unknown model ids" do
     assert {:error, %Error{type: :configuration_error}} =
              CostEstimator.estimate("unknown/model", 1_500, 500)

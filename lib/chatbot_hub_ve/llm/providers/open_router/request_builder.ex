@@ -85,10 +85,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   end
 
   defp reasoning(%Request{} = request, opts) do
-    opts[:reasoning]
-    |> Kernel.||(request.metadata["reasoning"])
-    |> Kernel.||(openrouter_config()[:reasoning])
-    |> ReasoningPolicy.validate()
+    case Keyword.fetch(opts, :reasoning) do
+      {:ok, false} ->
+        {:ok, nil}
+
+      _other ->
+        opts[:reasoning]
+        |> Kernel.||(request.metadata["reasoning"])
+        |> Kernel.||(openrouter_config()[:reasoning])
+        |> ReasoningPolicy.validate()
+    end
   end
 
   defp provider_policy(opts), do: opts[:provider] || openrouter_config()[:provider]

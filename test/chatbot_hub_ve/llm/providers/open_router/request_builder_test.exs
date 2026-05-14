@@ -78,4 +78,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert {:ok, body} = RequestBuilder.build(request)
     assert body["reasoning"] == %{effort: "medium", exclude: true}
   end
+
+  test "omits reasoning when explicitly disabled for compatibility smokes" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{"reasoning" => %{effort: "medium", exclude: true}}
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request, reasoning: false)
+    refute Map.has_key?(body, "reasoning")
+  end
 end

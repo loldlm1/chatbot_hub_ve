@@ -35,18 +35,61 @@ if config_env() != :test do
 end
 
 if config_env() != :test do
-  if openrouter_api_key = System.get_env("OPENROUTER_API_KEY") do
-    llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
-    openrouter_config = Keyword.get(llm_config, :openrouter, [])
-
-    config :chatbot_hub_ve,
-           :llm,
-           Keyword.put(
-             llm_config,
-             :openrouter,
-             Keyword.put(openrouter_config, :api_key, openrouter_api_key)
-           )
+  parse_csv = fn value ->
+    value
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
   end
+
+  parse_float = fn
+    value when is_binary(value) ->
+      case Float.parse(value) do
+        {price, ""} when price >= 0 -> price
+        _other -> nil
+      end
+
+    _value ->
+      nil
+  end
+
+  llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
+  openrouter_config = Keyword.get(llm_config, :openrouter, [])
+
+  openrouter_config =
+    openrouter_config
+    |> then(fn config ->
+      case System.get_env("OPENROUTER_API_KEY") do
+        value when is_binary(value) and value != "" -> Keyword.put(config, :api_key, value)
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      case System.get_env("OPENROUTER_MODELS") do
+        value when is_binary(value) -> Keyword.put(config, :models, parse_csv.(value))
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      case System.get_env("OPENROUTER_OPTIONAL_MODELS") do
+        value when is_binary(value) -> Keyword.put(config, :optional_models, parse_csv.(value))
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      prompt_price = parse_float.(System.get_env("OPENROUTER_MAX_PROMPT_PRICE"))
+      completion_price = parse_float.(System.get_env("OPENROUTER_MAX_COMPLETION_PRICE"))
+
+      if is_float(prompt_price) and is_float(completion_price) do
+        provider_config = Keyword.get(config, :provider, %{})
+        max_price = %{prompt: prompt_price, completion: completion_price}
+        Keyword.put(config, :provider, Map.put(provider_config, :max_price, max_price))
+      else
+        config
+      end
+    end)
+
+  config :chatbot_hub_ve, :llm, Keyword.put(llm_config, :openrouter, openrouter_config)
 end
 
 rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])

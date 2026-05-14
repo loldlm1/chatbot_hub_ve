@@ -53,12 +53,17 @@ env:
     RAG_EMBEDDING_PROVIDER: "bumblebee"
     RAG_BUMBLEBEE_ENABLED: "true"
     RAG_BUMBLEBEE_MODEL_ID: "sentence-transformers/all-MiniLM-L6-v2"
+    OPENROUTER_MODELS: "openai/gpt-oss-20b:free,google/gemma-4-26b-a4b-it:free,openai/gpt-oss-120b:free"
+    OPENROUTER_OPTIONAL_MODELS: ""
+    OPENROUTER_MAX_PROMPT_PRICE: "0.0"
+    OPENROUTER_MAX_COMPLETION_PRICE: "0.0"
   secret:
     - DATABASE_URL
     - SECRET_KEY_BASE
     - TOKEN_DIGEST_SECRET
     - CHATBOT_HUB_CREDENTIALS_KEY
     - SPREE_STORE_TOKEN
+    - OPENROUTER_API_KEY
 
 accessories:
   postgres:

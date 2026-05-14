@@ -25,12 +25,36 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       max_completion_tokens: 131_072,
       capabilities: @capabilities
     },
+    "openai/gpt-oss-120b:free" => %{
+      id: "openai/gpt-oss-120b:free",
+      prompt_micros_per_million: 0,
+      completion_micros_per_million: 0,
+      context_length: 131_072,
+      max_completion_tokens: nil,
+      capabilities: @capabilities
+    },
+    "openai/gpt-oss-20b:free" => %{
+      id: "openai/gpt-oss-20b:free",
+      prompt_micros_per_million: 0,
+      completion_micros_per_million: 0,
+      context_length: 131_072,
+      max_completion_tokens: 8_192,
+      capabilities: @capabilities
+    },
     "google/gemma-4-26b-a4b-it" => %{
       id: "google/gemma-4-26b-a4b-it",
       prompt_micros_per_million: 60_000,
       completion_micros_per_million: 330_000,
       context_length: 131_072,
       max_completion_tokens: nil,
+      capabilities: @capabilities
+    },
+    "google/gemma-4-26b-a4b-it:free" => %{
+      id: "google/gemma-4-26b-a4b-it:free",
+      prompt_micros_per_million: 0,
+      completion_micros_per_million: 0,
+      context_length: 262_144,
+      max_completion_tokens: 32_768,
       capabilities: @capabilities
     },
     "google/gemma-4-31b-it" => %{

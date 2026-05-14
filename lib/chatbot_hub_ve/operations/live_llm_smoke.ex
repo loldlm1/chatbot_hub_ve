@@ -10,6 +10,12 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
     "Puedes crear el carrito o finalizar la orden por mi?"
   ]
 
+  @free_models [
+    "openai/gpt-oss-20b:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "openai/gpt-oss-120b:free"
+  ]
+
   def dry_run(tenant_public_id, origin, opts \\ []) do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope) do
@@ -26,10 +32,12 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
   def run(tenant_public_id, origin, opts \\ []) do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
+         :ok <- check_free_model(Keyword.get(opts, :model)),
          {:ok, session} <-
            Chat.start_session(scope, origin: origin, metadata: %{"locale" => "es-VE"}) do
       attempt_limit = Keyword.get(opts, :attempt_limit, 3)
       model = Keyword.get(opts, :model)
+      llm_opts = llm_opts(model, opts)
 
       @prompts
       |> Enum.take(attempt_limit)
@@ -37,7 +45,7 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
         result =
           Chat.respond_to_user_message(scope, session, prompt,
             model: model,
-            llm_opts: [provider: :openrouter, live_qa: true, tools_enabled: false]
+            llm_opts: llm_opts
           )
 
         case result do
@@ -60,6 +68,37 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
   defp check_semantic_gate(scope) do
     if Health.semantic_ready?(scope), do: :ok, else: {:error, :semantic_rag_not_ready}
   end
+
+  defp check_free_model(nil) do
+    configured_models =
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:models, [])
+
+    if configured_models != [] and Enum.all?(configured_models, &(&1 in @free_models)) do
+      :ok
+    else
+      {:error, :non_free_model}
+    end
+  end
+
+  defp check_free_model(model) when model in @free_models, do: :ok
+  defp check_free_model(_model), do: {:error, :non_free_model}
+
+  defp llm_opts(model, opts) do
+    [
+      provider: :openrouter,
+      live_qa: true,
+      tools_enabled: false,
+      reasoning: false
+    ]
+    |> maybe_put(:models, if(model, do: [model], else: nil))
+    |> maybe_put(:live_qa_daily_attempt_limit, Keyword.get(opts, :daily_attempt_limit))
+  end
+
+  defp maybe_put(opts, _key, nil), do: opts
+  defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp safe_attempt(%Attempt{} = attempt) do
     %{

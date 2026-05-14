@@ -17,7 +17,8 @@ defmodule Mix.Tasks.Llm.StagingSmoke do
           origin: :string,
           model: :string,
           execute: :boolean,
-          attempt_limit: :integer
+          attempt_limit: :integer,
+          daily_attempt_limit: :integer
         ],
         aliases: [t: :tenant_public_id, o: :origin, m: :model]
       )
@@ -31,7 +32,13 @@ defmodule Mix.Tasks.Llm.StagingSmoke do
 
     with {:ok, _scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id) do
       if execute? do
-        run_live(tenant_public_id, origin, Keyword.get(opts, :model), attempt_limit)
+        run_live(
+          tenant_public_id,
+          origin,
+          Keyword.get(opts, :model),
+          attempt_limit,
+          Keyword.get(opts, :daily_attempt_limit)
+        )
       else
         case LiveLlmSmoke.dry_run(tenant_public_id, origin, attempt_limit: attempt_limit) do
           {:ok, result} ->
@@ -50,10 +57,11 @@ defmodule Mix.Tasks.Llm.StagingSmoke do
     end
   end
 
-  defp run_live(tenant_public_id, origin, model, attempt_limit) do
+  defp run_live(tenant_public_id, origin, model, attempt_limit, daily_attempt_limit) do
     case LiveLlmSmoke.run(tenant_public_id, origin,
            model: model,
-           attempt_limit: attempt_limit
+           attempt_limit: attempt_limit,
+           daily_attempt_limit: daily_attempt_limit
          ) do
       {:ok, attempts} ->
         Enum.each(attempts, fn attempt ->
@@ -77,6 +85,9 @@ defmodule Mix.Tasks.Llm.StagingSmoke do
 
       {:error, :semantic_rag_not_ready} ->
         Mix.raise("semantic RAG gate failed; fix embeddings before live LLM smoke")
+
+      {:error, :non_free_model} ->
+        Mix.raise("live smoke requires an approved OpenRouter Free model id")
 
       {:error, reason} ->
         Mix.raise("live smoke failed: #{inspect(reason)}")

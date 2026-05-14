@@ -12,6 +12,20 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.capabilities.tools
   end
 
+  test "allowlists staging free model ids with zero price metadata" do
+    assert {:ok, gpt_oss_20b} = ModelCatalog.fetch("openai/gpt-oss-20b:free")
+    assert gpt_oss_20b.prompt_micros_per_million == 0
+    assert gpt_oss_20b.completion_micros_per_million == 0
+
+    assert {:ok, gemma} = ModelCatalog.fetch("google/gemma-4-26b-a4b-it:free")
+    assert gemma.context_length == 262_144
+    assert gemma.max_completion_tokens == 32_768
+
+    assert {:ok, gpt_oss_120b} = ModelCatalog.fetch("openai/gpt-oss-120b:free")
+    assert gpt_oss_120b.prompt_micros_per_million == 0
+    assert gpt_oss_120b.completion_micros_per_million == 0
+  end
+
   test "rejects broad aliases and unknown models" do
     assert {:error, %Error{type: :configuration_error}} = ModelCatalog.fetch("auto")
     assert {:error, %Error{type: :configuration_error}} = ModelCatalog.fetch("latest")
@@ -20,7 +34,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
 
   test "checks required capabilities" do
     assert {:ok, _model} =
-             ModelCatalog.require_capabilities("openai/gpt-oss-20b", [
+             ModelCatalog.require_capabilities("openai/gpt-oss-20b:free", [
                :reasoning,
                :tools,
                :structured_outputs
