@@ -287,12 +287,12 @@
 
   const clamp = (value, minimum, maximum) => Math.min(Math.max(value, minimum), maximum);
 
-  const edgeTabBox = (side, frameViewport, gutter) => {
+  const edgeTabBox = (side, frameViewport, gutter, verticalRatio = 0.58) => {
     const size = 84;
     const exposedWidth = frameViewport.layout === "desktop" ? 64 : 56;
     const hiddenWidth = size - exposedWidth;
     const top = clamp(
-      Math.round(frameViewport.height * 0.58 - size / 2),
+      Math.round(frameViewport.height * verticalRatio - size / 2),
       gutter,
       Math.max(gutter, frameViewport.height - size - gutter)
     );
@@ -339,10 +339,18 @@
     }
 
     if (!isOpen) {
-      candidates.push(
-        { box: edgeTabBox(preferredSide, frameViewport, gutter), hidden: false, rank: 2 },
-        { box: edgeTabBox(oppositeSide, frameViewport, gutter), hidden: false, rank: 3 }
-      );
+      const edgeRatios = frameViewport.layout === "desktop" ? [0.58] : [0.42, 0.54, 0.66];
+      let edgeRank = 2;
+
+      for (const ratio of edgeRatios) {
+        candidates.push({ box: edgeTabBox(preferredSide, frameViewport, gutter, ratio), hidden: false, rank: edgeRank });
+        edgeRank += 1;
+      }
+
+      for (const ratio of edgeRatios) {
+        candidates.push({ box: edgeTabBox(oppositeSide, frameViewport, gutter, ratio), hidden: false, rank: edgeRank });
+        edgeRank += 1;
+      }
     }
 
     const scoredCandidates = candidates.map((candidate) => ({
