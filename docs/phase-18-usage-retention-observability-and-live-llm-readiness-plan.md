@@ -904,16 +904,23 @@ tenant niche assistant behavior.
 
 - **Location**:
   - `config/deploy.yml`
+  - `config/config.exs`
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex`
   - `.kamal/secrets.staging.example`
   - `docs/deployment/staging-runbook.md`
 - **Description**: Add the missing Kamal secret wiring for
-  `OPENROUTER_API_KEY` and explicit live QA environment controls without making
-  real OpenRouter calls part of routine staging smoke.
+  `OPENROUTER_API_KEY`, constrain staging live QA to OpenRouter Free models, and
+  add explicit live QA environment controls without making real OpenRouter calls
+  part of routine staging smoke.
 - **Dependencies**: Phase 18 staging semantic RAG gate remains green.
 - **Acceptance Criteria**:
   - `OPENROUTER_API_KEY` is listed under Kamal `env.secret`.
   - `.kamal/secrets.staging.example` documents how to source the key from the
     local deployment shell without committing it.
+  - Staging live QA models use `openrouter/free` or model IDs with the
+    OpenRouter `:free` variant suffix.
+  - Cost metadata and budget policy treat the staging Free-model smoke as a
+    request-count-limited QA path, not a paid-model path.
   - `LLM_LIVE_QA_ENABLED` remains disabled by default and is enabled only for
     an intentional smoke deploy or one-off operator run.
   - Verification command prints only `openrouter_api_key_present=true/false`,
