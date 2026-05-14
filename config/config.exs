@@ -24,7 +24,15 @@ config :chatbot_hub_ve, Oban,
     usage: 5
   ],
   plugins: [
-    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7}
+    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
+    {Oban.Plugins.Cron,
+     crontab: [
+       {"5 2 * * *", ChatbotHubVe.Usage.Workers.DailyRollupWorker, queue: :usage},
+       {"20 2 * * *", ChatbotHubVe.Chat.Workers.RetentionWorker, queue: :usage},
+       {"40 2 * * *", ChatbotHubVe.Usage.Workers.PruneWorker, queue: :usage},
+       {"50 2 * * *", ChatbotHubVe.RAG.Workers.PruneTracesWorker, queue: :usage},
+       {"0 3 * * *", ChatbotHubVe.Integrations.Workers.PruneEventsWorker, queue: :usage}
+     ]}
   ]
 
 config :chatbot_hub_ve, :llm,
@@ -51,6 +59,10 @@ config :chatbot_hub_ve, :llm,
   budget: [
     max_cost_per_message_micros: 1_000,
     max_daily_cost_per_tenant_micros: 350_000
+  ],
+  live_qa: [
+    enabled: false,
+    max_daily_openrouter_attempts: 3
   ],
   concurrency: [
     global_limit: 50,
@@ -121,6 +133,13 @@ config :chatbot_hub_ve, :chat,
   max_user_message_characters: 1_500,
   max_assistant_message_characters: 2_000
 
+config :chatbot_hub_ve, :retention,
+  chat_message_retention_days: 7,
+  stale_session_retention_days: 7,
+  usage_event_retention_days: 90,
+  retrieval_trace_retention_days: 30,
+  integration_event_retention_days: 90
+
 config :chatbot_hub_ve, :rate_limit,
   clean_period: :timer.minutes(1),
   key_older_than: :timer.hours(1)
@@ -130,6 +149,12 @@ config :chatbot_hub_ve, :widget_rate_limits,
   message_create: [scale: :timer.minutes(1), limit: 30],
   message_stream: [scale: :timer.minutes(1), limit: 30],
   auth_failure: [scale: :timer.minutes(1), limit: 5]
+
+config :sentry,
+  before_send: {ChatbotHubVe.Sentry, :before_send},
+  body_scrubber: &ChatbotHubVe.Sentry.scrub/1,
+  enable_source_code_context: true,
+  root_source_code_paths: [File.cwd!()]
 
 config :chatbot_hub_ve, :integration_webhooks, timestamp_tolerance_seconds: 300
 

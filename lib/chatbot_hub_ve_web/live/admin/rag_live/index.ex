@@ -112,6 +112,46 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
       </div>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="font-semibold">Embedding runtime</h2>
+            <p class="text-xs text-base-content/60">
+              Safe provider and index health for live LLM readiness.
+            </p>
+          </div>
+          <.badge value={
+            if @rag_summary.embedding_index.semantic_ready, do: "semantic_ready", else: "blocked"
+          } />
+        </div>
+        <div class="grid gap-3 text-sm md:grid-cols-3">
+          <div>
+            <p class="text-base-content/60">Provider</p>
+            <p class="font-mono text-xs">{@rag_summary.embedding_runtime.provider}</p>
+          </div>
+          <div>
+            <p class="text-base-content/60">Model</p>
+            <p class="truncate font-mono text-xs">{@rag_summary.embedding_runtime.model}</p>
+          </div>
+          <div>
+            <p class="text-base-content/60">Serving</p>
+            <p>{if @rag_summary.embedding_runtime.serving_running, do: "Running", else: "Stopped"}</p>
+          </div>
+          <div>
+            <p class="text-base-content/60">Active local hash chunks</p>
+            <p>{@rag_summary.embedding_index.active_local_hash_chunks}</p>
+          </div>
+          <div>
+            <p class="text-base-content/60">Active pending chunks</p>
+            <p>{@rag_summary.embedding_index.active_pending_chunks}</p>
+          </div>
+          <div>
+            <p class="text-base-content/60">Active failed chunks</p>
+            <p>{@rag_summary.embedding_index.active_failed_chunks}</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <h2 class="font-semibold">Reindex product</h2>
         <.form
           :let={f}

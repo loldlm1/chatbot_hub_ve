@@ -25,6 +25,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.RAG.Traces
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Usage
   alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   @session_collision_attempts 3
@@ -326,6 +327,7 @@ defmodule ChatbotHubVe.Chat do
     end)
     |> case do
       {:ok, result} ->
+        _ignored = Usage.record_message(scope, result.message)
         _ignored = maybe_schedule_session_compaction(scope, result.session)
         {:ok, result}
 
@@ -387,7 +389,7 @@ defmodule ChatbotHubVe.Chat do
       {:ok, route} ->
         case maybe_check_llm_budget(scope, route, llm_opts) do
           :ok ->
-            max_attempts = RetryPolicy.max_attempts(llm_opts)
+            max_attempts = max_attempts(llm_opts)
 
             do_generate_assistant_response(
               scope,
@@ -875,6 +877,14 @@ defmodule ChatbotHubVe.Chat do
                |> Map.put("provider", route.provider_name)
                |> Map.put("model", route.model)
          }}
+    end
+  end
+
+  defp max_attempts(llm_opts) do
+    if BudgetPolicy.live_qa_enabled?(llm_opts) do
+      1
+    else
+      RetryPolicy.max_attempts(llm_opts)
     end
   end
 

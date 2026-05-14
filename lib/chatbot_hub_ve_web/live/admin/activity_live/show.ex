@@ -36,6 +36,8 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
           label="Estimated LLM cost"
           value={format_money_micros(@activity.estimated_cost_micros)}
         />
+        <.stat label="Expired messages" value={@activity.retention_backlog.expired_messages} />
+        <.stat label="Stale sessions" value={@activity.retention_backlog.stale_sessions} />
       </div>
 
       <div class="grid gap-4 lg:grid-cols-2">
@@ -50,6 +52,41 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Integration events</h2>
           <.count_table rows={@activity.integration_events} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Daily usage</h2>
+            <p class="text-xs text-base-content/60">
+              Aggregated counts only; no transcript or prompt content.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Source</th>
+                  <th>Status</th>
+                  <th>Events</th>
+                  <th>Tokens</th>
+                  <th>Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={rollup <- @activity.usage_rollups}>
+                  <td>{rollup.date}</td>
+                  <td>{rollup.source}</td>
+                  <td><.badge value={rollup.status} /></td>
+                  <td>{rollup.event_count}</td>
+                  <td>{rollup.input_tokens + rollup.output_tokens}</td>
+                  <td>{format_money_micros(rollup.estimated_cost_micros)}</td>
+                </tr>
+                <tr :if={@activity.usage_rollups == []}>
+                  <td colspan="6" class="text-base-content/60">No usage rollups yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <div class="mb-3">

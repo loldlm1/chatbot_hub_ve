@@ -72,6 +72,29 @@ OpenRouter is the first real chat-provider because it gives one OpenAI-style API
 
 OpenRouter should not be used as the catalog search engine. Retrieval stays local through PostgreSQL full-text search, `pgvector`, chunk embeddings, and the `RAG` boundary so the app spends LLM tokens only on compact grounded answers, not on scanning catalogs.
 
+## Staging Live QA
+
+Staging uses fake/demo responses for routine widget smoke. Real OpenRouter QA is
+explicit and capped through the live QA budget guard. The default automated cap
+is 3 OpenRouter attempts per tenant/day, and live smoke uses the existing
+`Chat` and `LLM` boundaries instead of calling provider modules directly.
+
+Before a live smoke, run the semantic RAG gate. If Bumblebee/Nx/EXLA is expected
+but active chunks remain on `local:hash-v1`, pending, or failed, fix/reindex RAG
+before spending OpenRouter Free-model request quota.
+
+Useful operator commands:
+
+```bash
+mix rag.semantic_gate --tenant-public-id ten_...
+mix llm.staging_smoke --tenant-public-id ten_... --origin http://82.39.186.26:34159
+mix llm.staging_smoke --tenant-public-id ten_... --origin http://82.39.186.26:34159 --execute
+```
+
+The smoke output prints safe attempt IDs, provider/model, token counts, latency,
+and error type only. It does not print prompts, assistant content, provider
+payloads, API keys, widget tokens, or credentials.
+
 ## Phase 6 Boundary Rules
 
 - Use hub-owned structs for requests, messages, responses, usage, errors, retries, and attempts.

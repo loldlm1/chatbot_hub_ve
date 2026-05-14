@@ -467,6 +467,63 @@ load failures, and token/secret leakage. Logs must not contain raw customer
 messages, provider prompts, provider keys, widget tokens, integration tokens,
 admin tokens, or session tokens.
 
+## Semantic RAG Gate
+
+Before spending live OpenRouter requests, verify the staging tenant has semantic
+RAG health. This is especially important when the catalog was synced while the
+embedding provider was still `local:hash-v1`.
+
+```bash
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(Application.get_env(:chatbot_hub_ve, :rag) |> Keyword.take([:embedding_provider, :embedding_model, :embedding_dimensions]))'"
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.runtime_summary())'"
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval '{:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
+```
+
+The output must not contain product payloads, prompts, customer messages,
+tokens, or credentials. If Bumblebee is expected and the gate reports active
+`local:hash-v1`, pending, or failed chunks, reindex the tenant from the admin
+RAG page or a safe release command before live LLM QA.
+
+## Capped Live LLM QA
+
+Routine staging widget smoke should keep using fake/demo responses. Real
+OpenRouter QA is opt-in and capped so the Free-model daily request budget is not
+spent accidentally.
+
+Dry-run the planned smoke:
+
+```bash
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.dry_run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
+```
+
+Run the live smoke only when the semantic RAG gate passes and the operator has
+confirmed current OpenRouter Free-model quota:
+
+```bash
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
+```
+
+The default cap is 3 automated OpenRouter attempts per tenant/day. Configure
+staging with `LLM_LIVE_QA_ENABLED=true` and optionally
+`LLM_LIVE_QA_DAILY_ATTEMPT_LIMIT=3` when live QA is intentionally enabled.
+Stop on the first provider auth, quota, timeout, or configuration failure.
+
+## Usage, Retention, And Sentry
+
+Usage rollups and retention jobs run through Oban cron. Operator repair commands
+should stay tenant-scoped and compact:
+
+```bash
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'ChatbotHubVe.Usage.Workers.DailyRollupWorker.enqueue(%{\"date\" => Date.utc_today() |> Date.to_iso8601()})'"
+kamal app exec -d staging --reuse "bin/chatbot_hub_ve eval 'ChatbotHubVe.Chat.Workers.RetentionWorker.enqueue(%{\"dry_run\" => true})'"
+```
+
+Set `SENTRY_DSN` only after the scrubber is deployed. Sentry events pass through
+`ChatbotHubVe.Sentry.before_send/1` and request body scrubbing before being sent.
+Do not enable Sentry with raw request bodies, authorization headers, cookies,
+provider payloads, prompts, customer messages, widget tokens, integration
+tokens, admin tokens, provider keys, or e-commerce credentials.
+
 ## Rollback
 
 For code rollback:

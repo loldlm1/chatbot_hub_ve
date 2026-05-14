@@ -1,0 +1,914 @@
+# Plan: Phase 18 Usage, Retention, And Observability
+
+**Generated**: 2026-05-14
+**Estimated Complexity**: High
+**Status**: Implemented Locally - Staging Signoff Pending
+
+## Overview
+
+Phase 18 makes `chatbot_hub_ve` operable before production traffic. It keeps one
+compact phase plan with ordered internal sprints instead of split `18a`, `18b`,
+or `18c` plan files.
+
+The immediate staging issue is that the synced catalog appears to have been
+indexed with the deterministic `local:hash-v1` embedding model even though
+staging is intended to run the local semantic Bumblebee/Nx/EXLA provider. That
+must be understood before spending scarce OpenRouter Free model requests on real
+LLM QA. Otherwise weak answers are ambiguous: they could be caused by the LLM,
+the prompt, retrieval, stale chunks, embedding fallback, live facts, or session
+state.
+
+The phase sequence is:
+
+1. Prove staging semantic RAG readiness.
+2. Run a deliberately capped live OpenRouter Free-model QA smoke.
+3. Add durable tenant usage events and daily rollups.
+4. Enforce retention and pruning jobs.
+5. Add security-safe telemetry and Sentry reporting.
+6. Improve admin operations views and runbooks so operators can inspect tenant
+   health without exposing secrets, prompts, or raw customer messages.
+
+Tenant-specific niche assistant profiles are intentionally not part of Phase 18.
+They should become the natural Phase 19 after the live LLM path is measurable
+and operationally safe.
+
+## Implementation Summary
+
+The local implementation adds the Phase 18 operational foundation:
+
+- Tenant-scoped usage events and daily rollups.
+- Safe usage emission from chat messages, LLM attempts, RAG traces, and inbound
+  integration events.
+- Oban workers and schedules for rollups, chat retention, usage pruning, RAG
+  trace pruning, and integration event pruning.
+- Semantic RAG health reporting for the configured embedding runtime and indexed
+  chunk distribution.
+- An explicit staging live LLM QA guard with a disabled-by-default OpenRouter
+  Free-model path and a small daily attempt cap.
+- Release-safe operator helpers for semantic RAG gating and live LLM smoke
+  checks.
+- Security-safe telemetry helpers and Sentry scrubbing.
+- Admin dashboard, tenant activity, and RAG screens with usage, retention, and
+  embedding health summaries.
+
+Remaining staging signoff items:
+
+- Deploy the implementation to staging and run migrations.
+- Confirm whether Bumblebee/Nx/EXLA is active in staging or record the safe
+  blocker before live LLM QA.
+- Reindex active staging catalog chunks if they were previously indexed with
+  `local:hash-v1`.
+- Run the capped live OpenRouter Free-model smoke only after the semantic RAG
+  gate passes or is explicitly waived.
+- Enable Sentry event sending only when a staging DSN exists and the scrubber is
+  verified in that environment.
+
+## Clarified Decisions
+
+- Keep Phase 18 as a single document with internal sprints.
+- Keep the default staging widget path on fake/demo responses unless a live LLM
+  QA run is explicitly requested.
+- Use only OpenRouter Free models for staging live LLM QA.
+- Treat the current free-tier OpenRouter budget as scarce. Default planning
+  assumption: cap automated live smoke to 3 requests and reserve 5 to 10
+  requests for manual QA unless the operator changes the cap before execution.
+- Stop live LLM smoke on the first provider auth, rate-limit, timeout, or
+  configuration failure instead of retrying through the daily quota.
+- Fix or explicitly classify the Bumblebee/EXLA staging embedding issue before
+  live LLM QA.
+- Reindex staging chunks after the embedding provider is corrected because rows
+  already written with `local:hash-v1` will not become semantic vectors by
+  configuration alone.
+- Usage and observability may store tenant IDs, public IDs, counts, token
+  counts, cost estimates, statuses, latency, provider/model names, and safe
+  error categories.
+- Usage and observability must not store raw prompts, raw provider payloads, raw
+  customer messages, widget tokens, integration tokens, admin tokens, provider
+  keys, e-commerce credentials, session tokens, or unredacted transcripts.
+- No cart, checkout, order mutation, product mutation, or support handoff
+  behavior is added in this phase.
+
+## External Reference Notes
+
+- Oban supports recurring jobs through `Oban.Plugins.Cron` and already supports
+  old job cleanup with `Oban.Plugins.Pruner`, which fits daily rollups and
+  retention/pruning workers.
+- Sentry for Elixir supports `before_send` and request body scrubbing hooks,
+  which are required before enabling staging error reports.
+- OpenRouter Free models avoid paid-credit consumption, but still consume
+  request quota. Before implementation, re-check the current official
+  OpenRouter Free-model quota and model availability because those limits can
+  change.
+
+## Planning References
+
+- `AGENTS.md`
+- `docs/architecture.md`
+- `docs/security.md`
+- `docs/llm-provider-evaluation.md`
+- `docs/deployment/staging-runbook.md`
+- `docs/next-integration-roadmap.md`
+- `docs/archive/phase-10-chunked-rag-and-local-semantic-embeddings-plan.md`
+- `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
+- Current RAG and embedding runtime:
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `config/deploy.yml`
+  - `lib/chatbot_hub_ve/rag/embeddings.ex`
+  - `lib/chatbot_hub_ve/rag/embeddings/serving.ex`
+  - `lib/chatbot_hub_ve/rag/embeddings/providers/bumblebee.ex`
+  - `lib/chatbot_hub_ve/rag/workers/product_chunk_index_worker.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/rag_live/index.ex`
+- Current LLM and usage-adjacent runtime:
+  - `lib/chatbot_hub_ve/llm.ex`
+  - `lib/chatbot_hub_ve/llm/router.ex`
+  - `lib/chatbot_hub_ve/llm/attempt.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `lib/chatbot_hub_ve/llm/budget_policy.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/message.ex`
+  - `lib/chatbot_hub_ve/chat/session.ex`
+  - `lib/chatbot_hub_ve/rag/retrieval_trace.ex`
+- Current operations and admin surfaces:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/dashboard_live.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/activity_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/jobs_live/index.ex`
+  - `lib/chatbot_hub_ve_web/telemetry.ex`
+  - `lib/chatbot_hub_ve_web/router.ex`
+
+## Prerequisites
+
+- Phase 16 and Phase 17 are complete and archived.
+- Staging Hub remains reachable at `http://82.39.186.26:34160/`.
+- Staging storefront remains reachable at `http://82.39.186.26:34159/`.
+- The staging tenant has a synced catalog from the staging e-commerce app.
+- The staging widget token/origin setup can fetch widget config successfully.
+- An operator can deploy Hub staging and run release eval, Oban, and safe SQL
+  inspection commands.
+- OpenRouter API key is available only in server-side staging secrets when live
+  QA is intentionally enabled.
+- Sentry DSN is optional for the first implementation pass, but the scrubber and
+  config path should exist before sending staging events.
+
+## Sprint 1: Staging Semantic RAG Readiness
+
+**Goal**: Confirm why staging indexed with `local:hash-v1`, make the intended
+Bumblebee/Nx/EXLA provider observable, and reindex staging chunks with the
+semantic model before live LLM QA.
+
+**Demo/Validation**:
+
+- Staging reports `embedding_provider: :bumblebee` and Bumblebee enabled when
+  the deployment is intended to use semantic embeddings.
+- The Bumblebee serving process is running or the failure reason is visible and
+  safe.
+- A small embedding benchmark or one-product reindex writes chunks with the
+  Bumblebee model ID.
+- Tenant RAG admin shows active chunks by model, dimensions, pending count, and
+  failed count without leaking product credentials or raw user messages.
+
+### Task 1.1: Audit Staging Embedding Runtime
+
+- **Location**:
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `config/deploy.yml`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Document and verify the exact runtime path from deployment
+  environment variables to `Application.get_env(:chatbot_hub_ve, :rag)`,
+  `ChatbotHubVe.RAG.Embeddings.Serving.children/0`, and the resulting
+  `Nx.Serving` process.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Staging runbook includes a redaction-safe release eval command that prints
+    embedding provider, configured model ID, dimensions, Bumblebee enabled flag,
+    and serving process presence.
+  - The command does not print secrets, product content, prompts, customer
+    messages, or token values.
+  - The plan distinguishes three outcomes:
+    - staging misconfiguration,
+    - model download/load/compile failure,
+    - intentional fallback to `LocalHash`.
+- **Validation**:
+  - Local code review against `config/runtime.exs`.
+  - Staging release eval after deploy.
+  - Staging log review for Bumblebee load/compile errors.
+
+### Task 1.2: Add Safe Embedding Health Summary
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/rag_live/index.ex`
+  - `test/chatbot_hub_ve/admin_operations_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/catalog_rag_jobs_live_test.exs`
+- **Description**: Extend the existing RAG admin summary with safe embedding
+  runtime and index health indicators.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Summary reports configured provider, configured model ID, dimensions,
+    Bumblebee enabled state, serving status when inspectable, chunk counts by
+    model, chunk counts by status, and recent failed chunk errors.
+  - Viewer operators can inspect the summary.
+  - Only owner/admin operators can enqueue reindex actions.
+  - No raw product payloads, prompts, customer messages, tokens, or credentials
+    are included in assigns or rendered HTML.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/admin_operations_test.exs`
+  - `mix test test/chatbot_hub_ve_web/live/admin/catalog_rag_jobs_live_test.exs`
+
+### Task 1.3: Repair Bumblebee/EXLA Staging Configuration
+
+- **Location**:
+  - `config/deploy.yml`
+  - `config/runtime.exs`
+  - `lib/chatbot_hub_ve/rag/embeddings/serving.ex`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Fix the specific cause of staging falling back to
+  `local:hash-v1` or failing to start semantic embedding serving.
+- **Dependencies**: Tasks 1.1 and 1.2.
+- **Acceptance Criteria**:
+  - If the issue is missing env propagation, staging deploy config passes
+    `RAG_EMBEDDING_PROVIDER=bumblebee` and `RAG_BUMBLEBEE_ENABLED=true`.
+  - If the issue is model incompatibility, the plan chooses a documented
+    384-dimensional fallback model supported by Bumblebee rather than changing
+    vector dimensions casually.
+  - If the issue is resource pressure, the runbook documents memory/disk
+    requirements and the live LLM QA gate remains blocked until semantic
+    embedding is stable or explicitly waived.
+  - Startup failures are safe and do not expose model cache paths containing
+    secrets or any credential values.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/rag/embeddings/providers/bumblebee_test.exs`
+  - `mix compile --warnings-as-errors`
+  - Staging deploy and boot log review.
+
+### Task 1.4: Reindex Staging Tenant Chunks
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/rag_live/index.ex`
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve/rag/workers/product_chunk_index_worker.ex`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Reindex active staging catalog chunks after the semantic
+  provider is confirmed.
+- **Dependencies**: Task 1.3.
+- **Acceptance Criteria**:
+  - Reindex operation is tenant-scoped.
+  - Reindex action enqueues known Oban jobs only.
+  - Existing `local:hash-v1` chunks are rebuilt or superseded for active staging
+    products.
+  - RAG admin reports active chunk counts for the Bumblebee model ID and no
+    unexpected failed chunks.
+  - Reindex action is audited without product payloads or secrets.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/rag/workers/product_chunk_index_worker_test.exs`
+  - `mix test test/chatbot_hub_ve_web/live/admin/catalog_rag_jobs_live_test.exs`
+  - Staging RAG admin review.
+
+### Task 1.5: Add Semantic RAG Gate To Staging QA
+
+- **Location**:
+  - `.qa/web/tests/staging-widget.spec.mjs`
+  - optional `.qa/web/tests/staging-rag-health.spec.mjs`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a compact staging gate that checks RAG health before any
+  live OpenRouter request is attempted.
+- **Dependencies**: Tasks 1.2 through 1.4.
+- **Acceptance Criteria**:
+  - Gate fails if the staging tenant has active chunks only on `local:hash-v1`
+    while semantic embeddings are expected.
+  - Gate fails if active chunks have pending or failed embeddings above a small
+    threshold.
+  - Gate output is compact and contains no raw product content, customer
+    messages, prompts, tokens, or credentials.
+- **Validation**:
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 HUB_URL=http://82.39.186.26:34160 npm test`
+
+## Sprint 2: Capped Live OpenRouter Free-Model QA
+
+**Goal**: Prove the real LLM path in staging with a tiny, intentional number of
+OpenRouter Free-model requests after semantic RAG is healthy.
+
+**Demo/Validation**:
+
+- Default widget smoke still uses fake/demo responses.
+- A separate live QA command or runbook path enables OpenRouter intentionally.
+- Automated live QA uses at most the configured small cap.
+- Manual QA reserve remains available after the automated smoke.
+- LLM attempts store safe provider/model/status/token/cost/error metadata only.
+
+### Task 2.1: Add Staging Live LLM Mode Documentation
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `docs/llm-provider-evaluation.md`
+  - `config/runtime.exs`
+  - `config/deploy.yml`
+- **Description**: Document how staging switches from fake provider to
+  OpenRouter Free-model live QA without making live calls the default smoke
+  path.
+- **Dependencies**: Sprint 1 complete.
+- **Acceptance Criteria**:
+  - Runbook states fake/demo is the default staging widget QA path.
+  - Runbook states live OpenRouter QA is opt-in and budget-capped.
+  - Runbook requires Free models only for staging QA.
+  - Runbook requires the operator to verify current OpenRouter Free-model quota
+    before execution.
+  - `OPENROUTER_API_KEY` remains server-only and is never rendered to browser or
+    admin pages.
+- **Validation**:
+  - Documentation review against `docs/security.md`.
+
+### Task 2.2: Add Live LLM QA Budget Guard
+
+- **Location**:
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `lib/chatbot_hub_ve/llm/budget_policy.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `test/chatbot_hub_ve/llm/budget_policy_test.exs`
+  - `test/chatbot_hub_ve/llm/attempts_test.exs`
+- **Description**: Add a staging-oriented live QA cap that limits real provider
+  attempts independently of normal cost budgets.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Live QA cap can be configured by environment.
+  - Default automated cap is 3 attempts unless overridden.
+  - Cap counts started attempts, not only successful completions.
+  - Failed provider auth, rate limit, timeout, and malformed response attempts
+    count toward the cap.
+  - Budget errors are safe public errors in widget responses.
+  - Tests do not call OpenRouter.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/llm/budget_policy_test.exs`
+  - `mix test test/chatbot_hub_ve/llm/attempts_test.exs`
+
+### Task 2.3: Create Deterministic Live LLM Smoke Flow
+
+- **Location**:
+  - `lib/mix/tasks/llm.staging_smoke.ex`
+  - `test/mix/tasks/llm_staging_smoke_test.exs`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a manual/operator smoke task or documented command set
+  that exercises exactly the intended live QA prompts through the existing
+  tenant/widget/chat path.
+- **Dependencies**: Task 2.2.
+- **Acceptance Criteria**:
+  - Smoke includes one product-grounded question.
+  - Smoke includes one follow-up question proving bounded session context.
+  - Smoke includes one read-only boundary question asking for cart/order
+    mutation, which the assistant must refuse safely.
+  - Smoke stops on first auth, rate-limit, timeout, provider unavailable, or
+    semantic RAG gate failure.
+  - Smoke output reports pass/fail, provider, actual model, attempt IDs, token
+    counts, latency, and safe error type only.
+  - Smoke output does not print prompts, raw user messages, raw assistant
+    content, provider payloads, API keys, tokens, or credentials.
+- **Validation**:
+  - Unit test with fake provider.
+  - One staging live smoke when explicitly approved by operator.
+
+### Task 2.4: Record Safe Live QA Results
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
+  - optional `docs/deployment/staging-live-llm-qa-notes.md`
+- **Description**: Record the live QA outcome in a way that future operators can
+  audit without storing secrets or transcripts.
+- **Dependencies**: Task 2.3.
+- **Acceptance Criteria**:
+  - Notes include date, staging Hub version, storefront version when known,
+    tenant public ID, attempt count, provider, actual model IDs, pass/fail
+    categories, and remaining known risks.
+  - Notes do not include raw prompts, full responses, tokens, API keys,
+    credentials, customer messages, or provider payloads.
+  - If live QA fails, notes identify the next owner area: provider config, model
+    quota, RAG health, widget API, prompt boundary, or staging deploy.
+- **Validation**:
+  - Manual documentation review.
+
+## Sprint 3: Usage Events And Daily Rollups
+
+**Goal**: Add durable tenant-level usage accounting for messages, LLM attempts,
+tokens, estimated cost, RAG retrieval, integration events, and relevant error
+categories without storing private content.
+
+**Demo/Validation**:
+
+- Tenant usage can be inspected by day.
+- Rollups can be regenerated idempotently.
+- Usage records never include raw messages, prompts, provider payloads, tokens,
+  or credentials.
+- Tests prove tenant isolation and rollup idempotency.
+
+### Task 3.1: Add Usage Data Model
+
+- **Location**:
+  - `priv/repo/migrations/*_create_usage_events_and_daily_rollups.exs`
+  - `lib/chatbot_hub_ve/usage/event.ex`
+  - `lib/chatbot_hub_ve/usage/daily_rollup.ex`
+  - `lib/chatbot_hub_ve/usage.ex`
+  - `test/chatbot_hub_ve/usage_test.exs`
+- **Description**: Add append-only usage events and daily rollups with tenant
+  ownership and safe dimensions.
+- **Dependencies**: Sprint 2 not required for local implementation, but live QA
+  metadata decisions should be known.
+- **Acceptance Criteria**:
+  - Events include `tenant_id`, `event_type`, `source`, `occurred_at`, optional
+    references to safe local IDs, counts, token counts, estimated cost micros,
+    provider, model, status, error_type, and sanitized metadata.
+  - Daily rollups include tenant, date, source/category dimensions, counts,
+    tokens, estimated cost, successes, failures, and rate-limit counts.
+  - Uniqueness supports idempotent rollup writes.
+  - Metadata rejects sensitive keys and excessive payload size.
+  - Database constraints enforce tenant ownership where practical.
+- **Validation**:
+  - `mix ecto.gen.migration create_usage_events_and_daily_rollups`
+  - `mix test test/chatbot_hub_ve/usage_test.exs`
+
+### Task 3.2: Emit Usage Events From Existing Boundaries
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `lib/chatbot_hub_ve/rag/traces.ex`
+  - `lib/chatbot_hub_ve/integrations.ex`
+  - `test/chatbot_hub_ve/chat_test.exs`
+  - `test/chatbot_hub_ve/llm/attempts_test.exs`
+  - `test/chatbot_hub_ve/rag/grounding_test.exs`
+  - `test/chatbot_hub_ve/integrations_test.exs`
+- **Description**: Emit usage events from domain contexts after successful local
+  state changes rather than from controllers or LiveViews.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Widget session/message lifecycle emits message usage counts.
+  - LLM attempt success/failure emits provider/model/token/cost/error usage.
+  - RAG retrieval emits retrieval count, mode, result count, live facts status,
+    and embedding status.
+  - Integration events emit inbound event count/status categories.
+  - Event creation failure does not expose private content and does not cause
+    duplicate user-visible side effects.
+- **Validation**:
+  - Focused context tests listed above.
+
+### Task 3.3: Add Daily Rollup Worker
+
+- **Location**:
+  - `lib/chatbot_hub_ve/usage/workers/daily_rollup_worker.ex`
+  - `config/config.exs`
+  - `test/chatbot_hub_ve/usage/workers/daily_rollup_worker_test.exs`
+- **Description**: Add an Oban worker that aggregates usage events into daily
+  tenant rollups.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - Worker is tenant/date scoped and idempotent.
+  - Worker can run for one tenant/date, all tenants for yesterday, or a bounded
+    backfill range.
+  - Worker uses the existing `usage` queue.
+  - Cron scheduling is explicit and safe for staging.
+  - Rollup does not aggregate across tenants.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/usage/workers/daily_rollup_worker_test.exs`
+
+### Task 3.4: Add Usage Backfill And Repair Task
+
+- **Location**:
+  - `lib/mix/tasks/usage.backfill_rollups.ex`
+  - `test/mix/tasks/usage_backfill_rollups_test.exs`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add an operator task to regenerate daily rollups from
+  existing safe source tables.
+- **Dependencies**: Task 3.3.
+- **Acceptance Criteria**:
+  - Supports dry-run.
+  - Supports tenant public ID and date range filters.
+  - Prints compact counts only.
+  - Does not print raw messages, prompts, responses, provider payloads, tokens,
+    or credentials.
+- **Validation**:
+  - Mix task tests with local data.
+  - Manual dry-run in staging.
+
+## Sprint 4: Retention And Pruning
+
+**Goal**: Enforce the default transcript policy and prune operational data in a
+controlled, tenant-aware way.
+
+**Demo/Validation**:
+
+- Expired redacted chat messages are pruned or minimized according to policy.
+- Stale sessions are expired.
+- Oban job pruning remains configured.
+- Usage rollups and safe summaries survive message pruning.
+- Workers have dry-run or bounded execution paths for staging.
+
+### Task 4.1: Define Retention Policy Configuration
+
+- **Location**:
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `docs/security.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Make retention periods explicit for recent messages,
+  sessions, summaries, retrieval traces, LLM attempts, usage events, rollups,
+  integration events, and old jobs.
+- **Dependencies**: Sprint 3 data model.
+- **Acceptance Criteria**:
+  - Defaults preserve the existing bounded recent-message policy.
+  - Rollups survive longer than event/detail rows.
+  - Config is environment-overridable without weakening production by accident.
+  - Docs explain what is deleted, minimized, or retained.
+- **Validation**:
+  - Documentation review against `docs/security.md`.
+
+### Task 4.2: Add Chat Retention Worker
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/retention.ex`
+  - `lib/chatbot_hub_ve/chat/workers/retention_worker.ex`
+  - `test/chatbot_hub_ve/chat/retention_test.exs`
+  - `test/chatbot_hub_ve/chat/workers/retention_worker_test.exs`
+- **Description**: Add tenant-aware pruning/minimization for expired chat
+  messages and stale sessions.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Worker only touches rows whose retention boundary has passed.
+  - Worker does not delete session summaries required for long-session context.
+  - Worker preserves usage rollups and safe attempt metadata.
+  - Worker is batch-limited.
+  - Tests cover tenant isolation, boundary timestamps, active sessions, expired
+    messages, summaries, and idempotent reruns.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/retention_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/workers/retention_worker_test.exs`
+
+### Task 4.3: Add Operational Detail Pruning
+
+- **Location**:
+  - `lib/chatbot_hub_ve/usage/workers/prune_worker.ex`
+  - `lib/chatbot_hub_ve/rag/workers/prune_traces_worker.ex`
+  - `lib/chatbot_hub_ve/integrations/workers/prune_events_worker.ex`
+  - `config/config.exs`
+  - `test/chatbot_hub_ve/usage/workers/prune_worker_test.exs`
+  - `test/chatbot_hub_ve/rag/workers/prune_traces_worker_test.exs`
+  - `test/chatbot_hub_ve/integrations/workers/prune_events_worker_test.exs`
+- **Description**: Add retention workers for older detailed operational rows
+  while keeping daily rollups, summaries, and audit events according to policy.
+- **Dependencies**: Tasks 4.1 and 4.2.
+- **Acceptance Criteria**:
+  - Detailed usage events can be pruned after rollups exist.
+  - Retrieval traces can be pruned or minimized after their retention window.
+  - Integration event detail retention is bounded while preserving safe status
+    summaries where needed.
+  - Audit events are not pruned in this phase unless a separate audit retention
+    policy is explicitly approved.
+- **Validation**:
+  - Focused worker tests listed above.
+
+### Task 4.4: Schedule Retention Jobs Through Oban
+
+- **Location**:
+  - `config/config.exs`
+  - `docs/deployment/staging-runbook.md`
+  - `test/chatbot_hub_ve/oban_config_test.exs`
+- **Description**: Add explicit Oban cron scheduling for rollups and retention
+  workers.
+- **Dependencies**: Tasks 3.3, 4.2, and 4.3.
+- **Acceptance Criteria**:
+  - Rollups run daily.
+  - Retention workers run on conservative schedules.
+  - Existing `Oban.Plugins.Pruner` remains configured for job cleanup.
+  - Tests or config assertions ensure expected workers are scheduled.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/oban_config_test.exs`
+
+## Sprint 5: Security-Safe Telemetry And Sentry
+
+**Goal**: Add operational signals and error reporting without leaking private
+content or secrets.
+
+**Demo/Validation**:
+
+- Telemetry includes useful counts and durations for widget API, LLM attempts,
+  RAG retrieval, embeddings, Oban workers, and usage rollups.
+- Sentry can be enabled in staging with scrubbing before any event is sent.
+- Tests prove known sensitive strings are removed or rejected from telemetry and
+  Sentry payloads.
+
+### Task 5.1: Define Safe Telemetry Event Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/telemetry.ex`
+  - `lib/chatbot_hub_ve/telemetry.ex`
+  - `docs/security.md`
+  - `test/chatbot_hub_ve/telemetry_test.exs`
+- **Description**: Add a small internal telemetry helper and event naming
+  convention for safe metadata.
+- **Dependencies**: Sprints 1 through 3 can proceed in parallel, but telemetry
+  should not block RAG repair.
+- **Acceptance Criteria**:
+  - Event names cover widget message handling, LLM attempt lifecycle, RAG
+    retrieval, embedding generation, usage rollup, and retention pruning.
+  - Metadata includes tenant public ID or tenant ID only when safe for the
+    target reporter.
+  - Metadata rejects or redacts sensitive keys.
+  - No raw message text, prompt text, response content, token value, digest,
+    provider key, e-commerce credential, or provider payload is emitted.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/telemetry_test.exs`
+
+### Task 5.2: Instrument Critical Paths
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `lib/chatbot_hub_ve/rag/retriever.ex`
+  - `lib/chatbot_hub_ve/rag/embeddings.ex`
+  - `lib/chatbot_hub_ve/usage/workers/daily_rollup_worker.ex`
+  - `lib/chatbot_hub_ve/chat/workers/retention_worker.ex`
+  - relevant focused tests
+- **Description**: Emit safe telemetry from domain modules and workers.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Critical paths emit start/stop/error or compact status events.
+  - Emitted metadata is bounded and sanitized.
+  - Tests capture telemetry and assert no sensitive data is present.
+- **Validation**:
+  - Focused telemetry tests.
+
+### Task 5.3: Configure Sentry With Scrubbing
+
+- **Location**:
+  - `lib/chatbot_hub_ve/sentry.ex`
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `docs/deployment/staging-runbook.md`
+  - `test/chatbot_hub_ve/sentry_test.exs`
+- **Description**: Configure Sentry for staging/production with
+  `before_send`, request body scrubbing, environment name, release metadata, and
+  explicit disabled-by-default behavior when `SENTRY_DSN` is absent.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Sentry is disabled when DSN is absent.
+  - Sentry environment is `staging` or `production`, not `dev` by accident.
+  - Scrubber redacts or drops widget tokens, integration tokens, admin tokens,
+    session tokens, provider keys, e-commerce credentials, raw messages, raw
+    prompts, provider payloads, authorization headers, cookies, and params
+    likely to contain secrets.
+  - Tests pass representative sensitive payloads through the scrubber.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/sentry_test.exs`
+
+### Task 5.4: Add Log And Error Leakage Regression Checks
+
+- **Location**:
+  - `test/support/log_assertions.ex`
+  - `test/chatbot_hub_ve_web/plugs/widget_auth_test.exs`
+  - `test/chatbot_hub_ve_web/plugs/integration_auth_test.exs`
+  - `test/chatbot_hub_ve/llm/providers/open_router_test.exs`
+  - `test/chatbot_hub_ve/ecommerce/credentials_test.exs`
+- **Description**: Add reusable tests that assert known secret-like values do
+  not appear in logs, errors, telemetry, Sentry events, or rendered admin output.
+- **Dependencies**: Task 5.3.
+- **Acceptance Criteria**:
+  - Tests cover widget token, integration token, OpenRouter key, e-commerce
+    credential, raw message, and provider prompt examples.
+  - Tests are focused and do not require real external calls.
+- **Validation**:
+  - Focused security tests.
+
+## Sprint 6: Admin Usage, Health, And Operations Views
+
+**Goal**: Give operators dense, tenant-aware operational visibility without
+turning the admin UI into a transcript viewer or secret viewer.
+
+**Demo/Validation**:
+
+- Hub dashboard shows high-level health: usage, LLM attempts, RAG health, Oban
+  queue health, retention status, and recent safe errors.
+- Tenant activity page shows daily usage and cost estimates.
+- RAG page exposes embedding model distribution and failed chunk status.
+- Viewer role remains read-only.
+- Owner/admin mutation actions are audited.
+
+### Task 6.1: Extend Admin Operations Queries
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `test/chatbot_hub_ve/admin_operations_test.exs`
+- **Description**: Add safe aggregate queries for usage rollups, OpenRouter live
+  QA attempt counts, RAG semantic health, retention backlog, and Oban queue
+  health.
+- **Dependencies**: Sprints 1, 3, and 4.
+- **Acceptance Criteria**:
+  - All queries are tenant-scoped when called for tenant views.
+  - Hub-wide dashboard uses aggregate counts only.
+  - Queries never select raw message content, prompt content, provider payloads,
+    tokens, or credentials.
+  - Query output is small enough for LiveView assigns.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/admin_operations_test.exs`
+
+### Task 6.2: Add Usage And Health Admin UI
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/dashboard_live.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/activity_live/show.ex`
+  - optional `lib/chatbot_hub_ve_web/live/admin/usage_live/index.ex`
+  - `lib/chatbot_hub_ve_web/router.ex`
+  - `test/chatbot_hub_ve_web/live/admin/dashboard_live_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+- **Description**: Add dense admin panels for daily usage, cost estimates, live
+  LLM QA attempts, retention backlog, RAG health, and recent safe operational
+  failures.
+- **Dependencies**: Task 6.1.
+- **Acceptance Criteria**:
+  - UI follows existing Phoenix LiveView, Tailwind, DaisyUI, and admin component
+    conventions.
+  - No React, shadcn/ui, Radix, or new frontend runtime is introduced.
+  - Panels include loading, empty, degraded, and error states where relevant.
+  - Viewer role can read safe summaries but cannot enqueue rollup, pruning, or
+    reindex actions.
+  - Tables remain compact and readable on mobile admin viewports.
+- **Validation**:
+  - LiveView tests listed above.
+  - Browser smoke after native Mix checks.
+
+### Task 6.3: Add Operator Actions For Rollup And Retention Repair
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/activity_live/show.ex`
+  - optional `lib/chatbot_hub_ve_web/live/admin/usage_live/index.ex`
+  - `lib/chatbot_hub_ve_web/admin_audit.ex`
+  - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+- **Description**: Let owner/admin operators enqueue bounded rollup repair,
+  retention dry-run, or tenant-scoped retention jobs from admin screens.
+- **Dependencies**: Task 6.2.
+- **Acceptance Criteria**:
+  - Actions enqueue known Oban workers only.
+  - Actions are tenant-scoped.
+  - Viewer role is denied.
+  - Actions are audited without private content or secrets.
+  - Confirmation copy explains impact without exposing implementation details.
+- **Validation**:
+  - LiveView tests for owner/admin success and viewer denial.
+
+### Task 6.4: Browser QA For Admin Operations UI
+
+- **Location**:
+  - `.qa/web/tests/admin-operations.spec.mjs`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add compact browser smoke for admin operations surfaces.
+- **Dependencies**: Tasks 6.2 and 6.3.
+- **Acceptance Criteria**:
+  - Smoke checks dashboard loads.
+  - Smoke checks tenant usage/health surface loads.
+  - Smoke checks viewer role cannot mutate if test fixture supports it.
+  - Smoke output is compact and token-free.
+- **Validation**:
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34160 npm test -- --grep "admin operations"`
+
+## Sprint 7: Staging Signoff And Documentation
+
+**Goal**: Make Phase 18 deployable, auditable, and safe to hand off.
+
+**Demo/Validation**:
+
+- Staging semantic RAG gate passes.
+- Capped live LLM QA has either passed or is explicitly deferred with a safe
+  blocker.
+- Usage rollups and retention workers run on staging.
+- Sentry is either safely enabled or documented as disabled pending DSN.
+- `mix precommit` passes before phase completion.
+
+### Task 7.1: Update Architecture And Security Docs
+
+- **Location**:
+  - `docs/architecture.md`
+  - `docs/security.md`
+  - `docs/llm-provider-evaluation.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Document the final Phase 18 operational model.
+- **Dependencies**: Sprints 1 through 6.
+- **Acceptance Criteria**:
+  - Architecture doc describes `Usage` context, daily rollups, retention
+    workers, and observability boundaries.
+  - Security doc describes usage/telemetry/Sentry retention and redaction rules.
+  - LLM provider doc describes staging Free-model live QA and attempt caps.
+  - Runbook has commands for semantic RAG gate, live LLM smoke, rollup backfill,
+    retention dry-run, and Sentry verification.
+- **Validation**:
+  - Documentation review against `AGENTS.md`.
+
+### Task 7.2: Run Focused And Full Verification
+
+- **Location**:
+  - Entire project.
+- **Description**: Run narrow tests during implementation and full precommit at
+  completion.
+- **Dependencies**: Sprints 1 through 6.
+- **Acceptance Criteria**:
+  - Focused tests pass for RAG, LLM, Usage, retention, telemetry, Sentry, admin,
+    and worker changes.
+  - `mix precommit` passes.
+  - Browser smoke passes for staging widget/admin surfaces when UI changes are
+    included.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/rag/embeddings/providers/bumblebee_test.exs`
+  - `mix test test/chatbot_hub_ve/llm`
+  - `mix test test/chatbot_hub_ve/usage_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/retention_test.exs`
+  - `mix test test/chatbot_hub_ve/telemetry_test.exs`
+  - `mix test test/chatbot_hub_ve/sentry_test.exs`
+  - `mix test test/chatbot_hub_ve_web/live/admin`
+  - `mix precommit`
+  - Compact Playwright smoke for staging widget/admin if browser-facing code
+    changed.
+
+### Task 7.3: Record Phase 18 Completion Notes
+
+- **Location**:
+  - `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
+  - `docs/next-integration-roadmap.md`
+- **Description**: Record implementation summary, verification, deployment
+  notes, live QA result, and remaining Phase 19 inputs before archiving later.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Notes state whether Bumblebee/EXLA semantic embeddings are active in
+    staging.
+  - Notes state live OpenRouter QA attempt count and safe outcome categories.
+  - Notes state rollup and retention schedules.
+  - Notes state Sentry enabled/disabled status.
+  - Notes identify Phase 19 as tenant niche assistant profiles if still
+    desired.
+- **Validation**:
+  - Final diff review.
+
+## Testing Strategy
+
+- Use context/unit tests for usage events, rollups, retention policies,
+  embedding health summaries, budget caps, telemetry sanitization, and Sentry
+  scrubbing.
+- Use worker tests for daily rollups, pruning, retention, product chunk
+  reindexing, and dry-run behavior.
+- Use controller/plug tests only where public widget errors or auth boundaries
+  change.
+- Use LiveView tests for admin summary visibility, viewer restrictions, and
+  owner/admin enqueue actions.
+- Use browser QA only after native Mix checks for admin UI or widget-facing
+  changes.
+- Never run automated live LLM smoke as part of normal `mix precommit`.
+- Never call OpenRouter from tests. Use fake providers, `Bypass`, or stored safe
+  metadata fixtures.
+
+## Potential Risks And Gotchas
+
+- **Embedding fallback ambiguity**: If staging silently uses `local:hash-v1`, LLM
+  answer QA is not trustworthy. Sprint 1 must gate live LLM QA.
+- **Model compatibility**: `sentence-transformers/all-MiniLM-L6-v2` may fail to
+  load or return an unexpected shape through Bumblebee. Keep vector dimensions
+  stable unless a deliberate migration/reindex plan is created.
+- **Resource pressure**: First Bumblebee/EXLA model load can use significant CPU,
+  memory, disk, and time on the shared staging VPS.
+- **OpenRouter quota**: Free-model requests are scarce and failed requests can
+  still consume quota. Smoke must stop on first systemic failure.
+- **Provider nondeterminism**: Router-level free-model selection can return
+  different models over time. Record actual model IDs in safe attempt metadata.
+- **Usage duplication**: Emitting usage from multiple boundaries can double
+  count events. Use idempotency keys or clear source ownership.
+- **Retention data loss**: Pruning must preserve summaries, rollups, audit
+  records, and enough operational metadata for support.
+- **Sensitive telemetry**: Telemetry and Sentry must use allowlists or strong
+  scrubbing because errors often carry params and headers.
+- **Admin UI overload**: Operations views should stay dense and scannable, not a
+  transcript explorer or raw log viewer.
+- **Phase creep**: Tenant-specific niche assistant profiles are important, but
+  they belong in Phase 19 after Phase 18 makes live LLM behavior measurable.
+
+## Open Decisions To Confirm Before Implementation
+
+1. Exact staging live LLM budget cap: keep the default 3 automated attempts and
+   5 to 10 reserved manual attempts, or choose a different number.
+2. Sentry staging DSN availability: enable Sentry during Phase 18 or prepare the
+   scrubbed config path while leaving event sending disabled until credentials
+   exist.
+3. Semantic embedding acceptance gate: require all active staging chunks to be
+   Bumblebee-indexed, or allow a temporary threshold while reindex jobs drain.
+
+## Rollback Plan
+
+- Keep fake/demo LLM as the default fallback for staging widget QA.
+- Disable live OpenRouter QA by environment config if provider budget, auth, or
+  model availability causes issues.
+- Disable or pause new Oban cron entries for rollups/pruning while leaving
+  already-written usage tables intact.
+- Revert admin UI additions without dropping usage data if a dashboard issue is
+  found.
+- Keep usage events and rollups append-only during rollback; run a follow-up
+  migration only if a schema mistake must be corrected.
+- If Bumblebee/EXLA remains unstable, explicitly mark semantic RAG as blocked,
+  keep `LocalHash` for deterministic test/local development, and do not spend
+  live LLM QA quota until retrieval expectations are reset.

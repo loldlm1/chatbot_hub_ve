@@ -90,7 +90,25 @@ The current `LLM` boundary uses hub-owned request, message, response, usage, err
 
 LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
 
+`Usage` owns append-only tenant usage events and daily rollups. Events are
+emitted from domain contexts after safe local state changes, such as chat
+messages, LLM attempts, RAG retrieval traces, and integration events. Rollups
+aggregate counts, token totals, cost estimates, provider/model names, statuses,
+and error categories by tenant/day. They do not store raw prompts, raw provider
+payloads, raw customer messages, tokens, credentials, or transcripts.
+
+Retention workers enforce the bounded recent-message policy and prune older
+operational detail rows after rollups/summaries can carry safe operational
+history. `Oban.Plugins.Cron` schedules usage rollups, chat retention, usage
+event pruning, retrieval trace pruning, and integration event pruning. Audit
+events remain outside this phase's pruning behavior.
+
 The current `RAG` boundary retrieves tenant-scoped product chunks after a user message is stored, records a safe retrieval trace, injects compact product context into the prompt, and stores browser-safe citation metadata on assistant messages. If chunks are not indexed yet, retrieval falls back to the legacy product-document path. Widget responses may expose citation keys, product titles, product URLs, images, and safe live-fact fields, but they do not expose database IDs, tenant IDs, connection setting IDs, prompts, tokens, or provider payloads.
+
+Staging live LLM QA is gated by semantic RAG health. When Bumblebee/Nx/EXLA is
+configured as the expected embedding provider, active catalog chunks should not
+remain on `local:hash-v1`, pending, or failed before scarce OpenRouter live QA
+requests are spent.
 
 ## Tenant Scope Convention
 

@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Integrations do
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Usage
 
   @public_id_collision_attempts 3
 
@@ -54,6 +55,20 @@ defmodule ChatbotHubVe.Integrations do
     |> Map.new(fn {status, count} -> {status, count} end)
   end
 
+  def prune_before(cutoff, opts \\ []) do
+    query =
+      Event
+      |> where([event], event.received_at < ^cutoff)
+      |> maybe_scope_tenant(opts)
+
+    if Keyword.get(opts, :dry_run, false) do
+      {:ok, Repo.aggregate(query, :count, :id)}
+    else
+      {count, _rows} = Repo.delete_all(query)
+      {:ok, count}
+    end
+  end
+
   def mark_processing(%Scope{} = scope, %Event{} = event) do
     update_status(scope, event, %{status: "processing", error_code: nil, error_message: nil})
   end
@@ -66,6 +81,7 @@ defmodule ChatbotHubVe.Integrations do
       error_message: nil,
       metadata: merge_metadata(event, metadata)
     })
+    |> tap_usage(scope)
   end
 
   def mark_ignored(%Scope{} = scope, %Event{} = event, reason, metadata \\ %{}) do
@@ -76,6 +92,7 @@ defmodule ChatbotHubVe.Integrations do
       error_message: safe_error_message(reason),
       metadata: merge_metadata(event, metadata)
     })
+    |> tap_usage(scope)
   end
 
   def mark_failed(%Scope{} = scope, %Event{} = event, reason) do
@@ -84,6 +101,7 @@ defmodule ChatbotHubVe.Integrations do
       error_code: safe_error_code(reason),
       error_message: safe_error_message(reason)
     })
+    |> tap_usage(scope)
   end
 
   defp create_event(_scope, _api_key, _attrs, 0), do: {:error, :public_id_collision}
@@ -181,6 +199,13 @@ defmodule ChatbotHubVe.Integrations do
     if event.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
+  defp maybe_scope_tenant(query, opts) do
+    case Keyword.get(opts, :tenant_id) do
+      id when is_integer(id) -> where(query, [event], event.tenant_id == ^id)
+      _other -> query
+    end
+  end
+
   defp normalize_attrs(attrs) do
     attrs
     |> Map.new(fn {key, value} -> {to_string(key), value} end)
@@ -262,6 +287,13 @@ defmodule ChatbotHubVe.Integrations do
   end
 
   defp safe_error_message(_reason), do: "event could not be processed"
+
+  defp tap_usage({:ok, %Event{} = event} = result, %Scope{} = scope) do
+    _ignored = Usage.record_integration_event(scope, event)
+    result
+  end
+
+  defp tap_usage(result, _scope), do: result
 
   defp utc_now, do: DateTime.utc_now(:second)
 end

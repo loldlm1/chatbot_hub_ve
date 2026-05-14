@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.RAG.Traces do
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Usage
 
   @sensitive_keys ~w(
     prompt prompts content raw_content message messages request response
@@ -41,6 +42,7 @@ defmodule ChatbotHubVe.RAG.Traces do
       %RetrievalTrace{}
       |> RetrievalTrace.create_changeset(attrs)
       |> Repo.insert()
+      |> tap_usage(scope)
     end
   end
 
@@ -71,6 +73,20 @@ defmodule ChatbotHubVe.RAG.Traces do
     |> Repo.all()
   end
 
+  def prune_before(cutoff, opts \\ []) do
+    query =
+      RetrievalTrace
+      |> where([trace], trace.inserted_at < ^cutoff)
+      |> maybe_scope_tenant(opts)
+
+    if Keyword.get(opts, :dry_run, false) do
+      {:ok, Repo.aggregate(query, :count, :id)}
+    else
+      {count, _rows} = Repo.delete_all(query)
+      {:ok, count}
+    end
+  end
+
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
     if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
@@ -85,6 +101,13 @@ defmodule ChatbotHubVe.RAG.Traces do
 
   defp ensure_trace_tenant(%Scope{} = scope, %RetrievalTrace{} = trace) do
     if trace.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
+  defp maybe_scope_tenant(query, opts) do
+    case Keyword.get(opts, :tenant_id) do
+      id when is_integer(id) -> where(query, [trace], trace.tenant_id == ^id)
+      _other -> query
+    end
   end
 
   defp safe_metadata(metadata) when is_map(metadata) do
@@ -107,4 +130,11 @@ defmodule ChatbotHubVe.RAG.Traces do
   defp safe_value(value) when is_map(value), do: safe_metadata(value)
   defp safe_value(value) when is_list(value), do: Enum.map(value, &safe_value/1)
   defp safe_value(value), do: value |> inspect() |> String.slice(0, 500)
+
+  defp tap_usage({:ok, %RetrievalTrace{} = trace} = result, %Scope{} = scope) do
+    _ignored = Usage.record_retrieval(scope, trace)
+    result
+  end
+
+  defp tap_usage(result, _scope), do: result
 end

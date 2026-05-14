@@ -6,12 +6,14 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.RAG.Chunk
+  alias ChatbotHubVe.RAG.Embeddings.Health, as: EmbeddingHealth
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.RAG.Workers.ProductChunkIndexWorker
   alias ChatbotHubVe.Repo
@@ -19,6 +21,8 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Tenants.TenantOrigin
+  alias ChatbotHubVe.Usage
+  alias ChatbotHubVe.Usage.DailyRollup
 
   @recent_limit 10
 
@@ -31,6 +35,9 @@ defmodule ChatbotHubVe.AdminOperations do
       rag_chunks: count_by(Chunk, :embedding_status),
       chat_sessions: count_by(Session, :status),
       llm_attempts: count_by(Attempt, :status),
+      usage_rollups: count_by(DailyRollup, :source),
+      retention_backlog: Retention.backlog(),
+      embedding_runtime: EmbeddingHealth.runtime_summary(),
       jobs: job_counts(),
       recent_failed_jobs: recent_failed_jobs(5)
     }
@@ -59,6 +66,7 @@ defmodule ChatbotHubVe.AdminOperations do
       sync_runs: scoped_count_by(SyncRun, scope, :status),
       rag_chunks: scoped_count_by(Chunk, scope, :embedding_status),
       chat_activity: activity_summary(scope),
+      usage_rollups: scoped_count_by(DailyRollup, scope, :source),
       connections: scoped_count_by(ChatbotHubVe.Ecommerce.ConnectionSetting, scope, :status)
     }
   end
@@ -72,6 +80,8 @@ defmodule ChatbotHubVe.AdminOperations do
       llm_attempts: scoped_count_by(Attempt, scope, :status),
       integration_events: scoped_count_by(Event, scope, :status),
       recent_integration_events: recent_integration_events(scope),
+      usage_rollups: Usage.list_daily_rollups(scope, limit: 14),
+      retention_backlog: Retention.backlog(tenant_id: scope.tenant_id),
       estimated_cost_micros: estimated_cost_micros(scope)
     }
   end
@@ -92,6 +102,8 @@ defmodule ChatbotHubVe.AdminOperations do
       chunks_by_status: scoped_count_by(Chunk, scope, :chunk_status),
       chunks_by_model: scoped_count_by(Chunk, scope, :embedding_model),
       chunks_by_dimension: scoped_count_by(Chunk, scope, :embedding_dimensions),
+      embedding_runtime: EmbeddingHealth.runtime_summary(),
+      embedding_index: EmbeddingHealth.tenant_index_summary(scope),
       failed_chunks: list_chunks(scope, embedding_status: "failed", limit: @recent_limit),
       pending_chunks: list_chunks(scope, embedding_status: "pending", limit: @recent_limit)
     }

@@ -2,6 +2,7 @@
 
 **Generated**: 2026-05-12
 **Estimated Complexity**: High
+**Status**: Complete - Archived
 
 ## Overview
 
@@ -613,7 +614,7 @@ The UX target is a compact, non-intrusive ecommerce assistant:
 ### Task 7.1: Document And Reproduce Manual QA Findings
 
 - **Location**:
-  - `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
+  - `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
   - `assets/js/widget_loader.js`
   - `assets/js/widget_frame.js`
   - `assets/css/widget.css`
@@ -1094,7 +1095,7 @@ completion.
 
 - **Location**:
   - `assets/js/widget_loader.js`
-  - `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
+  - `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
 - **Description**: Treat Rails/Spree as one host implementation of a generic
   ecommerce contract. Keep selectors and marker names host-provided, not
   framework-coupled.

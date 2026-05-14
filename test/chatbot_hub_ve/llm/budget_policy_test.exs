@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.LLM.BudgetPolicyTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.LLM.BudgetPolicy
+  alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Request
@@ -21,6 +22,34 @@ defmodule ChatbotHubVe.LLM.BudgetPolicyTest do
              BudgetPolicy.check(scope, request, "google/gemma-4-31b-it")
 
     assert metadata["estimated_cost_micros"] > metadata["max_cost_per_message_micros"]
+  end
+
+  test "blocks live QA after the configured daily OpenRouter attempt cap" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session)
+
+    assert {:ok, _attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-20b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "test"),
+               input_message_count: 1
+             })
+
+    request = request_fixture(scope, "hello")
+
+    assert {:error, %Error{type: :budget_exceeded, metadata: metadata}} =
+             BudgetPolicy.check(scope, request, "openai/gpt-oss-20b",
+               live_qa: true,
+               live_qa_daily_attempt_limit: 1
+             )
+
+    assert metadata["current_daily_openrouter_attempts"] == 1
+    assert metadata["max_daily_openrouter_attempts"] == 1
   end
 
   defp request_fixture(scope, content) do

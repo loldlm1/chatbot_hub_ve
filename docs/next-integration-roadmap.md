@@ -20,9 +20,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 13 Widget AI Product Polish And Tenant Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-13-widget-ai-product-polish-and-tenant-onboarding-plan.md`.
 - Phase 14 Staging Deployment And Cross-App QA: complete. Detailed implementation plan archived at `docs/archive/phase-14-staging-deployment-and-cross-app-qa-plan.md`.
 - Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-15-encrypted-ecommerce-credentials-and-connection-onboarding-plan.md`.
-- Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan at `docs/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
-- Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: next. Detailed implementation plan at `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
-- Phase 18 Usage, Retention, And Observability: queued.
+- Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan archived at `docs/archive/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
+- Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: complete. Detailed implementation plan archived at `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
+- Phase 18 Usage, Retention, And Observability: implemented locally, staging signoff pending. Detailed implementation plan at `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
 
 ## Planning Principles
 
@@ -35,6 +35,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
 - Add inbound e-commerce event callbacks after encrypted outbound credentials so source stores can notify the hub without making browser widgets or admin operators trigger every sync manually.
 - Treat staging widget failures as product and operations feedback before usage/retention work, so operators can diagnose install, token, origin, and responsive UX issues safely.
+- Confirm semantic RAG readiness before spending scarce live OpenRouter staging QA requests.
+- Keep live LLM staging QA explicit and capped while fake/demo responses remain the default smoke path.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -437,7 +439,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 17: Widget Diagnostics, Mobile UX, And Staging Recovery
 
-**Status:** Next.
+**Status:** Complete.
 
 **Goal:** Repair the current staging widget failure, add permanent diagnostics for widget install/auth issues, and make the embedded assistant feel stable across desktop, tablet, phone, keyboard, and storefront route changes.
 
@@ -469,20 +471,26 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 18: Usage, Retention, And Observability
 
-**Status:** Queued.
+**Status:** Implemented Locally - Staging Signoff Pending.
 
 **Goal:** Make the system operable before production traffic.
 
 **Scope:**
 
+- Prove staging semantic RAG readiness by fixing or classifying the Bumblebee/Nx/EXLA embedding path before live LLM QA.
+- Reindex staging chunks after semantic embedding is confirmed so active catalog chunks do not remain on `local:hash-v1` unexpectedly.
+- Add a deliberately capped OpenRouter Free-model live QA path while keeping fake/demo responses as the default staging smoke path.
 - Add `Usage` events and daily rollups.
 - Add pruning jobs for recent messages, old jobs, temporary data, and stale sessions.
 - Add security-safe telemetry.
 - Add Sentry reporting without sensitive payloads.
 - Add operational dashboards or reports for tenant-level health.
+- Defer tenant-specific niche assistant profiles to Phase 19.
 
 **Done when:**
 
+- Staging RAG health proves the expected semantic embedding provider/model is active or documents a safe blocker before live LLM QA.
+- A tiny capped live LLM smoke can run against OpenRouter Free models without making real provider calls part of routine smoke tests.
 - Usage and cost can be inspected per tenant without exposing private content.
 - Retention jobs enforce the default transcript policy.
 - Telemetry/logging tests or review checks prove sensitive values are not emitted.

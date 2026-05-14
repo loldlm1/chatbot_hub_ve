@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Usage
 
   @sensitive_metadata_keys ~w(
     prompt prompts content raw_content message messages request response
@@ -49,6 +50,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         metadata: safe_metadata(response.metadata)
       })
       |> Repo.update()
+      |> tap_usage(scope)
     end
   end
 
@@ -62,6 +64,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         metadata: safe_metadata(error.metadata)
       })
       |> Repo.update()
+      |> tap_usage(scope)
     end
   end
 
@@ -102,4 +105,11 @@ defmodule ChatbotHubVe.LLM.Attempts do
   defp safe_value(value) when is_map(value), do: safe_metadata(value)
   defp safe_value(value) when is_list(value), do: Enum.map(value, &safe_value/1)
   defp safe_value(value), do: value |> inspect() |> String.slice(0, 500)
+
+  defp tap_usage({:ok, %Attempt{} = attempt} = result, %Scope{} = scope) do
+    _ignored = Usage.record_llm_attempt(scope, attempt)
+    result
+  end
+
+  defp tap_usage(result, _scope), do: result
 end

@@ -29,6 +29,13 @@ defmodule ChatbotHubVeWeb.Admin.DashboardLive do
         <.stat label="API keys" value={total_count(@summary.api_keys)} />
         <.stat label="Catalog products" value={total_count(@summary.catalog_products)} />
         <.stat label="RAG chunks" value={total_count(@summary.rag_chunks)} />
+        <.stat label="Usage rollups" value={total_count(@summary.usage_rollups)} />
+        <.stat label="Expired messages" value={@summary.retention_backlog.expired_messages} />
+        <.stat label="Stale sessions" value={@summary.retention_backlog.stale_sessions} />
+        <.stat
+          label="Embedding serving"
+          value={if @summary.embedding_runtime.serving_running, do: "Running", else: "Stopped"}
+        />
       </div>
 
       <div class="grid gap-4 lg:grid-cols-3">
@@ -46,6 +53,23 @@ defmodule ChatbotHubVeWeb.Admin.DashboardLive do
           <.link navigate={~p"/admin/jobs"} class="mt-3 inline-block text-sm text-primary">
             Open jobs
           </.link>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Embedding runtime</h2>
+          <dl class="mt-3 space-y-2 text-sm">
+            <div class="flex justify-between gap-4">
+              <dt class="text-base-content/60">Provider</dt>
+              <dd class="font-mono text-xs">{@summary.embedding_runtime.provider}</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-base-content/60">Model</dt>
+              <dd class="max-w-48 truncate font-mono text-xs">{@summary.embedding_runtime.model}</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-base-content/60">Semantic expected</dt>
+              <dd><.badge value={to_string(@summary.embedding_runtime.semantic_expected)} /></dd>
+            </div>
+          </dl>
         </section>
       </div>
 

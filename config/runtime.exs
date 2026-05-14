@@ -51,6 +51,8 @@ end
 
 rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])
 bumblebee_config = Keyword.get(rag_config, :bumblebee, [])
+llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
+live_qa_config = Keyword.get(llm_config, :live_qa, [])
 
 rag_config =
   case System.get_env("RAG_EMBEDDING_PROVIDER") do
@@ -76,6 +78,39 @@ bumblebee_config =
   end)
 
 config :chatbot_hub_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
+
+live_qa_config =
+  live_qa_config
+  |> then(fn config ->
+    case System.get_env("LLM_LIVE_QA_ENABLED") do
+      value when value in ~w(true 1 yes) -> Keyword.put(config, :enabled, true)
+      value when value in ~w(false 0 no) -> Keyword.put(config, :enabled, false)
+      _other -> config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("LLM_LIVE_QA_DAILY_ATTEMPT_LIMIT") do
+      value when is_binary(value) ->
+        case Integer.parse(value) do
+          {limit, ""} when limit > 0 -> Keyword.put(config, :max_daily_openrouter_attempts, limit)
+          _other -> config
+        end
+
+      _other ->
+        config
+    end
+  end)
+
+config :chatbot_hub_ve, :llm, Keyword.put(llm_config, :live_qa, live_qa_config)
+
+if sentry_dsn = System.get_env("SENTRY_DSN") do
+  sentry_environment = System.get_env("SENTRY_ENVIRONMENT") || to_string(config_env())
+
+  config :sentry,
+    dsn: sentry_dsn,
+    environment_name: sentry_environment,
+    release: System.get_env("RELEASE_NAME") || System.get_env("KAMAL_VERSION")
+end
 
 if config_env() == :prod do
   database_url =

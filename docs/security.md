@@ -70,6 +70,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Redact obvious emails, phone-like values, bearer/widget tokens, and secret assignments before storing recent messages.
 - Keep summaries, ratings, usage metrics, and retrieval traces longer.
 - Never log raw prompts, customer messages, provider keys, e-commerce credentials, widget tokens, integration/admin tokens, or session tokens.
+- Retention workers may delete expired recent messages and stale sessions, but
+  must preserve safe summaries, usage rollups, LLM attempt metadata, and audit
+  records unless a later retention plan explicitly changes those policies.
 
 ## LLM Boundary
 
@@ -85,6 +88,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Durable session summaries are tenant-scoped records. They may store compact redacted context, source counts, token estimates, provider/model metadata, and safe status metadata only.
 - LLM-backed compaction should default to medium reasoning for summary quality, escalate to high only for rare repair or high-risk sessions, and never persist provider reasoning content.
 - Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with excluded reasoning content by default.
+- Staging live LLM QA must remain opt-in and capped. Fake/demo responses remain
+  the default staging smoke path, and live QA must stop on the first provider
+  auth, quota, timeout, or configuration failure.
 
 ## RAG Boundary
 
@@ -97,6 +103,24 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - `rag_chunks` may store compact product-derived content, content hashes, safe metadata, full-text vectors, and embeddings. It must not store raw e-commerce credentials, provider payloads, widget tokens, integration/admin tokens, or unredacted chat transcripts.
 - Retrieval cache keys must include tenant identity, query hash, embedding model, top-k, and an index version so cached results cannot cross tenants or survive relevant chunk changes.
 - The deterministic local hash embedding provider must not call external network APIs. Bumblebee model setup may download model artifacts only when explicitly enabled by runtime configuration; inference remains local.
+
+## Usage And Observability
+
+- Usage events and daily rollups may store tenant IDs, public IDs, counts,
+  token counts, cost estimates, provider/model names, statuses, latency, and
+  safe error categories.
+- Usage events and daily rollups must not store raw prompts, raw provider
+  payloads, raw customer messages, widget tokens, integration tokens, admin
+  tokens, provider keys, e-commerce credentials, session tokens, or unredacted
+  transcripts.
+- Telemetry metadata must be allowlisted or scrubbed before emission. Do not
+  emit raw params, headers, request bodies, response bodies, prompts, messages,
+  tokens, credentials, cookies, or provider payloads.
+- Sentry must use `before_send` and request-body scrubbing before being enabled
+  in staging or production. `SENTRY_DSN` controls whether events are sent.
+- Admin operation views may render aggregate usage, RAG health, retention
+  backlog, and safe failure categories only. They must not become transcript,
+  prompt, token, credential, or raw log viewers.
 
 ## E-Commerce Contract
 
