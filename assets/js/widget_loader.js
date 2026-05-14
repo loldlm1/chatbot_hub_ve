@@ -22,7 +22,9 @@
   const clearanceSelector = (script.dataset.clearanceSelector || "").trim();
   const protectedContentSelector = (script.dataset.protectedContentSelector || "").trim();
   const clearancePolicy = (script.dataset.clearancePolicy || "").trim();
-  const usesStablePlacement = clearancePolicy === "ecommerce-stable-v2" || protectedContentSelector.length > 0;
+  const usesCompactHidePolicy = clearancePolicy === "ecommerce-compact-hide-v3";
+  const usesStablePlacement =
+    !usesCompactHidePolicy && (clearancePolicy === "ecommerce-stable-v2" || protectedContentSelector.length > 0);
 
   if (!tenantPublicId || !widgetToken) {
     return;
@@ -309,16 +311,38 @@
 
   const commerceSurfaceForRegions = (regions) => {
     const path = window.location.pathname.toLowerCase();
+    const pathSegments = path.split("/").filter(Boolean);
 
-    if (path.includes("checkout") || regions.some((region) => region.target?.startsWith("checkout-"))) {
+    if (pathSegments.includes("checkout") || regions.some((region) => region.target?.startsWith("checkout-"))) {
       return "checkout";
     }
 
-    if (path.includes("cart") || regions.some((region) => region.target === "cart-checkout")) {
+    if (pathSegments.includes("cart") || regions.some((region) => region.target?.startsWith("cart-"))) {
       return "cart";
     }
 
     return "storefront";
+  };
+
+  const chooseCompactHidePlacement = (baseBox, frameViewport, isCompactLauncher) => {
+    if (!isCompactLauncher) {
+      return { box: baseBox, hidden: false };
+    }
+
+    const regions = visiblePlacementRegions(frameViewport);
+    const surface = commerceSurfaceForRegions(regions);
+
+    if (surface !== "cart" && surface !== "checkout") {
+      return { box: baseBox, hidden: false };
+    }
+
+    const blockingRegions = regions.filter((region) => region.priority !== "soft");
+    const score = placementScore(baseBox, blockingRegions, frameViewport);
+
+    return {
+      box: baseBox,
+      hidden: score.hardOverlapArea > 0 || score.protectedOverlapArea > 0
+    };
   };
 
   const chooseStablePlacement = (baseBox, frameViewport, gutter, isOpen) => {
@@ -450,9 +474,12 @@
       }
     }
 
-    const placement = usesStablePlacement
-      ? chooseStablePlacement(box, frameViewport, gutter, isOpen)
-      : { box: applyClearance(box, frameViewport, gutter), hidden: false };
+    const isCompactLauncher = !isOpen && currentMode === "compact";
+    const placement = usesCompactHidePolicy
+      ? chooseCompactHidePlacement(box, frameViewport, isCompactLauncher)
+      : usesStablePlacement
+        ? chooseStablePlacement(box, frameViewport, gutter, isOpen)
+        : { box: applyClearance(box, frameViewport, gutter), hidden: false };
 
     box = placement.box;
 

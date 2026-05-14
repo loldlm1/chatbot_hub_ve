@@ -13,86 +13,65 @@ async function boxFor(locator) {
   return box;
 }
 
-function intersectionArea(first, second) {
-  const width = Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x);
-  const height = Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y);
-
-  return Math.max(0, width) * Math.max(0, height);
-}
-
-async function expectNoHostOverlap(page, target, label) {
+async function scrollToFirstClearanceTarget(page, target) {
   await page.evaluate((targetName) => {
     document
       .querySelector(`[data-chatbot-hub-clearance-target="${targetName}"]`)
       ?.scrollIntoView({ block: "end", inline: "nearest" });
   }, target);
   await page.waitForTimeout(350);
-
-  const widgetBox = await boxFor(iframeLocator(page));
-  const targetBoxes = await page.locator(`[data-chatbot-hub-clearance-target="${target}"]`).evaluateAll((elements) => {
-    return elements
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-
-        return {
-          visible:
-            rect.width > 0 &&
-            rect.height > 0 &&
-            rect.bottom > 0 &&
-            rect.top < window.innerHeight &&
-            style.visibility !== "hidden" &&
-            style.display !== "none",
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height
-        };
-      })
-      .filter((box) => box.visible);
-  });
-
-  expect(targetBoxes.length, `${label} has visible host clearance targets`).toBeGreaterThan(0);
-
-  for (const targetBox of targetBoxes) {
-    expect(intersectionArea(targetBox, widgetBox), `${label} does not overlap the Hub iframe`).toBe(0);
-  }
 }
 
-async function expectNoProtectedContentOverlap(page, label) {
-  await page.waitForTimeout(350);
+async function widgetVisibility(page) {
+  return await page.locator("#chv-widget-iframe-container").evaluate((element) => {
+    const style = window.getComputedStyle(element);
 
-  const widgetBox = await boxFor(iframeLocator(page));
-  const protectedBoxes = await page.locator("[data-chatbot-hub-protected-content]").evaluateAll((elements) => {
-    return elements
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-
-        return {
-          visible:
-            rect.width > 0 &&
-            rect.height > 0 &&
-            rect.bottom > 0 &&
-            rect.top < window.innerHeight &&
-            rect.right > 0 &&
-            rect.left < window.innerWidth &&
-            style.visibility !== "hidden" &&
-            style.display !== "none",
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height
-        };
-      })
-      .filter((box) => box.visible);
+    return {
+      pointerEvents: style.pointerEvents,
+      visibility: style.visibility
+    };
   });
+}
 
-  expect(protectedBoxes.length, `${label} has visible protected content`).toBeGreaterThan(0);
+async function expectDockedBottomRight(page, label) {
+  const viewport = page.viewportSize() || { width: 1366, height: 900 };
+  const widgetBox = await boxFor(iframeLocator(page));
+  const visibility = await widgetVisibility(page);
+  const expectedGutter = viewport.width <= 520 ? 8 : 16;
+  const right = viewport.width - widgetBox.x - widgetBox.width;
+  const bottom = viewport.height - widgetBox.y - widgetBox.height;
 
-  for (const protectedBox of protectedBoxes) {
-    expect(intersectionArea(protectedBox, widgetBox), `${label} does not overlap protected content`).toBe(0);
-  }
+  expect(visibility.visibility, `${label} is visible`).toBe("visible");
+  expect(right, `${label} stays in the configured right dock`).toBeGreaterThanOrEqual(expectedGutter - 1);
+  expect(right, `${label} stays in the configured right dock`).toBeLessThanOrEqual(expectedGutter + 1);
+  expect(bottom, `${label} stays in the configured bottom dock`).toBeGreaterThanOrEqual(expectedGutter - 1);
+  expect(bottom, `${label} stays in the configured bottom dock`).toBeLessThanOrEqual(expectedGutter + 1);
+}
+
+async function installFixedCartBlocker(page) {
+  await page.evaluate(() => {
+    window.history.pushState({}, "", "/cart?chv_overlap_smoke=1");
+
+    const blocker = document.createElement("button");
+    blocker.dataset.chatbotHubClearanceTarget = "cart-checkout";
+    blocker.dataset.chatbotHubClearancePriority = "hard";
+    blocker.textContent = "Checkout";
+    blocker.style.position = "fixed";
+    blocker.style.right = "0";
+    blocker.style.bottom = "0";
+    blocker.style.width = "180px";
+    blocker.style.height = "120px";
+    blocker.style.zIndex = "2147482000";
+    blocker.setAttribute("data-chv-overlap-smoke", "cart-checkout");
+    document.body.appendChild(blocker);
+  });
+}
+
+async function removeFixedCartBlocker(page) {
+  await page.evaluate(() => {
+    document.querySelector("[data-chv-overlap-smoke='cart-checkout']")?.remove();
+    window.history.pushState({}, "", "/");
+  });
 }
 
 test("staging storefront renders a healthy Hub widget shell", async ({ page }, testInfo) => {
@@ -222,22 +201,42 @@ test("staging storefront renders a healthy Hub widget shell", async ({ page }, t
   expect((await boxFor(iframeLocator(page))).height, "closed shell height after close").toBeLessThanOrEqual(96);
 });
 
-test("staging widget respects host clearance targets", async ({ page }) => {
+test("staging widget keeps catalog stable and hides compact cart overlap", async ({ page }) => {
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
 
   const script = page.locator('script[src*="/widget/v1/embed.js"]');
   await expect(script).toHaveCount(1);
   await expect(script).toHaveAttribute("data-clearance-selector", /data-chatbot-hub-clearance-target/);
   await expect(script).toHaveAttribute("data-protected-content-selector", /data-chatbot-hub-protected-content/);
-  await expect(script).toHaveAttribute("data-clearance-policy", "ecommerce-stable-v2");
+  await expect(script).toHaveAttribute("data-clearance-policy", "ecommerce-compact-hide-v3");
 
   await expect(iframeLocator(page)).toBeVisible();
   await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
-  await expectNoHostOverlap(page, "product-quick-add", "closed launcher");
-  await expectNoProtectedContentOverlap(page, "closed launcher");
+  await expectDockedBottomRight(page, "closed catalog launcher");
+
+  await scrollToFirstClearanceTarget(page, "product-quick-add");
+  await expectDockedBottomRight(page, "closed catalog launcher near product cards");
 
   await frameLocator(page).locator(".chv-launcher").click();
   await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
+  expect(await widgetVisibility(page), "open panel ignores host clearance targets").toMatchObject({ visibility: "visible" });
+  await frameLocator(page).locator("[data-action='close']").click();
+  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+
+  await installFixedCartBlocker(page);
+  await expect(iframeLocator(page)).toHaveCount(1);
+  await expect
+    .poll(async () => (await widgetVisibility(page)).visibility, {
+      message: "compact launcher hides when it overlaps cart checkout"
+    })
+    .toBe("hidden");
+
+  await removeFixedCartBlocker(page);
+  await expect
+    .poll(async () => (await widgetVisibility(page)).visibility, {
+      message: "compact launcher reappears after cart overlap clears"
+    })
+    .toBe("visible");
 });
 
 test("staging preview exposes unread badge and product card rendering", async ({ page }, testInfo) => {

@@ -1071,6 +1071,96 @@ The UX target is a compact, non-intrusive ecommerce assistant:
   - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
 
+## Sprint 11: Simplified Ecommerce Compact Launcher Policy
+
+**Goal**: Keep the generic Hub widget predictable across ecommerce storefronts
+by applying host overlap mitigation only to the closed compact launcher, and
+only on cart/checkout surfaces where a blocked CTA can prevent purchase
+completion.
+
+**Demo/Validation**:
+
+- Catalog/product/homepage sections keep the launcher in the configured dock
+  even when product-card CTAs or prices are nearby.
+- The open chat panel is user-invoked and does not run host CTA/protected-content
+  collision avoidance.
+- Desktop hover-expanded launcher does not run host CTA/protected-content
+  collision avoidance.
+- Cart page, checkout pages, and visible cart drawers hide the closed compact
+  launcher when the default dock overlaps a hard/protected cart/checkout region.
+- The compact launcher reappears after the cart/checkout overlap is gone.
+
+### Task 11.1: Preserve Generic Host Contract
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+  - `docs/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`
+- **Description**: Treat Rails/Spree as one host implementation of a generic
+  ecommerce contract. Keep selectors and marker names host-provided, not
+  framework-coupled.
+- **Acceptance Criteria**:
+  - Hub continues to read `data-clearance-selector` and
+    `data-protected-content-selector` from the embed script.
+  - The new policy version is handled explicitly and legacy v2 clients retain
+    the previous stable-placement behavior.
+  - No Spree-specific selectors are hard-coded beyond the generic marker values
+    supplied by the host page.
+- **Validation**:
+  - Code review for contract boundaries.
+
+### Task 11.2: Implement Hide-Only Compact Policy
+
+- **Location**:
+  - `assets/js/widget_loader.js`
+- **Description**: For the new policy version, keep the default configured dock
+  and hide only the closed compact launcher when it overlaps hard/protected
+  cart or checkout regions.
+- **Acceptance Criteria**:
+  - No opposite-side movement, edge-tab, or vertical lift under the new policy.
+  - Product-card soft targets do not move or hide the launcher.
+  - Protected product prices do not move or hide the launcher outside
+    cart/checkout surfaces.
+  - Visible `cart-*` and `checkout-*` hard/protected regions mark the current
+    surface as cart/checkout even when the URL path is not `/cart` or
+    `/checkout`.
+  - Open panel and hover-expanded launcher are exempt.
+- **Validation**:
+  - `node --check assets/js/widget_loader.js`
+  - `mix assets.build`
+  - `mix compile --warnings-as-errors`
+  - Synthetic Playwright loader geometry checks.
+
+### Task 11.3: Update Browser QA Expectations
+
+- **Location**:
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Replace product-card no-overlap assertions with stable-dock
+  assertions and cart/checkout compact-hide assertions.
+- **Acceptance Criteria**:
+  - Smoke confirms the new policy version from the host script.
+  - Smoke confirms catalog/product card areas do not move the launcher away from
+    the configured dock.
+  - Smoke confirms compact launcher hides on cart/checkout overlap.
+  - Full widget open/close smoke still passes.
+- **Validation**:
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
+### Task 11.4: Staging Redeploy And Audit Notes
+
+- **Location**:
+  - this plan execution notes
+  - Rails active widget diagnostics plan
+- **Description**: Deploy the simplified policy to staging, run Rails widget
+  smoke and Hub browser smoke, and record results for later audit.
+- **Acceptance Criteria**:
+  - Staging Hub runs the Sprint 11 commit.
+  - Staging Rails emits the Sprint 11 policy value.
+  - Rails widget smoke returns PASS without exposing raw token values.
+  - Hub focused and full browser smoke pass.
+- **Validation**:
+  - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
+  - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.
