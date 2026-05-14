@@ -36,6 +36,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["reasoning"] == %{effort: "low", exclude: true}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
+    assert body["provider"].sort == "price"
     assert body["provider"].max_price == %{prompt: 0.15, completion: 0.75}
     assert body["metadata"]["session_public_id"] == "chat_sess_public"
     assert body["metadata"]["tenant_public_id"] == scope.tenant_public_id
@@ -101,5 +102,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert {:ok, body} = RequestBuilder.build(request, provider: :openrouter)
     assert is_map(body["provider"])
     assert body["provider"].data_collection == "deny"
+  end
+
+  test "uses explicit provider_policy for compatibility smokes" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    provider_policy = %{
+      allow_fallbacks: true,
+      require_parameters: false,
+      sort: "price",
+      max_price: %{prompt: 0.0, completion: 0.0}
+    }
+
+    assert {:ok, body} = RequestBuilder.build(request, provider_policy: provider_policy)
+    assert body["provider"] == provider_policy
   end
 end

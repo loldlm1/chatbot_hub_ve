@@ -78,10 +78,20 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
       provider: :openrouter,
       live_qa: true,
       tools_enabled: false,
-      reasoning: false
+      reasoning: false,
+      provider_policy: free_provider_policy()
     ]
     |> maybe_put(:models, if(model, do: [model], else: nil))
     |> maybe_put(:live_qa_daily_attempt_limit, Keyword.get(opts, :daily_attempt_limit))
+  end
+
+  defp free_provider_policy do
+    %{
+      allow_fallbacks: true,
+      require_parameters: false,
+      sort: "price",
+      max_price: %{prompt: 0.0, completion: 0.0}
+    }
   end
 
   defp maybe_put(opts, _key, nil), do: opts
