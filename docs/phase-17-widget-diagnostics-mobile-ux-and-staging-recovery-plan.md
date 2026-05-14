@@ -1161,6 +1161,19 @@ completion.
   - `CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 /home/loldlm/rails_projects/spree_store_ve/bin/chatbot-hub-widget-smoke`
   - `cd .qa/web && BASE_URL=http://82.39.186.26:34159 npm test`
 
+### Sprint 11 Execution Notes
+
+- PASS: Hub `node --check assets/js/widget_loader.js`.
+- PASS: Hub `mix format --check-formatted assets/js/widget_loader.js .qa/web/tests/staging-widget.spec.mjs`.
+- PASS: Hub `mix compile --warnings-as-errors`.
+- PASS: Hub `mix assets.build`.
+- PASS: Synthetic Playwright loader check covered catalog stability, cart compact hide without movement, and open-panel overlap exemption.
+- PASS: Deployed Hub staging `03c0f9e0153c1f4ad3c9fa2c2a3edeaa8024bddd`.
+- PASS: Verified Rails staging emits `data-clearance-policy="ecommerce-compact-hide-v3"` at `92b0d034d6cef0fdeb75e9337a15c77cfaac492a`.
+- PASS: Rails staging widget smoke returned config `200`, enabled widget, 3 prompts, and `bottom_right` position.
+- PASS: Hub focused staging compact-hide gate `BASE_URL=http://82.39.186.26:34159/ HUB_URL=http://82.39.186.26:34160 npm test -- --grep "keeps catalog stable"` with `4 passed`.
+- PASS: Hub full staging widget smoke `BASE_URL=http://82.39.186.26:34159/ HUB_URL=http://82.39.186.26:34160 npm test` with `9 passed, 3 skipped`.
+
 ## Testing Strategy
 
 - Use context/unit tests for token diagnostics, widget settings, session snapshots, and tenant scoping.
