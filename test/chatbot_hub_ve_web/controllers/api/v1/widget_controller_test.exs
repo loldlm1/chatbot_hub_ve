@@ -351,6 +351,39 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert stored_assistant.content_redacted == assistant_json["content_redacted"]
     end
 
+    test "fake widget mode does not depend on the global OpenRouter default", %{conn: conn} do
+      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+      end)
+
+      Application.put_env(
+        :chatbot_hub_ve,
+        :llm,
+        original_config
+        |> Keyword.put(:default_provider, :openrouter)
+        |> Keyword.put(:default_model, "openai/gpt-oss-120b:free")
+        |> Keyword.update(:openrouter, [], &Keyword.put(&1, :api_key, nil))
+      )
+
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola"
+        })
+
+      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
+      assert assistant_json["metadata"]["provider"] == "fake"
+      assert assistant_json["metadata"]["model"] == "fake:test"
+      refute inspect(assistant_json) =~ raw_token
+    end
+
     test "returns safe product citations when catalog products are retrieved", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       setting = connection_setting_fixture(scope)
@@ -388,6 +421,73 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute inspect(grounding) =~ "ecommerce_connection_setting_id"
     end
 
+    test "uses tenant live OpenRouter Free settings when explicitly enabled", %{conn: conn} do
+      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      bypass = Bypass.open()
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+      end)
+
+      configure_openrouter_test_endpoint(original_config, bypass)
+
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      widget_settings_fixture(scope,
+        llm_mode: "live_openrouter",
+        live_llm_model: "google/gemma-4-26b-a4b-it:free",
+        live_llm_daily_attempt_limit: 10
+      )
+
+      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+        assert ["Bearer sk-test"] = Plug.Conn.get_req_header(conn, "authorization")
+        assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+        payload = Jason.decode!(body)
+
+        assert payload["stream"] == false
+        assert payload["models"] == ["google/gemma-4-26b-a4b-it:free"]
+        assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
+        assert payload["provider"]["require_parameters"] == false
+        refute Map.has_key?(payload, "reasoning")
+        refute Map.has_key?(payload, "tools")
+
+        json(conn, 200, %{
+          "id" => "gen_widget_live",
+          "model" => "google/gemma-4-26b-a4b-it:free",
+          "choices" => [
+            %{
+              "finish_reason" => "stop",
+              "message" => %{
+                "role" => "assistant",
+                "content" => "Respuesta QA con modelo Free."
+              }
+            }
+          ],
+          "usage" => %{"prompt_tokens" => 42, "completion_tokens" => 8, "total_tokens" => 50}
+        })
+      end)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Recomiendame un producto para correr"
+        })
+
+      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
+      assert assistant_json["content_redacted"] == "Respuesta QA con modelo Free."
+      assert assistant_json["metadata"]["provider"] == "openrouter"
+      assert assistant_json["metadata"]["model"] == "google/gemma-4-26b-a4b-it:free"
+      assert assistant_json["metadata"]["estimated_cost_micros"] == 0
+      refute inspect(assistant_json) =~ raw_token
+
+      assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
+      assert stored_assistant.metadata["provider"] == "openrouter"
+      assert stored_assistant.metadata["model"] == "google/gemma-4-26b-a4b-it:free"
+    end
+
     test "rejects missing messages with a safe error", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
@@ -412,14 +512,25 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         Application.put_env(:chatbot_hub_ve, :llm, original_config)
       end)
 
+      openrouter_config =
+        original_config
+        |> Keyword.get(:openrouter, [])
+        |> Keyword.put(:api_key, nil)
+
       Application.put_env(
         :chatbot_hub_ve,
         :llm,
-        Keyword.put(original_config, :default_provider, :missing)
+        Keyword.put(original_config, :openrouter, openrouter_config)
       )
 
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
+
+      widget_settings_fixture(scope,
+        llm_mode: "live_openrouter",
+        live_llm_model: "openai/gpt-oss-20b:free",
+        live_llm_daily_attempt_limit: 3
+      )
 
       conn =
         conn
@@ -516,5 +627,33 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     |> put_req_header("authorization", "Bearer #{raw_token}")
     |> put_req_header("origin", "http://www.example.com")
     |> put_req_header("x-widget-parent-origin", parent_origin)
+  end
+
+  defp configure_openrouter_test_endpoint(original_config, bypass) do
+    openrouter_config =
+      original_config
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.merge(
+        api_key: "sk-test",
+        base_url: "http://localhost:#{bypass.port}",
+        models: [
+          "openai/gpt-oss-20b:free",
+          "google/gemma-4-26b-a4b-it:free",
+          "openai/gpt-oss-120b:free"
+        ],
+        optional_models: []
+      )
+
+    Application.put_env(
+      :chatbot_hub_ve,
+      :llm,
+      Keyword.put(original_config, :openrouter, openrouter_config)
+    )
+  end
+
+  defp json(conn, status, payload) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, Jason.encode!(payload))
   end
 end

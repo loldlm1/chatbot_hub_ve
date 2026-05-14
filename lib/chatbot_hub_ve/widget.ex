@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Widget do
   alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Widget.Settings
 
@@ -51,6 +52,28 @@ defmodule ChatbotHubVe.Widget do
       tone: settings.tone,
       avatar_url: settings.avatar_url
     }
+  end
+
+  def chat_response_attrs(%Scope{} = scope) do
+    with {:ok, %Settings{} = settings} <- get_or_create_settings(scope) do
+      {:ok, chat_response_attrs(settings)}
+    end
+  end
+
+  def chat_response_attrs(%Settings{llm_mode: "live_openrouter"} = settings) do
+    model = settings.live_llm_model
+
+    [
+      model: model,
+      llm_opts:
+        LiveOpenRouter.llm_opts(model,
+          daily_attempt_limit: settings.live_llm_daily_attempt_limit
+        )
+    ]
+  end
+
+  def chat_response_attrs(%Settings{}) do
+    [model: "fake:test", llm_opts: [provider: :fake]]
   end
 
   defp create_default_settings(%Scope{} = scope) do

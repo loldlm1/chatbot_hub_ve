@@ -15,6 +15,9 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.primary_color == "#0F8FA3"
       assert settings.launcher_label == "Asistente IA"
       assert settings.locale == "es-VE"
+      assert settings.llm_mode == "fake"
+      assert settings.live_llm_model == "openai/gpt-oss-120b:free"
+      assert settings.live_llm_daily_attempt_limit == 3
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
       assert same_settings.id == settings.id
@@ -33,7 +36,10 @@ defmodule ChatbotHubVe.WidgetTest do
                  welcome_message: "Hola, dime que necesitas.",
                  input_placeholder: "Pregunta sobre productos...",
                  suggested_prompts: ["Tienen delivery?", "Busco zapatos"],
-                 avatar_url: "https://cdn.example.com/avatar.png"
+                 avatar_url: "https://cdn.example.com/avatar.png",
+                 llm_mode: "live_openrouter",
+                 live_llm_model: "google/gemma-4-26b-a4b-it:free",
+                 live_llm_daily_attempt_limit: 25
                })
 
       refute updated.enabled
@@ -42,9 +48,12 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.launcher_label == "Soporte"
       assert updated.suggested_prompts == ["Tienen delivery?", "Busco zapatos"]
       assert updated.avatar_url == "https://cdn.example.com/avatar.png"
+      assert updated.llm_mode == "live_openrouter"
+      assert updated.live_llm_model == "google/gemma-4-26b-a4b-it:free"
+      assert updated.live_llm_daily_attempt_limit == 25
     end
 
-    test "validates colors, positions, prompts, and avatar urls" do
+    test "validates colors, positions, prompts, avatar urls, and live LLM settings" do
       scope = scope_fixture()
       {:ok, settings} = Widget.get_or_create_settings(scope)
 
@@ -59,13 +68,20 @@ defmodule ChatbotHubVe.WidgetTest do
                    "Cuatro",
                    "Cinco"
                  ],
-                 avatar_url: "http://cdn.example.com/avatar.png"
+                 avatar_url: "http://cdn.example.com/avatar.png",
+                 llm_mode: "paid",
+                 live_llm_model: "openai/gpt-oss-120b",
+                 live_llm_daily_attempt_limit: 0
                })
 
       assert "is invalid" in errors_on(changeset).position
       assert "has invalid format" in errors_on(changeset).primary_color
       assert "must include at most 4 prompts" in errors_on(changeset).suggested_prompts
       assert "must be an https URL" in errors_on(changeset).avatar_url
+      assert "is invalid" in errors_on(changeset).llm_mode
+      assert "is invalid" in errors_on(changeset).live_llm_model
+
+      assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end
 
     test "update_settings/3 enforces tenant isolation" do
@@ -95,6 +111,41 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :id)
       refute Map.has_key?(config, :tenant_id)
       refute Map.has_key?(config, :metadata)
+      refute Map.has_key?(config, :llm_mode)
+      refute Map.has_key?(config, :live_llm_model)
+      refute Map.has_key?(config, :live_llm_daily_attempt_limit)
+    end
+
+    test "chat_response_attrs/1 routes fake mode explicitly" do
+      scope = scope_fixture()
+
+      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
+      assert attrs[:model] == "fake:test"
+      assert attrs[:llm_opts] == [provider: :fake]
+    end
+
+    test "chat_response_attrs/1 builds live OpenRouter Free-model attrs" do
+      scope = scope_fixture()
+
+      widget_settings_fixture(scope,
+        llm_mode: "live_openrouter",
+        live_llm_model: "google/gemma-4-26b-a4b-it:free",
+        live_llm_daily_attempt_limit: 10
+      )
+
+      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
+      assert attrs[:model] == "google/gemma-4-26b-a4b-it:free"
+      assert attrs[:llm_opts][:provider] == :openrouter
+      assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it:free"]
+      assert attrs[:llm_opts][:live_qa] == true
+      assert attrs[:llm_opts][:tools_enabled] == false
+      assert attrs[:llm_opts][:reasoning] == false
+      assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
+
+      assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
+               prompt: 0.0,
+               completion: 0.0
+             }
     end
   end
 end

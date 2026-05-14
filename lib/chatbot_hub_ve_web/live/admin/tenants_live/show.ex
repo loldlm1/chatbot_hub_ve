@@ -122,7 +122,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             metadata: %{
               enabled: settings.enabled,
               position: settings.position,
-              primary_color: settings.primary_color
+              primary_color: settings.primary_color,
+              llm_mode: settings.llm_mode,
+              live_llm_model: settings.live_llm_model,
+              live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit
             }
           )
 
@@ -204,7 +207,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "suggested_prompts",
       "locale",
       "tone",
-      "avatar_url"
+      "avatar_url",
+      "llm_mode",
+      "live_llm_model",
+      "live_llm_daily_attempt_limit"
     ])
     |> Map.update("suggested_prompts", [], &parse_prompts/1)
     |> Map.update("avatar_url", nil, fn
@@ -231,6 +237,28 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> Enum.map(fn
       "bottom_right" -> {"Bottom right", "bottom_right"}
       "bottom_left" -> {"Bottom left", "bottom_left"}
+    end)
+  end
+
+  defp widget_llm_mode_options do
+    WidgetSettings.llm_modes()
+    |> Enum.map(fn
+      "fake" -> {"Demo response", "fake"}
+      "live_openrouter" -> {"Live OpenRouter Free", "live_openrouter"}
+    end)
+  end
+
+  defp widget_live_llm_model_options do
+    WidgetSettings.live_llm_models()
+    |> Enum.map(fn
+      "openai/gpt-oss-20b:free" ->
+        {"GPT OSS 20B Free", "openai/gpt-oss-20b:free"}
+
+      "google/gemma-4-26b-a4b-it:free" ->
+        {"Gemma 4 26B A4B Free", "google/gemma-4-26b-a4b-it:free"}
+
+      "openai/gpt-oss-120b:free" ->
+        {"GPT OSS 120B Free", "openai/gpt-oss-120b:free"}
     end)
   end
 
@@ -470,6 +498,29 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 type="select"
                 label="Position"
                 options={widget_position_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:llm_mode]}
+                type="select"
+                label="Assistant mode"
+                options={widget_llm_mode_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:live_llm_model]}
+                type="select"
+                label="Live model"
+                options={widget_live_llm_model_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:live_llm_daily_attempt_limit]}
+                type="number"
+                label="Daily live cap"
+                min="1"
+                max="1000"
+                step="1"
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input

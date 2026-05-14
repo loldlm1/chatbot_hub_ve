@@ -88,6 +88,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
+    assert html =~ "Assistant mode"
+    assert html =~ "Live OpenRouter Free"
     assert html =~ "Tenant setup flow"
     assert html =~ "Use runtime env var"
     assert html =~ "https://store.example.com"
@@ -165,6 +167,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "locale" => "es-VE",
           "tone" => "venezuelan_ecommerce_support",
           "avatar_url" => "https://cdn.example.com/avatar.png",
+          "llm_mode" => "live_openrouter",
+          "live_llm_model" => "google/gemma-4-26b-a4b-it:free",
+          "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
         }
       })
@@ -174,9 +179,15 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.position == "bottom_left"
     assert settings.primary_color == "#1F7A5A"
     assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
+    assert settings.llm_mode == "live_openrouter"
+    assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
+    assert settings.live_llm_daily_attempt_limit == 25
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_settings.update")
     assert event.metadata["position"] == "bottom_left"
+    assert event.metadata["llm_mode"] == "live_openrouter"
+    assert event.metadata["live_llm_model"] == "google/gemma-4-26b-a4b-it:free"
+    assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"
   end
 

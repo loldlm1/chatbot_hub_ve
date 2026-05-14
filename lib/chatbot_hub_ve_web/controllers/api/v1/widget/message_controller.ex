@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Widget
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
 
@@ -12,10 +13,15 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
     content = params["message"] || params["content"]
     metadata = params["metadata"] || %{}
 
-    with {:ok,
+    with {:ok, chat_response_attrs} <-
+           Widget.chat_response_attrs(conn.assigns.tenant_scope),
+         {:ok,
           %{user_message: %Message{} = message, assistant_message: %Message{} = assistant_message}} <-
-           Chat.respond_to_user_message(conn.assigns.tenant_scope, session_id, content,
-             metadata: metadata
+           Chat.respond_to_user_message(
+             conn.assigns.tenant_scope,
+             session_id,
+             content,
+             Keyword.merge([metadata: metadata], chat_response_attrs)
            ) do
       conn
       |> put_status(:created)
@@ -26,6 +32,10 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
     else
       error -> handle_message_error(conn, error)
     end
+  end
+
+  defp handle_message_error(conn, {:error, %Ecto.Changeset{}}) do
+    ErrorHelpers.send_error(conn, 503, "assistant_unavailable", "Assistant is unavailable")
   end
 
   defp handle_message_error(conn, {:error, :not_found}) do

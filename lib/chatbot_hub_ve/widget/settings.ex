@@ -3,9 +3,11 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   import Ecto.Changeset
 
+  alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.Tenants.Tenant
 
   @positions ~w(bottom_right bottom_left)
+  @llm_modes ~w(fake live_openrouter)
   @default_prompts [
     "Busco un producto especifico",
     "Que opciones me recomiendas?",
@@ -28,6 +30,12 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :locale, :string, default: "es-VE"
     field :tone, :string, default: "venezuelan_ecommerce_support"
     field :avatar_url, :string
+    field :llm_mode, :string, default: "fake"
+    field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
+
+    field :live_llm_daily_attempt_limit, :integer,
+      default: LiveOpenRouter.default_daily_attempt_limit()
+
     field :metadata, :map, default: %{}
 
     belongs_to :tenant, Tenant
@@ -36,6 +44,8 @@ defmodule ChatbotHubVe.Widget.Settings do
   end
 
   def positions, do: @positions
+  def llm_modes, do: @llm_modes
+  def live_llm_models, do: LiveOpenRouter.free_models()
 
   def default_attrs do
     %{
@@ -50,6 +60,9 @@ defmodule ChatbotHubVe.Widget.Settings do
       locale: "es-VE",
       tone: "venezuelan_ecommerce_support",
       avatar_url: nil,
+      llm_mode: "fake",
+      live_llm_model: LiveOpenRouter.default_free_model(),
+      live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
     }
   end
@@ -67,6 +80,9 @@ defmodule ChatbotHubVe.Widget.Settings do
       :locale,
       :tone,
       :avatar_url,
+      :llm_mode,
+      :live_llm_model,
+      :live_llm_daily_attempt_limit,
       :metadata
     ])
     |> normalize_text(:launcher_label)
@@ -75,6 +91,8 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:locale)
     |> normalize_text(:tone)
     |> normalize_text(:avatar_url)
+    |> normalize_text(:llm_mode)
+    |> normalize_text(:live_llm_model)
     |> normalize_prompts()
     |> validate_required([
       :tenant_id,
@@ -86,9 +104,18 @@ defmodule ChatbotHubVe.Widget.Settings do
       :input_placeholder,
       :suggested_prompts,
       :locale,
-      :tone
+      :tone,
+      :llm_mode,
+      :live_llm_model,
+      :live_llm_daily_attempt_limit
     ])
     |> validate_inclusion(:position, @positions)
+    |> validate_inclusion(:llm_mode, @llm_modes)
+    |> validate_inclusion(:live_llm_model, LiveOpenRouter.free_models())
+    |> validate_number(:live_llm_daily_attempt_limit,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: LiveOpenRouter.max_daily_attempt_limit()
+    )
     |> validate_format(:primary_color, ~r/^#[0-9A-Fa-f]{6}$/)
     |> update_change(:primary_color, &String.upcase/1)
     |> validate_length(:launcher_label, min: 2, max: 48)
@@ -102,6 +129,11 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> foreign_key_constraint(:tenant_id)
     |> check_constraint(:position, name: :widget_settings_position_check)
     |> check_constraint(:primary_color, name: :widget_settings_primary_color_check)
+    |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
+    |> check_constraint(:live_llm_model, name: :widget_settings_live_llm_model_check)
+    |> check_constraint(:live_llm_daily_attempt_limit,
+      name: :widget_settings_live_llm_daily_attempt_limit_check
+    )
   end
 
   defp normalize_text(changeset, field) do

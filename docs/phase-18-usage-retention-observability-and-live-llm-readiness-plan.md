@@ -112,6 +112,16 @@ Deferred external signoff items:
 - PASS: Integration event prune worker dry-run returned `:ok` on staging.
 - DEFERRED: Sentry event sending remains disabled because no staging DSN is
   configured. Scrubbing code is deployed and tested locally.
+- LOCAL PASS: Added Task 8.4 tenant-scoped widget LLM mode controls. Widget
+  settings now default to fake/demo responses, allow only approved OpenRouter
+  Free models when live mode is selected, pass server-side live `llm_opts` to
+  public widget message and stream endpoints, and keep model/mode settings out
+  of public widget config. Staging deployment and manual widget QA remain
+  pending.
+- LOCAL PASS: `mix precommit` passed with `285 tests, 0 failures`.
+- LOCAL PASS: Compact local browser smoke rendered the authenticated tenant
+  widget controls and confirmed the admin HTML does not expose OpenRouter key
+  names or test key values.
 
 ## Clarified Decisions
 
@@ -907,6 +917,9 @@ tenant niche assistant behavior.
 - Staging can run exactly one operator-approved OpenRouter Free-model smoke
   after the API key and live QA flag are intentionally injected into the
   container.
+- A staging tenant can intentionally switch its storefront widget from the fake
+  provider to a specific live OpenRouter Free model for client demos and manual
+  answer-quality QA.
 - Embedding reindex jobs have bounded runtime behavior and do not leave stale
   `executing` rows after a timeout, deploy, or manual inline repair.
 - Sentry remains production-only unless a future staging DSN is intentionally
@@ -992,6 +1005,62 @@ tenant niche assistant behavior.
   - Focused worker timeout tests.
   - Staging reindex smoke on a small product subset.
 
+### Task 8.4: Add Tenant-Scoped Staging Widget Live LLM Toggle
+
+- **Location**:
+  - `priv/repo/migrations/*_add_live_llm_settings_to_widget_settings.exs`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `lib/chatbot_hub_ve/widget.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/message_controller.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/message_stream_controller.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+  - `test/chatbot_hub_ve/widget_test.exs`
+  - focused widget controller and LiveView tests
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a tenant-scoped widget setting that lets an operator
+  choose fake/demo responses or an explicit live OpenRouter model for the
+  staging storefront widget. The switch is intended for manual QA and client
+  demos after OpenRouter credits are available, while preserving fake/demo as
+  the safe default.
+- **Dependencies**: Tasks 8.1 and 8.2. Semantic RAG must be green before a
+  tenant enables live widget responses.
+- **Acceptance Criteria**:
+  - Widget settings default to fake/demo LLM mode for every tenant.
+  - Admin owner/operator can select `fake` or `live_openrouter` mode per tenant.
+  - When live mode is selected, the admin must choose one allowlisted model:
+    `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, or
+    `openai/gpt-oss-120b:free`.
+  - The public widget message and stream endpoints read the tenant's widget
+    settings server-side and pass OpenRouter `llm_opts` only when live mode is
+    enabled.
+  - Live widget calls use the same Free-model guardrails as the operator smoke:
+    explicit model, zero max price, no provider tools, no reasoning payload,
+    tenant daily attempt cap, and OpenRouter capacity limiting.
+  - The public widget response does not expose provider API keys, internal
+    prompts, provider payloads, raw retrieval traces, or admin-only settings.
+  - Admin audit records include mode/model changes but never include secrets or
+    raw prompts.
+  - If OpenRouter returns auth, quota, timeout, rate-limit, capacity, or provider
+    errors, the widget shows the existing safe assistant-unavailable error
+    state instead of falling back silently to hallucinated data.
+  - Production remains safe by default: live widget mode requires an explicit
+    tenant setting and configured server-side OpenRouter key.
+- **Validation**:
+  - Migration and schema tests for tenant-scoped widget live LLM fields.
+  - Context tests for allowed model validation, default fake mode, and tenant
+    isolation.
+  - Controller tests proving fake mode does not call OpenRouter and live mode
+    passes the expected `llm_opts` without exposing secrets.
+  - LiveView tests proving only authorized operators can toggle mode/model and
+    audit events are written.
+  - Staging manual QA:
+    - Enable live mode only for `ten_g6PuNsp2Cjaz4cpT`.
+    - Select one Free model at a time from weak to strong.
+    - Ask one prompt per model through the Spree staging widget.
+    - Verify the answer is grounded, helpful, and read-only.
+    - Verify `LLM.BudgetPolicy.daily_openrouter_attempts/2` and safe attempt
+      metadata after the run.
+
 ## Testing Strategy
 
 - Use context/unit tests for usage events, rollups, retention policies,
@@ -1001,6 +1070,8 @@ tenant niche assistant behavior.
   reindexing, and dry-run behavior.
 - Use controller/plug tests only where public widget errors or auth boundaries
   change.
+- Use widget controller tests for tenant live/fake LLM mode selection, model
+  allowlisting, budget behavior, and safe public error responses.
 - Use LiveView tests for admin summary visibility, viewer restrictions, and
   owner/admin enqueue actions.
 - Use browser QA only after native Mix checks for admin UI or widget-facing
@@ -1022,6 +1093,12 @@ tenant niche assistant behavior.
   still consume quota. Smoke must stop on first systemic failure.
 - **Provider nondeterminism**: Router-level free-model selection can return
   different models over time. Record actual model IDs in safe attempt metadata.
+- **Demo traffic pressure**: Client demos can consume OpenRouter quota quickly
+  and Free endpoints can return `429`. Keep tenant-level caps visible before
+  enabling live widget mode.
+- **Accidental live production behavior**: The widget live LLM toggle must
+  default to fake/demo and require explicit tenant configuration plus server-side
+  provider credentials.
 - **Usage duplication**: Emitting usage from multiple boundaries can double
   count events. Use idempotency keys or clear source ownership.
 - **Retention data loss**: Pruning must preserve summaries, rollups, audit

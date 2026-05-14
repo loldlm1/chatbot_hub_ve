@@ -5,6 +5,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.StreamEvent
+  alias ChatbotHubVe.Widget
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
 
@@ -14,17 +15,21 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
     content = params["message"] || params["content"]
     metadata = params["metadata"] || %{}
 
-    case Chat.respond_to_user_message_stream(conn.assigns.tenant_scope, session_id, content,
-           metadata: metadata
-         ) do
-      {:ok, %{stream: stream}} ->
-        conn
-        |> put_resp_header("cache-control", "no-cache")
-        |> put_resp_header("connection", "keep-alive")
-        |> put_resp_content_type("text/event-stream")
-        |> send_chunked(200)
-        |> stream_events(stream)
-
+    with {:ok, chat_response_attrs} <- Widget.chat_response_attrs(conn.assigns.tenant_scope),
+         {:ok, %{stream: stream}} <-
+           Chat.respond_to_user_message_stream(
+             conn.assigns.tenant_scope,
+             session_id,
+             content,
+             Keyword.merge([metadata: metadata], chat_response_attrs)
+           ) do
+      conn
+      |> put_resp_header("cache-control", "no-cache")
+      |> put_resp_header("connection", "keep-alive")
+      |> put_resp_content_type("text/event-stream")
+      |> send_chunked(200)
+      |> stream_events(stream)
+    else
       error ->
         handle_message_error(conn, error)
     end
@@ -71,6 +76,10 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
 
   defp encode_sse(event, payload) do
     "event: #{event}\ndata: #{Jason.encode!(payload)}\n\n"
+  end
+
+  defp handle_message_error(conn, {:error, %Ecto.Changeset{}}) do
+    ErrorHelpers.send_error(conn, 503, "assistant_unavailable", "Assistant is unavailable")
   end
 
   defp handle_message_error(conn, {:error, :not_found}) do

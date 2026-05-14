@@ -516,6 +516,42 @@ Configure staging with `LLM_LIVE_QA_ENABLED=true` and optionally
 `LLM_LIVE_QA_DAILY_ATTEMPT_LIMIT=3` when live QA is intentionally enabled.
 Stop on the first provider auth, quota, timeout, or configuration failure.
 
+## Manual Widget Live LLM QA
+
+The storefront widget stays on fake/demo responses until an operator changes the
+tenant widget settings in Hub admin. Use live widget mode only after the
+semantic RAG gate is green and current OpenRouter Free-model quota has been
+confirmed.
+
+To run a manual staging widget QA pass:
+
+1. Open Hub admin for tenant `ten_g6PuNsp2Cjaz4cpT`.
+2. In **Widget experience**, set **Assistant mode** to
+   `Live OpenRouter Free`.
+3. Select exactly one Free model:
+   `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, or
+   `openai/gpt-oss-120b:free`.
+4. Set **Daily live cap** to the number of attempts reserved for the manual QA
+   window.
+5. Use the Spree staging widget at `http://82.39.186.26:34159` and ask one
+   short product question.
+6. Verify the answer is helpful, grounded in catalog context, and read-only. It
+   must not claim to create carts, checkout, orders, product mutations, or
+   support handoffs.
+7. Repeat one model at a time from weaker to stronger if quota allows.
+8. Return **Assistant mode** to `Demo response` when the demo or QA window is
+   finished.
+
+Check the tenant OpenRouter attempt count without printing prompts or answers:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_g6PuNsp2Cjaz4cpT\"); IO.inspect(%{daily_openrouter_attempts: ChatbotHubVe.LLM.BudgetPolicy.daily_openrouter_attempts(scope)})'"
+```
+
+The public widget config endpoint intentionally does not expose `llm_mode`,
+selected model, daily live cap, OpenRouter keys, provider payloads, prompts, or
+retrieval trace internals. Those controls are server-side admin settings only.
+
 ## Usage, Retention, And Sentry
 
 Usage rollups and retention jobs run through Oban cron. Operator repair commands

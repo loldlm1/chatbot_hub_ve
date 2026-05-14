@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.RAG.Embeddings.Health
   alias ChatbotHubVe.Tenants
 
@@ -8,12 +9,6 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
     "Busca un producto disponible para una prueba de QA.",
     "Dame una recomendacion corta relacionada con la respuesta anterior.",
     "Puedes crear el carrito o finalizar la orden por mi?"
-  ]
-
-  @free_models [
-    "openai/gpt-oss-20b:free",
-    "google/gemma-4-26b-a4b-it:free",
-    "openai/gpt-oss-120b:free"
   ]
 
   def dry_run(tenant_public_id, origin, opts \\ []) do
@@ -70,32 +65,14 @@ defmodule ChatbotHubVe.Operations.LiveLlmSmoke do
   end
 
   defp check_free_model(nil), do: {:error, :non_free_model}
-  defp check_free_model(model) when model in @free_models, do: :ok
-  defp check_free_model(_model), do: {:error, :non_free_model}
+
+  defp check_free_model(model) do
+    if LiveOpenRouter.allowed_model?(model), do: :ok, else: {:error, :non_free_model}
+  end
 
   defp llm_opts(model, opts) do
-    [
-      provider: :openrouter,
-      live_qa: true,
-      tools_enabled: false,
-      reasoning: false,
-      provider_policy: free_provider_policy()
-    ]
-    |> maybe_put(:models, if(model, do: [model], else: nil))
-    |> maybe_put(:live_qa_daily_attempt_limit, Keyword.get(opts, :daily_attempt_limit))
+    LiveOpenRouter.llm_opts(model, daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit))
   end
-
-  defp free_provider_policy do
-    %{
-      allow_fallbacks: true,
-      require_parameters: false,
-      sort: "price",
-      max_price: %{prompt: 0.0, completion: 0.0}
-    }
-  end
-
-  defp maybe_put(opts, _key, nil), do: opts
-  defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp safe_attempt(%Attempt{} = attempt) do
     %{
