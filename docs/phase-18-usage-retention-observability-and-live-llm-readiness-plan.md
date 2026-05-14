@@ -122,6 +122,22 @@ Deferred external signoff items:
 - LOCAL PASS: Compact local browser smoke rendered the authenticated tenant
   widget controls and confirmed the admin HTML does not expose OpenRouter key
   names or test key values.
+- PASS: Committed Task 8.4 as `f81026b` and deployed it to staging after
+  `kamal app stop -d staging`. The new container reported healthy and
+  migration `20260514190129_add_live_llm_settings_to_widget_settings` ran
+  successfully.
+- PASS: Staging runtime on `f81026b` has `OPENROUTER_API_KEY` present through
+  server-side env, `RuntimeConfig.config/0` resolves only the three OpenRouter
+  Free model IDs, `optional_models=[]`, and zero max prompt/completion price.
+- PASS: Staging tenant `ten_g6PuNsp2Cjaz4cpT` defaulted back to widget
+  `llm_mode=fake` after verification. A live widget-toggle verification first
+  hit a safe OpenRouter `rate_limited` error on attempt `66`, then succeeded on
+  `openai/gpt-oss-120b:free` attempt `67` with `1468` input tokens, `69`
+  output tokens, and `4620ms` latency. No assistant content, prompts, provider
+  payloads, or credentials were printed.
+- NOTE: Final app-recorded daily OpenRouter attempts for the staging tenant
+  after verification: `8`. This counter includes prior failed/probe attempts,
+  not only successful answers.
 
 ## Clarified Decisions
 
