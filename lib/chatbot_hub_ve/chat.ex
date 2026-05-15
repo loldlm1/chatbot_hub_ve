@@ -96,7 +96,7 @@ defmodule ChatbotHubVe.Chat do
   def append_assistant_message(%Scope{} = scope, %Session{} = session, content, attrs) do
     with :ok <- ensure_session_tenant(scope, session),
          {:ok, session} <- ensure_session_active(session),
-         {:ok, content} <- validate_assistant_message(content) do
+         {:ok, content} <- validate_assistant_message(normalize_assistant_output(content)) do
       do_append_message(scope, session, "assistant", content, attrs)
     end
   end
@@ -1250,6 +1250,17 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp validate_assistant_message(_content), do: {:error, :assistant_message_required}
+
+  defp normalize_assistant_output(content) when is_binary(content) do
+    content
+    |> String.replace(~r/\*\*(.*?)\*\*/s, "\\1")
+    |> String.replace(~r/__(.*?)__/s, "\\1")
+    |> String.replace(~r/`([^`]*)`/s, "\\1")
+    |> String.replace(~r/^\s{0,3}[#]{1,6}\s+/m, "")
+    |> String.replace(~r/\[P\d+\]\s*/i, "")
+  end
+
+  defp normalize_assistant_output(content), do: content
 
   defp safe_message_metadata("assistant", metadata), do: safe_assistant_metadata(metadata)
   defp safe_message_metadata(_role, metadata), do: safe_metadata(metadata)

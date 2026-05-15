@@ -157,6 +157,25 @@ Deferred external signoff items:
 - LOCAL PASS: Compact Playwright smoke against the local widget preview frame
   passed on a `390x720` viewport with `3` preview product cards and no legacy
   `Modo seguro` copy. No live LLM request was made.
+- PASS: Committed Task 8.5 base hardening as `6af066e` and deployed it to
+  staging after `kamal app stop -d staging`. Staging reported healthy on
+  version `6af066ea25c39c7b476db87e7e8e2d8a9d071343`, semantic RAG was ready,
+  the tenant was in `live_openrouter`, and the daily OpenRouter attempt count
+  was `0` before the batch.
+- PASS: Ran a 20-attempt live OpenRouter Free-model QA batch for Task 8.5 using
+  safe prompt IDs and safe response metrics only. `openai/gpt-oss-20b:free`
+  succeeded on attempts `77` through `86`; `google/gemma-4-26b-a4b-it:free`
+  returned retryable `rate_limited` failures on attempts `87` through `96`.
+  GPT OSS 20B had `0` visible citation flags, `0` too-long flags, and `1`
+  Markdown flag on attempt `85`. Final app-recorded daily OpenRouter attempts
+  after the batch: `21`.
+- LOCAL PASS: Added a follow-up server-side assistant output cleanup after the
+  attempt `85` Markdown flag. Assistant responses now strip common Markdown
+  decoration and visible `[P#]` citation keys before storage/rendering, giving
+  the widget a deterministic fallback when weaker models ignore the prompt
+  format contract.
+- LOCAL PASS: `mix precommit` passed with `287 tests, 0 failures` after the
+  server-side cleanup test was added.
 
 ## Clarified Decisions
 
@@ -1123,6 +1142,9 @@ tenant niche assistant behavior.
   - If an SSE consumer stops before a terminal `completed` or `failed` event,
     the LLM attempt is marked failed with a sanitized `stream_aborted` error
     instead of remaining stuck in `started`.
+  - Assistant content is normalized before storage/rendering to remove common
+    Markdown decoration and visible `[P#]` citation keys when weaker models
+    ignore the prompt-level formatting instruction.
   - No raw messages, prompts, provider payloads, API keys, widget tokens, or
     credentials are logged or rendered by the new hardening path.
 - **Validation**:

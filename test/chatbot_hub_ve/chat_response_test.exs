@@ -56,6 +56,29 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert attempt.output_tokens == 12
   end
 
+  test "respond_to_user_message/4 strips visible markdown decoration from assistant output" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "**Cinta metrica compacta** sirve para medir espacios. [P1] Confirma stock.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 12})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco una cinta metrica",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert result.assistant_message.content_redacted ==
+             "Cinta metrica compacta sirve para medir espacios. Confirma stock."
+  end
+
   test "retryable failures retry the same compact request and do not create an assistant when exhausted" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
