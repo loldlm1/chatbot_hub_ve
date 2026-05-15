@@ -141,6 +141,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:provider] == :openrouter
       assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it:free"]
       assert attrs[:llm_opts][:live_qa] == true
+      assert attrs[:llm_opts][:max_attempts] == 1
       assert attrs[:llm_opts][:tools_enabled] == false
       assert attrs[:llm_opts][:reasoning] == false
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
@@ -161,6 +162,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:llm_opts][:runtime_profile] == "live_agentic"
+      assert attrs[:llm_opts][:max_attempts] == 1
       assert attrs[:llm_opts][:tools_enabled]
       refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
     end

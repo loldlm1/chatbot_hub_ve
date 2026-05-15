@@ -28,6 +28,14 @@
   heuristics with a server-validated final-answer contract, align card order
   with the assistant's selected products, and keep only public-safe progress
   states visible in the widget.
+- Added a durable widget-turn sprint so one shopper submission maps to one
+  server-owned turn, duplicate transport submissions dedupe by client turn id,
+  live widget retries become explicit shopper actions, and admin diagnostics can
+  inspect safe lifecycle metadata.
+- Added a secure public progress-streaming sprint so the widget can show real
+  `Buscando en el catalogo...`, `Pensando...`, and
+  `Consultando datos relevantes...` states while the final validated answer
+  remains buffered until it is safe to render.
 
 ## Local Verification Audit - 2026-05-15
 
@@ -883,6 +891,137 @@ assistant decision rather than a browser heuristic over arbitrary answer text.
     modes rather than prose matching.
   - The widget shows public-safe progress labels without exposing internal keys
     or tool arguments.
+- **Validation**:
+  - JS syntax check.
+  - Compact widget browser smoke.
+
+## Sprint 9: Durable Widget Turns And Explicit Shopper Retry
+
+**Goal**: Ensure one shopper submission owns one durable server-side turn, so
+transport failure cannot silently create a duplicate LLM attempt or duplicate
+user message.
+
+**Demo/Validation**:
+
+- A widget submission carries a client turn id and dedupes safely if the browser
+  reconnects or resubmits the same turn.
+- Widget live turns run through a durable one-attempt job, and provider failure
+  does not trigger an automatic hidden retry.
+- Failed turns expose one explicit shopper `Reintentar` action instead of the
+  browser silently posting the same message again.
+- Admin activity shows safe recent turn lifecycle metadata and linked LLM
+  attempts without exposing prompts or transcript text.
+
+### Task 9.1: Add Durable Turn Persistence And Idempotency
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/turn.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/workers/turn_worker.ex`
+  - `priv/repo/migrations/*_create_chat_turns.exs`
+- **Description**: Persist one tenant-scoped turn per shopper submission with a
+  client-generated idempotency key and a one-attempt durable worker.
+- **Dependencies**: Sprint 8.
+- **Acceptance Criteria**:
+  - Repeating the same client turn id reuses the original turn and does not add
+    another user message.
+  - Widget turns persist lifecycle status, public status, retry count, and safe
+    terminal error type only.
+  - Widget runtime profiles force one provider attempt per turn.
+  - Tenant isolation is enforced in all turn lookups and retries.
+- **Validation**:
+  - Context/schema tests.
+  - Worker tests.
+  - Migration review.
+
+### Task 9.2: Replace Hidden Browser Retry With Explicit Retry
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - widget API/controller tests
+- **Description**: Move the storefront widget to durable-turn endpoints, remove
+  automatic duplicate fallback submission, and let shoppers retry only from a
+  failed turn action.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - A failed streamed turn does not create a second user message automatically.
+  - Failed turns render shopper-safe error copy plus an explicit retry button
+    only when a durable failed turn exists.
+  - Retrying reuses the same user turn and increments server-side retry count.
+  - Restored sessions expose only safe recent turn metadata needed to recover a
+    failed retry affordance.
+- **Validation**:
+  - Widget controller tests.
+  - JS syntax check.
+  - Compact widget browser smoke.
+
+### Task 9.3: Add Safe Turn Diagnostics
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/activity_live/show.ex`
+- **Description**: Add tenant-scoped lifecycle inspection for recent turns and
+  linked LLM attempts so operators can debug failures without reading customer
+  text or raw prompts.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - Activity views show turn id, safe status, retry count, safe error type, and
+    linked provider attempt metadata only.
+  - No raw customer message, prompt, token, or provider key is rendered.
+- **Validation**:
+  - Admin operations tests.
+  - LiveView test coverage.
+
+## Sprint 10: Secure Public Progress Streaming For Agentic Turns
+
+**Goal**: Give shoppers real public progress over a durable turn without
+streaming raw provider output, tool arguments, private reasoning, or unvalidated
+answer text.
+
+**Demo/Validation**:
+
+- New widget turns show `Buscando en el catalogo...` while queued/grounding,
+  `Pensando...` once the model run starts, and
+  `Consultando datos relevantes...` when a read-only tool round is executing.
+- Final assistant text and recommendation cards appear only after the normal
+  final-answer validation path completes.
+- Reconnecting to an already-completed turn returns the stored final answer
+  immediately rather than spending another provider attempt.
+
+### Task 10.1: Publish Safe Public Turn Events
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/turn_events.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/turn_stream_controller.ex`
+- **Description**: Stream only bounded public lifecycle states over SSE while
+  the durable worker runs.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - Public stream events contain only turn id, safe status, and final
+    shopper-safe response payload.
+  - Raw tool names, tool arguments, prompts, provider keys, and reasoning text
+    never reach the browser.
+  - A completed turn can be replayed safely from persisted state.
+- **Validation**:
+  - SSE controller tests.
+  - Security review of emitted payloads.
+
+### Task 10.2: Align Widget Pending States With Real Lifecycle
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+- **Description**: Render the public lifecycle copy from real SSE events while
+  preserving buffered final-answer rendering.
+- **Dependencies**: Task 10.1.
+- **Acceptance Criteria**:
+  - The widget no longer depends on a duplicate sync fallback to show progress.
+  - The visible labels are public-safe and correspond to actual lifecycle
+    transitions.
+  - Final content is still rendered only after the validated `completed`
+    event.
 - **Validation**:
   - JS syntax check.
   - Compact widget browser smoke.

@@ -4,10 +4,12 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
 
   @recent_message_limit 12
+  @recent_turn_limit 12
 
   plug WidgetRateLimit, [mode: :session_create] when action in [:create, :show]
 
@@ -86,7 +88,8 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   defp session_payload(scope, %Session{} = session) do
     %{
       session: session_json(session),
-      messages: messages_json(scope, session)
+      messages: messages_json(scope, session),
+      turns: turns_json(scope, session)
     }
   end
 
@@ -97,6 +100,18 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
     end
   end
 
+  defp turns_json(scope, %Session{} = session) do
+    case Chat.list_recent_turns(scope, session, limit: @recent_turn_limit) do
+      turns when is_list(turns) ->
+        turns
+        |> Enum.reverse()
+        |> Enum.map(&turn_json/1)
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
   defp message_json(%Message{} = message) do
     %{
       role: message.role,
@@ -104,6 +119,19 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       content_redacted: message.content_redacted,
       metadata: public_message_metadata(message),
       inserted_at: message.inserted_at
+    }
+  end
+
+  defp turn_json(%Turn{} = turn) do
+    %{
+      id: turn.public_id,
+      status: turn.status,
+      public_status: turn.public_status,
+      retry_count: turn.retry_count,
+      user_sequence: turn.user_message && turn.user_message.sequence,
+      assistant_sequence: turn.assistant_message && turn.assistant_message.sequence,
+      inserted_at: turn.inserted_at,
+      completed_at: turn.completed_at
     }
   end
 

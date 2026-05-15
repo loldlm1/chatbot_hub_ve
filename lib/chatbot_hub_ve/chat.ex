@@ -10,6 +10,9 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SummaryPromptBuilder
+  alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.TurnEvents
+  alias ChatbotHubVe.Chat.Workers.TurnWorker
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
@@ -31,9 +34,11 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage
+  alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   @session_collision_attempts 3
+  @client_turn_id_pattern ~r/^[A-Za-z0-9_-]+$/
 
   def start_session(%Scope{} = scope, attrs \\ %{}) do
     do_start_session(scope, attrs, @session_collision_attempts)
@@ -151,6 +156,126 @@ defmodule ChatbotHubVe.Chat do
         grounding_context,
         retrieval_trace
       )
+    end
+  end
+
+  def start_widget_turn(scope, session_public_id, content, attrs \\ [])
+
+  def start_widget_turn(%Scope{} = scope, session_public_id, content, attrs)
+      when is_binary(session_public_id) do
+    with %Session{} = session <- get_session_by_public_id(scope, session_public_id),
+         {:ok, client_turn_id} <- validate_client_turn_id(fetch_attr(attrs, :client_turn_id)),
+         {:ok, content} <- validate_user_message(content) do
+      create_or_get_widget_turn(scope, session, content, client_turn_id, attrs)
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def start_widget_turn(%Scope{}, _session_public_id, _content, _attrs), do: {:error, :not_found}
+
+  def retry_widget_turn(%Scope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    with %Session{} = session <- get_session_by_public_id(scope, session_public_id),
+         %Turn{} = turn <- get_turn_by_public_id(scope, session, turn_public_id),
+         {:ok, turn} <- requeue_failed_turn(scope, turn),
+         {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
+      {:ok, turn}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def retry_widget_turn(%Scope{}, _session_public_id, _turn_public_id),
+    do: {:error, :not_found}
+
+  def get_turn(%Scope{} = scope, id) when is_integer(id) do
+    Turn
+    |> where([turn], turn.tenant_id == ^scope.tenant_id and turn.id == ^id)
+    |> preload([:session, :user_message, :assistant_message])
+    |> Repo.one()
+  end
+
+  def get_turn(%Scope{}, _id), do: nil
+
+  def get_turn_by_public_id(%Scope{} = scope, %Session{} = session, public_id)
+      when is_binary(public_id) do
+    Turn
+    |> where(
+      [turn],
+      turn.tenant_id == ^scope.tenant_id and turn.chat_session_id == ^session.id and
+        turn.public_id == ^public_id
+    )
+    |> preload([:session, :user_message, :assistant_message])
+    |> Repo.one()
+  end
+
+  def get_turn_by_public_id(%Scope{}, %Session{}, _public_id), do: nil
+
+  def list_recent_turns(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    with :ok <- ensure_session_tenant(scope, session) do
+      Turn
+      |> where([turn], turn.tenant_id == ^scope.tenant_id)
+      |> where([turn], turn.chat_session_id == ^session.id)
+      |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
+      |> limit(^Keyword.get(opts, :limit, 12))
+      |> preload([:user_message, :assistant_message])
+      |> Repo.all()
+    end
+  end
+
+  def stream_widget_turn(%Turn{} = turn) do
+    TurnEvents.stream(turn, &turn_initial_events/1)
+  end
+
+  def run_widget_turn(%Scope{} = scope, %Turn{} = turn) do
+    with {:ok, %Turn{} = turn} <- mark_turn_running(scope, turn),
+         {:ok, attrs} <- widget_turn_attrs(scope, turn),
+         {:ok, grounding_context, retrieval_trace} <-
+           build_grounding_context(scope, turn.session, turn.user_message, attrs),
+         {:ok, prompt} <- build_prompt(scope, turn.session, grounding_context, attrs) do
+      turn = publish_turn_started(scope, turn)
+
+      case generate_assistant_response(
+             scope,
+             turn.session,
+             turn.user_message,
+             prompt,
+             attrs,
+             grounding_context,
+             retrieval_trace
+           ) do
+        {:ok, result} ->
+          with {:ok, turn} <- mark_turn_completed(scope, turn, result.assistant_message) do
+            TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
+            {:ok, turn}
+          end
+
+        {:error, %{reason: %LLMError{} = error}} ->
+          fail_widget_turn(scope, turn, error)
+
+        {:error, reason} ->
+          fail_widget_turn(
+            scope,
+            turn,
+            LLMError.provider_unavailable("Assistant turn failed", %{reason: inspect(reason)})
+          )
+      end
+    else
+      {:ok, %Turn{status: status} = turn} when status in ["completed", "cancelled"] ->
+        {:ok, turn}
+
+      {:error, %LLMError{} = error} ->
+        fail_widget_turn(scope, turn, error)
+
+      {:error, reason} ->
+        fail_widget_turn(
+          scope,
+          turn,
+          LLMError.provider_unavailable("Assistant turn failed", %{reason: inspect(reason)})
+        )
     end
   end
 
@@ -340,6 +465,284 @@ defmodule ChatbotHubVe.Chat do
         {:error, error}
     end
   end
+
+  defp create_or_get_widget_turn(
+         %Scope{} = scope,
+         %Session{} = session,
+         content,
+         client_turn_id,
+         attrs
+       ) do
+    Repo.transaction(fn ->
+      session =
+        Session
+        |> where([candidate], candidate.id == ^session.id)
+        |> lock("FOR UPDATE")
+        |> Repo.one!()
+
+      with {:ok, session} <- ensure_session_active(session) do
+        case Repo.get_by(Turn,
+               tenant_id: scope.tenant_id,
+               chat_session_id: session.id,
+               client_turn_id: client_turn_id
+             ) do
+          %Turn{} = turn ->
+            {:existing, preload_turn(turn)}
+
+          nil ->
+            now = utc_now()
+            {content_redacted, redaction_metadata} = Redactor.redact(content)
+
+            message_attrs =
+              widget_user_message_attrs(
+                scope,
+                session,
+                next_sequence(session),
+                content_redacted,
+                redaction_metadata,
+                now,
+                attrs
+              )
+
+            with {:ok, user_message} <-
+                   %Message{}
+                   |> Message.create_changeset(message_attrs)
+                   |> Repo.insert(),
+                 {:ok, turn} <-
+                   %Turn{}
+                   |> Turn.create_changeset(%{
+                     tenant_id: scope.tenant_id,
+                     chat_session_id: session.id,
+                     user_message_id: user_message.id,
+                     client_turn_id: client_turn_id,
+                     metadata: safe_turn_metadata(fetch_attr(attrs, :metadata, %{}))
+                   })
+                   |> Repo.insert(),
+                 {:ok, session} <-
+                   session
+                   |> Session.touch_changeset(%{
+                     status: "active",
+                     last_seen_at: now,
+                     expires_at: session_expires_at(now)
+                   })
+                   |> Repo.update() do
+              {:created, preload_turn(turn), session, user_message}
+            else
+              {:error, reason} -> Repo.rollback(reason)
+            end
+        end
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+    |> case do
+      {:ok, {:existing, turn}} ->
+        {:ok, %{turn: turn, created?: false}}
+
+      {:ok, {:created, turn, session, user_message}} ->
+        _ignored = Usage.record_message(scope, user_message)
+        _ignored = maybe_schedule_session_compaction(scope, session)
+
+        with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
+          {:ok, %{turn: turn, created?: true}}
+        end
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp widget_user_message_attrs(
+         %Scope{} = scope,
+         %Session{} = session,
+         sequence,
+         content_redacted,
+         redaction_metadata,
+         now,
+         attrs
+       ) do
+    %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: session.id,
+      role: "user",
+      sequence: sequence,
+      content_redacted: content_redacted,
+      content_hash: :crypto.hash(:sha256, content_redacted),
+      redaction_metadata: redaction_metadata,
+      metadata: safe_message_metadata("user", fetch_attr(attrs, :metadata, %{})),
+      retention_until: retention_until(now)
+    }
+  end
+
+  defp requeue_failed_turn(%Scope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_turn_tenant(scope, turn),
+         %Turn{} = turn <- preload_turn(turn),
+         true <- turn.status == "failed" do
+      turn
+      |> Turn.update_changeset(%{
+        status: "queued",
+        public_status: "searching",
+        retry_count: turn.retry_count + 1,
+        error_type: nil,
+        error_message: nil,
+        started_at: nil,
+        completed_at: nil
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload_turn(turn)}
+        error -> error
+      end
+    else
+      false -> {:error, :turn_not_retryable}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp mark_turn_running(%Scope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_turn_tenant(scope, turn),
+         %Turn{} = turn <- preload_turn(turn),
+         true <- turn.status in ["queued", "failed"] do
+      turn
+      |> Turn.update_changeset(%{
+        status: "running",
+        public_status: "searching",
+        started_at: utc_now(),
+        completed_at: nil,
+        error_type: nil,
+        error_message: nil
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload_turn(turn)}
+        error -> error
+      end
+    else
+      false -> {:ok, preload_turn(turn)}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp publish_turn_started(%Scope{} = scope, %Turn{} = turn) do
+    turn =
+      case update_turn_public_status(scope, turn, "thinking") do
+        {:ok, updated_turn} -> updated_turn
+        {:error, _reason} -> turn
+      end
+
+    TurnEvents.broadcast(turn, TurnEvents.started_event())
+    turn
+  end
+
+  defp publish_turn_tool_progress(%Scope{} = scope, %Turn{} = turn) do
+    turn =
+      case update_turn_public_status(scope, turn, "tool_running") do
+        {:ok, updated_turn} -> updated_turn
+        {:error, _reason} -> turn
+      end
+
+    TurnEvents.broadcast(turn, TurnEvents.tool_event())
+    turn
+  end
+
+  defp update_turn_public_status(%Scope{} = scope, %Turn{} = turn, public_status) do
+    with :ok <- ensure_turn_tenant(scope, turn) do
+      turn
+      |> Turn.update_changeset(%{public_status: public_status})
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload_turn(turn)}
+        error -> error
+      end
+    end
+  end
+
+  defp mark_turn_completed(%Scope{} = scope, %Turn{} = turn, %Message{} = assistant_message) do
+    with :ok <- ensure_turn_tenant(scope, turn) do
+      turn
+      |> Turn.update_changeset(%{
+        assistant_message_id: assistant_message.id,
+        status: "completed",
+        public_status: "completed",
+        completed_at: utc_now(),
+        error_type: nil,
+        error_message: nil
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload_turn(turn)}
+        error -> error
+      end
+    end
+  end
+
+  defp fail_widget_turn(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
+    with :ok <- ensure_turn_tenant(scope, turn),
+         {:ok, turn} <-
+           turn
+           |> Turn.update_changeset(%{
+             status: "failed",
+             public_status: "failed",
+             completed_at: utc_now(),
+             error_type: Atom.to_string(error.type),
+             error_message: LLMError.sanitize_message(error.message)
+           })
+           |> Repo.update() do
+      turn = preload_turn(turn)
+      TurnEvents.broadcast(turn, TurnEvents.failed_event(turn))
+      {:error, %{turn: turn, reason: error}}
+    end
+  end
+
+  defp widget_turn_attrs(%Scope{} = scope, %Turn{} = turn) do
+    with {:ok, attrs} <- Widget.chat_response_attrs(scope) do
+      attrs =
+        attrs
+        |> Keyword.update(:llm_opts, [max_attempts: 1], fn llm_opts ->
+          llm_opts
+          |> Keyword.put(:max_attempts, 1)
+          |> Keyword.put(:on_tool_progress, fn -> publish_turn_tool_progress(scope, turn) end)
+        end)
+
+      {:ok, attrs}
+    end
+  end
+
+  defp turn_initial_events(
+         %Turn{status: "completed", assistant_message: %Message{} = message} = turn
+       ) do
+    [completed_turn_event(turn, message)]
+  end
+
+  defp turn_initial_events(%Turn{} = turn), do: TurnEvents.initial_events(turn)
+
+  defp completed_turn_event(%Turn{} = turn, %Message{} = assistant_message) do
+    response =
+      %ChatbotHubVe.LLM.Response{
+        content: assistant_message.content_redacted,
+        provider: assistant_message.metadata["provider"] || "unknown",
+        model: assistant_message.metadata["model"] || "unknown",
+        usage: %ChatbotHubVe.LLM.Usage{}
+      }
+
+    StreamEvent.completed(response, %{
+      "assistant_message" => assistant_message,
+      "grounding" => stored_public_grounding(assistant_message),
+      "turn" => turn
+    })
+  end
+
+  defp preload_turn(%Turn{} = turn),
+    do: Repo.preload(turn, [:session, :user_message, :assistant_message])
+
+  defp safe_turn_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
+    |> Map.new()
+    |> Map.take(["locale", "external_visitor_id"])
+  end
+
+  defp safe_turn_metadata(_metadata), do: %{}
 
   defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context, attrs) do
     case list_recent_messages(scope, session) do
@@ -929,6 +1332,7 @@ defmodule ChatbotHubVe.Chat do
         [raw_tool_call] = response.tool_calls
 
         with {:ok, tool_call} <- ToolLoop.normalize_tool_call(raw_tool_call),
+             :ok <- maybe_notify_tool_progress(llm_opts),
              {:ok, tool_result} <-
                ToolExecutor.execute(scope, tool_call.name, tool_call.arguments, tool_opts),
              {:ok, follow_up_request} <-
@@ -1496,6 +1900,17 @@ defmodule ChatbotHubVe.Chat do
 
   defp maybe_mark_trace_completed(_scope, _trace, _assistant_message, _attempt), do: :ok
 
+  defp maybe_notify_tool_progress(llm_opts) do
+    case Keyword.get(llm_opts, :on_tool_progress) do
+      fun when is_function(fun, 0) ->
+        _ignored = fun.()
+        :ok
+
+      _other ->
+        :ok
+    end
+  end
+
   defp next_sequence(%Session{} = session) do
     max_sequence =
       Message
@@ -1517,6 +1932,10 @@ defmodule ChatbotHubVe.Chat do
     if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
+  defp ensure_turn_tenant(%Scope{} = scope, %Turn{} = turn) do
+    if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  end
+
   defp ensure_session_origin(%Session{origin: session_origin}, request_origin) do
     if session_origin == request_origin, do: :ok, else: {:error, :not_found}
   end
@@ -1531,6 +1950,19 @@ defmodule ChatbotHubVe.Chat do
 
   defp ensure_session_active(%Session{status: "closed"}), do: {:error, :session_closed}
   defp ensure_session_active(%Session{}), do: {:error, :session_expired}
+
+  defp validate_client_turn_id(value) when is_binary(value) do
+    value = String.trim(value)
+
+    cond do
+      byte_size(value) < 8 -> {:error, :client_turn_id_required}
+      byte_size(value) > 160 -> {:error, :invalid_client_turn_id}
+      not Regex.match?(@client_turn_id_pattern, value) -> {:error, :invalid_client_turn_id}
+      true -> {:ok, value}
+    end
+  end
+
+  defp validate_client_turn_id(_value), do: {:error, :client_turn_id_required}
 
   defp validate_user_message(content) when is_binary(content) do
     content = String.trim(content)

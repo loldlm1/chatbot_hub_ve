@@ -36,18 +36,21 @@ defmodule ChatbotHubVe.LLM.RuntimeProfile do
 
   defp apply_profile(opts, "live_basic", _profile_opts) do
     opts
+    |> Keyword.put(:max_attempts, 1)
     |> Keyword.put(:tools_enabled, false)
     |> Keyword.put(:reasoning, false)
   end
 
   defp apply_profile(opts, "live_production_like", _profile_opts) do
     opts
+    |> Keyword.put(:max_attempts, 1)
     |> Keyword.put(:tools_enabled, false)
     |> Keyword.delete(:reasoning)
   end
 
   defp apply_profile(opts, "live_agentic", profile_opts) do
     opts
+    |> Keyword.put(:max_attempts, 1)
     |> Keyword.put(:tools_enabled, true)
     |> Keyword.put(:live_facts_enabled, Keyword.get(profile_opts, :live_facts_enabled, false))
     |> Keyword.delete(:reasoning)

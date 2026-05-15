@@ -175,6 +175,15 @@
 
   const nowIso = () => new Date().toISOString();
 
+  const createClientTurnId = () => {
+    if (window.crypto?.randomUUID) {
+      return `widget_${window.crypto.randomUUID()}`;
+    }
+
+    const random = Math.random().toString(36).slice(2);
+    return `widget_${Date.now().toString(36)}_${random}`;
+  };
+
   const formatMessageTime = (value) => {
     if (!value) {
       return "";
@@ -323,11 +332,13 @@
         const citations = renderCitations(citationItems, citationPresentation.title);
         const productModifier = citationItems.length > 0 ? "chv-message--has-products" : "";
         const meta = renderMessageMeta(message);
+        const retry = renderMessageRetry(message);
 
         return `
           <div class="chv-message ${modifier} ${productModifier}">
             ${content}
             ${citations}
+            ${retry}
             ${meta}
           </div>
         `;
@@ -344,6 +355,18 @@
     }
 
     return `<div class="chv-message__meta"><time datetime="${safeText(rawTimestamp)}">${safeText(formatted)}</time></div>`;
+  };
+
+  const renderMessageRetry = (message) => {
+    if (message.role !== "assistant" || !message.retryable || !message.turnId || state.streaming) {
+      return "";
+    }
+
+    return `
+      <button class="chv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}">
+        Reintentar
+      </button>
+    `;
   };
 
   const renderCitations = (items, title = "Recomendaciones") => {
@@ -673,6 +696,11 @@
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
     root.querySelector("[data-action='jump-bottom']")?.addEventListener("click", jumpToBottom);
+    root.querySelectorAll("[data-action='retry-turn']").forEach((button) => {
+      button.addEventListener("click", () => {
+        retryTurn(button.dataset.turnId || "");
+      });
+    });
 
     const thread = root.querySelector("#chv-thread");
     thread?.addEventListener("scroll", () => {
@@ -834,6 +862,7 @@
     state.sessionId = data.session.id;
     writeStoredText(storageKey(), state.sessionId);
     hydrateMessages(data.messages || []);
+    hydrateTurns(data.turns || []);
     return state.sessionId;
   };
 
@@ -871,6 +900,7 @@
 
       state.sessionId = data.session.id;
       hydrateMessages(data.messages || []);
+      hydrateTurns(data.turns || []);
       render();
     })();
 
@@ -906,6 +936,7 @@
       .filter((message) => message && ["user", "assistant"].includes(message.role))
       .map((message) => ({
         role: message.role,
+        sequence: message.sequence,
         content: message.content_redacted || "",
         citations: message.role === "assistant" ? citationsFromPayload({ assistant_response: message }) : [],
         presentation:
@@ -915,6 +946,41 @@
         inserted_at: message.inserted_at,
         streaming: false
       }));
+  };
+
+  const hydrateTurns = (turns) => {
+    if (!Array.isArray(turns) || turns.length === 0) {
+      return;
+    }
+
+    turns.forEach((turn) => {
+      if (!turn?.id || turn.status !== "failed" || !turn.user_sequence) {
+        return;
+      }
+
+      const alreadyHydrated = state.messages.some((message) => message.turnId === turn.id);
+      const userIndex = state.messages.findIndex(
+        (message) => message.role === "user" && message.sequence === turn.user_sequence
+      );
+      const assistantAlreadyExists = state.messages.some(
+        (message) => message.role === "assistant" && message.sequence === turn.assistant_sequence
+      );
+
+      if (alreadyHydrated || userIndex < 0 || assistantAlreadyExists) {
+        return;
+      }
+
+      state.messages.splice(userIndex + 1, 0, {
+        role: "assistant",
+        content: fallbackText({ code: "assistant_unavailable" }),
+        citations: [],
+        presentation: { mode: "none" },
+        inserted_at: turn.completed_at || turn.inserted_at,
+        streaming: false,
+        turnId: turn.id,
+        retryable: true
+      });
+    });
   };
 
   const sendMessage = async (rawContent) => {
@@ -950,6 +1016,7 @@
       // A restore miss should not block a new customer message.
     }
 
+    const clientTurnId = createClientTurnId();
     state.messages.push({ role: "user", content, inserted_at: nowIso() });
     const assistant = {
       role: "assistant",
@@ -958,7 +1025,10 @@
       presentation: { mode: "none" },
       inserted_at: nowIso(),
       pendingLabel: "Buscando en el catalogo...",
-      streaming: true
+      streaming: true,
+      clientTurnId,
+      turnId: null,
+      retryable: false
     };
     state.messages.push(assistant);
     state.streaming = true;
@@ -967,7 +1037,7 @@
 
     try {
       const sessionId = await ensureSession();
-      await streamMessage(sessionId, content, assistant);
+      await streamTurn(sessionId, content, assistant, clientTurnId);
       assistant.streaming = false;
       markAssistantReady("");
     } catch (error) {
@@ -975,26 +1045,14 @@
         return;
       }
 
-      try {
-        assistant.pendingLabel = "Recuperando respuesta...";
-        setStatus("searching", "Recuperando respuesta...");
-        const sessionId = await ensureSession();
-        const response = await syncMessage(sessionId, content);
-        assistant.content = response.assistant_response?.content_redacted || fallbackText(error);
-        assistant.citations = citationsFromPayload(response);
-        assistant.presentation = presentationFromPayload(response);
-        assistant.inserted_at = response.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
-        assistant.pendingLabel = "";
-        assistant.streaming = false;
-        markAssistantReady("");
-      } catch (fallbackError) {
-        assistant.streaming = false;
-        assistant.content = fallbackText(fallbackError);
-        assistant.citations = [];
-        assistant.pendingLabel = "";
-        state.streaming = false;
-        setStatus("error", statusText(fallbackError));
-      }
+      assistant.streaming = false;
+      assistant.content = fallbackText(error);
+      assistant.citations = [];
+      assistant.pendingLabel = "";
+      assistant.turnId = error.turn?.id || assistant.turnId;
+      assistant.retryable = Boolean(assistant.turnId);
+      state.streaming = false;
+      setStatus("error", statusText(error));
     }
   };
 
@@ -1008,19 +1066,99 @@
     setStatus("ready", text || "");
   };
 
-  const streamMessage = async (sessionId, content, assistant) => {
+  const retryTurn = async (turnId) => {
+    if (!turnId || state.streaming) {
+      return;
+    }
+
+    const assistant = state.messages.find((message) => message.turnId === turnId);
+    if (!assistant) {
+      return;
+    }
+
+    assistant.content = "";
+    assistant.citations = [];
+    assistant.presentation = { mode: "none" };
+    assistant.pendingLabel = "Buscando en el catalogo...";
+    assistant.streaming = true;
+    assistant.retryable = false;
+    state.streaming = true;
+    state.forceScrollBottom = true;
+    setStatus("searching", "Buscando en el catalogo...");
+
+    try {
+      const sessionId = await ensureSession();
+      await streamTurnRetry(sessionId, turnId, assistant);
+      assistant.streaming = false;
+      markAssistantReady("");
+    } catch (error) {
+      if (error.name === "AbortError") {
+        return;
+      }
+
+      assistant.streaming = false;
+      assistant.content = fallbackText(error);
+      assistant.citations = [];
+      assistant.pendingLabel = "";
+      assistant.retryable = Boolean(error.turn?.id || assistant.turnId);
+      state.streaming = false;
+      setStatus("error", statusText(error));
+    }
+  };
+
+  const streamTurn = async (sessionId, content, assistant, clientTurnId) => {
     state.abortController = new AbortController();
 
-    const response = await fetch(apiUrl(`/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/messages/stream`), {
+    const response = await fetch(apiUrl(`/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/stream`), {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({
         tenant_public_id: state.tenantPublicId,
         message: content,
+        client_turn_id: clientTurnId,
         metadata: { locale: state.config?.locale || "es-VE" }
       }),
       signal: state.abortController.signal
     });
+
+    if (!response.ok || !response.body) {
+      throw publicError(await response.json().catch(() => null));
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+
+      for (const eventText of events) {
+        handleSseEvent(eventText, assistant);
+      }
+    }
+  };
+
+  const streamTurnRetry = async (sessionId, turnId, assistant) => {
+    state.abortController = new AbortController();
+
+    const response = await fetch(
+      apiUrl(
+        `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/retry/stream`
+      ),
+      {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ tenant_public_id: state.tenantPublicId }),
+        signal: state.abortController.signal
+      }
+    );
 
     if (!response.ok || !response.body) {
       throw publicError(await response.json().catch(() => null));
@@ -1062,11 +1200,13 @@
     const payload = event.data ? JSON.parse(event.data) : {};
 
     if (event.name === "message_started") {
+      assistant.turnId = payload.turn?.id || assistant.turnId;
       assistant.pendingLabel = "Pensando...";
       setStatus("streaming", "Generando respuesta...");
     }
 
     if (event.name === "tool_call") {
+      assistant.turnId = payload.turn?.id || assistant.turnId;
       assistant.pendingLabel = "Consultando datos relevantes...";
       setStatus("searching", "Consultando datos relevantes...");
     }
@@ -1078,6 +1218,7 @@
     }
 
     if (event.name === "completed") {
+      assistant.turnId = payload.turn?.id || assistant.turnId;
       assistant.content =
         payload.assistant_response?.content_redacted || assistant.content || "Listo.";
       assistant.citations = citationsFromPayload(payload);
@@ -1085,6 +1226,7 @@
       assistant.inserted_at = payload.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
       assistant.pendingLabel = "";
       assistant.streaming = false;
+      assistant.retryable = false;
       render();
     }
 
@@ -1093,28 +1235,11 @@
     }
   };
 
-  const syncMessage = async (sessionId, content) => {
-    const response = await fetch(apiUrl(`/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/messages`), {
-      method: "POST",
-      headers: headers(),
-      body: JSON.stringify({
-        tenant_public_id: state.tenantPublicId,
-        message: content,
-        metadata: { locale: state.config?.locale || "es-VE" }
-      })
-    });
-
-    const data = await response.json();
-    if (!response.ok) {
-      throw publicError(data);
-    }
-    return data;
-  };
-
   const publicError = (data) => {
     const source = data?.error || data || {};
     const error = new Error(source.message || "Assistant unavailable");
     error.code = source.code || "assistant_unavailable";
+    error.turn = data?.turn || source.turn || null;
     return error;
   };
 

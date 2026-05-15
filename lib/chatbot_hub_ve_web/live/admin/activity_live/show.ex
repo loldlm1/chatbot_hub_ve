@@ -50,6 +50,10 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
           <.count_table rows={@activity.llm_attempts} />
         </section>
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Chat turns</h2>
+          <.count_table rows={@activity.turns} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Integration events</h2>
           <.count_table rows={@activity.integration_events} />
         </section>
@@ -83,6 +87,78 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 </tr>
                 <tr :if={@activity.usage_rollups == []}>
                   <td colspan="6" class="text-base-content/60">No usage rollups yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Recent chat turns</h2>
+            <p class="text-xs text-base-content/60">
+              Safe lifecycle metadata only; no transcript content.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Turn</th>
+                  <th>Status</th>
+                  <th>Public state</th>
+                  <th>Retries</th>
+                  <th>Error</th>
+                  <th>Started</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={turn <- @activity.recent_chat_turns}>
+                  <td>{turn.id}</td>
+                  <td><.badge value={turn.status} /></td>
+                  <td>{turn.public_status}</td>
+                  <td>{turn.retry_count}</td>
+                  <td>{turn.error_type || "-"}</td>
+                  <td>{format_datetime(turn.inserted_at)}</td>
+                </tr>
+                <tr :if={@activity.recent_chat_turns == []}>
+                  <td colspan="6" class="text-base-content/60">No chat turns yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Recent LLM attempts</h2>
+            <p class="text-xs text-base-content/60">
+              Safe provider diagnostics linked to durable turns.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Attempt</th>
+                  <th>Turn</th>
+                  <th>Provider</th>
+                  <th>Model</th>
+                  <th>Status</th>
+                  <th>Error</th>
+                  <th>Latency</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={attempt <- @activity.recent_llm_attempts}>
+                  <td>{attempt.id}</td>
+                  <td>{attempt.turn_id || "-"}</td>
+                  <td>{attempt.provider}</td>
+                  <td>{attempt.model}</td>
+                  <td><.badge value={attempt.status} /></td>
+                  <td>{attempt.error_type || "-"}</td>
+                  <td>{attempt.latency_ms || "-"} ms</td>
+                </tr>
+                <tr :if={@activity.recent_llm_attempts == []}>
+                  <td colspan="7" class="text-base-content/60">No LLM attempts yet.</td>
                 </tr>
               </tbody>
             </table>

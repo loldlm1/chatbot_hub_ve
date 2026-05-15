@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
@@ -76,8 +77,11 @@ defmodule ChatbotHubVe.AdminOperations do
       sessions: scoped_count_by(Session, scope, :status),
       messages: scoped_count(Message, scope),
       summaries: scoped_count(SessionSummary, scope),
+      turns: scoped_count_by(Turn, scope, :status),
       retrieval_traces: scoped_count(RetrievalTrace, scope),
       llm_attempts: scoped_count_by(Attempt, scope, :status),
+      recent_chat_turns: recent_chat_turns(scope),
+      recent_llm_attempts: recent_llm_attempts(scope),
       integration_events: scoped_count_by(Event, scope, :status),
       recent_integration_events: recent_integration_events(scope),
       usage_rollups: Usage.list_daily_rollups(scope, limit: 14),
@@ -181,6 +185,48 @@ defmodule ChatbotHubVe.AdminOperations do
     |> limit(^limit)
     |> Repo.all()
     |> Enum.map(&safe_integration_event/1)
+  end
+
+  def recent_chat_turns(%Scope{} = scope, limit \\ @recent_limit) do
+    Turn
+    |> where([turn], turn.tenant_id == ^scope.tenant_id)
+    |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
+    |> limit(^limit)
+    |> select([turn], %{
+      id: turn.public_id,
+      status: turn.status,
+      public_status: turn.public_status,
+      retry_count: turn.retry_count,
+      session_id: turn.chat_session_id,
+      user_message_id: turn.user_message_id,
+      assistant_message_id: turn.assistant_message_id,
+      error_type: turn.error_type,
+      inserted_at: turn.inserted_at,
+      completed_at: turn.completed_at
+    })
+    |> Repo.all()
+  end
+
+  def recent_llm_attempts(%Scope{} = scope, limit \\ @recent_limit) do
+    Attempt
+    |> join(:left, [attempt], turn in Turn,
+      on: turn.tenant_id == attempt.tenant_id and turn.user_message_id == attempt.user_message_id
+    )
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> order_by([attempt], desc: attempt.inserted_at, desc: attempt.id)
+    |> limit(^limit)
+    |> select([attempt, turn], %{
+      id: attempt.id,
+      turn_id: turn.public_id,
+      session_id: attempt.chat_session_id,
+      provider: attempt.provider,
+      model: attempt.model,
+      status: attempt.status,
+      error_type: attempt.error_type,
+      latency_ms: attempt.latency_ms,
+      inserted_at: attempt.inserted_at
+    })
+    |> Repo.all()
   end
 
   defp count_by(schema, field) do

@@ -145,6 +145,7 @@ textarea {
 .chv-send:focus-visible,
 .chv-prompt:focus-visible,
 .chv-jump-latest:focus-visible,
+.chv-message__retry:focus-visible,
 .chv-product-carousel__rail:focus-visible,
 .chv-product-card:focus-visible,
 #chv-message-input:focus-visible {
@@ -584,6 +585,27 @@ textarea {
   font-size: 10px;
   font-weight: 680;
   line-height: 1;
+}
+
+.chv-message__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  margin-top: 10px;
+  border: 1px solid color-mix(in srgb, var(--chv-primary) 28%, white);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chv-soft) 76%, white);
+  color: color-mix(in srgb, var(--chv-primary) 82%, #102A43);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 760;
+  line-height: 1;
+  padding: 0 11px;
+}
+
+.chv-message__retry:hover {
+  border-color: color-mix(in srgb, var(--chv-primary) 44%, white);
 }
 
 .chv-message--user .chv-message__meta {

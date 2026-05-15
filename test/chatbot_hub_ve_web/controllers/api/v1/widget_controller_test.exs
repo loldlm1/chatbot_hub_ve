@@ -1,5 +1,6 @@
 defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   use ChatbotHubVeWeb.ConnCase, async: false
+  use Oban.Testing, repo: ChatbotHubVe.Repo
 
   alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Catalog
@@ -308,6 +309,39 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute inspect(assistant_json) =~ "#{scope.tenant_id}"
       refute inspect(json_response(conn, 200)) =~ raw_token
     end
+
+    test "returns safe recent failed turn metadata for explicit retry recovery", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Necesito ayuda",
+                 client_turn_id: "widget_turn_restore_123"
+               )
+
+      assert {:ok, _turn} =
+               turn
+               |> ChatbotHubVe.Chat.Turn.update_changeset(%{
+                 status: "failed",
+                 public_status: "failed",
+                 error_type: "timeout",
+                 error_message: "Provider timed out"
+               })
+               |> ChatbotHubVe.Repo.update()
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> get(
+          "/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}"
+        )
+
+      assert %{"turns" => [turn_json]} = json_response(conn, 200)
+      assert turn_json["id"] == turn.public_id
+      assert turn_json["status"] == "failed"
+      assert turn_json["public_status"] == "failed"
+      refute inspect(turn_json) =~ "Necesito ayuda"
+    end
   end
 
   describe "POST /api/v1/widget/sessions/:session_id/messages" do
@@ -604,6 +638,45 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         })
 
       assert %{"error" => %{"code" => "rate_limited"}} = json_response(conn, 429)
+    end
+  end
+
+  describe "POST /api/v1/widget/sessions/:session_id/turns/stream" do
+    test "replays an already-completed durable turn without adding another user message", %{
+      conn: conn
+    } do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Hola",
+                 client_turn_id: "widget_turn_stream_123"
+               )
+
+      assert :ok =
+               perform_job(ChatbotHubVe.Chat.Workers.TurnWorker, %{
+                 "tenant_id" => scope.tenant_id,
+                 "chat_turn_id" => turn.id
+               })
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/turns/stream", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola de nuevo",
+          client_turn_id: "widget_turn_stream_123"
+        })
+
+      body = response(conn, 200)
+      assert body =~ "event: completed"
+      assert body =~ turn.public_id
+      refute body =~ "\"provider\""
+
+      assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == [
+               "user",
+               "assistant"
+             ]
     end
   end
 

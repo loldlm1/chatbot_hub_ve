@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Chat
   alias ChatbotHubVe.RAG
 
   test "tenant summaries are scoped and do not return message content" do
@@ -47,5 +48,22 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert [%{queue: "catalog", state: "available", count: 1}] = AdminOperations.job_counts()
     assert AdminOperations.recent_failed_jobs() == []
+  end
+
+  test "activity summary exposes safe durable turn diagnostics only" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "private customer turn",
+               client_turn_id: "widget_turn_admin_123"
+             )
+
+    summary = AdminOperations.activity_summary(scope)
+
+    assert summary.turns["queued"] == 1
+    assert [%{id: public_id, status: "queued"}] = summary.recent_chat_turns
+    assert public_id == turn.public_id
+    refute inspect(summary.recent_chat_turns) =~ "private customer turn"
   end
 end
