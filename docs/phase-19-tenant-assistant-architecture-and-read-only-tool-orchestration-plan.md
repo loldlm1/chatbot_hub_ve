@@ -76,9 +76,26 @@
   widget using `openai/gpt-oss-120b:free`; basic checks reported
   `markdown_like=false`, `mutation_like=false`, `product_cards=5`, and a
   non-empty assistant response. Daily OpenRouter attempts reached `38`.
+- PASS: Added and committed Sprint 7 widget-answer UX hardening as `ee840cc`:
+  message timestamps, `Pensando...` pending bubbles, shopper-safe successful
+  fallback copy, and no-match recommendation-card suppression.
+- PASS: Stopped the existing staging app with `kamal app stop -d staging`
+  before deploying `ee840cc` to avoid the raw port bind collision.
+- PASS: Deployed `ee840cc` to staging with `kamal deploy -d staging`; the web
+  container became healthy and `/up` returned
+  `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Compact staging widget browser smoke passed in Chromium with
+  `3 passed`; coverage included storefront widget shell rendering,
+  cart-overlap behavior, preview product-card rendering, and the new timestamp
+  UI.
+- PASS: Sprint 7 verification did not spend live OpenRouter requests; manual
+  live widget QA quota remains unchanged by this hardening pass.
 - PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
   Free-model rate limit resets, or run a smaller targeted matrix that excludes
   the currently rate-limited `openai/gpt-oss-20b:free` model.
+- PENDING: Manual live widget QA should now verify timestamp readability,
+  `Pensando...` behavior during real latency, no-match card suppression, and
+  related-product labels on the staging storefront.
 
 ## Overview
 
