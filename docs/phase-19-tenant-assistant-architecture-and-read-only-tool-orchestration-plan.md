@@ -56,6 +56,13 @@
 - PASS: Sprint 8 full verification passed with `mix precommit`
   `311 tests, 0 failures` after the existing HTTP timeout test also passed when
   rerun in isolation, followed by `mix assets.build`.
+- PASS: Sprint 9/10 focused verification passed with `42 tests, 0 failures`
+  across durable turn lifecycle, explicit retry recovery, safe session restore,
+  widget runtime attempt caps, safe admin diagnostics, widget controller
+  replay, and existing admin activity coverage.
+- PASS: Sprint 9/10 full verification passed with `mix precommit`
+  `316 tests, 0 failures`, followed by `mix assets.build` and widget JS syntax
+  validation.
 - PENDING: Staging deployment, staging assistant-profile authoring, and the
   live Free-model evaluation matrix remain to be run before this phase is
   marked complete or archived.
@@ -123,6 +130,19 @@
   internal card keys, and existing storefront shell/cart-overlap behavior.
 - PASS: Sprint 8 staging verification did not spend live OpenRouter requests;
   the manual QA window remains available for real answer-quality review.
+- PASS: Added and committed Sprint 9/10 durable widget turn and public-progress
+  hardening as `23bc054`: durable client-turn idempotency, one-attempt widget
+  workers, explicit shopper retry, safe turn diagnostics, and buffered public
+  lifecycle streaming.
+- PASS: Stopped the existing staging app with `kamal app stop -d staging`
+  before deploying `23bc054` to avoid the raw port bind collision.
+- PASS: Deployed `23bc054` to staging with `kamal deploy -d staging`; the web
+  container became healthy, `/up` returned
+  `{"status":"ok","app":"chatbot_hub_ve"}`, and the new `chat_turns` migration
+  ran successfully.
+- PASS: Sprint 9/10 compact staging widget browser smoke passed in Chromium
+  with `3 passed`; no live OpenRouter QA request was spent during this deploy
+  smoke, preserving the manual QA window for real answer review.
 - PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
   Free-model rate limit resets, or run a smaller targeted matrix that excludes
   the currently rate-limited `openai/gpt-oss-20b:free` model.
