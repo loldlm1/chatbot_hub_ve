@@ -36,10 +36,10 @@
   `Buscando en el catalogo...`, `Pensando...`, and
   `Consultando datos relevantes...` states while the final validated answer
   remains buffered until it is safe to render.
-- Added a structured-output reliability sprint so live Free-model routing
-  requires parameter-compatible providers, prompt prose stays semantic instead
-  of restating JSON shape, and safe diagnostics distinguish envelope failures
-  without storing raw completions.
+- Added a structured-output reliability sprint so the exact Free-model routes
+  are probed for strict parameter compatibility, prompt prose stays semantic
+  instead of restating JSON shape, and safe diagnostics distinguish envelope
+  failures without storing raw completions.
 
 ## Local Verification Audit - 2026-05-15
 
@@ -76,6 +76,13 @@
   grew by `23` characters to remove schema-field phrasing, while the grounding
   semantics shrank by `64` characters, for a net `41`-character reduction before
   tenant expertise, catalog context, or conversation turns are added.
+- FAIL/DEFERRED: Sprint 11 strict Free-route compatibility probes showed that
+  `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, and
+  `openai/gpt-oss-120b:free` each returned OpenRouter `404` with no compatible
+  endpoint when `require_parameters: true` was enforced. The staging Free-model
+  policy therefore remains on compatibility routing with
+  `require_parameters: false`; safe contract diagnostics remain enabled so
+  malformed envelopes can still be measured without breaking widget QA.
 - PENDING: Staging deployment, staging assistant-profile authoring, and the
   live Free-model evaluation matrix remain to be run before this phase is
   marked complete or archived.
@@ -1073,14 +1080,14 @@ answer text.
 
 **Goal**: Improve live-widget response validity without weakening the final
 answer contract, overspecifying JSON in prompt prose, or spending unnecessary
-tokens and retries.
+tokens and retries, while verifying whether the exact staging Free routes can
+actually support strict parameter routing.
 
 **Demo/Validation**:
 
-- The current staging model families remain eligible because OpenRouter
-  documents structured-output support for them, while routing is tightened so
-  only providers that support the required structured parameters may receive a
-  widget request.
+- The current staging model families are checked separately from the model-family
+  capability page because exact Free routes can have fewer compatible provider
+  endpoints than the paid family route.
 - The schema remains the single source of JSON shape; prompt text keeps only
   concise semantic guidance that the schema itself cannot express.
 - Evaluation reports distinguish answer quality from contract adherence, so a
@@ -1089,21 +1096,24 @@ tokens and retries.
 - Safe diagnostics explain whether a rejection was invalid JSON, missing answer
   text, missing required fields, or an invalid presentation contract.
 
-### Task 11.1: Require Structured-Capable Provider Routing
+### Task 11.1: Probe Strict Structured-Capable Provider Routing
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/live_open_router.ex`
   - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
   - provider/request-builder tests
-- **Description**: Keep the three current staging model families, but require
-  routed providers to support the parameters that the live widget depends on.
+- **Description**: Keep the three current staging model families, probe whether
+  each exact Free route can satisfy the parameters that the live widget depends
+  on, and only tighten the staging Free policy when the exact routes prove
+  compatible.
 - **Dependencies**: Sprints 8 through 10.
 - **Acceptance Criteria**:
-  - Widget requests that use `response_format: json_schema` route with
+  - The normal production-oriented OpenRouter provider policy keeps
     `require_parameters: true`.
   - Free-model QA still uses only the explicit allowlisted model ids.
-  - If no compatible provider is available, the request fails explicitly rather
-    than silently degrading to a provider that ignores structured parameters.
+  - The exact Free routes are probed explicitly; if no compatible provider is
+    available, the plan records that result and the staging Free policy remains
+    in compatibility mode rather than breaking manual QA.
   - The evaluation harness reports structured-contract success separately from
     answer-quality success for the exact `:free` routes.
 - **Validation**:

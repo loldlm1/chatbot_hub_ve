@@ -145,7 +145,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:tools_enabled] == false
       assert attrs[:llm_opts][:reasoning] == false
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
-      assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+      assert attrs[:llm_opts][:provider_policy][:require_parameters] == false
 
       assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
                prompt: 0.0,

@@ -483,7 +483,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         assert payload["stream"] == false
         assert payload["models"] == ["google/gemma-4-26b-a4b-it:free"]
         assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
-        assert payload["provider"]["require_parameters"] == true
+        assert payload["provider"]["require_parameters"] == false
         assert payload["response_format"]["type"] == "json_schema"
         refute Map.has_key?(payload, "reasoning")
         refute Map.has_key?(payload, "tools")
@@ -614,6 +614,20 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
 
     test "rate limits repeated stream submissions" do
+      original_limits = Application.fetch_env!(:chatbot_hub_ve, :widget_rate_limits)
+
+      Application.put_env(
+        :chatbot_hub_ve,
+        :widget_rate_limits,
+        Keyword.update!(original_limits, :message_stream, fn limits ->
+          Keyword.put(limits, :scale, :timer.minutes(10))
+        end)
+      )
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :widget_rate_limits, original_limits)
+      end)
+
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
 

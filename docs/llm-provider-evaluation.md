@@ -126,10 +126,15 @@ only shopper-facing and business semantics that the schema cannot express well,
 such as when cards should be omitted or which selected products should appear
 first.
 
-When a live widget request depends on `response_format: json_schema`, provider
-routing must use `require_parameters: true`. This is stricter than only choosing
-a model family that advertises structured outputs because it prevents fallback
-to a routed provider that cannot honor the required request parameters.
+The normal OpenRouter provider policy uses `require_parameters: true` when the
+route must guarantee support for reasoning, tools, or structured-output
+parameters. The explicit staging Free-model policy is intentionally different:
+on 2026-05-15, exact live probes for
+`openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, and
+`openai/gpt-oss-120b:free` each returned OpenRouter `404` because no routed Free
+endpoint could satisfy the required parameter set. Staging Free QA therefore
+stays in compatibility mode with `require_parameters: false` until an exact
+Free route passes the strict probe.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
