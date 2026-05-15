@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
   use ChatbotHubVe.DataCase, async: true
 
   import Mox
+  import ChatbotHubVe.EcommerceFixtures
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempts
@@ -121,5 +122,135 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert attempt.status == "failed"
     assert attempt.attempt_number == 1
     assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+  end
+
+  test "agentic responses execute one safe read-only tool round before storing the final answer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    product_setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             ChatbotHubVe.Catalog.upsert_product(
+               scope,
+               product_setting,
+               ecommerce_product(
+                 external_id: "prod_hammer",
+                 name: "Martillo carpintero",
+                 description: "Martillo de uso general"
+               )
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert Enum.map(request.messages, & &1.role) == ["system", "system", "user"]
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 15, output_tokens: 4}),
+         tool_calls: [
+           %{
+             "id" => "call_search",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_products",
+               "arguments" => ~s({"query":"martillo"})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert Enum.map(request.messages, & &1.role) == [
+               "system",
+               "system",
+               "user",
+               "assistant",
+               "tool"
+             ]
+
+      {:ok,
+       %Response{
+         content: "El martillo carpintero sirve para uso general.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 25, output_tokens: 12})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 tools_enabled: true,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.assistant_message.content_redacted =~ "martillo carpintero"
+    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
+    assert hd(result.attempts).metadata["tool_names"] == ["search_products"]
+  end
+
+  test "agentic responses reject a second tool round at the default bound" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 15, output_tokens: 4}),
+         tool_calls: [
+           %{
+             "id" => "call_search_1",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_products",
+               "arguments" => ~s({"query":"martillo"})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 5}),
+         tool_calls: [
+           %{
+             "id" => "call_search_2",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_products",
+               "arguments" => ~s({"query":"martillo carpintero"})
+             }
+           }
+         ]
+       }}
+    end)
+
+    assert {:error, %{attempts: attempts, reason: %Error{type: :invalid_request}}} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 tools_enabled: true,
+                 use_embeddings: false
+               ]
+             )
+
+    assert Enum.map(attempts, & &1.status) == ["succeeded", "failed"]
+    assert List.last(attempts).error_type == "invalid_request"
   end
 end

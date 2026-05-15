@@ -62,6 +62,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - The iframe loader must never place raw widget tokens in URLs. Tokens may appear only in the storefront snippet as public low-privilege widget credentials and are passed to the iframe through `postMessage`.
 - Widget frame responses use a dedicated frame surface and CSP `frame-ancestors` instead of the normal browser app shell. Storefront CSS and widget CSS are isolated by the iframe boundary. The frame allows hub-controlled inline styles only for sanitized runtime theming; scripts remain self-only.
 - Widget public config may expose only presentation settings: enabled state, position, color, labels, welcome copy, prompts, locale, tone, and safe avatar URL.
+- Runtime profile names, tenant expertise text, provider prompts, and read-only
+  tool payloads remain server-owned and are not exposed through public widget
+  config.
 
 ## Message Data
 
@@ -91,6 +94,13 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Staging live LLM QA must remain opt-in and capped. Fake/demo responses remain
   the default staging smoke path, and live QA must stop on the first provider
   auth, quota, timeout, or configuration failure.
+- Tenant assistant expertise is bounded structured operator input. It must not
+  become an unrestricted prompt editor or a bypass for the global system
+  contract, tenant scoping, grounding, or read-only policy.
+- Tool-enabled chat may call only allowlisted read-only tools through Phoenix
+  execution. Raw tool arguments, raw tool results, prompts, and provider
+  internals must not be returned to widget clients, rendered in admin pages, or
+  written to logs, telemetry, or audit metadata.
 
 ## RAG Boundary
 
@@ -131,6 +141,10 @@ Hub outbound e-commerce requests use server-only integration credentials. These 
 `POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
 
 The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Live-facts enrichment resolves credentials server-side from a tenant-scoped connection setting.
+
+`get_live_facts` tool execution follows the same rule: only a trusted
+server-side connection setting may authorize the read, and the model receives
+only bounded public facts.
 
 Persisted e-commerce connection settings store provider/base URL metadata, safe credential hints, and encrypted outbound credentials. They must not store raw outbound provider tokens, API keys, passwords, or secrets in settings or metadata. Public context reads and admin LiveView assigns must redact encrypted credential fields.
 

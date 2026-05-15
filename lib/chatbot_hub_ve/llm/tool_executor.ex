@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.LLM.ToolExecutor do
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.Ecommerce
+  alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context
@@ -55,13 +57,31 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
   defp get_product_context(_scope, _args, _opts),
     do: {:error, Error.invalid_request("external_id is required")}
 
-  defp get_live_facts(_scope, _args, opts) do
-    if Keyword.get(opts, :live_facts_enabled, false) do
-      {:error, Error.invalid_request("Live facts tool requires a grounded runtime context")}
+  defp get_live_facts(%Scope{} = scope, %{"products" => products}, opts)
+       when is_list(products) do
+    with {:ok, %ConnectionSetting{} = setting} <- live_facts_setting(opts),
+         {:ok, token} <- Ecommerce.resolve_connection_token(scope, setting),
+         {:ok, connection} <- Ecommerce.build_connection(scope, setting, token, opts),
+         identifiers <- normalize_live_fact_products(products),
+         true <- identifiers != [],
+         {:ok, live_facts} <- Ecommerce.live_facts(connection, identifiers, opts) do
+      {:ok,
+       %{
+         "facts" =>
+           live_facts
+           |> Enum.take(5)
+           |> Enum.map(&live_fact_public_map/1)
+       }}
     else
-      {:error, Error.invalid_request("Live facts tool is disabled")}
+      {:error, :not_found} -> {:error, Error.invalid_request("Live facts tool is unavailable")}
+      {:error, %Error{} = error} -> {:error, error}
+      {:error, _reason} -> {:error, Error.invalid_request("Live facts tool is unavailable")}
+      false -> {:error, Error.invalid_request("products are required")}
     end
   end
+
+  defp get_live_facts(_scope, _args, _opts),
+    do: {:error, Error.invalid_request("products are required")}
 
   defp product_result(result) do
     %{
@@ -106,6 +126,44 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
 
   defp normalize_limit(value) when is_integer(value), do: value |> max(1) |> min(5)
   defp normalize_limit(_value), do: 5
+
+  defp live_facts_setting(opts) do
+    case Keyword.get(opts, :live_facts) do
+      %{setting: %ConnectionSetting{} = setting} -> {:ok, setting}
+      [setting: %ConnectionSetting{} = setting] -> {:ok, setting}
+      _other -> {:error, :not_found}
+    end
+  end
+
+  defp normalize_live_fact_products(products) do
+    products
+    |> Enum.take(5)
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(fn product ->
+      %{
+        external_id: product["external_id"] || product[:external_id],
+        sku: product["sku"] || product[:sku]
+      }
+      |> Enum.reject(fn {_key, value} -> not is_binary(value) or String.trim(value) == "" end)
+      |> Map.new()
+    end)
+    |> Enum.reject(&(&1 == %{}))
+  end
+
+  defp live_fact_public_map(live_fact) do
+    %{
+      "external_id" => live_fact.external_id,
+      "sku" => live_fact.sku,
+      "in_stock" => live_fact.in_stock,
+      "purchasable" => live_fact.purchasable,
+      "available" => live_fact.available,
+      "currency" => live_fact.currency,
+      "price" => live_fact.price,
+      "updated_at" => live_fact.updated_at && DateTime.to_iso8601(live_fact.updated_at)
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Map.new()
+  end
 
   defp decimal_to_string(%Decimal{} = decimal), do: Decimal.to_string(decimal, :normal)
   defp decimal_to_string(nil), do: nil

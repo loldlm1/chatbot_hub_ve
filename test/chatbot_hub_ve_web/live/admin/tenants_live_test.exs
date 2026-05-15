@@ -88,8 +88,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
-    assert html =~ "Assistant mode"
-    assert html =~ "Live OpenRouter Free"
+    assert html =~ "Assistant profile"
+    assert html =~ "Live production-like"
+    assert html =~ "Assistant expertise"
     assert html =~ "Tenant setup flow"
     assert html =~ "Use runtime env var"
     assert html =~ "https://store.example.com"
@@ -167,7 +168,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "locale" => "es-VE",
           "tone" => "venezuelan_ecommerce_support",
           "avatar_url" => "https://cdn.example.com/avatar.png",
-          "llm_mode" => "live_openrouter",
+          "runtime_profile" => "live_production_like",
           "live_llm_model" => "google/gemma-4-26b-a4b-it:free",
           "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
@@ -180,15 +181,50 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.primary_color == "#1F7A5A"
     assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
     assert settings.llm_mode == "live_openrouter"
+    assert settings.runtime_profile == "live_production_like"
     assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
     assert settings.live_llm_daily_attempt_limit == 25
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_settings.update")
     assert event.metadata["position"] == "bottom_left"
     assert event.metadata["llm_mode"] == "live_openrouter"
+    assert event.metadata["runtime_profile"] == "live_production_like"
     assert event.metadata["live_llm_model"] == "google/gemma-4-26b-a4b-it:free"
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"
+  end
+
+  test "admin can update structured assistant expertise with safe audit metadata", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Expertise Store")
+    scope = Tenants.scope_for_tenant(tenant)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    html =
+      render_submit(view, "update_assistant_profile", %{
+        "assistant_profile" => %{
+          "enabled" => "true",
+          "niche" => "Ferreteria",
+          "customer_intents" => "reparaciones del hogar\nobra liviana",
+          "selection_heuristics" => "Distingue uso domestico de profesional",
+          "claims_to_avoid" => "No inferir compatibilidad sin datos"
+        }
+      })
+
+    assert html =~ "Assistant expertise updated."
+    profile = Tenants.get_assistant_profile(scope)
+    assert profile.enabled
+    assert profile.niche == "Ferreteria"
+    assert profile.customer_intents == ["reparaciones del hogar", "obra liviana"]
+
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.assistant_profile.update")
+    assert event.metadata["enabled"]
+    assert event.metadata["customer_intent_count"] == 2
+    refute inspect(event.metadata) =~ "Ferreteria"
   end
 
   test "admin can diagnose widget installs without storing the raw token", %{conn: conn} do

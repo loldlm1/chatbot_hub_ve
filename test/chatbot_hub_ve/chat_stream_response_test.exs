@@ -100,4 +100,68 @@ defmodule ChatbotHubVe.ChatStreamResponseTest do
     assert attempt.status == "failed"
     assert attempt.error_type == "stream_aborted"
   end
+
+  test "agentic buffered streams emit safe tool progress before completion" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    product_setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             ChatbotHubVe.Catalog.upsert_product(
+               scope,
+               product_setting,
+               ecommerce_product(
+                 external_id: "prod_hammer",
+                 name: "Martillo carpintero",
+                 description: "Martillo de uso general"
+               )
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 15, output_tokens: 4}),
+         tool_calls: [
+           %{
+             "id" => "call_search",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_products",
+               "arguments" => ~s({"query":"martillo"})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "El martillo carpintero sirve para uso general.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
+       }}
+    end)
+
+    assert {:ok, %{stream: stream}} =
+             Chat.respond_to_user_message_stream(scope, session.public_id, "Busco un martillo",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 tools_enabled: true,
+                 use_embeddings: false
+               ]
+             )
+
+    events = Enum.to_list(stream)
+    assert Enum.map(events, & &1.type) == [:started, :tool_call_delta, :completed]
+
+    assert %{
+             "tool_calls" => [%{"function" => %{"name" => "search_products"}}]
+           } = Enum.at(events, 1).metadata
+  end
 end

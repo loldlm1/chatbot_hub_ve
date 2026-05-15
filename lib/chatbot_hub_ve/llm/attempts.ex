@@ -54,6 +54,31 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
+  def mark_intermediate_succeeded(
+        %Scope{} = scope,
+        %Attempt{} = attempt,
+        %Response{} = response,
+        metadata \\ %{}
+      ) do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      usage = response.usage
+
+      attempt
+      |> Attempt.update_changeset(%{
+        status: "succeeded",
+        latency_ms: response.latency_ms,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        estimated_cost_micros: usage.estimated_cost_micros,
+        error_type: nil,
+        error_message: nil,
+        metadata: safe_metadata(Map.merge(response.metadata, metadata))
+      })
+      |> Repo.update()
+      |> tap_usage(scope)
+    end
+  end
+
   def mark_failed(%Scope{} = scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
       attempt

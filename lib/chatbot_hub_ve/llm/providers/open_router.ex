@@ -156,7 +156,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
          %Request{} = request
        )
        when status >= 200 and status < 300 do
-    with {:ok, content} <- content_from_body(body),
+    with {:ok, content, tool_calls} <- response_parts_from_body(body),
          {:ok, usage} <- usage_from_body(body, request),
          {:ok, response} <-
            Response.new(%{
@@ -164,7 +164,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
              provider: @provider,
              model: selected_model(body, request),
              usage: usage,
-             metadata: response_metadata(body, response)
+             metadata: response_metadata(body, response),
+             tool_calls: tool_calls
            }) do
       {:ok, response}
     else
@@ -194,13 +195,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     {:error, Error.provider_unavailable("OpenRouter request failed", %{reason: inspect(error)})}
   end
 
-  defp content_from_body(%{"choices" => [%{"message" => %{"content" => content}} | _]})
-       when is_binary(content) and content != "" do
-    {:ok, content}
+  defp response_parts_from_body(%{"choices" => [%{"message" => message} | _]})
+       when is_map(message) do
+    content = content_from_message(message)
+    tool_calls = normalize_tool_calls(message["tool_calls"])
+
+    if content != "" or tool_calls != [] do
+      {:ok, content, tool_calls}
+    else
+      {:error, :missing_content}
+    end
   end
 
-  defp content_from_body(%{"choices" => [%{"message" => %{"content" => content}} | _]})
-       when is_list(content) do
+  defp response_parts_from_body(_body), do: {:error, :missing_content}
+
+  defp content_from_message(%{"content" => content}) when is_binary(content), do: content
+
+  defp content_from_message(%{"content" => content}) when is_list(content) do
     text =
       content
       |> Enum.map(fn
@@ -211,10 +222,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
       |> Enum.join("")
       |> String.trim()
 
-    if text == "", do: {:error, :empty_content}, else: {:ok, text}
+    text
   end
 
-  defp content_from_body(_body), do: {:error, :missing_content}
+  defp content_from_message(_message), do: ""
+
+  defp normalize_tool_calls(tool_calls) when is_list(tool_calls) do
+    tool_calls
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(&Map.take(&1, ["id", "type", "function"]))
+  end
+
+  defp normalize_tool_calls(_tool_calls), do: []
 
   defp usage_from_body(%{"usage" => usage, "model" => model}, %Request{} = request)
        when is_map(usage) do

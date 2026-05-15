@@ -2,10 +2,14 @@ defmodule ChatbotHubVe.LLM.ToolExecutorTest do
   use ChatbotHubVe.DataCase, async: true
 
   import ChatbotHubVe.EcommerceFixtures
+  import Mox
 
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Ecommerce.LiveFact
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ToolExecutor
+
+  setup :verify_on_exit!
 
   test "search_products returns tenant-scoped safe product context" do
     scope = scope_fixture()
@@ -32,5 +36,55 @@ defmodule ChatbotHubVe.LLM.ToolExecutorTest do
   test "rejects unknown tools" do
     assert {:error, %Error{type: :invalid_request}} =
              ToolExecutor.execute(scope_fixture(), "checkout", %{})
+  end
+
+  test "get_live_facts resolves trusted runtime credentials and returns bounded public facts" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope, raw_credential: "test-live-facts-token-1234")
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
+      assert connection.token == "test-live-facts-token-1234"
+      assert products == [%{external_id: "prod_red"}]
+
+      {:ok,
+       [
+         %LiveFact{
+           external_id: "prod_red",
+           sku: "SKU-RED",
+           in_stock: true,
+           purchasable: true,
+           available: true,
+           currency: "USD",
+           price: "10.00",
+           updated_at: ~U[2026-05-15 00:00:00Z]
+         }
+       ]}
+    end)
+
+    assert {:ok, %{"facts" => [fact]}} =
+             ToolExecutor.execute(
+               scope,
+               "get_live_facts",
+               %{"products" => [%{"external_id" => "prod_red"}]},
+               live_facts: %{setting: setting}
+             )
+
+    assert fact["external_id"] == "prod_red"
+    assert fact["price"] == "10.00"
+    refute inspect(fact) =~ "test-live-facts-token-1234"
+  end
+
+  test "get_live_facts rejects a connection setting from another tenant" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    other_setting = connection_setting_fixture(other_scope)
+
+    assert {:error, %Error{type: :invalid_request}} =
+             ToolExecutor.execute(
+               scope,
+               "get_live_facts",
+               %{"products" => [%{"external_id" => "prod_red"}]},
+               live_facts: %{setting: other_setting}
+             )
   end
 end

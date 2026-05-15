@@ -53,7 +53,10 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   end
 
   defp sse(%StreamEvent{type: :tool_call_delta, metadata: metadata}) do
-    encode_sse("tool_call", Map.take(metadata, ["tool_calls"]))
+    encode_sse("tool_call", %{
+      "status" => "running",
+      "tool_calls" => safe_tool_progress(metadata["tool_calls"])
+    })
   end
 
   defp sse(%StreamEvent{type: :completed, metadata: metadata}) do
@@ -149,4 +152,13 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   end
 
   defp message_json(_message), do: nil
+
+  defp safe_tool_progress(tool_calls) when is_list(tool_calls) do
+    Enum.map(tool_calls, fn
+      %{"function" => %{"name" => name}} when is_binary(name) -> %{"name" => name}
+      _other -> %{"name" => "tool"}
+    end)
+  end
+
+  defp safe_tool_progress(_tool_calls), do: []
 end

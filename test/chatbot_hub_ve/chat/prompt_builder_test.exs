@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Tenants
 
   test "builds a Spanish Venezuela e-commerce prompt from redacted recent messages" do
     scope = scope_fixture()
@@ -74,5 +75,29 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
     assert Enum.at(prompt.messages, 1).content =~ "Resumen compacto"
     assert List.last(prompt.messages).content =~ "Quiere talla 38"
+  end
+
+  test "inserts bounded tenant expertise between the global contract and later context" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
+
+    assert {:ok, profile} =
+             Tenants.update_assistant_profile(scope, profile, %{
+               enabled: true,
+               niche: "Ferreteria",
+               customer_intents: ["reparaciones del hogar"],
+               preferred_terms: ["calibre", "rosca"],
+               selection_heuristics: ["Distingue uso domestico de uso profesional"]
+             })
+
+    assert {:ok, prompt} =
+             PromptBuilder.build(scope, session, [], assistant_profile: profile)
+
+    assert Enum.map(prompt.messages, & &1.role) == ["system", "system"]
+    assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
+    assert Enum.at(prompt.messages, 1).content =~ "Contexto experto especifico"
+    assert Enum.at(prompt.messages, 1).content =~ "Ferreteria"
+    refute Enum.at(prompt.messages, 1).content =~ "No inventes stock"
   end
 end

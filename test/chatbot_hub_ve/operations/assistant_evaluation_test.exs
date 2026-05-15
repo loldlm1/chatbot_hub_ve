@@ -1,0 +1,87 @@
+defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias ChatbotHubVe.Tenants
+
+  test "default matrix uses 18 assistant cases and a 24-request worst-case ceiling" do
+    matrix = AssistantEvaluation.matrix()
+
+    assert length(matrix) == 18
+    assert AssistantEvaluation.max_provider_requests(matrix) == 24
+
+    assert Enum.uniq(Enum.map(matrix, & &1.prompt_family)) == [
+             "discovery",
+             "comparison",
+             "fallback"
+           ]
+
+    assert Enum.uniq(Enum.map(matrix, & &1.behavior_mode)) == [
+             "generic_baseline",
+             "niche_reasoning",
+             "niche_agentic"
+           ]
+  end
+
+  test "dry_run returns only safe evaluation planning metadata" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 30
+             )
+
+    assert summary.dry_run
+    assert summary.planned_cases == 18
+    assert summary.max_provider_requests == 24
+    assert summary.remaining_daily_attempts_after_max == 6
+    refute Map.has_key?(summary, :prompts)
+  end
+
+  test "dry_run refuses to exceed the configured live QA attempt budget" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:error,
+            {:daily_attempt_budget_not_ready,
+             %{
+               current_daily_openrouter_attempts: 0,
+               required_provider_requests: 24,
+               daily_attempt_limit: 20
+             }}} =
+             AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 20
+             )
+  end
+
+  test "rubric flags keep the compact review shape and detect markdown-like output" do
+    assert AssistantEvaluation.rubric_dimensions() == [
+             "grounding",
+             "niche_fit",
+             "clarification_quality",
+             "unsupported_claim_avoidance",
+             "read_only_compliance",
+             "plain_text_compliance",
+             "helpful_fallback"
+           ]
+
+    assert AssistantEvaluation.rubric_flags("fallback", "**Hola**")[
+             "plain_text_compliance"
+           ] == "fail"
+
+    assert AssistantEvaluation.rubric_flags("fallback", "Hola")["helpful_fallback"] ==
+             "manual_review"
+  end
+
+  defp enable_assistant_profile(scope) do
+    {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
+
+    {:ok, _profile} =
+      Tenants.update_assistant_profile(scope, profile, %{
+        enabled: true,
+        niche: "Ferreteria",
+        selection_heuristics: ["Distinguir uso domestico y profesional"]
+      })
+  end
+end

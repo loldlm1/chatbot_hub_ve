@@ -22,7 +22,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 15 Encrypted E-Commerce Credentials And Connection Onboarding: complete. Detailed implementation plan archived at `docs/archive/phase-15-encrypted-ecommerce-credentials-and-connection-onboarding-plan.md`.
 - Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan archived at `docs/archive/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
 - Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: complete. Detailed implementation plan archived at `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
-- Phase 18 Usage, Retention, And Observability: staging PASS with live OpenRouter and Sentry deferred. Detailed implementation plan at `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
+- Phase 18 Usage, Retention, And Observability: complete. Detailed implementation plan archived at `docs/archive/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
+- Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: in progress. Detailed implementation plan at `docs/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
 
 ## Planning Principles
 
@@ -37,6 +38,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Treat staging widget failures as product and operations feedback before usage/retention work, so operators can diagnose install, token, origin, and responsive UX issues safely.
 - Confirm semantic RAG readiness before spending scarce live OpenRouter staging QA requests.
 - Keep live LLM staging QA explicit and capped while fake/demo responses remain the default smoke path.
+- Keep global assistant invariants separate from tenant-specific expertise so store
+  quality improves without duplicating the safety contract.
+- Add agentic read-only behavior only after the production-like non-agentic path
+  is named, measurable, and operator-visible.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -471,7 +476,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 18: Usage, Retention, And Observability
 
-**Status:** Staging PASS - Live OpenRouter And Sentry Deferred.
+**Status:** Complete.
 
 **Goal:** Make the system operable before production traffic.
 
@@ -494,6 +499,46 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Usage and cost can be inspected per tenant without exposing private content.
 - Retention jobs enforce the default transcript policy.
 - Telemetry/logging tests or review checks prove sensitive values are not emitted.
+
+## Phase 19: Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration
+
+**Status:** In progress.
+
+**Goal:** Improve answer quality by store while making the live assistant path
+architecturally representative of future production behavior.
+
+**Scope:**
+
+- Add structured tenant assistant expertise profiles that enrich store-specific
+  answers without repeating the global system contract.
+- Add named assistant runtime profiles so operators can select deterministic
+  demo, live basic, live production-like, or live agentic behavior per tenant.
+- Re-enable normal app-owned reasoning policy for production-like live chat
+  profiles while keeping provider reasoning excluded from responses and storage.
+- Complete the bounded read-only tool loop so the model can request safe product
+  search, product context, and live-facts calls through Phoenix-owned execution.
+- Keep Phase 19 tools read-only only; no cart, checkout, order mutation, product
+  mutation, or support handoff behavior.
+- Add a formal 18-case default evaluation harness plus a manual widget QA
+  workflow that compares generic, niche-aware, and tool-enabled behavior.
+- Keep staging QA on explicit OpenRouter Free-model variants while using the
+  same base model families intended for later paid production routing.
+
+**Done when:**
+
+- A tenant can have a bounded, structured assistant expertise profile that
+  changes answer quality without duplicating global safety/grounding rules.
+- Admins can choose a named assistant runtime profile per tenant and inspect the
+  effective behavior safely.
+- Live production-like chat uses the app-owned reasoning policy instead of the
+  Phase 18 compatibility override that forces `reasoning: false`.
+- A live assistant can complete one bounded read-only tool round end to end and
+  return a final grounded answer without exposing tool args, prompts, provider
+  payloads, or secrets.
+- The 18-case evaluation harness and manual widget QA runbook can show
+  measurable differences between generic, niche-aware, and tool-enabled flows,
+  while the harness reports the larger provider-request ceiling when agentic
+  tool rounds are enabled.
 
 ## Phase Planning Rule
 

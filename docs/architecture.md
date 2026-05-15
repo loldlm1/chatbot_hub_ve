@@ -47,7 +47,24 @@ The current widget API exposes public config, session start/resume, synchronous 
 
 The storefront embed uses `/widget/v1/embed.js` to inject a hub-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
 
-User-message submit stores the redacted user message, calls the internal `LLM` boundary, stores a bounded assistant message, and returns the assistant response synchronously or through safe SSE events.
+User-message submit stores the redacted user message, calls the internal `LLM`
+boundary, stores a bounded assistant message, and returns the assistant response
+synchronously or through safe SSE events.
+
+Assistant prompting now has four explicit layers:
+
+1. The global system contract owns shared truthfulness, plain-text, language,
+   and read-only rules.
+2. A tenant assistant expertise profile may add bounded niche-specific decision
+   guidance such as target customers, preferred terms, selection heuristics, and
+   clarification questions.
+3. RAG injects tenant-scoped catalog grounding before the first provider call.
+4. Read-only tools may add follow-up evidence when a named runtime profile
+   allows the bounded tool loop.
+
+The tenant profile is structured store guidance, not an unrestricted prompt
+editor. It should not repeat global safety rules, provider rules, or credential
+handling rules.
 
 Server-to-server identity uses:
 
@@ -86,7 +103,13 @@ Do not store permanent full transcripts by default. Store bounded redacted recen
 
 The current `Chat` boundary stores tenant-scoped sessions with opaque `chat_sess_...` public IDs and bounded recent redacted user messages. Raw browser-submitted message text is redacted before persistence, retention timestamps are explicit, and database IDs are not part of the widget contract.
 
-The current `LLM` boundary uses hub-owned request, message, response, usage, error, retry, and attempt structs. Phase 6 routes all tenants to the deterministic fake provider, but the router accepts tenant scope so tenant-tier or tenant-specific provider routing can be added later without changing widget callers. LangChain-compatible provider work remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and future RAG modules must not depend on provider SDK structs.
+The current `LLM` boundary uses hub-owned request, message, response, usage,
+error, retry, and attempt structs. Named runtime profiles keep behavior
+auditable: `demo`, `live_basic`, `live_production_like`, and `live_agentic`.
+`live_production_like` restores the app-owned reasoning policy for real chat QA;
+`live_agentic` adds a bounded read-only tool loop. LangChain-compatible
+provider work remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`,
+future jobs, and future RAG modules must not depend on provider SDK structs.
 
 LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
 
@@ -103,7 +126,16 @@ history. `Oban.Plugins.Cron` schedules usage rollups, chat retention, usage
 event pruning, retrieval trace pruning, and integration event pruning. Audit
 events remain outside this phase's pruning behavior.
 
-The current `RAG` boundary retrieves tenant-scoped product chunks after a user message is stored, records a safe retrieval trace, injects compact product context into the prompt, and stores browser-safe citation metadata on assistant messages. If chunks are not indexed yet, retrieval falls back to the legacy product-document path. Widget responses may expose citation keys, product titles, product URLs, images, and safe live-fact fields, but they do not expose database IDs, tenant IDs, connection setting IDs, prompts, tokens, or provider payloads.
+The current `RAG` boundary retrieves tenant-scoped product chunks after a user
+message is stored, records a safe retrieval trace, injects compact product
+context into the prompt, and stores browser-safe citation metadata on assistant
+messages. If chunks are not indexed yet, retrieval falls back to the legacy
+product-document path. `LLM.ToolExecutor` can reuse tenant-scoped RAG search,
+product context, and trusted server-side live-facts reads during a bounded tool
+round, but Phoenix remains the executor and authorization boundary. Widget
+responses may expose citation keys, product titles, product URLs, images, and
+safe live-fact fields, but they do not expose database IDs, tenant IDs,
+connection setting IDs, prompts, tokens, or provider payloads.
 
 Staging live LLM QA is gated by semantic RAG health. When Bumblebee/Nx/EXLA is
 configured as the expected embedding provider, active catalog chunks should not

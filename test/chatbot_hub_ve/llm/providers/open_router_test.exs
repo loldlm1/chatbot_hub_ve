@@ -62,6 +62,44 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["status"] == 402
   end
 
+  test "normalizes tool-call-only responses without storing raw arguments in metadata", %{
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "gen_tool",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "tool_calls",
+            "message" => %{
+              "role" => "assistant",
+              "content" => "",
+              "tool_calls" => [
+                %{
+                  "id" => "call_123",
+                  "type" => "function",
+                  "function" => %{
+                    "name" => "search_products",
+                    "arguments" => ~s({"query":"zapatos"})
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 3, "total_tokens" => 13}
+      })
+    end)
+
+    assert {:ok, %Response{} = response} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert response.content == ""
+    assert [%{"function" => %{"name" => "search_products"}}] = response.tool_calls
+    refute Map.has_key?(response.metadata, "tool_calls")
+  end
+
   test "streams deltas and completion events", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
       assert {:ok, body, conn} = Plug.Conn.read_body(conn)

@@ -5,7 +5,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.ApiKeys
+  alias ChatbotHubVe.LLM.RuntimeProfile
   alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
@@ -124,6 +126,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               position: settings.position,
               primary_color: settings.primary_color,
               llm_mode: settings.llm_mode,
+              runtime_profile: settings.runtime_profile,
               live_llm_model: settings.live_llm_model,
               live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit
             }
@@ -136,6 +139,46 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
            socket
            |> assign(:widget_form, to_form(changeset, as: :widget))
            |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))}
+      end
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+    end
+  end
+
+  def handle_event("update_assistant_profile", %{"assistant_profile" => attrs}, socket) do
+    with :ok <- ensure_mutation(socket) do
+      attrs = normalize_assistant_profile_attrs(attrs)
+
+      case Tenants.update_assistant_profile(
+             socket.assigns.scope,
+             socket.assigns.assistant_profile,
+             attrs
+           ) do
+        {:ok, profile} ->
+          AdminAudit.record_socket(socket, "admin.assistant_profile.update",
+            tenant_id: socket.assigns.tenant.id,
+            target_type: "tenant_assistant_profile",
+            target_id: profile.id,
+            metadata: %{
+              enabled: profile.enabled,
+              niche_present: present?(profile.niche),
+              customer_intent_count: length(profile.customer_intents || []),
+              heuristic_count: length(profile.selection_heuristics || []),
+              claim_guard_count: length(profile.claims_to_avoid || [])
+            }
+          )
+
+          {:noreply,
+           socket
+           |> put_flash(:info, "Assistant expertise updated.")
+           |> load_tenant_data()}
+
+        {:error, changeset} ->
+          {:noreply,
+           socket
+           |> assign(:assistant_profile_form, to_form(changeset, as: :assistant_profile))
+           |> assign_profile_texts(attrs)}
       end
     else
       {:error, :forbidden} ->
@@ -180,6 +223,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp load_tenant_data(socket) do
     {:ok, widget_settings} = Widget.get_or_create_settings(socket.assigns.scope)
+    {:ok, assistant_profile} = Tenants.get_or_create_assistant_profile(socket.assigns.scope)
 
     socket
     |> assign(:origins, Tenants.list_origins(socket.assigns.scope))
@@ -187,6 +231,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_settings, widget_settings)
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
+    |> assign(:assistant_profile, assistant_profile)
+    |> assign(
+      :assistant_profile_form,
+      to_form(Tenants.change_assistant_profile(assistant_profile), as: :assistant_profile)
+    )
+    |> assign_profile_texts(assistant_profile)
+    |> assign(:assistant_runtime_summary, RuntimeProfile.summary(widget_settings.runtime_profile))
     |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
     |> assign(:widget_preview_version, System.unique_integer([:positive]))
   end
@@ -209,6 +260,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "tone",
       "avatar_url",
       "llm_mode",
+      "runtime_profile",
       "live_llm_model",
       "live_llm_daily_attempt_limit"
     ])
@@ -232,6 +284,64 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   defp prompts_text(prompts) when is_list(prompts), do: Enum.join(prompts, "\n")
   defp prompts_text(_prompts), do: ""
 
+  defp normalize_assistant_profile_attrs(attrs) do
+    attrs
+    |> Map.take([
+      "enabled",
+      "niche",
+      "target_customers",
+      "customer_intents",
+      "preferred_terms",
+      "selection_heuristics",
+      "clarification_questions",
+      "claims_to_avoid",
+      "notes"
+    ])
+    |> Map.update("target_customers", [], &parse_lines/1)
+    |> Map.update("customer_intents", [], &parse_lines/1)
+    |> Map.update("preferred_terms", [], &parse_lines/1)
+    |> Map.update("selection_heuristics", [], &parse_lines/1)
+    |> Map.update("clarification_questions", [], &parse_lines/1)
+    |> Map.update("claims_to_avoid", [], &parse_lines/1)
+  end
+
+  defp parse_lines(value) when is_binary(value) do
+    value
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp parse_lines(value) when is_list(value), do: value
+  defp parse_lines(_value), do: []
+
+  defp assign_profile_texts(socket, %AssistantProfile{} = profile) do
+    assign_profile_texts(socket, %{
+      "target_customers" => profile.target_customers || [],
+      "customer_intents" => profile.customer_intents || [],
+      "preferred_terms" => profile.preferred_terms || [],
+      "selection_heuristics" => profile.selection_heuristics || [],
+      "clarification_questions" => profile.clarification_questions || [],
+      "claims_to_avoid" => profile.claims_to_avoid || []
+    })
+  end
+
+  defp assign_profile_texts(socket, attrs) when is_map(attrs) do
+    socket
+    |> assign(:assistant_target_customers_text, lines_text(attrs["target_customers"]))
+    |> assign(:assistant_customer_intents_text, lines_text(attrs["customer_intents"]))
+    |> assign(:assistant_preferred_terms_text, lines_text(attrs["preferred_terms"]))
+    |> assign(:assistant_selection_heuristics_text, lines_text(attrs["selection_heuristics"]))
+    |> assign(
+      :assistant_clarification_questions_text,
+      lines_text(attrs["clarification_questions"])
+    )
+    |> assign(:assistant_claims_to_avoid_text, lines_text(attrs["claims_to_avoid"]))
+  end
+
+  defp lines_text(values) when is_list(values), do: Enum.join(values, "\n")
+  defp lines_text(_values), do: ""
+
   defp widget_position_options do
     WidgetSettings.positions()
     |> Enum.map(fn
@@ -240,11 +350,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end)
   end
 
-  defp widget_llm_mode_options do
-    WidgetSettings.llm_modes()
+  defp widget_runtime_profile_options do
+    WidgetSettings.runtime_profiles()
     |> Enum.map(fn
-      "fake" -> {"Demo response", "fake"}
-      "live_openrouter" -> {"Live OpenRouter Free", "live_openrouter"}
+      "demo" -> {"Demo response", "demo"}
+      "live_basic" -> {"Live basic", "live_basic"}
+      "live_production_like" -> {"Live production-like", "live_production_like"}
+      "live_agentic" -> {"Live agentic", "live_agentic"}
     end)
   end
 
@@ -281,6 +393,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp diagnostic_summary_class(_status),
     do: "rounded-lg border border-error/30 bg-error/10 p-3 text-sm text-error-content"
+
+  defp present?(value) when is_binary(value), do: String.trim(value) != ""
+  defp present?(_value), do: false
 
   @impl true
   def render(assigns) do
@@ -501,10 +616,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
-                field={f[:llm_mode]}
+                field={f[:runtime_profile]}
                 type="select"
-                label="Assistant mode"
-                options={widget_llm_mode_options()}
+                label="Assistant profile"
+                options={widget_runtime_profile_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
@@ -587,6 +702,30 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 </button>
               </div>
             </.form>
+
+            <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
+              <h3 class="font-semibold">Effective assistant runtime</h3>
+              <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+                <div>
+                  <dt class="text-base-content/60">Reasoning</dt>
+                  <dd class="font-medium">
+                    {if @assistant_runtime_summary.reasoning, do: "Enabled", else: "Disabled"}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">Tools</dt>
+                  <dd class="font-medium">
+                    {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">Live provider</dt>
+                  <dd class="font-medium">
+                    {if @assistant_runtime_summary.live, do: "Enabled", else: "Disabled"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
 
             <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
               <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -690,6 +829,107 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="assistant-expertise" class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div>
+          <h2 class="font-semibold">Assistant expertise</h2>
+          <p class="text-sm text-base-content/60">
+            Add store-specific decision guidance. Global safety and grounding rules remain system-owned.
+          </p>
+        </div>
+
+        <.form
+          :let={f}
+          for={@assistant_profile_form}
+          phx-submit="update_assistant_profile"
+          class="mt-4 grid gap-3 md:grid-cols-2"
+        >
+          <.input
+            field={f[:enabled]}
+            type="checkbox"
+            label="Expertise enabled"
+            disabled={!AdminAuth.can_mutate?(@current_operator)}
+          />
+          <.input
+            field={f[:niche]}
+            label="Niche"
+            placeholder="Ferreteria"
+            maxlength="120"
+            disabled={!AdminAuth.can_mutate?(@current_operator)}
+          />
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Target customers</span>
+            <textarea
+              name="assistant_profile[target_customers]"
+              class="textarea min-h-24 w-full"
+              placeholder="hogares, contratistas, mantenimiento"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_target_customers_text}</textarea>
+          </label>
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Common intents</span>
+            <textarea
+              name="assistant_profile[customer_intents]"
+              class="textarea min-h-24 w-full"
+              placeholder="reparaciones del hogar, obra liviana, mantenimiento"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_customer_intents_text}</textarea>
+          </label>
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Preferred terms</span>
+            <textarea
+              name="assistant_profile[preferred_terms]"
+              class="textarea min-h-24 w-full"
+              placeholder="calibre, amperaje, rosca, interior/exterior"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_preferred_terms_text}</textarea>
+          </label>
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Selection heuristics</span>
+            <textarea
+              name="assistant_profile[selection_heuristics]"
+              class="textarea min-h-24 w-full"
+              placeholder="Distinguir uso domestico y profesional"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_selection_heuristics_text}</textarea>
+          </label>
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Clarification questions</span>
+            <textarea
+              name="assistant_profile[clarification_questions]"
+              class="textarea min-h-24 w-full"
+              placeholder="Preguntar medida, compatibilidad o frecuencia de uso"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_clarification_questions_text}</textarea>
+          </label>
+          <label class="fieldset mb-2">
+            <span class="label mb-1">Claims to avoid</span>
+            <textarea
+              name="assistant_profile[claims_to_avoid]"
+              class="textarea min-h-24 w-full"
+              placeholder="No inferir compatibilidad sin evidencia"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            >{@assistant_claims_to_avoid_text}</textarea>
+          </label>
+          <.input
+            field={f[:notes]}
+            type="textarea"
+            label="Operator notes"
+            rows="4"
+            maxlength="600"
+            disabled={!AdminAuth.can_mutate?(@current_operator)}
+          />
+          <div class="rounded-lg border border-base-300 bg-base-200/60 p-3 text-sm text-base-content/70">
+            Use niche heuristics only here. Keep invariant rules such as truthfulness, plain text,
+            read-only behavior, and no invented facts in the global system contract.
+          </div>
+          <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+            <button type="submit" class="btn btn-primary btn-sm">
+              Save expertise
+            </button>
+          </div>
+        </.form>
       </section>
     </Layouts.app>
     """

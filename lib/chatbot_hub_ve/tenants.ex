@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Tenants do
   import Ecto.Query
 
   alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Tenants.TenantOrigin
@@ -103,6 +104,48 @@ defmodule ChatbotHubVe.Tenants do
     end
   end
 
+  def get_assistant_profile(%Scope{} = scope) do
+    Repo.get_by(AssistantProfile, tenant_id: scope.tenant_id)
+  end
+
+  def get_or_create_assistant_profile(%Scope{} = scope) do
+    case get_assistant_profile(scope) do
+      %AssistantProfile{} = profile ->
+        {:ok, profile}
+
+      nil ->
+        %AssistantProfile{tenant_id: scope.tenant_id}
+        |> AssistantProfile.changeset(%{})
+        |> Repo.insert()
+        |> case do
+          {:ok, profile} ->
+            {:ok, profile}
+
+          {:error, changeset} = error ->
+            if Keyword.has_key?(changeset.errors, :tenant_id) do
+              case get_assistant_profile(scope) do
+                %AssistantProfile{} = profile -> {:ok, profile}
+                nil -> error
+              end
+            else
+              error
+            end
+        end
+    end
+  end
+
+  def change_assistant_profile(%AssistantProfile{} = profile, attrs \\ %{}) do
+    AssistantProfile.changeset(profile, attrs)
+  end
+
+  def update_assistant_profile(%Scope{} = scope, %AssistantProfile{} = profile, attrs) do
+    with :ok <- ensure_assistant_profile_tenant(scope, profile) do
+      profile
+      |> AssistantProfile.changeset(attrs)
+      |> Repo.update()
+    end
+  end
+
   defp do_create_tenant(_attrs, 0), do: {:error, :public_id_collision}
 
   defp do_create_tenant(attrs, attempts) do
@@ -134,5 +177,9 @@ defmodule ChatbotHubVe.Tenants do
 
   defp get_origin(%Scope{} = scope, origin_id) do
     Repo.get_by(TenantOrigin, id: origin_id, tenant_id: scope.tenant_id)
+  end
+
+  defp ensure_assistant_profile_tenant(%Scope{} = scope, %AssistantProfile{} = profile) do
+    if profile.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 end

@@ -14,16 +14,20 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.LLM.ConcurrencyLimiter
   alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
   alias ChatbotHubVe.LLM.RetryPolicy
   alias ChatbotHubVe.LLM.StreamEvent
+  alias ChatbotHubVe.LLM.ToolExecutor
+  alias ChatbotHubVe.LLM.ToolLoop
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.RAG.Traces
   alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage
   alias ChatbotHubVe.Workers.ChatCompactionWorker
@@ -116,7 +120,7 @@ defmodule ChatbotHubVe.Chat do
            ),
          {:ok, grounding_context, retrieval_trace} <-
            build_grounding_context(scope, session, user_message, attrs),
-         {:ok, prompt} <- build_prompt(scope, session, grounding_context) do
+         {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs) do
       generate_assistant_response(
         scope,
         session,
@@ -136,7 +140,7 @@ defmodule ChatbotHubVe.Chat do
            ),
          {:ok, grounding_context, retrieval_trace} <-
            build_grounding_context(scope, session, user_message, attrs),
-         {:ok, prompt} <- build_prompt(scope, session, grounding_context) do
+         {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs) do
       generate_assistant_response_stream(
         scope,
         session,
@@ -336,7 +340,7 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context) do
+  defp build_prompt(%Scope{} = scope, %Session{} = session, grounding_context, attrs) do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
         with {:ok, session, prompt_messages, current_summary} <-
@@ -344,12 +348,23 @@ defmodule ChatbotHubVe.Chat do
           PromptBuilder.build(scope, session, prompt_messages,
             grounding_context: grounding_context,
             prompt_budget: PromptBudget.new(),
-            current_summary: current_summary
+            current_summary: current_summary,
+            assistant_profile: assistant_profile(scope, attrs)
           )
         end
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp assistant_profile(scope, attrs) do
+    attrs = Map.new(attrs)
+
+    if Map.has_key?(attrs, :assistant_profile) or Map.has_key?(attrs, "assistant_profile") do
+      fetch_attr(attrs, :assistant_profile)
+    else
+      Tenants.get_assistant_profile(scope)
     end
   end
 
@@ -382,8 +397,13 @@ defmodule ChatbotHubVe.Chat do
          grounding_context,
          retrieval_trace
        ) do
-    llm_opts = fetch_attr(attrs, :llm_opts, [])
+    llm_opts =
+      attrs
+      |> fetch_attr(:llm_opts, [])
+      |> maybe_enable_live_facts_tool(attrs)
+
     request = build_llm_request(scope, session, prompt, attrs, grounding_context)
+    tool_opts = tool_execution_opts(attrs, llm_opts)
 
     case LLM.prepare(request, llm_opts) do
       {:ok, route} ->
@@ -401,7 +421,9 @@ defmodule ChatbotHubVe.Chat do
               1,
               grounding_context,
               retrieval_trace,
-              []
+              [],
+              tool_opts,
+              0
             )
 
           {:error, %LLMError{} = error} ->
@@ -456,9 +478,74 @@ defmodule ChatbotHubVe.Chat do
          grounding_context,
          retrieval_trace
        ) do
-    llm_opts = fetch_attr(attrs, :llm_opts, [])
+    llm_opts =
+      attrs
+      |> fetch_attr(:llm_opts, [])
+      |> maybe_enable_live_facts_tool(attrs)
+
     request = build_llm_request(scope, session, prompt, attrs, grounding_context)
 
+    if ToolLoop.enabled?(llm_opts) do
+      case generate_assistant_response(
+             scope,
+             session,
+             user_message,
+             prompt,
+             attrs |> Map.new() |> Map.put(:llm_opts, llm_opts),
+             grounding_context,
+             retrieval_trace
+           ) do
+        {:ok, result} ->
+          response = response_from_assistant(result)
+          tool_progress_events = buffered_tool_progress_events(result.attempts)
+
+          {:ok,
+           %{
+             session: result.session,
+             user_message: result.user_message,
+             grounding_context: grounding_context,
+             retrieval_trace: retrieval_trace,
+             stream:
+               [StreamEvent.started(%{"mode" => "buffered_tool_loop"})] ++
+                 tool_progress_events ++
+                 [
+                   StreamEvent.completed(response, %{
+                     "session" => result.session,
+                     "user_message" => result.user_message,
+                     "assistant_message" => result.assistant_message,
+                     "attempt" => result.attempt,
+                     "grounding" => grounding_metadata(grounding_context)
+                   })
+                 ]
+           }}
+
+        {:error, error} ->
+          {:error, error}
+      end
+    else
+      do_generate_assistant_response_stream(
+        scope,
+        session,
+        user_message,
+        prompt,
+        request,
+        llm_opts,
+        grounding_context,
+        retrieval_trace
+      )
+    end
+  end
+
+  defp do_generate_assistant_response_stream(
+         scope,
+         session,
+         user_message,
+         prompt,
+         request,
+         llm_opts,
+         grounding_context,
+         retrieval_trace
+       ) do
     with {:ok, route} <- LLM.prepare(request, llm_opts),
          :ok <- maybe_check_llm_budget(scope, route, llm_opts) do
       {:ok, started_attempt} =
@@ -574,7 +661,9 @@ defmodule ChatbotHubVe.Chat do
          attempt_number,
          grounding_context,
          retrieval_trace,
-         attempts
+         attempts,
+         tool_opts,
+         tool_round
        ) do
     {:ok, started_attempt} =
       create_started_attempt(
@@ -589,16 +678,35 @@ defmodule ChatbotHubVe.Chat do
 
     case complete_with_capacity(scope, route, llm_opts) do
       {:ok, response} ->
-        handle_successful_llm_response(
-          scope,
-          session,
-          user_message,
-          started_attempt,
-          attempts,
-          response,
-          grounding_context,
-          retrieval_trace
-        )
+        if ToolLoop.enabled?(llm_opts) and response.tool_calls != [] do
+          handle_tool_call_response(
+            scope,
+            session,
+            user_message,
+            started_attempt,
+            attempts,
+            response,
+            route,
+            llm_opts,
+            max_attempts,
+            attempt_number,
+            grounding_context,
+            retrieval_trace,
+            tool_opts,
+            tool_round
+          )
+        else
+          handle_successful_llm_response(
+            scope,
+            session,
+            user_message,
+            started_attempt,
+            attempts,
+            response,
+            grounding_context,
+            retrieval_trace
+          )
+        end
 
       {:error, %LLMError{} = error} ->
         if RetryPolicy.retry?(error, attempt_number, max_attempts) do
@@ -615,7 +723,9 @@ defmodule ChatbotHubVe.Chat do
             attempt_number + 1,
             grounding_context,
             retrieval_trace,
-            attempts ++ [retrying_attempt]
+            attempts ++ [retrying_attempt],
+            tool_opts,
+            tool_round
           )
         else
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
@@ -651,7 +761,8 @@ defmodule ChatbotHubVe.Chat do
       metadata:
         %{
           "session_public_id" => session.public_id,
-          "retrieval_trace_public_id" => trace_public_id(retrieval_trace)
+          "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
+          "tool_round" => route.request.metadata["tool_round"]
         }
         |> Map.merge(grounding_attempt_metadata(grounding_context))
     })
@@ -740,6 +851,92 @@ defmodule ChatbotHubVe.Chat do
            attempts: attempts ++ [failed_attempt],
            reason: error
          }}
+    end
+  end
+
+  defp handle_tool_call_response(
+         scope,
+         session,
+         user_message,
+         started_attempt,
+         attempts,
+         response,
+         route,
+         llm_opts,
+         max_attempts,
+         attempt_number,
+         grounding_context,
+         retrieval_trace,
+         tool_opts,
+         tool_round
+       ) do
+    cond do
+      tool_round >= ToolLoop.max_rounds(llm_opts) ->
+        error = LLMError.invalid_request("Maximum tool rounds exceeded")
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: attempts ++ [failed_attempt],
+           reason: error
+         }}
+
+      length(response.tool_calls) != 1 ->
+        error = LLMError.invalid_request("Exactly one tool call is required")
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: attempts ++ [failed_attempt],
+           reason: error
+         }}
+
+      true ->
+        [raw_tool_call] = response.tool_calls
+
+        with {:ok, tool_call} <- ToolLoop.normalize_tool_call(raw_tool_call),
+             {:ok, tool_result} <-
+               ToolExecutor.execute(scope, tool_call.name, tool_call.arguments, tool_opts),
+             {:ok, follow_up_request} <-
+               build_tool_follow_up_request(route.request, response, tool_call, tool_result),
+             {:ok, follow_up_route} <- LLM.prepare(follow_up_request, llm_opts),
+             :ok <- maybe_check_llm_budget(scope, follow_up_route, llm_opts),
+             {:ok, intermediate_attempt} <-
+               Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
+                 "tool_round" => tool_round + 1,
+                 "tool_call_count" => 1,
+                 "tool_names" => [tool_call.name]
+               }) do
+          do_generate_assistant_response(
+            scope,
+            session,
+            user_message,
+            follow_up_route,
+            llm_opts,
+            max_attempts,
+            attempt_number + 1,
+            grounding_context,
+            retrieval_trace,
+            attempts ++ [intermediate_attempt],
+            tool_opts,
+            tool_round + 1
+          )
+        else
+          {:error, %LLMError{} = error} ->
+            {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+            {:error,
+             %{
+               session: session,
+               user_message: user_message,
+               attempts: attempts ++ [failed_attempt],
+               reason: error
+             }}
+        end
     end
   end
 
@@ -856,6 +1053,43 @@ defmodule ChatbotHubVe.Chat do
     })
   end
 
+  defp build_tool_follow_up_request(request, response, tool_call, tool_result) do
+    messages =
+      request.messages ++
+        [
+          LLMMessage.new!(:assistant, response.content, %{tool_calls: response.tool_calls}),
+          LLMMessage.new!(:tool, Jason.encode!(tool_result), %{tool_call_id: tool_call.id})
+        ]
+
+    LLMRequest.new(request.tenant_scope, %{
+      session_public_id: request.session_public_id,
+      messages: messages,
+      model: request.model,
+      max_output_tokens: request.max_output_tokens,
+      metadata:
+        request.metadata
+        |> Map.put("input_hash", input_hash(messages))
+        |> Map.put("input_message_count", length(messages))
+        |> Map.put("tool_round", Map.get(request.metadata, "tool_round", 0) + 1)
+    })
+  end
+
+  defp response_from_assistant(result) do
+    metadata = result.assistant_message.metadata || %{}
+
+    %LLM.Response{
+      content: result.assistant_message.content_redacted,
+      provider: metadata["provider"],
+      model: metadata["model"],
+      usage:
+        ChatbotHubVe.LLM.Usage.new(%{
+          input_tokens: metadata["input_tokens"] || 0,
+          output_tokens: metadata["output_tokens"] || 0,
+          estimated_cost_micros: metadata["estimated_cost_micros"] || 0
+        })
+    }
+  end
+
   defp assistant_metadata(response, grounding_context) do
     %{
       provider: response.provider,
@@ -902,6 +1136,42 @@ defmodule ChatbotHubVe.Chat do
                |> Map.put("model", route.model)
          }}
     end
+  end
+
+  defp maybe_enable_live_facts_tool(llm_opts, attrs) do
+    rag_opts = fetch_attr(attrs, :rag_opts, [])
+
+    if ToolLoop.enabled?(llm_opts) and Keyword.has_key?(rag_opts, :live_facts) do
+      Keyword.put(llm_opts, :live_facts_enabled, true)
+    else
+      llm_opts
+    end
+  end
+
+  defp tool_execution_opts(attrs, llm_opts) do
+    rag_opts = fetch_attr(attrs, :rag_opts, [])
+
+    case Keyword.fetch(rag_opts, :live_facts) do
+      {:ok, live_facts} -> Keyword.put(llm_opts, :live_facts, live_facts)
+      :error -> llm_opts
+    end
+  end
+
+  defp buffered_tool_progress_events(attempts) do
+    Enum.flat_map(attempts, fn attempt ->
+      case get_in(attempt.metadata || %{}, ["tool_names"]) do
+        names when is_list(names) and names != [] ->
+          tool_calls =
+            Enum.map(names, fn name ->
+              %{"function" => %{"name" => name}}
+            end)
+
+          [StreamEvent.tool_call_delta(%{"tool_calls" => tool_calls})]
+
+        _other ->
+          []
+      end
+    end)
   end
 
   defp max_attempts(llm_opts) do
@@ -1196,6 +1466,13 @@ defmodule ChatbotHubVe.Chat do
       |> Repo.one()
 
     (max_sequence || 0) + 1
+  end
+
+  defp input_hash(messages) do
+    messages
+    |> Enum.map(fn message -> {message.role, message.content} end)
+    |> :erlang.term_to_binary()
+    |> then(&:crypto.hash(:sha256, &1))
   end
 
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do

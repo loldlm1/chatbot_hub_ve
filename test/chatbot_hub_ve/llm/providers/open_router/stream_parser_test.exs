@@ -47,6 +47,26 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
     assert parser.failed?
   end
 
+  test "removes tool arguments from streamed tool progress metadata" do
+    parser = StreamParser.new(request_fixture())
+
+    chunk =
+      ~s(data: {"choices":[{"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_products","arguments":"{\\"query\\":\\"martillo\\"}"}}]}}]}\n\n)
+
+    assert {events, _parser} = StreamParser.parse(parser, chunk)
+    assert Enum.map(events, & &1.type) == [:started, :tool_call_delta]
+
+    assert %{
+             "tool_calls" => [
+               %{
+                 "id" => "call_1",
+                 "type" => "function",
+                 "function" => %{"name" => "search_products"}
+               }
+             ]
+           } = List.last(events).metadata
+  end
+
   defp request_fixture do
     Request.new!(scope_fixture(), %{
       session_public_id: "chat_sess_public",

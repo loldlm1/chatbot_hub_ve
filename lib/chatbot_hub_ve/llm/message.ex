@@ -10,9 +10,10 @@ defmodule ChatbotHubVe.LLM.Message do
 
   def new(role, content, metadata \\ %{}) do
     with {:ok, role} <- normalize_role(role),
-         {:ok, content} <- normalize_content(content),
          {:ok, metadata} <- normalize_metadata(metadata) do
-      {:ok, %__MODULE__{role: role, content: content, metadata: metadata}}
+      with {:ok, content} <- normalize_content(role, content, metadata) do
+        {:ok, %__MODULE__{role: role, content: content, metadata: metadata}}
+      end
     end
   end
 
@@ -28,21 +29,26 @@ defmodule ChatbotHubVe.LLM.Message do
   defp normalize_role(role) when role in @roles, do: {:ok, role}
   defp normalize_role(_role), do: {:error, :invalid_role}
 
-  defp normalize_content(content) when is_binary(content) do
+  defp normalize_content(role, content, metadata) when is_binary(content) do
     content = String.trim(content)
 
-    if content == "" do
+    if content == "" and not assistant_tool_call?(role, metadata) do
       {:error, :empty_content}
     else
       {:ok, content}
     end
   end
 
-  defp normalize_content(_content), do: {:error, :invalid_content}
+  defp normalize_content(_role, _content, _metadata), do: {:error, :invalid_content}
 
   defp normalize_metadata(metadata) when is_map(metadata) do
     {:ok, Map.new(metadata, fn {key, value} -> {to_string(key), value} end)}
   end
 
   defp normalize_metadata(_metadata), do: {:error, :invalid_metadata}
+
+  defp assistant_tool_call?("assistant", %{"tool_calls" => tool_calls}) when is_list(tool_calls),
+    do: tool_calls != []
+
+  defp assistant_tool_call?(_role, _metadata), do: false
 end

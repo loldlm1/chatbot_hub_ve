@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
@@ -23,6 +24,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     system_message =
       LLMMessage.new!(:system, @system_prompt, %{tenant_public_id: scope.tenant_public_id})
 
+    expertise_messages =
+      opts
+      |> Keyword.get(:assistant_profile)
+      |> build_expertise_messages()
+
     summary_messages =
       opts
       |> Keyword.get(:current_summary)
@@ -32,7 +38,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       opts
       |> Keyword.get(:grounding_context)
       |> build_grounding_messages(
-        max(max_characters - fixed_character_count([system_message | summary_messages]), 0)
+        max(
+          max_characters -
+            fixed_character_count([system_message | expertise_messages ++ summary_messages]),
+          0
+        )
       )
 
     grounding_characters =
@@ -44,13 +54,19 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       build_context_messages(
         chat_messages,
         max(
-          max_characters - fixed_character_count([system_message | summary_messages]) -
+          max_characters -
+            fixed_character_count([system_message | expertise_messages ++ summary_messages]) -
             grounding_characters,
           0
         )
       )
 
-    messages = [system_message | summary_messages ++ grounding_messages ++ context_messages]
+    messages =
+      [
+        system_message
+        | expertise_messages ++ summary_messages ++ grounding_messages ++ context_messages
+      ]
+
     messages = trim_to_hard_cap(messages, budget)
 
     {:ok,
@@ -63,6 +79,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   def system_prompt, do: @system_prompt
+
+  defp build_expertise_messages(profile) do
+    case TenantExpertise.compile(profile) do
+      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
+      _other -> []
+    end
+  end
 
   defp build_summary_messages(
          %SessionSummary{summary_text_redacted: summary},

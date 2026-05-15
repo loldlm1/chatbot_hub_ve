@@ -284,7 +284,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
         |> Map.take(["id", "type", "function", "index"])
         |> then(fn call ->
           update_in(call, ["function"], fn
-            %{} = function -> Map.take(function, ["name", "arguments"])
+            %{} = function -> Map.take(function, ["name"])
             value -> value
           end)
         end)

@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-14
 **Estimated Complexity**: High
-**Status**: Staging PASS - Live OpenRouter And Sentry Deferred
+**Status**: Complete - Archived
 
 ## Overview
 
@@ -51,12 +51,11 @@ The local implementation adds the Phase 18 operational foundation:
 - Admin dashboard, tenant activity, and RAG screens with usage, retention, and
   embedding health summaries.
 
-Deferred external signoff items:
+Deferred external signoff item:
 
-- Run the capped live OpenRouter Free-model smoke after a staging
-  `OPENROUTER_API_KEY` is configured intentionally.
-- Enable Sentry event sending only when a staging DSN exists and the scrubber is
-  verified in that environment.
+- Enable Sentry event sending only in production, where the production DSN and
+  scrubber verification belong. Staging intentionally remains without Sentry
+  delivery credentials.
 
 ## Staging Verification Audit - 2026-05-14
 
@@ -184,6 +183,29 @@ Deferred external signoff items:
   citation flags. Attempt `99` returned retryable OpenRouter `rate_limited`.
   Final app-recorded daily OpenRouter attempts after all Phase 18 Task 8.5 live
   QA: `24`.
+
+## Phase Closure Audit - 2026-05-15
+
+- PASS: Tenant widget live/fake response controls shipped, were deployed to
+  staging, and were verified against explicit OpenRouter Free models only.
+- PASS: Follow-up live-widget hardening shipped for interrupted streams,
+  plain-text output enforcement, visible citation cleanup, honest degraded
+  fallback copy, and recommendation-card suppression when no suitable catalog
+  match exists.
+- PASS: Staging live QA established that the widget can answer through the real
+  LLM path while retaining fake/demo as the default mode for routine smoke and
+  controlled demos.
+- PASS: Staging assistant-output cleanup verification completed after the live
+  QA iteration, and audit notes captured the live attempts without exposing raw
+  prompts, assistant content, provider payloads, or credentials.
+- PASS: `mix precommit` passed after the final Phase 18 hardening work with
+  `287 tests, 0 failures`.
+- DEFERRED BY DESIGN: Sentry delivery remains production-only because staging
+  intentionally has no DSN. Scrubbing code is present and covered locally.
+- NEXT PHASE: Tenant-specific assistant expertise, production-like runtime
+  profiles, reasoning-enabled QA, and the real read-only tool loop move to
+  Phase 19 because they change assistant behavior architecture rather than
+  Phase 18 operational readiness.
 
 ## Clarified Decisions
 
@@ -496,7 +518,7 @@ OpenRouter Free-model requests after semantic RAG is healthy.
 
 - **Location**:
   - `docs/deployment/staging-runbook.md`
-  - `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
+  - `docs/archive/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
   - optional `docs/deployment/staging-live-llm-qa-notes.md`
 - **Description**: Record the live QA outcome in a way that future operators can
   audit without storing secrets or transcripts.
@@ -953,7 +975,7 @@ turning the admin UI into a transcript viewer or secret viewer.
 ### Task 7.3: Record Phase 18 Completion Notes
 
 - **Location**:
-  - `docs/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
+  - `docs/archive/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`
   - `docs/next-integration-roadmap.md`
 - **Description**: Record implementation summary, verification, deployment
   notes, live QA result, and remaining Phase 19 inputs before archiving later.

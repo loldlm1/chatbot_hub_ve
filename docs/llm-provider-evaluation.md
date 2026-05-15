@@ -4,6 +4,11 @@ The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Con
 
 Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context.
 
+Phase 19 adds tenant-aware answer quality architecture on top of that boundary:
+structured assistant expertise profiles, named runtime profiles, and a bounded
+read-only tool loop. The intended comparison is now between generic baseline,
+tenant expertise plus reasoning, and tenant expertise plus reasoning plus tools.
+
 ## Initial Provider Strategy
 
 - Prefer cheap, fast external APIs first.
@@ -59,6 +64,20 @@ Phase 6 implemented the internal boundary with a deterministic fake provider. Ph
 - Spanish answer quality.
 - Product recommendation usefulness.
 
+## Phase 19 Runtime Profiles
+
+| Profile | Reasoning | Tools | Primary use |
+| --- | --- | --- | --- |
+| `demo` | off | off | deterministic smoke and zero-quota demos |
+| `live_basic` | off | off | weak-model/provider compatibility baseline |
+| `live_production_like` | app-owned policy | off | main manual quality QA |
+| `live_agentic` | app-owned policy | bounded read-only loop | final Phase 19 behavior |
+
+Tenant expertise belongs between the global system contract and grounding. Good
+profiles describe niche customers, terminology, selection heuristics, useful
+clarification questions, and claims to avoid. They should not repeat global
+truthfulness, privacy, provider, or read-only rules.
+
 The benchmark task supports dry-run cost estimates without a key and real OpenRouter calls only when `OPENROUTER_API_KEY` is present:
 
 ```bash
@@ -94,6 +113,40 @@ mix llm.staging_smoke --tenant-public-id ten_... --origin http://82.39.186.26:34
 The smoke output prints safe attempt IDs, provider/model, token counts, latency,
 and error type only. It does not print prompts, assistant content, provider
 payloads, API keys, widget tokens, or credentials.
+
+## Phase 19 Assistant Evaluation
+
+The default operator harness runs `18` assistant-turn cases:
+
+- `3` prompt families: discovery, comparison, fallback.
+- `3` behavior modes: generic baseline, niche reasoning, niche agentic.
+- `2` approved OpenRouter Free models by default:
+  `openai/gpt-oss-20b:free` and `openai/gpt-oss-120b:free`.
+
+Because agentic cases may use one follow-up provider round, reserve up to `24`
+OpenRouter provider requests for the default 18-case matrix. The command is
+dry-run by default and refuses to execute if semantic RAG is unhealthy, tenant
+expertise is not enabled, a non-Free model is supplied, or the configured daily
+attempt budget cannot cover the worst-case request ceiling.
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 30
+
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 30 \
+  --execute
+```
+
+Harness output stays compact: safe attempt IDs, runtime profile, model, duration,
+token totals, status, and rubric flags only. The rubric keeps fixed categorical
+checks for grounding, niche fit, clarification quality, unsupported-claim
+avoidance, read-only compliance, plain-text compliance, and helpful fallback
+behavior without printing raw prompts or assistant answers.
 
 ## Phase 6 Boundary Rules
 

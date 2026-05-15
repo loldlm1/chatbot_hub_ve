@@ -93,6 +93,49 @@ Manual screenshot checklist for operator QA:
 
 Do not include raw tokens, e-commerce credentials, provider prompts, customer messages, or server-only admin/integration tokens in screenshots, logs, or smoke output.
 
+## Phase 19 Assistant QA
+
+Use named runtime profiles instead of ad hoc toggles:
+
+- `demo`: deterministic widget smoke with no provider quota.
+- `live_basic`: weak-model compatibility baseline.
+- `live_production_like`: main manual QA profile with app-owned reasoning.
+- `live_agentic`: full read-only assistant architecture with the bounded tool
+  loop.
+
+Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
+enabled assistant expertise profile. The default harness is `18` assistant cases
+but can consume up to `24` OpenRouter provider requests if every agentic case
+uses one tool round, so reserve quota accordingly.
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 30
+
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 30 \
+  --execute
+```
+
+For manual storefront QA:
+
+1. Use `live_basic` with the weaker approved Free model first to inspect
+   baseline behavior.
+2. Switch to `live_production_like` to compare the same questions with tenant
+   expertise and reasoning.
+3. Use `live_agentic` only for the final read-only pass where an extra retrieval
+   round is useful.
+4. Ask one discovery, one comparison, and one missing-fit prompt per pass.
+5. Record whether the answer is grounded, niche-aware, plain text, read-only,
+   and honest when no suitable catalog evidence exists.
+
+Keep the remaining manual QA budget after the formal run visible before opening
+the storefront widget for demos or operator review.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

@@ -1,6 +1,6 @@
 defmodule ChatbotHubVe.Widget do
   alias ChatbotHubVe.Repo
-  alias ChatbotHubVe.LLM.LiveOpenRouter
+  alias ChatbotHubVe.LLM.RuntimeProfile
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Widget.Settings
 
@@ -60,20 +60,10 @@ defmodule ChatbotHubVe.Widget do
     end
   end
 
-  def chat_response_attrs(%Settings{llm_mode: "live_openrouter"} = settings) do
-    model = settings.live_llm_model
-
-    [
-      model: model,
-      llm_opts:
-        LiveOpenRouter.llm_opts(model,
-          daily_attempt_limit: settings.live_llm_daily_attempt_limit
-        )
-    ]
-  end
-
-  def chat_response_attrs(%Settings{}) do
-    [model: "fake:test", llm_opts: [provider: :fake]]
+  def chat_response_attrs(%Settings{} = settings) do
+    RuntimeProfile.chat_response_attrs(settings.runtime_profile, settings.live_llm_model,
+      daily_attempt_limit: settings.live_llm_daily_attempt_limit
+    )
   end
 
   defp create_default_settings(%Scope{} = scope) do

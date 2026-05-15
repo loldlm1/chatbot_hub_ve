@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.TenantsTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Tenants.Tenant
 
@@ -206,6 +207,42 @@ defmodule ChatbotHubVe.TenantsTest do
                Tenants.add_origin(scope_a, %{origin: "https://shared.example.com"})
 
       assert "has already been taken" in errors_on(changeset).origin
+    end
+  end
+
+  describe "assistant profiles" do
+    test "get_or_create_assistant_profile/1 creates one tenant-scoped default profile" do
+      scope = scope_fixture()
+
+      assert {:ok, %AssistantProfile{} = profile} = Tenants.get_or_create_assistant_profile(scope)
+      refute profile.enabled
+      assert profile.tenant_id == scope.tenant_id
+      assert profile.customer_intents == []
+
+      assert {:ok, same_profile} = Tenants.get_or_create_assistant_profile(scope)
+      assert same_profile.id == profile.id
+    end
+
+    test "update_assistant_profile/3 normalizes structured guidance and enforces tenant isolation" do
+      scope_a = scope_fixture()
+      scope_b = scope_fixture()
+      {:ok, profile} = Tenants.get_or_create_assistant_profile(scope_a)
+
+      assert {:ok, updated} =
+               Tenants.update_assistant_profile(scope_a, profile, %{
+                 enabled: true,
+                 niche: " Ferreteria ",
+                 customer_intents: [" obra liviana ", ""],
+                 selection_heuristics: ["Prioriza medida y compatibilidad"],
+                 claims_to_avoid: ["No inferir compatibilidad sin datos"]
+               })
+
+      assert updated.enabled
+      assert updated.niche == "Ferreteria"
+      assert updated.customer_intents == ["obra liviana"]
+
+      assert {:error, :not_found} =
+               Tenants.update_assistant_profile(scope_b, updated, %{niche: "Wrong tenant"})
     end
   end
 end

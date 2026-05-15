@@ -13,6 +13,11 @@ defmodule ChatbotHubVe.LLM.ProviderTest do
     assert {:ok, %Message{role: "tool", content: "Hola"}} =
              Message.new(:tool, "Hola", %{tool_call_id: "call_123"})
 
+    assert {:ok, %Message{role: "assistant", content: ""}} =
+             Message.new(:assistant, "", %{
+               tool_calls: [%{"id" => "call_123", "function" => %{"name" => "search_products"}}]
+             })
+
     assert {:error, :invalid_role} = Message.new(:developer, "Hola")
     assert {:error, :empty_content} = Message.new(:user, "  ")
   end
@@ -50,6 +55,16 @@ defmodule ChatbotHubVe.LLM.ProviderTest do
 
     assert response.usage.input_tokens == 3
     assert response.metadata == %{"deterministic" => true}
+
+    assert {:ok, %Response{} = tool_response} =
+             Response.new(%{
+               content: "",
+               provider: "fake",
+               model: "fake:test",
+               tool_calls: [%{"id" => "call_123"}]
+             })
+
+    assert tool_response.tool_calls == [%{"id" => "call_123"}]
   end
 
   test "errors are typed and redact obvious tokens from messages" do

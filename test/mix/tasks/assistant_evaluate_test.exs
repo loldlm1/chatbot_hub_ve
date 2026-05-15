@@ -1,0 +1,40 @@
+defmodule Mix.Tasks.Assistant.EvaluateTest do
+  use ChatbotHubVe.DataCase, async: false
+
+  import ExUnit.CaptureIO
+
+  alias ChatbotHubVe.Tenants
+
+  test "supports a dry-run without spending provider requests" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "30"
+        ])
+      end)
+
+    assert output =~ "dry_run=true"
+    assert output =~ "planned_cases=18"
+    assert output =~ "max_provider_requests=24"
+    assert output =~ "pass --execute"
+  end
+
+  defp enable_assistant_profile(scope) do
+    {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
+
+    {:ok, _profile} =
+      Tenants.update_assistant_profile(scope, profile, %{
+        enabled: true,
+        niche: "Ferreteria",
+        selection_heuristics: ["Distinguir uso domestico y profesional"]
+      })
+  end
+end
