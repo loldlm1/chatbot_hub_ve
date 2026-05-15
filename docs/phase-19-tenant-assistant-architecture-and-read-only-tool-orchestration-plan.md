@@ -163,6 +163,31 @@
 - PASS: Sprint 9/10 compact staging widget browser smoke passed in Chromium
   with `3 passed`; no live OpenRouter QA request was spent during this deploy
   smoke, preserving the manual QA window for real answer review.
+- PASS: Added Sprint 11 structured-output diagnostics and prompt-efficiency
+  hardening as `c1da92f`, then deployed it to staging after stopping the app
+  first to avoid the raw port bind collision.
+- FAIL/DEFERRED: Exact strict-routing probes with
+  `require_parameters: true` returned OpenRouter `404` for
+  `openai/gpt-oss-20b:free` (attempt `125`),
+  `google/gemma-4-26b-a4b-it:free` (attempt `128`), and
+  `openai/gpt-oss-120b:free` (attempt `129`): no routed Free endpoint could
+  handle the required parameter set. Attempts `126` and `127` were blocked by
+  the local live-QA budget guard before reaching OpenRouter.
+- PASS: Corrected the staging Free-model rollout as `0a77638`: Free QA remains
+  in compatibility routing with `require_parameters: false`, while the
+  production-oriented default OpenRouter policy remains strict and Sprint 11
+  safe contract diagnostics stay enabled.
+- PASS: Redeployed `0a77638` to staging after stopping the app first; `/up`
+  returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Sprint 11 compact staging widget browser smoke passed in Chromium with
+  `3 passed`.
+- PASS: One compatibility-mode live Free-model probe succeeded after the final
+  deploy: `openai/gpt-oss-120b:free`, attempt `130`, `latency_ms=60589`,
+  `input_tokens=1861`, `output_tokens=1584`.
+- PENDING: Manual live widget QA is still blocked for the current UTC day by
+  the tenant's configured `50`-attempt live-QA cap, which was already exceeded
+  by earlier activity plus Sprint 11 probing. Resume after the next UTC reset or
+  after an intentional operator cap change.
 - PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
   Free-model rate limit resets, or run a smaller targeted matrix that excludes
   the currently rate-limited `openai/gpt-oss-20b:free` model.
