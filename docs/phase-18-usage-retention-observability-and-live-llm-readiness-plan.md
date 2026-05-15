@@ -176,6 +176,14 @@ Deferred external signoff items:
   format contract.
 - LOCAL PASS: `mix precommit` passed with `287 tests, 0 failures` after the
   server-side cleanup test was added.
+- PASS: Committed the server-side cleanup as `a2ff9db` and deployed it to
+  staging after `kamal app stop -d staging`. Staging reported healthy on
+  version `a2ff9db8a26297a3e87ae4127407c35f3008d75c`.
+- PASS: Ran a targeted 3-attempt GPT OSS 20B cleanup check after deployment.
+  Attempts `97` and `98` succeeded with `0` Markdown flags and `0` visible
+  citation flags. Attempt `99` returned retryable OpenRouter `rate_limited`.
+  Final app-recorded daily OpenRouter attempts after all Phase 18 Task 8.5 live
+  QA: `24`.
 
 ## Clarified Decisions
 
