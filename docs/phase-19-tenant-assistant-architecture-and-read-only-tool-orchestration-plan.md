@@ -259,6 +259,10 @@ The architectural boundary is deliberate:
   should keep only the business semantics the schema cannot express well, such
   as when `card_mode` should be `none`, `related`, or `recommended`, and should
   avoid redundant prose that teaches the model how to spell JSON again.
+- `nvidia/nemotron-nano-9b-v2:free` is the current weak strict-output Free QA
+  candidate because the exact Free endpoint advertises both
+  `structured_outputs` and `response_format`, unlike the current weak
+  `openai/gpt-oss-20b:free` route.
 - Phase 18 already established explicit Free-model staging controls and audit
   discipline, so Phase 19 can build on those rather than invent a second QA
   path.

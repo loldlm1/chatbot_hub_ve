@@ -41,6 +41,14 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       max_completion_tokens: 8_192,
       capabilities: @capabilities
     },
+    "nvidia/nemotron-nano-9b-v2:free" => %{
+      id: "nvidia/nemotron-nano-9b-v2:free",
+      prompt_micros_per_million: 0,
+      completion_micros_per_million: 0,
+      context_length: 32_000,
+      max_completion_tokens: nil,
+      capabilities: @capabilities
+    },
     "google/gemma-4-26b-a4b-it" => %{
       id: "google/gemma-4-26b-a4b-it",
       prompt_micros_per_million: 60_000,

@@ -128,13 +128,15 @@ first.
 
 The normal OpenRouter provider policy uses `require_parameters: true` when the
 route must guarantee support for reasoning, tools, or structured-output
-parameters. The explicit staging Free-model policy is intentionally different:
-on 2026-05-15, exact live probes for
+parameters. Free staging models are tracked per exact route instead of treated
+as one interchangeable class. On 2026-05-15, exact live probes for
 `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, and
 `openai/gpt-oss-120b:free` each returned OpenRouter `404` because no routed Free
-endpoint could satisfy the required parameter set. Staging Free QA therefore
-stays in compatibility mode with `require_parameters: false` until an exact
-Free route passes the strict probe.
+endpoint could satisfy the required parameter set, so those routes stay in
+compatibility mode with `require_parameters: false`. In contrast,
+`nvidia/nemotron-nano-9b-v2:free` is the current weak strict-output staging QA
+candidate because its exact Free endpoint advertises both `structured_outputs`
+and `response_format`; it routes with `require_parameters: true`.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such

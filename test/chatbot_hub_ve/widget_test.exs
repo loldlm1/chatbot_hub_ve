@@ -153,6 +153,19 @@ defmodule ChatbotHubVe.WidgetTest do
              }
     end
 
+    test "chat_response_attrs/1 uses strict routing for structured-output Free models" do
+      scope = scope_fixture()
+
+      widget_settings_fixture(scope,
+        runtime_profile: "live_basic",
+        live_llm_model: "nvidia/nemotron-nano-9b-v2:free"
+      )
+
+      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
+      assert attrs[:model] == "nvidia/nemotron-nano-9b-v2:free"
+      assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+    end
+
     test "chat_response_attrs/1 enables reasoning and tools only for named profiles" do
       scope = scope_fixture()
 

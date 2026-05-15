@@ -731,6 +731,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         api_key: "sk-test",
         base_url: "http://localhost:#{bypass.port}",
         models: [
+          "nvidia/nemotron-nano-9b-v2:free",
           "openai/gpt-oss-20b:free",
           "google/gemma-4-26b-a4b-it:free",
           "openai/gpt-oss-120b:free"

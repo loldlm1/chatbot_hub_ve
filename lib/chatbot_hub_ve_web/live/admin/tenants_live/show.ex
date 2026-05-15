@@ -363,6 +363,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   defp widget_live_llm_model_options do
     WidgetSettings.live_llm_models()
     |> Enum.map(fn
+      "nvidia/nemotron-nano-9b-v2:free" ->
+        {"Nemotron Nano 9B V2 Free", "nvidia/nemotron-nano-9b-v2:free"}
+
       "openai/gpt-oss-20b:free" ->
         {"GPT OSS 20B Free", "openai/gpt-oss-20b:free"}
 

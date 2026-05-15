@@ -13,6 +13,11 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
   end
 
   test "allowlists staging free model ids with zero price metadata" do
+    assert {:ok, nemotron_nano} = ModelCatalog.fetch("nvidia/nemotron-nano-9b-v2:free")
+    assert nemotron_nano.prompt_micros_per_million == 0
+    assert nemotron_nano.completion_micros_per_million == 0
+    assert nemotron_nano.context_length == 32_000
+
     assert {:ok, gpt_oss_20b} = ModelCatalog.fetch("openai/gpt-oss-20b:free")
     assert gpt_oss_20b.prompt_micros_per_million == 0
     assert gpt_oss_20b.completion_micros_per_million == 0
@@ -34,7 +39,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
 
   test "checks required capabilities" do
     assert {:ok, _model} =
-             ModelCatalog.require_capabilities("openai/gpt-oss-20b:free", [
+             ModelCatalog.require_capabilities("nvidia/nemotron-nano-9b-v2:free", [
                :reasoning,
                :tools,
                :structured_outputs
