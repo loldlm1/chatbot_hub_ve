@@ -138,8 +138,8 @@ defmodule ChatbotHubVe.RAG.Context do
     Estado de hechos en vivo: #{live_facts_status}.
     Las claves de cita identifican productos para el sistema; no las muestres al cliente.
     Recomienda solo productos recuperados que sean pertinentes. No inventes valores que no aparezcan aqui.
-    Para la salida estructurada usa card_mode recommended solo si answer_text recomienda productos concretos; usa related solo si ofreces alternativas utiles no exactas; usa none si no hay producto adecuado o solo pides aclaracion.
-    selected_citation_keys debe incluir unicamente claves de productos realmente presentados, en el mismo orden en que deben mostrarse las tarjetas. Debe ser [] cuando card_mode sea none.
+    Usa tarjetas recommended solo si recomiendas productos concretos; usa related solo si ofreces alternativas utiles no exactas; usa none si no hay producto adecuado o solo pides aclaracion.
+    Selecciona unicamente claves de productos realmente presentados, en el mismo orden en que deben mostrarse las tarjetas; no selecciones claves cuando uses none.
     """
     |> String.trim()
   end

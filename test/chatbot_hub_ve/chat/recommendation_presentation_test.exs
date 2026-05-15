@@ -51,10 +51,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         })
       )
 
-    assert {:ok, _normalized, presentation} =
+    assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(response, context)
 
     assert presentation == %{mode: "none", selected_citation_keys: []}
+    assert normalized.metadata["recommendation_presentation_issue"] == "invalid_presentation_keys"
 
     assert RecommendationPresentation.public_grounding_metadata(context, presentation) == %{
              "retrieval_mode" => "lexical",
@@ -75,15 +76,58 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         })
       )
 
-    assert {:ok, _normalized, presentation} =
+    assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(response, context)
 
     assert presentation == %{mode: "none", selected_citation_keys: []}
+    assert normalized.metadata["recommendation_presentation_issue"] == "invalid_presentation_keys"
 
     refute Map.has_key?(
              RecommendationPresentation.public_grounding_metadata(context, presentation),
              "citations"
            )
+  end
+
+  test "classifies malformed OpenRouter answers without storing raw content" do
+    context = context_fixture()
+
+    assert {:error, error} =
+             RecommendationPresentation.normalize_response(
+               response_fixture("answer_text: buena respuesta"),
+               context
+             )
+
+    assert error.type == :invalid_response
+    assert error.message == "Assistant answer contract is invalid JSON"
+    assert error.metadata == %{"contract_failure" => "invalid_json"}
+  end
+
+  test "classifies missing required fields and blank visible answers" do
+    context = context_fixture()
+
+    assert {:error, missing_fields_error} =
+             RecommendationPresentation.normalize_response(
+               response_fixture(Jason.encode!(%{"answer_text" => "Hola"})),
+               context
+             )
+
+    assert missing_fields_error.message == "Assistant answer contract is missing required fields"
+    assert missing_fields_error.metadata == %{"contract_failure" => "missing_required_fields"}
+
+    assert {:error, blank_answer_error} =
+             RecommendationPresentation.normalize_response(
+               response_fixture(
+                 Jason.encode!(%{
+                   "answer_text" => "   ",
+                   "card_mode" => "none",
+                   "selected_citation_keys" => []
+                 })
+               ),
+               context
+             )
+
+    assert blank_answer_error.message == "Assistant answer text is missing"
+    assert blank_answer_error.metadata == %{"contract_failure" => "blank_answer_text"}
   end
 
   defp context_fixture do

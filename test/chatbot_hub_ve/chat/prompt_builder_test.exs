@@ -25,7 +25,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert system_message.content =~ "Venezuela"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
-    assert system_message.content =~ "texto plano solamente"
+
+    assert system_message.content =~
+             "respuesta visible al cliente debe usar texto plano solamente"
+
     assert system_message.content =~ "No uses Markdown"
     assert user_prompt_message.role == "user"
     assert user_prompt_message.content == user_message.content_redacted

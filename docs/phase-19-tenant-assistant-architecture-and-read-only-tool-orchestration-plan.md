@@ -36,6 +36,10 @@
   `Buscando en el catalogo...`, `Pensando...`, and
   `Consultando datos relevantes...` states while the final validated answer
   remains buffered until it is safe to render.
+- Added a structured-output reliability sprint so live Free-model routing
+  requires parameter-compatible providers, prompt prose stays semantic instead
+  of restating JSON shape, and safe diagnostics distinguish envelope failures
+  without storing raw completions.
 
 ## Local Verification Audit - 2026-05-15
 
@@ -63,6 +67,15 @@
 - PASS: Sprint 9/10 full verification passed with `mix precommit`
   `316 tests, 0 failures`, followed by `mix assets.build` and widget JS syntax
   validation.
+- PASS: Sprint 11 focused verification passed with `41 tests, 0 failures`
+  across recommendation-presentation normalization, prompt construction, widget
+  runtime policy, and live widget controller coverage.
+- PASS: Sprint 11 full verification passed with `mix precommit`
+  `318 tests, 0 failures`.
+- PASS: Static prompt guidance is now leaner overall: the system prompt wording
+  grew by `23` characters to remove schema-field phrasing, while the grounding
+  semantics shrank by `64` characters, for a net `41`-character reduction before
+  tenant expertise, catalog context, or conversation turns are added.
 - PENDING: Staging deployment, staging assistant-profile authoring, and the
   live Free-model evaluation matrix remain to be run before this phase is
   marked complete or archived.
@@ -204,6 +217,16 @@ The architectural boundary is deliberate:
   and returns results to the model. Free model variants can differ from paid
   variants in rate limits or availability, so staging should compare behavior
   families rather than expect byte-for-byte parity with later production calls.
+- OpenRouter documents structured-output support for the current model families
+  `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, and
+  `google/gemma-4-26b-a4b-it`, but its routing docs also state that providers
+  may ignore unsupported parameters unless `require_parameters: true` is used.
+  Therefore the exact `:free` routes still need empirical contract-adherence
+  QA even when the model family advertises structured outputs.
+- OpenRouter's structured-output contract should own JSON shape. Prompt text
+  should keep only the business semantics the schema cannot express well, such
+  as when `card_mode` should be `none`, `related`, or `recommended`, and should
+  avoid redundant prose that teaches the model how to spell JSON again.
 - Phase 18 already established explicit Free-model staging controls and audit
   discipline, so Phase 19 can build on those rather than invent a second QA
   path.
@@ -1045,6 +1068,97 @@ answer text.
 - **Validation**:
   - JS syntax check.
   - Compact widget browser smoke.
+
+## Sprint 11: Structured Output Reliability And Prompt Efficiency
+
+**Goal**: Improve live-widget response validity without weakening the final
+answer contract, overspecifying JSON in prompt prose, or spending unnecessary
+tokens and retries.
+
+**Demo/Validation**:
+
+- The current staging model families remain eligible because OpenRouter
+  documents structured-output support for them, while routing is tightened so
+  only providers that support the required structured parameters may receive a
+  widget request.
+- The schema remains the single source of JSON shape; prompt text keeps only
+  concise semantic guidance that the schema itself cannot express.
+- Evaluation reports distinguish answer quality from contract adherence, so a
+  model with useful prose but malformed envelopes does not look production-ready
+  by accident.
+- Safe diagnostics explain whether a rejection was invalid JSON, missing answer
+  text, missing required fields, or an invalid presentation contract.
+
+### Task 11.1: Require Structured-Capable Provider Routing
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - provider/request-builder tests
+- **Description**: Keep the three current staging model families, but require
+  routed providers to support the parameters that the live widget depends on.
+- **Dependencies**: Sprints 8 through 10.
+- **Acceptance Criteria**:
+  - Widget requests that use `response_format: json_schema` route with
+    `require_parameters: true`.
+  - Free-model QA still uses only the explicit allowlisted model ids.
+  - If no compatible provider is available, the request fails explicitly rather
+    than silently degrading to a provider that ignores structured parameters.
+  - The evaluation harness reports structured-contract success separately from
+    answer-quality success for the exact `:free` routes.
+- **Validation**:
+  - Request-builder tests.
+  - Focused live QA matrix across the three Free model routes.
+
+### Task 11.2: Remove Redundant JSON Prompting And Measure Prompt Cost
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/rag/context.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - prompt-builder tests
+- **Description**: Treat `response_format` plus JSON Schema as the authority for
+  envelope shape, and keep prompt prose only for semantic rules the schema
+  cannot enforce by itself.
+- **Dependencies**: Task 11.1.
+- **Acceptance Criteria**:
+  - Prompt text does not redundantly instruct the model to "produce JSON" or
+    restate the object syntax already enforced by the schema.
+  - The system contract still states visible-answer behavior that matters to the
+    shopper, such as plain-text `answer_text`, no visible citation keys, and no
+    forced recommendations.
+  - Grounding context keeps only compact semantics for `card_mode` and ordered
+    `selected_citation_keys`.
+  - The phase records before/after prompt size and provider-request count so the
+    change is justified by measured token or retry reduction, not assumption.
+- **Validation**:
+  - Prompt-builder tests.
+  - Token-count comparison on the fixed evaluation harness.
+
+### Task 11.3: Evaluate JSON Recovery And Add Safe Failure Subreasons
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/*`
+  - admin/activity diagnostics
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Test whether OpenRouter response healing is worth enabling
+  for the buffered non-streaming widget path, and make remaining failures easier
+  to diagnose without storing raw responses.
+- **Dependencies**: Tasks 11.1 and 11.2.
+- **Acceptance Criteria**:
+  - Response healing is evaluated behind an explicit configuration path before
+    any default enablement decision.
+  - The decision records whether it materially reduces malformed JSON without
+    masking semantic contract failures or adding unacceptable latency/cost.
+  - Safe failure subreasons distinguish at least invalid JSON, missing or blank
+    `answer_text`, missing required fields, and invalid presentation keys.
+  - No raw completion body, reasoning text, prompt, or provider secret is stored
+    in diagnostics.
+- **Validation**:
+  - Focused parser/contract tests.
+  - Fixed evaluation harness before/after comparison.
+  - Safe admin diagnostics review.
 
 ## Testing Strategy
 

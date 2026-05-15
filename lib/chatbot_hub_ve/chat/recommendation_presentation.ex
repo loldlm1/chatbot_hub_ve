@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   @modes ~w(none related recommended)
   @max_cards 5
   @contract_metadata_key "recommendation_presentation"
+  @contract_issue_metadata_key "recommendation_presentation_issue"
   @public_card_fields ~w(title url image_url currency price in_stock available purchasable)
 
   @type t :: %{
@@ -54,14 +55,18 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   def normalize_response(%Response{} = response, context) do
     with {:ok, answer_text, requested_presentation} <- answer_parts(response) do
-      presentation = validate_presentation(requested_presentation, context)
+      {presentation, presentation_issue} = validate_presentation(requested_presentation, context)
+
+      metadata =
+        (response.metadata || %{})
+        |> Map.put(@contract_metadata_key, internal_map(presentation))
+        |> maybe_put_contract_issue(presentation_issue)
 
       {:ok,
        %{
          response
          | content: answer_text,
-           metadata:
-             Map.put(response.metadata || %{}, @contract_metadata_key, internal_map(presentation))
+           metadata: metadata
        }, presentation}
     end
   end
@@ -104,12 +109,10 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   end
 
   defp answer_from_content(%Response{provider: "openrouter", content: content}) do
-    with {:ok, %{} = envelope} <- Jason.decode(content),
+    with {:ok, %{} = envelope} <- decode_envelope(content),
+         :ok <- validate_required_contract_fields(envelope),
          {:ok, answer_text} <- normalize_answer_text(envelope["answer_text"]) do
       {:ok, answer_text, requested_presentation(envelope)}
-    else
-      _error ->
-        {:error, Error.invalid_response("Assistant answer contract is invalid")}
     end
   end
 
@@ -121,13 +124,48 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   defp normalize_answer_text(content) when is_binary(content) do
     case String.trim(content) do
-      "" -> {:error, Error.invalid_response("Assistant answer text is missing")}
-      answer_text -> {:ok, answer_text}
+      "" ->
+        {:error, invalid_contract_error("Assistant answer text is missing", "blank_answer_text")}
+
+      answer_text ->
+        {:ok, answer_text}
     end
   end
 
   defp normalize_answer_text(_content),
-    do: {:error, Error.invalid_response("Assistant answer text is invalid")}
+    do:
+      {:error, invalid_contract_error("Assistant answer text is invalid", "invalid_answer_text")}
+
+  defp decode_envelope(content) when is_binary(content) do
+    case Jason.decode(content) do
+      {:ok, %{} = envelope} ->
+        {:ok, envelope}
+
+      _other ->
+        {:error,
+         invalid_contract_error("Assistant answer contract is invalid JSON", "invalid_json")}
+    end
+  end
+
+  defp decode_envelope(_content),
+    do:
+      {:error,
+       invalid_contract_error("Assistant answer contract is invalid JSON", "invalid_json")}
+
+  defp validate_required_contract_fields(%{
+         "answer_text" => _answer_text,
+         "card_mode" => _card_mode,
+         "selected_citation_keys" => _selected_citation_keys
+       }),
+       do: :ok
+
+  defp validate_required_contract_fields(_envelope),
+    do:
+      {:error,
+       invalid_contract_error(
+         "Assistant answer contract is missing required fields",
+         "missing_required_fields"
+       )}
 
   defp requested_presentation(source) when is_map(source) do
     %{
@@ -137,7 +175,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     }
   end
 
-  defp validate_presentation(%{mode: "none"}, _context), do: none()
+  defp validate_presentation(%{mode: "none", selected_citation_keys: []}, _context),
+    do: {none(), nil}
+
+  defp validate_presentation(%{mode: "none"}, _context),
+    do: {none(), "invalid_presentation_keys"}
 
   defp validate_presentation(%{mode: mode, selected_citation_keys: keys}, %RAGContext{} = context)
        when mode in ["related", "recommended"] and is_list(keys) do
@@ -152,13 +194,13 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     valid_keys = MapSet.new(Enum.map(context.citations, & &1.key))
 
     if keys != [] and Enum.all?(keys, &MapSet.member?(valid_keys, &1)) do
-      %{mode: mode, selected_citation_keys: keys}
+      {%{mode: mode, selected_citation_keys: keys}, nil}
     else
-      none()
+      {none(), "invalid_presentation_keys"}
     end
   end
 
-  defp validate_presentation(_presentation, _context), do: none()
+  defp validate_presentation(_presentation, _context), do: {none(), "invalid_presentation_keys"}
 
   defp selected_citations(%RAGContext{} = context, %{selected_citation_keys: keys}) do
     citations_by_key = Map.new(context.citations, &{&1.key, &1})
@@ -180,4 +222,13 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       "selected_citation_keys" => presentation.selected_citation_keys
     }
   end
+
+  defp invalid_contract_error(message, contract_failure) do
+    Error.invalid_response(message, %{"contract_failure" => contract_failure})
+  end
+
+  defp maybe_put_contract_issue(metadata, nil), do: metadata
+
+  defp maybe_put_contract_issue(metadata, issue),
+    do: Map.put(metadata, @contract_issue_metadata_key, issue)
 end

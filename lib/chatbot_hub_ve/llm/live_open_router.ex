@@ -31,7 +31,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   def free_provider_policy do
     %{
       allow_fallbacks: true,
-      require_parameters: false,
+      require_parameters: true,
       sort: "price",
       max_price: %{prompt: 0.0, completion: 0.0}
     }

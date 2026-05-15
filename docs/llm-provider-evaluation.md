@@ -118,6 +118,28 @@ The smoke output prints safe attempt IDs, provider/model, token counts, latency,
 and error type only. It does not print prompts, assistant content, provider
 payloads, API keys, widget tokens, or credentials.
 
+### Structured Widget Answers
+
+Live widget requests use a strict JSON Schema response format for the final
+answer envelope. The schema owns the transport shape; prompt prose should keep
+only shopper-facing and business semantics that the schema cannot express well,
+such as when cards should be omitted or which selected products should appear
+first.
+
+When a live widget request depends on `response_format: json_schema`, provider
+routing must use `require_parameters: true`. This is stricter than only choosing
+a model family that advertises structured outputs because it prevents fallback
+to a routed provider that cannot honor the required request parameters.
+
+Malformed final envelopes remain provider-response failures even when the prose
+inside them looks useful to a human reviewer. Store only safe diagnostics such
+as `invalid_json`, `missing_required_fields`, `blank_answer_text`, and
+`invalid_presentation_keys`; do not persist raw completions, reasoning text, or
+prompts to debug these cases. OpenRouter response healing is a possible
+non-streaming experiment, not a default behavior, until a bounded live matrix
+shows that it reduces malformed envelopes without hiding semantic failures or
+adding unacceptable latency.
+
 ## Phase 19 Assistant Evaluation
 
 The default operator harness runs `18` assistant-turn cases:
