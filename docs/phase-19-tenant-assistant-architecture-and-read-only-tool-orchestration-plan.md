@@ -37,6 +37,45 @@
   live Free-model evaluation matrix remain to be run before this phase is
   marked complete or archived.
 
+## Staging Verification Audit - 2026-05-15
+
+- PASS: Committed the local Phase 19 implementation as `61dae09`.
+- PASS: Stopped the existing staging app with `kamal app stop -d staging`
+  before deploy to avoid the raw port bind collision.
+- PASS: Deployed `61dae09` to staging with `kamal deploy -d staging`; the web
+  container became healthy and `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Ran staging migrations. `tenant_assistant_profiles` was created and
+  `widget_settings.runtime_profile` was added/backfilled.
+- PASS: Configured staging tenant `ten_g6PuNsp2Cjaz4cpT` with an enabled
+  ferreteria assistant expertise profile and widget runtime
+  `live_agentic` using `openai/gpt-oss-120b:free` with a tenant daily live QA
+  cap of `50`.
+- PASS: Semantic RAG gate passed on staging:
+  `embedding_provider=bumblebee`,
+  `embedding_model=sentence-transformers/all-MiniLM-L6-v2`,
+  `serving_running=true`, `active_local_hash_chunks=0`,
+  `active_failed_chunks=0`, and `active_pending_chunks=0`.
+- PASS: Phase 19 evaluation dry-run passed:
+  `planned_cases=18`, `max_provider_requests=24`,
+  `current_daily_openrouter_attempts=24`,
+  `daily_attempt_limit=50`, and
+  `remaining_daily_attempts_after_max=2`.
+- PARTIAL PASS: Live evaluation matrix executed against OpenRouter Free models
+  and stopped on the first typed provider failure as designed. It completed
+  `12` successful cases, then stopped at case
+  `fallback:generic_baseline:openai/gpt-oss-20b:free` with attempt `112`
+  marked `rate_limited`. Daily OpenRouter attempts reached `37` after the
+  stopped matrix.
+- PASS: Staging storefront widget shell smoke passed in Chromium with
+  `3 passed`.
+- PASS: One controlled live staging widget QA turn succeeded through the real
+  widget using `openai/gpt-oss-120b:free`; basic checks reported
+  `markdown_like=false`, `mutation_like=false`, `product_cards=5`, and a
+  non-empty assistant response. Daily OpenRouter attempts reached `38`.
+- PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
+  Free-model rate limit resets, or run a smaller targeted matrix that excludes
+  the currently rate-limited `openai/gpt-oss-20b:free` model.
+
 ## Overview
 
 Phase 19 improves assistant quality by store and finishes the feature
