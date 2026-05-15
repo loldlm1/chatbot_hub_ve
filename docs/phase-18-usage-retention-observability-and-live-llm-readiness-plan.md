@@ -138,6 +138,25 @@ Deferred external signoff items:
 - NOTE: Final app-recorded daily OpenRouter attempts for the staging tenant
   after verification: `8`. This counter includes prior failed/probe attempts,
   not only successful answers.
+- LOCAL PASS: Added Task 8.5 live widget answer hardening after manual GPT OSS
+  20B QA exposed raw Markdown formatting, misleading degraded-stream copy, and
+  stale `started` stream attempts. The prompt now requires plain text without
+  visible citation keys, the widget labels non-stream fallback as a completed
+  fallback response, product cards are hidden when the assistant clearly says
+  no catalog match is suitable, and interrupted streams are marked failed with
+  safe `stream_aborted` metadata instead of remaining `started`.
+- LOCAL PASS: Focused hardening verification passed:
+  `mix test test/chatbot_hub_ve/chat_stream_response_test.exs`,
+  `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`,
+  `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`,
+  `mix test test/chatbot_hub_ve/llm/provider_test.exs test/chatbot_hub_ve/llm/attempts_test.exs`,
+  and `node --check assets/js/widget_frame.js`.
+- LOCAL PASS: `mix precommit` passed with `286 tests, 0 failures` after making
+  the Bumblebee embedding provider test non-async because it mutates global RAG
+  application config.
+- LOCAL PASS: Compact Playwright smoke against the local widget preview frame
+  passed on a `390x720` viewport with `3` preview product cards and no legacy
+  `Modo seguro` copy. No live LLM request was made.
 
 ## Clarified Decisions
 
@@ -1076,6 +1095,41 @@ tenant niche assistant behavior.
     - Verify the answer is grounded, helpful, and read-only.
     - Verify `LLM.BudgetPolicy.daily_openrouter_attempts/2` and safe attempt
       metadata after the run.
+
+### Task 8.5: Harden Live Widget Answer Quality And Stream Fallback Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/rag/context.ex`
+  - `lib/chatbot_hub_ve/llm/error.ex`
+  - `assets/js/widget_frame.js`
+  - focused chat stream, prompt, widget controller, and LLM attempt tests
+- **Description**: Tighten the live widget path after manual GPT OSS 20B QA
+  showed three Phase 18 readiness gaps: the model returned Markdown that the
+  widget correctly displayed as plain escaped text, the degraded-stream state
+  used misleading "safe mode" copy while still making a live LLM call, and
+  stream fallback could leave the original stream attempt in `started`.
+- **Dependencies**: Task 8.4.
+- **Acceptance Criteria**:
+  - System and RAG prompts require plain text output, no Markdown, no numbered
+    bold lists, and no visible citation keys such as `[P1]`.
+  - The model is told not to force product recommendations when the retrieved
+    catalog does not contain a suitable match.
+  - The widget degraded-stream label describes the non-streaming fallback
+    honestly and does not imply fake/demo mode or model safety mode.
+  - The widget suppresses product cards when the assistant clearly says there is
+    no suitable catalog match, avoiding unrelated recommendation cards.
+  - If an SSE consumer stops before a terminal `completed` or `failed` event,
+    the LLM attempt is marked failed with a sanitized `stream_aborted` error
+    instead of remaining stuck in `started`.
+  - No raw messages, prompts, provider payloads, API keys, widget tokens, or
+    credentials are logged or rendered by the new hardening path.
+- **Validation**:
+  - Focused stream tests cover interrupted stream consumers.
+  - Prompt builder tests cover the plain-text response contract.
+  - Widget controller tests continue to pass for fake/live and stream endpoints.
+  - Static widget JS syntax check passes.
 
 ## Testing Strategy
 

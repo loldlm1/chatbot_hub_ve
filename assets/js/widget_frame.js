@@ -196,7 +196,7 @@
   const assistantStatus = () => {
     if (state.status === "streaming") return "Escribiendo";
     if (state.status === "searching") return "Buscando";
-    if (state.status === "degraded") return "Modo seguro";
+    if (state.status === "degraded") return "Respuesta completa";
     if (state.status === "error") return "No disponible";
     if (state.status === "cancelled") return "Detenido";
     if (state.status === "connecting") return "Conectando";
@@ -289,7 +289,10 @@
           message.content || message.streaming
             ? `<p>${safeText(message.content)}${streaming}</p>`
             : `<p>Listo.</p>`;
-        const citationItems = message.role === "assistant" ? normalizeCitations(message.citations || []) : [];
+        const citationItems =
+          message.role === "assistant" && !shouldSuppressCitations(message.content)
+            ? normalizeCitations(message.citations || [])
+            : [];
         const citations = renderCitations(citationItems);
         const productModifier = citationItems.length > 0 ? "chv-message--has-products" : "";
 
@@ -382,6 +385,30 @@
         };
       });
 
+  const normalizeIntentText = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const shouldSuppressCitations = (content) => {
+    const normalized = normalizeIntentText(content);
+
+    if (!normalized) {
+      return false;
+    }
+
+    if (normalized.includes("no hay problema")) {
+      return false;
+    }
+
+    return [
+      /catalogo.{0,120}no (aparece|incluye|tiene|contiene|muestra)/,
+      /no (aparece|encontre|encuentro|tenemos|hay|contamos|veo).{0,120}(catalogo|producto|articulo|opcion|opciones|disponible)/,
+      /no (tenemos|hay).{0,120}(producto|articulo|opcion|opciones).{0,120}(recomendar|adecuad|compatible)/
+    ].some((pattern) => pattern.test(normalized));
+  };
+
   const previewCitations = (count = state.previewProductCount) =>
     [
       {
@@ -435,12 +462,6 @@
     const grounding = payload?.grounding || payload?.assistant_response?.metadata?.grounding || {};
     return Array.isArray(grounding.citations) ? grounding.citations : [];
   };
-
-  const normalizeIntentText = (value) =>
-    String(value || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
 
   const previewProductCountFromPrompt = (content) => {
     const normalized = normalizeIntentText(content);
@@ -905,7 +926,7 @@
           state.unreadCount = Math.min(10, state.unreadCount + 1);
           saveUiState();
         }
-        setStatus("degraded", "Respondimos sin transmision en vivo.");
+        setStatus("degraded", "Respuesta completa sin transmision en vivo.");
       } catch (fallbackError) {
         assistant.streaming = false;
         assistant.content = fallbackText(fallbackError);

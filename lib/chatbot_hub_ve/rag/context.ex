@@ -136,7 +136,8 @@ defmodule ChatbotHubVe.RAG.Context do
     #{product_lines}
 
     Estado de hechos en vivo: #{live_facts_status}.
-    Usa las claves de cita como [P1], [P2] cuando recomiendes productos. No inventes valores que no aparezcan aqui.
+    Las claves de cita identifican productos para el sistema; no las muestres al cliente.
+    Recomienda solo productos recuperados que sean pertinentes. No inventes valores que no aparezcan aqui.
     """
     |> String.trim()
   end

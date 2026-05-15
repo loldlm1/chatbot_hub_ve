@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.LLM.Error do
            ~w(
              invalid_request configuration_error safety_blocked invalid_response unauthorized
              payment_required content_too_large budget_exceeded capacity_limited
+             stream_aborted
            )a
 
   @enforce_keys [:type, :message]
@@ -64,6 +65,9 @@ defmodule ChatbotHubVe.LLM.Error do
   def invalid_response(message \\ "Invalid LLM response", metadata \\ %{}),
     do: new(:invalid_response, message, metadata)
 
+  def stream_aborted(message \\ "LLM stream ended before completion", metadata \\ %{}),
+    do: new(:stream_aborted, message, metadata)
+
   def retryable?(%__MODULE__{retryable: retryable}), do: retryable
   def retryable?(_error), do: false
 
@@ -100,6 +104,7 @@ defmodule ChatbotHubVe.LLM.Error do
   defp default_message(:configuration_error), do: "LLM provider is not configured"
   defp default_message(:safety_blocked), do: "LLM request was blocked"
   defp default_message(:invalid_response), do: "Invalid LLM response"
+  defp default_message(:stream_aborted), do: "LLM stream ended before completion"
 
   defp sanitize_metadata(metadata) when is_map(metadata) do
     Map.new(metadata, fn {key, value} -> {to_string(key), value} end)

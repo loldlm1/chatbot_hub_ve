@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.RAG.Embeddings.Providers.BumblebeeTest do
-  use ChatbotHubVe.DataCase, async: true
+  use ChatbotHubVe.DataCase, async: false
 
   alias ChatbotHubVe.RAG.Embeddings
 

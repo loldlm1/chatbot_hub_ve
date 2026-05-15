@@ -495,6 +495,7 @@ defmodule ChatbotHubVe.Chat do
               %StreamEvent{} = event ->
                 event
             end)
+            |> close_stream_attempt_on_halt(scope, started_attempt)
 
           {:ok,
            %{
@@ -538,6 +539,29 @@ defmodule ChatbotHubVe.Chat do
            reason: error
          }}
     end
+  end
+
+  defp close_stream_attempt_on_halt(stream, %Scope{} = scope, started_attempt) do
+    Stream.transform(
+      stream,
+      fn -> false end,
+      fn %StreamEvent{} = event, terminal? ->
+        terminal? = terminal? or event.type in [:completed, :failed]
+        {[event], terminal?}
+      end,
+      fn terminal? ->
+        unless terminal? do
+          error =
+            LLMError.stream_aborted("LLM stream ended before a terminal event", %{
+              reason: "consumer_closed_before_terminal_event"
+            })
+
+          _ignored = Attempts.mark_failed(scope, started_attempt, error)
+        end
+
+        :ok
+      end
+    )
   end
 
   defp do_generate_assistant_response(
