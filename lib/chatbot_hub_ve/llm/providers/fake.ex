@@ -23,7 +23,9 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           model: request.model || "fake:test",
           usage: usage,
           latency_ms: 0,
-          metadata: %{"deterministic" => true}
+          metadata:
+            %{"deterministic" => true}
+            |> Map.merge(recommendation_metadata(request))
         })
 
       type ->
@@ -76,6 +78,28 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
 
       _other ->
         @default_content
+    end
+  end
+
+  defp recommendation_metadata(%Request{} = request) do
+    citations = get_in(request.metadata, ["grounding", "citations"]) || []
+
+    case citations do
+      [%{"key" => key} | _rest] ->
+        %{
+          "recommendation_presentation" => %{
+            "mode" => "related",
+            "selected_citation_keys" => [key]
+          }
+        }
+
+      _other ->
+        %{
+          "recommendation_presentation" => %{
+            "mode" => "none",
+            "selected_citation_keys" => []
+          }
+        }
     end
   end
 

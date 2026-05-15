@@ -108,7 +108,10 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Retrieval traces may store query hashes, bounded redacted query text, retrieval mode, scores, citation keys, external product IDs, and safe citation metadata.
 - Retrieval traces must not store raw prompts, unredacted customer messages, provider request/response bodies, widget tokens, integration/admin tokens, provider keys, or raw e-commerce credentials.
 - Product citations exposed to the widget may include browser-safe product titles, URLs, images, and confirmed live-fact fields.
-- Product citations must not expose database IDs, tenant database IDs, connection setting IDs, raw metadata, provider internals, or secrets.
+- Product citations must not expose internal citation keys, retrieval ranks, database IDs, tenant database IDs, connection setting IDs, raw metadata, provider internals, or secrets.
+- The final answer presentation contract may use internal citation keys while the
+  hub validates the model decision, but the widget receives only selected
+  ordered public cards plus `none`, `related`, or `recommended` display mode.
 - Product and chunk embeddings are derived, rebuildable data. They must remain tenant-scoped and should be regenerated if the embedding model or dimension changes.
 - `rag_chunks` may store compact product-derived content, content hashes, safe metadata, full-text vectors, and embeddings. It must not store raw e-commerce credentials, provider payloads, widget tokens, integration/admin tokens, or unredacted chat transcripts.
 - Retrieval cache keys must include tenant identity, query hash, embedding model, top-k, and an index version so cached results cannot cross tenants or survive relevant chunk changes.

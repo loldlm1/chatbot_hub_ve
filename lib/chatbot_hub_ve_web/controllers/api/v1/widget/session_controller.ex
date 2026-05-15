@@ -123,21 +123,22 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
     |> case do
       grounding when is_map(grounding) ->
         grounding
-        |> Map.take(["citations"])
-        |> normalize_public_citations()
+        |> Map.take(["citations", "presentation"])
+        |> normalize_public_grounding()
 
       _other ->
         %{}
     end
   end
 
-  defp normalize_public_citations(%{"citations" => citations}) when is_list(citations) do
+  defp normalize_public_grounding(grounding) when is_map(grounding) do
     safe_citations =
-      citations
+      grounding
+      |> Map.get("citations", [])
+      |> List.wrap()
       |> Enum.filter(&is_map/1)
       |> Enum.map(
         &Map.take(&1, [
-          "key",
           "title",
           "url",
           "image_url",
@@ -151,10 +152,22 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       |> Enum.reject(&(map_size(&1) == 0))
       |> Enum.take(5)
 
-    if safe_citations == [], do: %{}, else: %{"citations" => safe_citations}
+    presentation =
+      case get_in(grounding, ["presentation", "mode"]) do
+        mode when mode in ["none", "related", "recommended"] -> %{"mode" => mode}
+        _other -> nil
+      end
+
+    %{}
+    |> maybe_put("citations", safe_citations)
+    |> maybe_put("presentation", presentation)
   end
 
-  defp normalize_public_citations(_metadata), do: %{}
+  defp normalize_public_grounding(_metadata), do: %{}
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, _key, []), do: map
+  defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
   defp grounding_value(map), do: Map.get(map, "grounding") || Map.get(map, :grounding)
 

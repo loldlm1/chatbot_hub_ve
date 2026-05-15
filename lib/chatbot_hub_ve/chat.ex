@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
@@ -514,7 +515,7 @@ defmodule ChatbotHubVe.Chat do
                      "user_message" => result.user_message,
                      "assistant_message" => result.assistant_message,
                      "attempt" => result.attempt,
-                     "grounding" => grounding_metadata(grounding_context)
+                     "grounding" => stored_public_grounding(result.assistant_message)
                    })
                  ]
            }}
@@ -778,22 +779,33 @@ defmodule ChatbotHubVe.Chat do
          retrieval_trace,
          event
        ) do
-    case append_assistant_message(scope, session, response.content,
-           metadata: assistant_metadata(response, grounding_context)
-         ) do
-      {:ok, %{session: session, message: assistant_message}} ->
-        {:ok, attempt} =
-          Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+    with {:ok, response, presentation} <-
+           RecommendationPresentation.normalize_response(response, grounding_context),
+         public_grounding <-
+           RecommendationPresentation.public_grounding_metadata(
+             grounding_context,
+             presentation
+           ),
+         {:ok, %{session: session, message: assistant_message}} <-
+           append_assistant_message(scope, session, response.content,
+             metadata: assistant_metadata(response, public_grounding)
+           ) do
+      {:ok, attempt} =
+        Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
 
-        maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
+      maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
-        StreamEvent.completed(response, %{
-          "session" => session,
-          "user_message" => user_message,
-          "assistant_message" => assistant_message,
-          "attempt" => attempt,
-          "grounding" => grounding_metadata(grounding_context)
-        })
+      StreamEvent.completed(response, %{
+        "session" => session,
+        "user_message" => user_message,
+        "assistant_message" => assistant_message,
+        "attempt" => attempt,
+        "grounding" => public_grounding
+      })
+    else
+      {:error, %LLMError{} = error} ->
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+        %{event | type: :failed, error: error, metadata: %{"attempt" => failed_attempt}}
 
       {:error, reason} ->
         error =
@@ -816,24 +828,42 @@ defmodule ChatbotHubVe.Chat do
          grounding_context,
          retrieval_trace
        ) do
-    case append_assistant_message(scope, session, response.content,
-           metadata: assistant_metadata(response, grounding_context)
-         ) do
-      {:ok, %{session: session, message: assistant_message}} ->
-        {:ok, attempt} =
-          Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+    with {:ok, response, presentation} <-
+           RecommendationPresentation.normalize_response(response, grounding_context),
+         public_grounding <-
+           RecommendationPresentation.public_grounding_metadata(
+             grounding_context,
+             presentation
+           ),
+         {:ok, %{session: session, message: assistant_message}} <-
+           append_assistant_message(scope, session, response.content,
+             metadata: assistant_metadata(response, public_grounding)
+           ) do
+      {:ok, attempt} =
+        Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
 
-        maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
+      maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
-        {:ok,
+      {:ok,
+       %{
+         session: session,
+         user_message: user_message,
+         assistant_message: assistant_message,
+         grounding_context: grounding_context,
+         retrieval_trace: retrieval_trace,
+         attempt: attempt,
+         attempts: attempts ++ [attempt]
+       }}
+    else
+      {:error, %LLMError{} = error} ->
+        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+        {:error,
          %{
            session: session,
            user_message: user_message,
-           assistant_message: assistant_message,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt: attempt,
-           attempts: attempts ++ [attempt]
+           attempts: attempts ++ [failed_attempt],
+           reason: error
          }}
 
       {:error, reason} ->
@@ -1046,7 +1076,8 @@ defmodule ChatbotHubVe.Chat do
       metadata: %{
         input_hash: prompt.input_hash,
         input_message_count: prompt.input_message_count,
-        grounding: grounding_metadata(grounding_context),
+        grounding: internal_grounding_metadata(grounding_context),
+        response_format: RecommendationPresentation.response_format(),
         reasoning: reasoning,
         reasoning_effort: reasoning.effort
       }
@@ -1090,14 +1121,14 @@ defmodule ChatbotHubVe.Chat do
     }
   end
 
-  defp assistant_metadata(response, grounding_context) do
+  defp assistant_metadata(response, public_grounding) do
     %{
       provider: response.provider,
       model: response.model,
       input_tokens: response.usage.input_tokens,
       output_tokens: response.usage.output_tokens,
       estimated_cost_micros: response.usage.estimated_cost_micros,
-      grounding: grounding_metadata(grounding_context)
+      grounding: public_grounding
     }
   end
 
@@ -1114,8 +1145,15 @@ defmodule ChatbotHubVe.Chat do
     |> Map.new()
   end
 
-  defp grounding_metadata(nil), do: %{}
-  defp grounding_metadata(%RAGContext{} = context), do: RAGContext.grounding_metadata(context)
+  defp internal_grounding_metadata(nil), do: %{}
+
+  defp internal_grounding_metadata(%RAGContext{} = context),
+    do: RAGContext.grounding_metadata(context)
+
+  defp stored_public_grounding(%Message{metadata: metadata}) when is_map(metadata),
+    do: metadata["grounding"] || %{}
+
+  defp stored_public_grounding(_message), do: %{}
 
   defp maybe_check_llm_budget(_scope, %{provider_name: provider}, _llm_opts)
        when provider != "openrouter",

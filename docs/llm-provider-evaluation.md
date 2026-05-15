@@ -8,6 +8,10 @@ Phase 19 adds tenant-aware answer quality architecture on top of that boundary:
 structured assistant expertise profiles, named runtime profiles, and a bounded
 read-only tool loop. The intended comparison is now between generic baseline,
 tenant expertise plus reasoning, and tenant expertise plus reasoning plus tools.
+Final chat answers also use a strict structured presentation contract so the
+same provider call chooses the shopper-visible answer text, whether cards should
+be absent/related/recommended, and the ordered internal citation keys for any
+cards the hub may safely expose.
 
 ## Initial Provider Strategy
 

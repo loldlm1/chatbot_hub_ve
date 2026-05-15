@@ -317,7 +317,7 @@
         const content = `<p${thinkingModifier}>${safeText(visibleContent)}${streaming}</p>`;
         const citationPresentation =
           message.role === "assistant"
-            ? classifyCitations(message.content, message.citations || [])
+            ? presentCitations(message.citations || [], message.presentation)
             : { items: [], title: "Recomendaciones" };
         const citationItems = citationPresentation.items;
         const citations = renderCitations(citationItems, citationPresentation.title);
@@ -387,7 +387,6 @@
       <${tag} class="chv-product-card"${href}>
         ${image}
         <span class="chv-product-card__body">
-          <span class="chv-product-card__key">${safeText(citation.key)}</span>
           <span class="chv-product-card__title">${safeText(citation.title)}</span>
           <span class="chv-product-card__meta">${price}${stock}</span>
           ${reason}
@@ -401,7 +400,7 @@
     citations
       .filter((citation) => citation && citation.title)
       .slice(0, 5)
-      .map((citation, index) => {
+      .map((citation) => {
         const currency = citation.currency ? `${citation.currency} ` : "";
         const price = citation.price ? `${currency}${citation.price}` : null;
         let stock = null;
@@ -415,7 +414,6 @@
         }
 
         return {
-          key: citation.key || `P${index + 1}`,
           title: citation.title,
           url: safeUrl(citation.url),
           imageUrl: safeUrl(citation.image_url || citation.imageUrl),
@@ -431,50 +429,17 @@
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "");
 
-  const classifyCitations = (content, citations) => {
-    const items = shouldSuppressCitations(content) ? [] : normalizeCitations(citations);
-    const title = shouldLabelCitationsAsRelated(content) ? "Productos relacionados" : "Recomendaciones";
+  const presentCitations = (citations, presentation) => {
+    const mode = presentation?.mode;
 
-    return { items, title };
-  };
-
-  const shouldSuppressCitations = (content) => {
-    const normalized = normalizeIntentText(content);
-
-    if (!normalized) {
-      return false;
+    if (!["recommended", "related"].includes(mode)) {
+      return { items: [], title: "Recomendaciones" };
     }
 
-    if (normalized.includes("no hay problema")) {
-      return false;
-    }
-
-    if (
-      shouldLabelCitationsAsRelated(content) &&
-      /(pero|sin embargo|aunque|alternativa|similar|relacionad|puede(n)? interesar)/.test(normalized)
-    ) {
-      return false;
-    }
-
-    return [
-      /catalogo.{0,160}no (aparece|incluye|tiene|contiene|muestra|ofrece|cuenta)/,
-      /no (aparece|encontre|encontramos|encuentro|tenemos|hay|contamos|veo).{0,160}(catalogo|producto|articulo|opcion|opciones|resultado|coincidencia|disponible|adecuad|compatible|recomendar)/,
-      /(ningun|ninguna).{0,120}(producto|articulo|opcion|opciones|resultado|coincidencia).{0,160}(catalogo|sirva|adecuad|compatible|recomendar|disponible)/,
-      /no (tenemos|hay|encontramos).{0,160}(producto|articulo|opcion|opciones).{0,160}(recomendar|adecuad|compatible|sirva)/
-    ].some((pattern) => pattern.test(normalized));
-  };
-
-  const shouldLabelCitationsAsRelated = (content) => {
-    const normalized = normalizeIntentText(content);
-
-    return [
-      /producto(s)? relacionado(s)?/,
-      /opcion(es)? relacionada(s)?/,
-      /alternativa(s)?/,
-      /similar(es)?/,
-      /lo mas cercano/,
-      /puede(n)? interesar/
-    ].some((pattern) => pattern.test(normalized));
+    return {
+      items: normalizeCitations(citations),
+      title: mode === "related" ? "Productos relacionados" : "Recomendaciones"
+    };
   };
 
   const previewCitations = (count = state.previewProductCount) =>
@@ -526,9 +491,21 @@
       }
     ].slice(0, boundedPreviewProductCount(count, 3));
 
+  const groundingFromPayload = (payload) =>
+    payload?.grounding || payload?.assistant_response?.metadata?.grounding || {};
+
   const citationsFromPayload = (payload) => {
-    const grounding = payload?.grounding || payload?.assistant_response?.metadata?.grounding || {};
+    const grounding = groundingFromPayload(payload);
     return Array.isArray(grounding.citations) ? grounding.citations : [];
+  };
+
+  const presentationFromPayload = (payload) => {
+    const presentation = groundingFromPayload(payload).presentation || {};
+    const mode = presentation.mode;
+
+    return {
+      mode: ["none", "related", "recommended"].includes(mode) ? mode : "none"
+    };
   };
 
   const previewProductCountFromPrompt = (content) => {
@@ -931,6 +908,10 @@
         role: message.role,
         content: message.content_redacted || "",
         citations: message.role === "assistant" ? citationsFromPayload({ assistant_response: message }) : [],
+        presentation:
+          message.role === "assistant"
+            ? presentationFromPayload({ assistant_response: message })
+            : { mode: "none" },
         inserted_at: message.inserted_at,
         streaming: false
       }));
@@ -954,6 +935,7 @@
           ? `Vista previa: renderizando ${previewProductCount} ${previewProductCount === 1 ? "producto recomendado" : "productos recomendados"} con el diseno final de tarjetas.`
           : "Vista previa: instala un widget token para probar respuestas reales desde la tienda.",
         citations: isProductPreview ? previewCitations(previewProductCount) : [],
+        presentation: { mode: isProductPreview ? "recommended" : "none" },
         inserted_at: nowIso(),
         streaming: false
       });
@@ -973,14 +955,15 @@
       role: "assistant",
       content: "",
       citations: [],
+      presentation: { mode: "none" },
       inserted_at: nowIso(),
-      pendingLabel: "Pensando...",
+      pendingLabel: "Buscando en el catalogo...",
       streaming: true
     };
     state.messages.push(assistant);
     state.streaming = true;
     state.forceScrollBottom = true;
-    setStatus("streaming", "Pensando...");
+    setStatus("searching", "Buscando en el catalogo...");
 
     try {
       const sessionId = await ensureSession();
@@ -999,6 +982,7 @@
         const response = await syncMessage(sessionId, content);
         assistant.content = response.assistant_response?.content_redacted || fallbackText(error);
         assistant.citations = citationsFromPayload(response);
+        assistant.presentation = presentationFromPayload(response);
         assistant.inserted_at = response.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
         assistant.pendingLabel = "";
         assistant.streaming = false;
@@ -1097,6 +1081,7 @@
       assistant.content =
         payload.assistant_response?.content_redacted || assistant.content || "Listo.";
       assistant.citations = citationsFromPayload(payload);
+      assistant.presentation = presentationFromPayload(payload);
       assistant.inserted_at = payload.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
       assistant.pendingLabel = "";
       assistant.streaming = false;

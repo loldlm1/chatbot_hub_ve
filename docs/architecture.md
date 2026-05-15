@@ -111,6 +111,13 @@ auditable: `demo`, `live_basic`, `live_production_like`, and `live_agentic`.
 provider work remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`,
 future jobs, and future RAG modules must not depend on provider SDK structs.
 
+The final assistant answer uses a bounded structured presentation contract:
+shopper-visible plain text plus `none`, `related`, or `recommended` card mode
+and selected internal citation keys. The hub validates those keys against the
+already retrieved RAG candidates, then exposes only the selected ordered public
+cards to the widget. Retrieval rank keys remain internal and no extra tool round
+is spent merely to arrange UI cards.
+
 LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
 
 `Usage` owns append-only tenant usage events and daily rollups. Events are

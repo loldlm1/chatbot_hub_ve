@@ -16,7 +16,15 @@ defmodule ChatbotHubVe.LLM.Providers.FakeTest do
     assert response.content =~ "Gracias por escribir"
     assert response.content =~ "no voy a inventar"
     assert response.content =~ "stock"
-    assert response.metadata == %{"deterministic" => true}
+
+    assert response.metadata == %{
+             "deterministic" => true,
+             "recommendation_presentation" => %{
+               "mode" => "none",
+               "selected_citation_keys" => []
+             }
+           }
+
     assert response.usage.input_tokens > 0
     assert response.usage.output_tokens > 0
   end

@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
   alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.Chat.RecommendationPresentation
 
   test "builds privacy-safe OpenRouter JSON with model fallbacks" do
     scope = scope_fixture()
@@ -120,5 +121,24 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
 
     assert {:ok, body} = RequestBuilder.build(request, provider_policy: provider_policy)
     assert body["provider"] == provider_policy
+  end
+
+  test "serializes the strict response format provided by the chat layer" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request)
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["strict"] == true
+
+    assert body["response_format"]["json_schema"]["schema"]["required"] == [
+             "answer_text",
+             "card_mode",
+             "selected_citation_keys"
+           ]
   end
 end

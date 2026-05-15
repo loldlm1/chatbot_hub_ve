@@ -80,6 +80,68 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Cinta metrica compacta sirve para medir espacios. Confirma stock."
   end
 
+  test "stores only selected ordered public cards from the final recommendation contract" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _document}} =
+             ChatbotHubVe.Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_lavaplatos",
+                 name: "Lavaplatos liquido",
+                 description: "Producto no ideal mencionado junto a lavamanos"
+               )
+             )
+
+    assert {:ok, {:inserted, _document}} =
+             ChatbotHubVe.Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_manguera",
+                 name: "Manguera flexible lavamanos",
+                 description: "Conexion flexible reforzada para lavamanos"
+               )
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      citations = get_in(request.metadata, ["grounding", "citations"])
+      selected = Enum.find(citations, &(&1["title"] == "Manguera flexible lavamanos"))
+      assert selected["key"] in ["P1", "P2"]
+
+      {:ok,
+       %Response{
+         content: "La manguera flexible lavamanos ayuda a mejorar la conexion.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 12}),
+         metadata: %{
+           "recommendation_presentation" => %{
+             "mode" => "recommended",
+             "selected_citation_keys" => [selected["key"]]
+           }
+         }
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco algo para lavamanos",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    grounding = result.assistant_message.metadata["grounding"]
+    assert grounding["presentation"] == %{"mode" => "recommended"}
+    assert [%{"title" => "Manguera flexible lavamanos"}] = grounding["citations"]
+    refute inspect(grounding) =~ "\"P2\""
+  end
+
   test "retryable failures retry the same compact request and do not create an assistant when exhausted" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

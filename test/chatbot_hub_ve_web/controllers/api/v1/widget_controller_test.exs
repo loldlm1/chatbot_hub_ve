@@ -293,7 +293,6 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                "grounding" => %{
                  "citations" => [
                    %{
-                     "key" => "P1",
                      "title" => "Zapatos rojos",
                      "url" => "https://store.example.com/products/zapatos"
                    }
@@ -412,7 +411,9 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       grounding = assistant_json["metadata"]["grounding"]
       assert grounding["retrieval_mode"] == "lexical"
 
-      assert [%{"key" => "P1", "title" => "Zapatos rojos deportivos", "url" => url}] =
+      assert grounding["presentation"] == %{"mode" => "related"}
+
+      assert [%{"title" => "Zapatos rojos deportivos", "url" => url}] =
                grounding["citations"]
 
       assert url == product.url
@@ -449,6 +450,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         assert payload["models"] == ["google/gemma-4-26b-a4b-it:free"]
         assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
         assert payload["provider"]["require_parameters"] == false
+        assert payload["response_format"]["type"] == "json_schema"
         refute Map.has_key?(payload, "reasoning")
         refute Map.has_key?(payload, "tools")
 
@@ -460,7 +462,12 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
               "finish_reason" => "stop",
               "message" => %{
                 "role" => "assistant",
-                "content" => "Respuesta QA con modelo Free."
+                "content" =>
+                  Jason.encode!(%{
+                    "answer_text" => "Respuesta QA con modelo Free.",
+                    "card_mode" => "none",
+                    "selected_citation_keys" => []
+                  })
               }
             }
           ],

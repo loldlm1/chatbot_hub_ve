@@ -23,6 +23,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
          "session_id" => String.slice(request.session_public_id, 0, 256),
          "metadata" => metadata(request)
        }
+       |> maybe_put_response_format(request)
        |> maybe_put_tools(opts)
        |> reject_empty()}
     end
@@ -127,6 +128,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       body
     end
   end
+
+  defp maybe_put_response_format(body, %Request{metadata: %{"response_format" => response_format}})
+       when is_map(response_format) do
+    Map.put(body, "response_format", response_format)
+  end
+
+  defp maybe_put_response_format(body, _request), do: body
 
   defp request_tools(opts) do
     if Keyword.get(opts, :tools_enabled, false) do

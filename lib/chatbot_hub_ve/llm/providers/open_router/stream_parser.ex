@@ -12,11 +12,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
             model: nil,
             usage: %{},
             metadata: %{},
+            structured_output?: false,
             started?: false,
             done?: false,
             failed?: false
 
-  def new(%Request{} = request), do: %__MODULE__{request: request, model: request.model}
+  def new(%Request{} = request) do
+    %__MODULE__{
+      request: request,
+      model: request.model,
+      structured_output?: is_map(request.metadata["response_format"])
+    }
+  end
 
   def parse(%__MODULE__{} = parser, data) when is_binary(data) do
     {frames, buffer} =
@@ -149,7 +156,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
 
     events =
       []
-      |> maybe_add_delta(content)
+      |> maybe_add_delta(content, parser)
       |> maybe_add_tool_delta(tool_calls)
 
     maybe_started(parser, events)
@@ -161,11 +168,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
     {[StreamEvent.started(%{"provider" => "openrouter"}) | events], %{parser | started?: true}}
   end
 
-  defp maybe_add_delta(events, content) when is_binary(content) and content != "" do
+  defp maybe_add_delta(events, _content, %__MODULE__{structured_output?: true}), do: events
+
+  defp maybe_add_delta(events, content, _parser) when is_binary(content) and content != "" do
     events ++ [StreamEvent.delta(content)]
   end
 
-  defp maybe_add_delta(events, _content), do: events
+  defp maybe_add_delta(events, _content, _parser), do: events
 
   defp maybe_add_tool_delta(events, tool_calls) when is_list(tool_calls) and tool_calls != [] do
     events ++ [StreamEvent.tool_call_delta(%{"tool_calls" => sanitize_tool_calls(tool_calls)})]

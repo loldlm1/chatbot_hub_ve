@@ -67,6 +67,29 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
            } = List.last(events).metadata
   end
 
+  test "buffers structured output deltas until the final response is complete" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{"response_format" => %{"type" => "json_schema"}}
+      })
+
+    parser = StreamParser.new(request)
+
+    chunk = """
+    data: {"choices":[{"delta":{"content":"{\\"answer_text\\":\\"Hola\\",\\"card_mode\\":\\"none\\",\\"selected_citation_keys\\":[]}"}}]}
+
+    data: [DONE]
+
+    """
+
+    assert {events, _parser} = StreamParser.parse(parser, chunk)
+    assert Enum.map(events, & &1.type) == [:started, :completed]
+    assert List.last(events).response.content =~ "\"answer_text\":\"Hola\""
+  end
+
   defp request_fixture do
     Request.new!(scope_fixture(), %{
       session_public_id: "chat_sess_public",

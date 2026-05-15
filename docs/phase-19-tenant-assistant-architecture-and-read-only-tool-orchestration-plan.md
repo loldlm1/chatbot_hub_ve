@@ -24,6 +24,10 @@
   subtle message timestamps, clearer thinking states, less noisy successful
   fallback copy, and recommendation-card suppression when the answer states no
   suitable catalog match exists.
+- Added a Phase 19 recommendation-presentation sprint to replace answer-text
+  heuristics with a server-validated final-answer contract, align card order
+  with the assistant's selected products, and keep only public-safe progress
+  states visible in the widget.
 
 ## Local Verification Audit - 2026-05-15
 
@@ -777,6 +781,90 @@ provider quota in automated tests.
   - JS syntax check.
   - Compact widget browser smoke.
 
+## Sprint 8: Recommendation Presentation Contract And Card Alignment
+
+**Goal**: Make product-card rendering a deterministic consequence of the final
+assistant decision rather than a browser heuristic over arbitrary answer text.
+
+**Demo/Validation**:
+
+- The assistant receives retrieved product candidates in the first prompt and
+  returns a bounded structured final-answer contract without spending an extra
+  tool round merely to organize cards.
+- The hub validates the final contract against retrieved citation keys, stores
+  only the shopper-safe answer text plus public card presentation metadata, and
+  sends the widget only the selected ordered cards.
+- No-match answers return zero cards; related alternatives and exact
+  recommendations are explicitly distinguished.
+- The widget shows public-safe `Buscando en el catalogo...`, `Pensando...`, and
+  `Consultando datos relevantes...` progress states without exposing internal
+  citation keys, prompts, or tool arguments.
+
+### Task 8.1: Add Structured Final-Answer Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - focused contract/request-builder tests
+- **Description**: Ask supported live providers for a strict structured final
+  answer containing shopper-visible text, card mode, and selected internal
+  citation keys.
+- **Dependencies**: Sprints 2, 3, and 7.
+- **Acceptance Criteria**:
+  - The contract supports only `none`, `related`, and `recommended` modes.
+  - Selected keys are bounded, ordered, and may reference only retrieved
+    products already present in the prompt.
+  - The visible answer remains plain Spanish text and never exposes citation
+    keys.
+  - The contract is part of the same provider call; it does not add a card-only
+    tool call or extra provider round.
+- **Validation**:
+  - Prompt-builder tests.
+  - OpenRouter request-builder tests for strict `json_schema` output.
+  - Contract normalization tests for valid, invalid, and no-match cases.
+
+### Task 8.2: Publish Only Validated Shopper-Safe Cards
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/rag/context.ex`
+  - widget API/controller tests
+- **Description**: Split internal grounding candidates from public card output
+  so the browser receives only the selected ordered cards.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Candidate citation keys remain internal to the prompt/validation path.
+  - Public widget grounding contains the presentation mode and selected cards
+    only; no retrieval-rank keys are shown to shoppers.
+  - `none` mode returns no cards even when RAG found candidates.
+  - Invalid or unsupported selected keys degrade safely to no public cards.
+- **Validation**:
+  - Chat response tests.
+  - Widget sync/stream controller tests.
+  - Security review against browser-safe metadata rules.
+
+### Task 8.3: Align Widget Cards And Public Progress States
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - widget browser smoke coverage
+- **Description**: Render cards from the server-owned presentation contract and
+  restore clear public-safe retrieval progress copy.
+- **Dependencies**: Task 8.2.
+- **Acceptance Criteria**:
+  - The first rendered card is the first selected recommendation, not the first
+    retrieval candidate.
+  - No-match answers render no carousel.
+  - `Recomendaciones` and `Productos relacionados` come from explicit public
+    modes rather than prose matching.
+  - The widget shows public-safe progress labels without exposing internal keys
+    or tool arguments.
+- **Validation**:
+  - JS syntax check.
+  - Compact widget browser smoke.
+
 ## Testing Strategy
 
 - Use context/schema tests for tenant expertise validation and tenant isolation.
@@ -792,6 +880,9 @@ provider quota in automated tests.
   guard, and safe result output.
 - Use widget JS and browser smoke checks for Sprint 7 timestamp, thinking,
   fallback, and recommendation-card presentation changes.
+- Use contract, chat, controller, and browser tests for Sprint 8 structured
+  final-answer parsing, card-mode validation, selected-card ordering, hidden
+  internal citation keys, and public-safe progress states.
 - Use browser QA only after native Mix checks for admin/widget UI changes.
 - Never call OpenRouter from automated tests. Use fake providers, `Bypass`, and
   safe metadata fixtures.
