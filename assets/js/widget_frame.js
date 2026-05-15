@@ -15,6 +15,13 @@
   const PREVIEW_PRODUCT_MIN = 1;
   const PREVIEW_PRODUCT_MAX = 5;
   const SCROLL_PIN_THRESHOLD = 48;
+  const messageTimeFormatter = (() => {
+    try {
+      return new Intl.DateTimeFormat("es-VE", { hour: "2-digit", minute: "2-digit" });
+    } catch (_error) {
+      return null;
+    }
+  })();
 
   const boundedPreviewProductCount = (value, fallback = 3) => {
     const parsed = Number.parseInt(value, 10);
@@ -166,6 +173,25 @@
     return span.innerHTML;
   };
 
+  const nowIso = () => new Date().toISOString();
+
+  const formatMessageTime = (value) => {
+    if (!value) {
+      return "";
+    }
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return "";
+    }
+
+    if (messageTimeFormatter) {
+      return messageTimeFormatter.format(date);
+    }
+
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
+
   const safeUrl = (value) => {
     if (!value || typeof value !== "string") {
       return null;
@@ -285,28 +311,42 @@
       .map((message) => {
         const modifier = message.role === "user" ? "chv-message--user" : "chv-message--assistant";
         const streaming = message.streaming ? `<span class="chv-cursor" aria-hidden="true"></span>` : "";
-        const content =
-          message.content || message.streaming
-            ? `<p>${safeText(message.content)}${streaming}</p>`
-            : `<p>Listo.</p>`;
-        const citationItems =
-          message.role === "assistant" && !shouldSuppressCitations(message.content)
-            ? normalizeCitations(message.citations || [])
-            : [];
-        const citations = renderCitations(citationItems);
+        const pendingText = message.pendingLabel || "Pensando...";
+        const visibleContent = message.content || (message.streaming ? pendingText : "Listo.");
+        const thinkingModifier = message.streaming && !message.content ? ` class="chv-message__thinking"` : "";
+        const content = `<p${thinkingModifier}>${safeText(visibleContent)}${streaming}</p>`;
+        const citationPresentation =
+          message.role === "assistant"
+            ? classifyCitations(message.content, message.citations || [])
+            : { items: [], title: "Recomendaciones" };
+        const citationItems = citationPresentation.items;
+        const citations = renderCitations(citationItems, citationPresentation.title);
         const productModifier = citationItems.length > 0 ? "chv-message--has-products" : "";
+        const meta = renderMessageMeta(message);
 
         return `
           <div class="chv-message ${modifier} ${productModifier}">
             ${content}
             ${citations}
+            ${meta}
           </div>
         `;
       })
       .join("");
   };
 
-  const renderCitations = (items) => {
+  const renderMessageMeta = (message) => {
+    const rawTimestamp = message.inserted_at || message.timestamp;
+    const formatted = formatMessageTime(rawTimestamp);
+
+    if (!formatted) {
+      return "";
+    }
+
+    return `<div class="chv-message__meta"><time datetime="${safeText(rawTimestamp)}">${safeText(formatted)}</time></div>`;
+  };
+
+  const renderCitations = (items, title = "Recomendaciones") => {
     if (items.length === 0) {
       return "";
     }
@@ -317,9 +357,9 @@
       : "";
 
     return `
-      <div class="chv-product-carousel ${items.length === 1 ? "chv-product-carousel--single" : "chv-product-carousel--multi"}" aria-label="Productos relacionados">
+      <div class="chv-product-carousel ${items.length === 1 ? "chv-product-carousel--single" : "chv-product-carousel--multi"}" aria-label="${safeText(title)}">
         <div class="chv-product-carousel__header">
-          <span>Recomendaciones</span>
+          <span>${safeText(title)}</span>
           <span>${safeText(countLabel)}</span>
         </div>
         <div class="chv-product-carousel__rail" tabindex="0" aria-label="Carrusel de ${safeText(countLabel)}">
@@ -391,6 +431,13 @@
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "");
 
+  const classifyCitations = (content, citations) => {
+    const items = shouldSuppressCitations(content) ? [] : normalizeCitations(citations);
+    const title = shouldLabelCitationsAsRelated(content) ? "Productos relacionados" : "Recomendaciones";
+
+    return { items, title };
+  };
+
   const shouldSuppressCitations = (content) => {
     const normalized = normalizeIntentText(content);
 
@@ -402,10 +449,31 @@
       return false;
     }
 
+    if (
+      shouldLabelCitationsAsRelated(content) &&
+      /(pero|sin embargo|aunque|alternativa|similar|relacionad|puede(n)? interesar)/.test(normalized)
+    ) {
+      return false;
+    }
+
     return [
-      /catalogo.{0,120}no (aparece|incluye|tiene|contiene|muestra)/,
-      /no (aparece|encontre|encuentro|tenemos|hay|contamos|veo).{0,120}(catalogo|producto|articulo|opcion|opciones|disponible)/,
-      /no (tenemos|hay).{0,120}(producto|articulo|opcion|opciones).{0,120}(recomendar|adecuad|compatible)/
+      /catalogo.{0,160}no (aparece|incluye|tiene|contiene|muestra|ofrece|cuenta)/,
+      /no (aparece|encontre|encontramos|encuentro|tenemos|hay|contamos|veo).{0,160}(catalogo|producto|articulo|opcion|opciones|resultado|coincidencia|disponible|adecuad|compatible|recomendar)/,
+      /(ningun|ninguna).{0,120}(producto|articulo|opcion|opciones|resultado|coincidencia).{0,160}(catalogo|sirva|adecuad|compatible|recomendar|disponible)/,
+      /no (tenemos|hay|encontramos).{0,160}(producto|articulo|opcion|opciones).{0,160}(recomendar|adecuad|compatible|sirva)/
+    ].some((pattern) => pattern.test(normalized));
+  };
+
+  const shouldLabelCitationsAsRelated = (content) => {
+    const normalized = normalizeIntentText(content);
+
+    return [
+      /producto(s)? relacionado(s)?/,
+      /opcion(es)? relacionada(s)?/,
+      /alternativa(s)?/,
+      /similar(es)?/,
+      /lo mas cercano/,
+      /puede(n)? interesar/
     ].some((pattern) => pattern.test(normalized));
   };
 
@@ -863,6 +931,7 @@
         role: message.role,
         content: message.content_redacted || "",
         citations: message.role === "assistant" ? citationsFromPayload({ assistant_response: message }) : [],
+        inserted_at: message.inserted_at,
         streaming: false
       }));
   };
@@ -878,13 +947,14 @@
       const previewProductCount = previewProductCountFromPrompt(content);
       const isProductPreview = previewProductCount != null;
 
-      state.messages.push({ role: "user", content });
+      state.messages.push({ role: "user", content, inserted_at: nowIso() });
       state.messages.push({
         role: "assistant",
         content: isProductPreview
           ? `Vista previa: renderizando ${previewProductCount} ${previewProductCount === 1 ? "producto recomendado" : "productos recomendados"} con el diseno final de tarjetas.`
           : "Vista previa: instala un widget token para probar respuestas reales desde la tienda.",
         citations: isProductPreview ? previewCitations(previewProductCount) : [],
+        inserted_at: nowIso(),
         streaming: false
       });
       state.forceScrollBottom = true;
@@ -898,12 +968,19 @@
       // A restore miss should not block a new customer message.
     }
 
-    state.messages.push({ role: "user", content });
-    const assistant = { role: "assistant", content: "", citations: [], streaming: true };
+    state.messages.push({ role: "user", content, inserted_at: nowIso() });
+    const assistant = {
+      role: "assistant",
+      content: "",
+      citations: [],
+      inserted_at: nowIso(),
+      pendingLabel: "Pensando...",
+      streaming: true
+    };
     state.messages.push(assistant);
     state.streaming = true;
     state.forceScrollBottom = true;
-    setStatus("searching", "Buscando productos y contexto de tienda...");
+    setStatus("streaming", "Pensando...");
 
     try {
       const sessionId = await ensureSession();
@@ -916,21 +993,21 @@
       }
 
       try {
+        assistant.pendingLabel = "Recuperando respuesta...";
+        setStatus("searching", "Recuperando respuesta...");
         const sessionId = await ensureSession();
         const response = await syncMessage(sessionId, content);
         assistant.content = response.assistant_response?.content_redacted || fallbackText(error);
         assistant.citations = citationsFromPayload(response);
+        assistant.inserted_at = response.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
+        assistant.pendingLabel = "";
         assistant.streaming = false;
-        state.streaming = false;
-        if (!state.open) {
-          state.unreadCount = Math.min(10, state.unreadCount + 1);
-          saveUiState();
-        }
-        setStatus("degraded", "Respuesta completa sin transmision en vivo.");
+        markAssistantReady("");
       } catch (fallbackError) {
         assistant.streaming = false;
         assistant.content = fallbackText(fallbackError);
         assistant.citations = [];
+        assistant.pendingLabel = "";
         state.streaming = false;
         setStatus("error", statusText(fallbackError));
       }
@@ -1001,14 +1078,17 @@
     const payload = event.data ? JSON.parse(event.data) : {};
 
     if (event.name === "message_started") {
+      assistant.pendingLabel = "Pensando...";
       setStatus("streaming", "Generando respuesta...");
     }
 
     if (event.name === "tool_call") {
+      assistant.pendingLabel = "Consultando datos relevantes...";
       setStatus("searching", "Consultando datos relevantes...");
     }
 
     if (event.name === "delta") {
+      assistant.pendingLabel = "";
       assistant.content += payload.delta || "";
       render();
     }
@@ -1017,6 +1097,8 @@
       assistant.content =
         payload.assistant_response?.content_redacted || assistant.content || "Listo.";
       assistant.citations = citationsFromPayload(payload);
+      assistant.inserted_at = payload.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
+      assistant.pendingLabel = "";
       assistant.streaming = false;
       render();
     }

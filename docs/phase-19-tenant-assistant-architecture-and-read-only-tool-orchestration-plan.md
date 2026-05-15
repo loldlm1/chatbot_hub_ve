@@ -20,6 +20,10 @@
 - Added the operator-run `mix assistant.evaluate` harness with a default
   `18`-case matrix, a `24` provider-request worst-case budget guard, dry-run
   default, compact rubric flags, and safe output only.
+- Added a Phase 19 widget-answer UX hardening sprint for live manual QA:
+  subtle message timestamps, clearer thinking states, less noisy successful
+  fallback copy, and recommendation-card suppression when the answer states no
+  suitable catalog match exists.
 
 ## Local Verification Audit - 2026-05-15
 
@@ -684,6 +688,78 @@ becomes the default behavior.
 - **Validation**:
   - Final diff review.
 
+## Sprint 7: Widget Answer UX Hardening For Manual QA
+
+**Goal**: Make the live storefront widget easier to trust during manual QA
+without changing the read-only assistant contract or consuming additional
+provider quota in automated tests.
+
+**Demo/Validation**:
+
+- The widget shows subtle timestamps on chat turns so operators can judge
+  perceived response timing in the conversation.
+- A pending assistant turn displays a clear `Pensando...` state with the
+  existing blinking cursor while the model or tool loop is working.
+- Successful non-streaming fallback no longer exposes confusing degraded copy to
+  shoppers when a complete answer was returned.
+- Product cards are hidden when the assistant explicitly says the catalog has
+  no suitable match, and related-product cards remain labeled as related when
+  appropriate.
+
+### Task 7.1: Add Message Timing And Thinking States
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - widget browser smoke coverage
+- **Description**: Add message timestamps and a polished pending assistant
+  bubble for live LLM latency.
+- **Dependencies**: Sprint 5 manual widget QA.
+- **Acceptance Criteria**:
+  - New outbound and restored messages render a compact time label.
+  - Streaming and buffered agentic responses show `Pensando...` until content
+    arrives.
+  - Tool progress can update the pending label without leaking raw tool names,
+    args, prompts, or provider internals.
+- **Validation**:
+  - JS syntax check.
+  - Compact widget browser smoke.
+
+### Task 7.2: Harden Recommendation Card Presentation
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - widget browser smoke coverage
+- **Description**: Avoid forcing recommendation cards when the answer says there
+  is no suitable catalog match, while preserving useful related-product cards.
+- **Dependencies**: Sprint 5 manual widget QA.
+- **Acceptance Criteria**:
+  - No-match answer wording suppresses product cards client-side.
+  - Related alternatives are labeled `Productos relacionados`.
+  - Exact recommendation flows still show the configured product cards.
+  - No browser-visible prompt or provider metadata is added.
+- **Validation**:
+  - JS syntax check.
+  - Preview/browser smoke for product-card rendering.
+
+### Task 7.3: Make Streaming Fallback Copy Shopper-Safe
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - widget browser smoke coverage
+- **Description**: Keep sync fallback available for resilience but avoid
+  presenting `sin transmision en vivo` as an error-like shopper-facing status
+  after a complete answer is returned.
+- **Dependencies**: Sprint 3 streaming support.
+- **Acceptance Criteria**:
+  - Successful fallback marks the assistant ready and clears the bottom status.
+  - Error, rate-limit, and cancellation states remain visible and actionable.
+  - The fallback path does not reveal transport internals to shoppers.
+- **Validation**:
+  - JS syntax check.
+  - Compact widget browser smoke.
+
 ## Testing Strategy
 
 - Use context/schema tests for tenant expertise validation and tenant isolation.
@@ -697,6 +773,8 @@ becomes the default behavior.
   profile controls.
 - Use operations tests for the evaluation harness dry-run, matrix size, quota
   guard, and safe result output.
+- Use widget JS and browser smoke checks for Sprint 7 timestamp, thinking,
+  fallback, and recommendation-card presentation changes.
 - Use browser QA only after native Mix checks for admin/widget UI changes.
 - Never call OpenRouter from automated tests. Use fake providers, `Bypass`, and
   safe metadata fixtures.

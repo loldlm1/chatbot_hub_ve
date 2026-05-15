@@ -287,6 +287,8 @@ test("staging preview exposes unread badge and product card rendering", async ({
   );
 
   const assistantMessage = page.locator(".chv-message--assistant").last();
+  await expect(page.locator(".chv-message__meta")).toHaveCount(2);
+  await expect(page.locator(".chv-message__meta").first()).toContainText(/:\d{2}/);
   await expect(assistantMessage.locator(".chv-product-card")).toHaveCount(5);
   await expect(assistantMessage.locator(".chv-product-card__action")).toHaveCount(5);
   await expect(assistantMessage.locator(".chv-product-card").first()).toContainText("Camiseta casual");

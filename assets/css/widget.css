@@ -573,6 +573,28 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.chv-message__thinking {
+  color: var(--chv-muted);
+  font-weight: 660;
+}
+
+.chv-message__meta {
+  margin-top: 6px;
+  color: var(--chv-muted);
+  font-size: 10px;
+  font-weight: 680;
+  line-height: 1;
+}
+
+.chv-message--user .chv-message__meta {
+  color: rgba(255, 255, 255, 0.72);
+  text-align: right;
+}
+
+.chv-message--assistant .chv-message__meta {
+  text-align: left;
+}
+
 .chv-message--user {
   align-self: flex-end;
   border-bottom-right-radius: 6px;
