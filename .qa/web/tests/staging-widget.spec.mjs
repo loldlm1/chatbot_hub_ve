@@ -293,7 +293,7 @@ test("staging preview exposes unread badge and product card rendering", async ({
   await expect(assistantMessage.locator(".chv-product-card__key")).toHaveCount(0);
   await expect(assistantMessage.locator(".chv-product-card__action")).toHaveCount(5);
   await expect(assistantMessage.locator(".chv-product-card").first()).toContainText("Camiseta casual");
-  await expect(assistantMessage.locator(".chv-product-carousel__title")).toHaveText("Recomendaciones");
+  await expect(assistantMessage.locator(".chv-product-carousel__header span").first()).toHaveText("Recomendaciones");
   await expect(assistantMessage.locator(".chv-product-carousel__header")).toContainText("5 productos");
 
   const rail = assistantMessage.locator(".chv-product-carousel__rail");

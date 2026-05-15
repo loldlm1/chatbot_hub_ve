@@ -41,6 +41,13 @@
   runtime summary, and widget preview frame rendering.
 - PASS: Documentation now distinguishes the user-facing `18` assistant cases
   from the agentic worst-case ceiling of `24` provider requests.
+- PASS: Sprint 8 focused verification passed with `48 tests, 0 failures`
+  across recommendation-presentation normalization, chat response storage,
+  OpenRouter structured-output requests, structured stream buffering, and widget
+  controller coverage.
+- PASS: Sprint 8 full verification passed with `mix precommit`
+  `311 tests, 0 failures` after the existing HTTP timeout test also passed when
+  rerun in isolation, followed by `mix assets.build`.
 - PENDING: Staging deployment, staging assistant-profile authoring, and the
   live Free-model evaluation matrix remain to be run before this phase is
   marked complete or archived.
@@ -94,12 +101,27 @@
   UI.
 - PASS: Sprint 7 verification did not spend live OpenRouter requests; manual
   live widget QA quota remains unchanged by this hardening pass.
+- PASS: Added and committed Sprint 8 recommendation-presentation hardening as
+  `d40a7b3`: strict final-answer card contract, server-validated public card
+  selection, ordered shopper-safe cards, and restored public-safe retrieval
+  progress states.
+- PASS: Stopped the existing staging app with `kamal app stop -d staging`
+  before deploying `d40a7b3` to avoid the raw port bind collision.
+- PASS: Deployed `d40a7b3` to staging with `kamal deploy -d staging`; the web
+  container became healthy and `/up` returned
+  `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Sprint 8 compact staging widget browser smoke passed in Chromium with
+  `3 passed`; coverage included preview card rendering, no shopper-visible
+  internal card keys, and existing storefront shell/cart-overlap behavior.
+- PASS: Sprint 8 staging verification did not spend live OpenRouter requests;
+  the manual QA window remains available for real answer-quality review.
 - PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
   Free-model rate limit resets, or run a smaller targeted matrix that excludes
   the currently rate-limited `openai/gpt-oss-20b:free` model.
 - PENDING: Manual live widget QA should now verify timestamp readability,
-  `Pensando...` behavior during real latency, no-match card suppression, and
-  related-product labels on the staging storefront.
+  `Buscando en el catalogo...` then `Pensando...` behavior during real latency,
+  no-match card suppression, related-product labels, and that an explicitly
+  recommended product appears first on the staging storefront.
 
 ## Overview
 
