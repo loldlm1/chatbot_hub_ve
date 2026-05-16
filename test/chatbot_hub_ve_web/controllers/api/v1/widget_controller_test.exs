@@ -529,6 +529,80 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert stored_assistant.metadata["model"] == "nvidia/nemotron-nano-9b-v2:free"
     end
 
+    test "uses tenant Cerebras strict QA settings when explicitly selected", %{conn: conn} do
+      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      bypass = Bypass.open()
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+      end)
+
+      configure_cerebras_test_endpoint(original_config, bypass)
+
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      widget_settings_fixture(scope,
+        llm_mode: "live_openrouter",
+        runtime_profile: "live_production_like",
+        live_llm_model: "cerebras/gpt-oss-120b",
+        live_llm_daily_attempt_limit: 10
+      )
+
+      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+        assert ["Bearer csk-test"] = Plug.Conn.get_req_header(conn, "authorization")
+        assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+        payload = Jason.decode!(body)
+
+        assert payload["stream"] == false
+        assert payload["model"] == "gpt-oss-120b"
+        assert payload["reasoning_effort"] == "low"
+        assert payload["reasoning_format"] == "hidden"
+        assert payload["response_format"]["type"] == "json_schema"
+        refute Map.has_key?(payload, "provider")
+        refute Map.has_key?(payload, "models")
+
+        json(conn, 200, %{
+          "id" => "chatcmpl_widget_cerebras",
+          "model" => "gpt-oss-120b",
+          "choices" => [
+            %{
+              "finish_reason" => "stop",
+              "message" => %{
+                "role" => "assistant",
+                "content" =>
+                  Jason.encode!(%{
+                    "answer_text" => "Respuesta QA con Cerebras.",
+                    "card_mode" => "none",
+                    "selected_citation_keys" => []
+                  })
+              }
+            }
+          ],
+          "usage" => %{"prompt_tokens" => 60, "completion_tokens" => 12, "total_tokens" => 72}
+        })
+      end)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Recomiendame un producto"
+        })
+
+      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
+      assert assistant_json["content_redacted"] == "Respuesta QA con Cerebras."
+      assert assistant_json["metadata"]["provider"] == "cerebras"
+      assert assistant_json["metadata"]["model"] == "gpt-oss-120b"
+      assert assistant_json["metadata"]["estimated_cost_micros"] > 0
+      refute inspect(assistant_json) =~ raw_token
+
+      assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
+      assert stored_assistant.metadata["provider"] == "cerebras"
+      assert stored_assistant.metadata["model"] == "gpt-oss-120b"
+    end
+
     test "rejects missing messages with a safe error", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
@@ -743,6 +817,23 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       :chatbot_hub_ve,
       :llm,
       Keyword.put(original_config, :openrouter, openrouter_config)
+    )
+  end
+
+  defp configure_cerebras_test_endpoint(original_config, bypass) do
+    cerebras_config =
+      original_config
+      |> Keyword.get(:cerebras, [])
+      |> Keyword.merge(
+        api_key: "csk-test",
+        base_url: "http://localhost:#{bypass.port}",
+        models: ["gpt-oss-120b"]
+      )
+
+    Application.put_env(
+      :chatbot_hub_ve,
+      :llm,
+      Keyword.put(original_config, :cerebras, cerebras_config)
     )
   end
 

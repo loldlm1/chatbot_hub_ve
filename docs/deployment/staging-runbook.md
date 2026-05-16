@@ -130,6 +130,36 @@ Only run `--execute-probe` when the operator has reserved quota. The command
 prints safe status, token counts, error type, and safe failure class only. It
 must never print prompts, response text, keys, or provider payloads.
 
+## Phase 20 Cerebras Strict QA
+
+When OpenRouter Free routes do not satisfy the strict runtime contract, use
+Cerebras as the staging strict QA provider:
+
+```bash
+CEREBRAS_API_KEY=...
+CEREBRAS_MODELS=gpt-oss-120b
+```
+
+The tenant-visible model selector stores `cerebras/gpt-oss-120b`, but the
+provider request sends `model: "gpt-oss-120b"` to Cerebras. The deploy config
+passes `CEREBRAS_MODELS=gpt-oss-120b` and expects `CEREBRAS_API_KEY` as a
+server-only secret.
+
+Cerebras has a provider-specific JSON Schema subset. The app removes
+provider-unsupported `maxItems` from the Cerebras request schema and keeps the
+selected-card limit enforced by the local presentation validator.
+
+For manual QA:
+
+1. Open the tenant in Hub admin.
+2. Set the runtime profile to `Live production-like` or `Live agentic`.
+3. Set Live model to `Cerebras GPT OSS 120B`.
+4. Run a small smoke first, then expand only if the first attempts expose
+   actionable failures.
+
+Do not configure Gemini for this phase. It remains disabled until its project
+billing/free-tier state is intentionally verified.
+
 ```bash
 mix assistant.evaluate \
   --tenant-public-id ten_... \

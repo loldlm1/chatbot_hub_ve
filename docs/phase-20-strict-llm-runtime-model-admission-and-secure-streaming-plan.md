@@ -46,6 +46,19 @@ between staging and production.
   policy with `require_parameters: true` and zero-price caps, so incomplete
   routes fail before or during route admission instead of silently falling back
   to looser providers.
+- PASS: Added Cerebras as a minimal OpenAI-compatible strict QA provider using
+  `cerebras/gpt-oss-120b` as the tenant-visible route id and `gpt-oss-120b` as
+  the provider model id, without changing the OpenRouter inference adapter.
+- PASS: Cerebras widget requests reuse the same app-level response schema,
+  recommendation presentation validation, read-only tool envelope, attempt
+  logging, and public-safe buffered stream completion path.
+- PASS: Direct Cerebras strict smoke passed on 2026-05-16 with
+  `gpt-oss-120b`, validating the structured final envelope through the same
+  app-side presentation normalizer.
+- PASS: Identified and handled one provider-specific schema difference:
+  Cerebras rejected `maxItems` in the response schema, so the Cerebras request
+  builder removes that provider-unsupported keyword while the app validator
+  still enforces card limits after parsing.
 - FAIL/DEFERRED: A bounded strict live probe for
   `nvidia/nemotron-3-super-120b-a12b:free` returned OpenRouter `404` on
   2026-05-16. Together with the earlier widget-path `404` for
@@ -82,6 +95,11 @@ between staging and production.
 - OpenRouter standardizes function calling through the tools interface, so the
   practical admission rule is `tools` plus `tool_choice`, not a separate
   app-specific “function calling” flag.
+- Cerebras exposes an OpenAI-compatible Chat Completions API. Its current public
+  metadata advertises `gpt-oss-120b` with reasoning, tools, `tool_choice`,
+  structured outputs, `response_format`, and streaming support, while
+  `llama3.1-8b` lacks reasoning and is therefore not part of the strict
+  contract.
 - The paid routes for `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, and
   `google/gemma-4-26b-a4b-it` currently expose the full hard-parameter set in
   OpenRouter metadata. Their exact Free variants do not currently expose the
@@ -565,6 +583,69 @@ trusted for production traffic.
   - Any remaining issue is either fixed or explicitly moved into a later phase.
 - **Validation**:
   - Manual staging checklist plus archived verification notes.
+
+## Sprint 7: Cerebras OpenAI-Compatible Strict QA Provider
+
+**Goal**: Restore real end-to-end staging QA while OpenRouter Free routes do not
+currently satisfy the full strict contract.
+
+**Demo/Validation**:
+- Select `Cerebras GPT OSS 120B` in the tenant widget settings.
+- Run strict widget QA with the same response schema, tenant expertise, RAG, and
+  presentation logic used by OpenRouter.
+
+### Task 7.1: Add a minimal Cerebras provider adapter
+- **Location**:
+  `lib/chatbot_hub_ve/llm/providers/cerebras.ex`,
+  `lib/chatbot_hub_ve/llm/providers/cerebras/request_builder.ex`,
+  `lib/chatbot_hub_ve/llm/providers/cerebras/runtime_config.ex`,
+  `config/runtime.exs`
+- **Description**: Add an OpenAI-compatible Cerebras adapter that sends
+  `model`, `messages`, strict `response_format`, tools, `tool_choice`, and
+  hidden low-effort reasoning fields without OpenRouter-specific routing
+  parameters.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - OpenRouter remains the main provider and is not refactored into Cerebras.
+  - Cerebras requests do not send OpenRouter-only `models` or `provider`
+    routing fields.
+  - Provider errors are mapped to typed safe LLM errors.
+- **Validation**:
+  - `Bypass` provider tests for success, tool calls, errors, and buffered
+    stream completion.
+
+### Task 7.2: Add tenant-selectable Cerebras strict QA route
+- **Location**:
+  `lib/chatbot_hub_ve/llm/live_cerebras.ex`,
+  `lib/chatbot_hub_ve/llm/runtime_profile.ex`,
+  `lib/chatbot_hub_ve/widget/settings.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`,
+  `priv/repo/migrations/*_add_cerebras_gpt_oss_live_llm_model.exs`
+- **Description**: Expose `cerebras/gpt-oss-120b` through the existing tenant
+  model selector while sending `gpt-oss-120b` to the Cerebras API.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - No extra admin provider field is required.
+  - Existing OpenRouter Free route settings remain valid.
+  - The DB check constraint allows the Cerebras QA route.
+- **Validation**:
+  - Widget settings, runtime profile, router, and controller tests.
+
+### Task 7.3: Run bounded live Cerebras QA
+- **Location**:
+  phase audit section in this document,
+  `docs/deployment/staging-runbook.md`
+- **Description**: After deploy and migration, run a small live Cerebras
+  smoke first, then expand toward the approved `30-60` attempts only if the
+  early attempts reveal actionable failures.
+- **Dependencies**: Tasks 7.1, 7.2.
+- **Acceptance Criteria**:
+  - The first smoke proves strict JSON envelope validity.
+  - Manual QA can use the staging widget with `Cerebras GPT OSS 120B`.
+  - Any provider-specific structured-output difference is recorded instead of
+    treated as automatically equivalent to OpenRouter.
+- **Validation**:
+  - Direct live smoke, compact browser smoke, and manual widget QA notes.
 
 ## Testing Strategy
 

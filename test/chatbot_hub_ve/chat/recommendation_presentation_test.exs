@@ -39,6 +39,27 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     refute inspect(public_grounding) =~ "\"P1\""
   end
 
+  test "normalizes a structured Cerebras answer with the same envelope contract" do
+    context = context_fixture()
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "La manguera flexible lavamanos es la opcion mas adecuada.",
+          "card_mode" => "recommended",
+          "selected_citation_keys" => ["P3"]
+        }),
+        provider: "cerebras",
+        model: "gpt-oss-120b"
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert normalized.content == "La manguera flexible lavamanos es la opcion mas adecuada."
+    assert presentation == %{mode: "recommended", selected_citation_keys: ["P3"]}
+  end
+
   test "degrades invalid or unsupported selected keys to no public cards" do
     context = context_fixture()
 
@@ -157,11 +178,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     ProductResult.new(product, 1.0, "lexical")
   end
 
-  defp response_fixture(content) do
+  defp response_fixture(content, opts \\ []) do
     %Response{
       content: content,
-      provider: "openrouter",
-      model: "openai/gpt-oss-120b:free"
+      provider: Keyword.get(opts, :provider, "openrouter"),
+      model: Keyword.get(opts, :model, "openai/gpt-oss-120b:free")
     }
   end
 end

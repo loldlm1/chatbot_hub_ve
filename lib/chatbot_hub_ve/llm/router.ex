@@ -115,7 +115,7 @@ defmodule ChatbotHubVe.LLM.Router do
   end
 
   defp validate_model(model, opts) do
-    if openrouter_provider?(opts) do
+    if catalog_validated_provider?(opts) do
       case ModelCatalog.fetch(model) do
         {:ok, _model} -> {:ok, model}
         {:error, error} -> {:error, error}
@@ -126,19 +126,35 @@ defmodule ChatbotHubVe.LLM.Router do
   end
 
   defp default_model(opts) do
-    if openrouter_provider?(opts) do
-      llm_config()
-      |> Keyword.get(:openrouter, [])
-      |> Keyword.get(:models, [])
-      |> List.first()
-    else
-      llm_config()[:default_model]
+    cond do
+      openrouter_provider?(opts) ->
+        llm_config()
+        |> Keyword.get(:openrouter, [])
+        |> Keyword.get(:models, [])
+        |> List.first()
+
+      cerebras_provider?(opts) ->
+        llm_config()
+        |> Keyword.get(:cerebras, [])
+        |> Keyword.get(:models, [])
+        |> List.first()
+
+      true ->
+        llm_config()[:default_model]
     end
   end
+
+  defp catalog_validated_provider?(opts),
+    do: openrouter_provider?(opts) or cerebras_provider?(opts)
 
   defp openrouter_provider?(opts) do
     provider = opts[:provider] || llm_config()[:default_provider]
     provider in [:openrouter, "openrouter"]
+  end
+
+  defp cerebras_provider?(opts) do
+    provider = opts[:provider] || llm_config()[:default_provider]
+    provider in [:cerebras, "cerebras"]
   end
 
   defp max_output_tokens do

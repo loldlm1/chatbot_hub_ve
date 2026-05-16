@@ -55,6 +55,7 @@ if config_env() != :test do
 
   llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
   openrouter_config = Keyword.get(llm_config, :openrouter, [])
+  cerebras_config = Keyword.get(llm_config, :cerebras, [])
 
   openrouter_config =
     openrouter_config
@@ -89,7 +90,32 @@ if config_env() != :test do
       end
     end)
 
-  config :chatbot_hub_ve, :llm, Keyword.put(llm_config, :openrouter, openrouter_config)
+  cerebras_config =
+    cerebras_config
+    |> then(fn config ->
+      case System.get_env("CEREBRAS_API_KEY") do
+        value when is_binary(value) and value != "" -> Keyword.put(config, :api_key, value)
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      case System.get_env("CEREBRAS_BASE_URL") do
+        value when is_binary(value) and value != "" -> Keyword.put(config, :base_url, value)
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      case System.get_env("CEREBRAS_MODELS") do
+        value when is_binary(value) -> Keyword.put(config, :models, parse_csv.(value))
+        _other -> config
+      end
+    end)
+
+  config :chatbot_hub_ve,
+         :llm,
+         llm_config
+         |> Keyword.put(:openrouter, openrouter_config)
+         |> Keyword.put(:cerebras, cerebras_config)
 end
 
 rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])

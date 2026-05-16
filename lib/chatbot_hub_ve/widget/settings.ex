@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   import Ecto.Changeset
 
+  alias ChatbotHubVe.LLM.LiveCerebras
   alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.LLM.RuntimeProfile
   alias ChatbotHubVe.Tenants.Tenant
@@ -48,7 +49,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   def positions, do: @positions
   def llm_modes, do: @llm_modes
   def runtime_profiles, do: RuntimeProfile.profiles()
-  def live_llm_models, do: LiveOpenRouter.free_models()
+  def live_llm_models, do: LiveCerebras.route_ids() ++ LiveOpenRouter.free_models()
 
   def default_attrs do
     %{
@@ -120,7 +121,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_inclusion(:position, @positions)
     |> validate_inclusion(:llm_mode, @llm_modes)
     |> validate_inclusion(:runtime_profile, RuntimeProfile.profiles())
-    |> validate_inclusion(:live_llm_model, LiveOpenRouter.free_models())
+    |> validate_inclusion(:live_llm_model, live_llm_models())
     |> validate_number(:live_llm_daily_attempt_limit,
       greater_than_or_equal_to: 1,
       less_than_or_equal_to: LiveOpenRouter.max_daily_attempt_limit()

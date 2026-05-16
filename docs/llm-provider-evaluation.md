@@ -141,6 +141,21 @@ approved for the full Phase 20 runtime contract. Failed candidates can remain
 in the model audit catalog for future rechecks, but they should not be promoted
 into tenant-visible selectors until a strict live probe succeeds.
 
+Because OpenRouter Free routes are not currently enough for strict staging QA,
+Phase 20 also uses Cerebras as a minimal OpenAI-compatible QA provider. The
+tenant selector stores the explicit route id `cerebras/gpt-oss-120b`, while the
+provider request sends `model: "gpt-oss-120b"`. This keeps the app-level
+contract shared with OpenRouter: same prompt assembly, same RAG and tenant
+expertise, same strict response schema, same read-only tool envelope, same
+presentation validator, and same widget rendering path. Cerebras is not treated
+as proof that OpenRouter will behave identically; each provider must pass the
+same app-side validation. `llama3.1-8b` is intentionally excluded from this
+strict path because Cerebras metadata does not advertise reasoning for it.
+Cerebras currently rejects `maxItems` in the JSON Schema response format, so the
+Cerebras adapter removes that provider-unsupported schema keyword before sending
+the request. The app still validates selected-card limits after parsing, so this
+does not loosen the local presentation contract.
+
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
 as `invalid_json`, `missing_required_fields`, `blank_answer_text`,

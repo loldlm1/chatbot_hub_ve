@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.LLM.RuntimeProfile do
+  alias ChatbotHubVe.LLM.LiveCerebras
   alias ChatbotHubVe.LLM.LiveOpenRouter
 
   @profiles ~w(demo live_basic live_production_like live_agentic)
@@ -17,10 +18,10 @@ defmodule ChatbotHubVe.LLM.RuntimeProfile do
       when profile in ["live_basic", "live_production_like", "live_agentic"] and
              is_binary(model) do
     [
-      model: model,
+      model: api_model(model),
       llm_opts:
         model
-        |> LiveOpenRouter.llm_opts(daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit))
+        |> live_llm_opts(daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit))
         |> Keyword.put(:runtime_profile, profile)
         |> apply_profile(profile, opts)
     ]
@@ -33,6 +34,20 @@ defmodule ChatbotHubVe.LLM.RuntimeProfile do
   def summary("live_production_like"), do: %{reasoning: true, tools: false, live: true}
   def summary("live_agentic"), do: %{reasoning: true, tools: true, live: true}
   def summary(_profile), do: summary("demo")
+
+  defp api_model(model) do
+    cond do
+      LiveCerebras.allowed_model?(model) -> LiveCerebras.api_model(model)
+      true -> model
+    end
+  end
+
+  defp live_llm_opts(model, opts) do
+    cond do
+      LiveCerebras.allowed_model?(model) -> LiveCerebras.llm_opts(model, opts)
+      true -> LiveOpenRouter.llm_opts(model, opts)
+    end
+  end
 
   defp apply_profile(opts, "live_basic", _profile_opts) do
     opts

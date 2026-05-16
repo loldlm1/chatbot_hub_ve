@@ -12,6 +12,12 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.capabilities.tools
     assert model.capabilities.response_format
     assert model.route_status == :strict_approved
+
+    assert {:ok, cerebras_model} = ModelCatalog.fetch("gpt-oss-120b")
+    assert cerebras_model.prompt_micros_per_million == 350_000
+    assert cerebras_model.completion_micros_per_million == 750_000
+    assert cerebras_model.route_type == :cerebras_free
+    assert cerebras_model.capabilities.reasoning
   end
 
   test "tracks free route metadata without treating compatibility routes as strict" do
@@ -72,11 +78,13 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert ModelCatalog.strict_approved_ids() == [
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
+             "gpt-oss-120b",
              "openai/gpt-oss-120b",
              "openai/gpt-oss-20b"
            ]
 
     assert ModelCatalog.strict_approved?("openai/gpt-oss-120b")
+    assert ModelCatalog.strict_approved?("gpt-oss-120b")
     refute ModelCatalog.strict_approved?("openai/gpt-oss-120b:free")
     assert ModelCatalog.route_status("missing/model") == :unknown
   end

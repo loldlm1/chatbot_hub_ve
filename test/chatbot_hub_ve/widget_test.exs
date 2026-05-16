@@ -166,6 +166,26 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
     end
 
+    test "chat_response_attrs/1 routes Cerebras live model through the Cerebras provider" do
+      scope = scope_fixture()
+
+      widget_settings_fixture(scope,
+        runtime_profile: "live_production_like",
+        live_llm_model: "cerebras/gpt-oss-120b",
+        live_llm_daily_attempt_limit: 10
+      )
+
+      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
+      assert attrs[:model] == "gpt-oss-120b"
+      assert attrs[:llm_opts][:provider] == :cerebras
+      assert attrs[:llm_opts][:model] == "gpt-oss-120b"
+      assert attrs[:llm_opts][:cerebras_route_id] == "cerebras/gpt-oss-120b"
+      assert attrs[:llm_opts][:live_qa] == true
+      assert attrs[:llm_opts][:max_attempts] == 1
+      assert attrs[:llm_opts][:tools_enabled] == false
+      refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
+    end
+
     test "chat_response_attrs/1 enables reasoning and tools only for named profiles" do
       scope = scope_fixture()
 

@@ -1624,7 +1624,8 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp complete_with_capacity(%Scope{} = scope, %{provider_name: "openrouter"} = route, llm_opts) do
+  defp complete_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
+       when provider in ["openrouter", "cerebras"] do
     ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
       LLM.complete_prepared(route, llm_opts)
     end)
@@ -1632,7 +1633,8 @@ defmodule ChatbotHubVe.Chat do
 
   defp complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
 
-  defp stream_with_capacity(%Scope{} = scope, %{provider_name: "openrouter"} = route, llm_opts) do
+  defp stream_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
+       when provider in ["openrouter", "cerebras"] do
     case ConcurrencyLimiter.acquire(scope, llm_opts) do
       {:ok, ref} ->
         case LLM.stream_prepared(route, llm_opts) do

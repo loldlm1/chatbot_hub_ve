@@ -40,7 +40,8 @@ config :chatbot_hub_ve, :llm,
   default_model: "fake:test",
   providers: [
     fake: ChatbotHubVe.LLM.Providers.Fake,
-    openrouter: ChatbotHubVe.LLM.Providers.OpenRouter
+    openrouter: ChatbotHubVe.LLM.Providers.OpenRouter,
+    cerebras: ChatbotHubVe.LLM.Providers.Cerebras
   ],
   max_input_characters: 20_480,
   max_output_tokens: 500,
@@ -89,6 +90,16 @@ config :chatbot_hub_ve, :llm,
       preferred_max_latency: %{p90: 3},
       max_price: %{prompt: 0.15, completion: 0.75}
     }
+  ],
+  cerebras: [
+    base_url: "https://api.cerebras.ai/v1",
+    api_key: nil,
+    models: ["gpt-oss-120b"],
+    timeout: 30_000,
+    stream_timeout: 60_000,
+    max_completion_tokens: 500,
+    reasoning_effort: "low",
+    reasoning_format: "hidden"
   ]
 
 config :chatbot_hub_ve, :rag,
