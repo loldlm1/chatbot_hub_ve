@@ -56,6 +56,19 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              RequestBuilder.build(request, models: ["auto"])
   end
 
+  test "rejects compatibility-only routes that do not satisfy the strict runtime contract" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:error, %Error{type: :configuration_error, metadata: metadata}} =
+             RequestBuilder.build(request, models: ["openai/gpt-oss-20b:free"])
+
+    assert metadata["missing_capabilities"] == ["structured_outputs", "response_format"]
+  end
+
   test "adds read-only tools only when enabled" do
     request =
       Request.new!(scope_fixture(), %{

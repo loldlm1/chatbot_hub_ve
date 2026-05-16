@@ -108,6 +108,28 @@ enabled assistant expertise profile. The default harness is `18` assistant cases
 but can consume up to `24` OpenRouter provider requests if every agentic case
 uses one tool round, so reserve quota accordingly.
 
+## Phase 20 Strict Model Admission
+
+Before adding a model route to tenant-visible live QA, audit the exact route
+rather than trusting family-level capability claims:
+
+```bash
+mix llm.model_audit --model nvidia/nemotron-nano-9b-v2:free
+mix llm.model_audit --model nvidia/nemotron-3-super-120b-a12b:free
+```
+
+The report separates model-level support from endpoint-level support. A metadata
+pass is necessary but not sufficient; the route still needs one explicit strict
+live probe with the app's real combined request shape before it is approved:
+
+```bash
+mix llm.model_audit --model nvidia/nemotron-3-super-120b-a12b:free --execute-probe
+```
+
+Only run `--execute-probe` when the operator has reserved quota. The command
+prints safe status, token counts, error type, and safe failure class only. It
+must never print prompts, response text, keys, or provider payloads.
+
 ```bash
 mix assistant.evaluate \
   --tenant-public-id ten_... \

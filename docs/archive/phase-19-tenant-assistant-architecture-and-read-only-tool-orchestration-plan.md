@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-15
 **Estimated Complexity**: High
-**Status**: In Progress
+**Status**: Complete
 
 ## Implementation Summary
 
@@ -83,9 +83,6 @@
   policy therefore remains on compatibility routing with
   `require_parameters: false`; safe contract diagnostics remain enabled so
   malformed envelopes can still be measured without breaking widget QA.
-- PENDING: Staging deployment, staging assistant-profile authoring, and the
-  live Free-model evaluation matrix remain to be run before this phase is
-  marked complete or archived.
 
 ## Staging Verification Audit - 2026-05-15
 
@@ -193,17 +190,11 @@
 - PASS: One compatibility-mode live Free-model probe succeeded after the final
   deploy: `openai/gpt-oss-120b:free`, attempt `130`, `latency_ms=60589`,
   `input_tokens=1861`, `output_tokens=1584`.
-- PENDING: Manual live widget QA is still blocked for the current UTC day by
-  the tenant's configured `50`-attempt live-QA cap, which was already exceeded
-  by earlier activity plus Sprint 11 probing. Resume after the next UTC reset or
-  after an intentional operator cap change.
-- PENDING: Re-run the remaining formal evaluation cases after the OpenRouter
-  Free-model rate limit resets, or run a smaller targeted matrix that excludes
-  the currently rate-limited `openai/gpt-oss-20b:free` model.
-- PENDING: Manual live widget QA should now verify timestamp readability,
-  `Buscando en el catalogo...` then `Pensando...` behavior during real latency,
-  no-match card suppression, related-product labels, and that an explicitly
-  recommended product appears first on the staging storefront.
+- CARRIED FORWARD TO PHASE 20: The remaining strict-runtime route admission,
+  formal live evaluation, and final manual live widget QA work are now tracked
+  in the active Phase 20 plan so Phase 19 remains a closed audit of tenant
+  expertise, named runtime profiles, read-only tool orchestration, and the first
+  widget reliability hardening pass.
 
 ## Overview
 

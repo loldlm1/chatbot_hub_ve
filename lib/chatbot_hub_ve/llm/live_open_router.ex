@@ -10,10 +10,6 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     "openai/gpt-oss-120b:free"
   ]
 
-  @strict_free_models [
-    "nvidia/nemotron-nano-9b-v2:free"
-  ]
-
   @default_free_model "openai/gpt-oss-120b:free"
   @default_daily_attempt_limit 3
   @max_daily_attempt_limit 1_000
@@ -33,12 +29,11 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   end
 
   def allowed_model?(model), do: model in @free_models
-  def strict_free_model?(model), do: model in @strict_free_models
 
-  def free_provider_policy(model \\ nil) do
+  def free_provider_policy(_model \\ nil) do
     %{
       allow_fallbacks: true,
-      require_parameters: strict_free_model?(model),
+      require_parameters: true,
       sort: "price",
       max_price: %{prompt: 0.0, completion: 0.0}
     }

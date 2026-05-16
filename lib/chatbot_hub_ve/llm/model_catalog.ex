@@ -1,11 +1,36 @@
 defmodule ChatbotHubVe.LLM.ModelCatalog do
   alias ChatbotHubVe.LLM.Error
 
-  @capabilities %{
+  @strict_runtime_capabilities [
+    :reasoning,
+    :tools,
+    :tool_choice,
+    :structured_outputs,
+    :response_format
+  ]
+
+  @strict_capabilities %{
     reasoning: true,
     tools: true,
     tool_choice: true,
-    structured_outputs: true
+    structured_outputs: true,
+    response_format: true
+  }
+
+  @compatibility_capabilities %{
+    reasoning: true,
+    tools: true,
+    tool_choice: true,
+    structured_outputs: false,
+    response_format: false
+  }
+
+  @gemma_free_capabilities %{
+    reasoning: true,
+    tools: true,
+    tool_choice: true,
+    structured_outputs: false,
+    response_format: true
   }
 
   @models %{
@@ -15,7 +40,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 180_000,
       context_length: 131_072,
       max_completion_tokens: nil,
-      capabilities: @capabilities
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
     },
     "openai/gpt-oss-20b" => %{
       id: "openai/gpt-oss-20b",
@@ -23,7 +50,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 140_000,
       context_length: 131_072,
       max_completion_tokens: 131_072,
-      capabilities: @capabilities
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
     },
     "openai/gpt-oss-120b:free" => %{
       id: "openai/gpt-oss-120b:free",
@@ -31,7 +60,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 0,
       context_length: 131_072,
       max_completion_tokens: nil,
-      capabilities: @capabilities
+      capabilities: @compatibility_capabilities,
+      route_status: :compatibility_only,
+      route_type: :free
     },
     "openai/gpt-oss-20b:free" => %{
       id: "openai/gpt-oss-20b:free",
@@ -39,7 +70,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 0,
       context_length: 131_072,
       max_completion_tokens: 8_192,
-      capabilities: @capabilities
+      capabilities: @compatibility_capabilities,
+      route_status: :compatibility_only,
+      route_type: :free
     },
     "nvidia/nemotron-nano-9b-v2:free" => %{
       id: "nvidia/nemotron-nano-9b-v2:free",
@@ -47,7 +80,19 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 0,
       context_length: 32_000,
       max_completion_tokens: nil,
-      capabilities: @capabilities
+      capabilities: @strict_capabilities,
+      route_status: :strict_rejected,
+      route_type: :free
+    },
+    "nvidia/nemotron-3-super-120b-a12b:free" => %{
+      id: "nvidia/nemotron-3-super-120b-a12b:free",
+      prompt_micros_per_million: 0,
+      completion_micros_per_million: 0,
+      context_length: 1_000_000,
+      max_completion_tokens: nil,
+      capabilities: @strict_capabilities,
+      route_status: :strict_rejected,
+      route_type: :free
     },
     "google/gemma-4-26b-a4b-it" => %{
       id: "google/gemma-4-26b-a4b-it",
@@ -55,7 +100,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 330_000,
       context_length: 131_072,
       max_completion_tokens: nil,
-      capabilities: @capabilities
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
     },
     "google/gemma-4-26b-a4b-it:free" => %{
       id: "google/gemma-4-26b-a4b-it:free",
@@ -63,7 +110,9 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 0,
       context_length: 262_144,
       max_completion_tokens: 32_768,
-      capabilities: @capabilities
+      capabilities: @gemma_free_capabilities,
+      route_status: :compatibility_only,
+      route_type: :free
     },
     "google/gemma-4-31b-it" => %{
       id: "google/gemma-4-31b-it",
@@ -71,11 +120,14 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       completion_micros_per_million: 380_000,
       context_length: 131_072,
       max_completion_tokens: nil,
-      capabilities: @capabilities
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
     }
   }
 
   def all, do: @models
+  def strict_runtime_capabilities, do: @strict_runtime_capabilities
 
   def allowed_ids do
     @models
@@ -100,6 +152,31 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
 
   def allowed?(model_id) when is_binary(model_id), do: Map.has_key?(@models, model_id)
   def allowed?(_model_id), do: false
+
+  def strict_approved?(model_id) when is_binary(model_id) do
+    case Map.fetch(@models, model_id) do
+      {:ok, %{route_status: :strict_approved}} -> true
+      _other -> false
+    end
+  end
+
+  def strict_approved?(_model_id), do: false
+
+  def strict_approved_ids do
+    @models
+    |> Enum.filter(fn {_id, model} -> model.route_status == :strict_approved end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
+  end
+
+  def route_status(model_id) when is_binary(model_id) do
+    case Map.fetch(@models, model_id) do
+      {:ok, model} -> model.route_status
+      :error -> :unknown
+    end
+  end
+
+  def route_status(_model_id), do: :unknown
 
   def require_capabilities(model_id, capabilities) when is_list(capabilities) do
     with {:ok, model} <- fetch(model_id) do

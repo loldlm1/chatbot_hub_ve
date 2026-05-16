@@ -127,7 +127,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts] == [provider: :fake, runtime_profile: "demo"]
     end
 
-    test "chat_response_attrs/1 builds live OpenRouter Free-model attrs" do
+    test "chat_response_attrs/1 builds strict live OpenRouter Free-model attrs" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
@@ -145,7 +145,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:tools_enabled] == false
       assert attrs[:llm_opts][:reasoning] == false
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
-      assert attrs[:llm_opts][:provider_policy][:require_parameters] == false
+      assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
 
       assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
                prompt: 0.0,
@@ -153,7 +153,7 @@ defmodule ChatbotHubVe.WidgetTest do
              }
     end
 
-    test "chat_response_attrs/1 uses strict routing for structured-output Free models" do
+    test "chat_response_attrs/1 keeps strict routing enabled even for rejected Free probes" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,

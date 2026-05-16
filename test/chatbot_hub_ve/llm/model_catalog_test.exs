@@ -10,25 +10,38 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.completion_micros_per_million == 180_000
     assert model.capabilities.reasoning
     assert model.capabilities.tools
+    assert model.capabilities.response_format
+    assert model.route_status == :strict_approved
   end
 
-  test "allowlists staging free model ids with zero price metadata" do
+  test "tracks free route metadata without treating compatibility routes as strict" do
     assert {:ok, nemotron_nano} = ModelCatalog.fetch("nvidia/nemotron-nano-9b-v2:free")
     assert nemotron_nano.prompt_micros_per_million == 0
     assert nemotron_nano.completion_micros_per_million == 0
     assert nemotron_nano.context_length == 32_000
+    assert nemotron_nano.route_status == :strict_rejected
+
+    assert {:ok, nemotron_super} =
+             ModelCatalog.fetch("nvidia/nemotron-3-super-120b-a12b:free")
+
+    assert nemotron_super.prompt_micros_per_million == 0
+    assert nemotron_super.route_status == :strict_rejected
 
     assert {:ok, gpt_oss_20b} = ModelCatalog.fetch("openai/gpt-oss-20b:free")
     assert gpt_oss_20b.prompt_micros_per_million == 0
     assert gpt_oss_20b.completion_micros_per_million == 0
+    refute gpt_oss_20b.capabilities.response_format
+    assert gpt_oss_20b.route_status == :compatibility_only
 
     assert {:ok, gemma} = ModelCatalog.fetch("google/gemma-4-26b-a4b-it:free")
     assert gemma.context_length == 262_144
     assert gemma.max_completion_tokens == 32_768
+    refute gemma.capabilities.structured_outputs
 
     assert {:ok, gpt_oss_120b} = ModelCatalog.fetch("openai/gpt-oss-120b:free")
     assert gpt_oss_120b.prompt_micros_per_million == 0
     assert gpt_oss_120b.completion_micros_per_million == 0
+    assert gpt_oss_120b.route_status == :compatibility_only
   end
 
   test "rejects broad aliases and unknown models" do
@@ -42,7 +55,29 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
              ModelCatalog.require_capabilities("nvidia/nemotron-nano-9b-v2:free", [
                :reasoning,
                :tools,
-               :structured_outputs
+               :structured_outputs,
+               :response_format
              ])
+
+    assert {:error, %Error{type: :configuration_error, metadata: metadata}} =
+             ModelCatalog.require_capabilities(
+               "openai/gpt-oss-20b:free",
+               ModelCatalog.strict_runtime_capabilities()
+             )
+
+    assert metadata["missing_capabilities"] == ["structured_outputs", "response_format"]
+  end
+
+  test "lists only strict approved routes as admitted" do
+    assert ModelCatalog.strict_approved_ids() == [
+             "google/gemma-4-26b-a4b-it",
+             "google/gemma-4-31b-it",
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b"
+           ]
+
+    assert ModelCatalog.strict_approved?("openai/gpt-oss-120b")
+    refute ModelCatalog.strict_approved?("openai/gpt-oss-120b:free")
+    assert ModelCatalog.route_status("missing/model") == :unknown
   end
 end

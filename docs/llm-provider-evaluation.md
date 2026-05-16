@@ -132,20 +132,23 @@ parameters. Free staging models are tracked per exact route instead of treated
 as one interchangeable class. On 2026-05-15, exact live probes for
 `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, and
 `openai/gpt-oss-120b:free` each returned OpenRouter `404` because no routed Free
-endpoint could satisfy the required parameter set, so those routes stay in
-compatibility mode with `require_parameters: false`. In contrast,
-`nvidia/nemotron-nano-9b-v2:free` is the current weak strict-output staging QA
-candidate because its exact Free endpoint advertises both `structured_outputs`
-and `response_format`; it routes with `require_parameters: true`.
+endpoint could satisfy the required parameter set. On 2026-05-16,
+`nvidia/nemotron-nano-9b-v2:free` and
+`nvidia/nemotron-3-super-120b-a12b:free` both advertised the full required
+metadata set, but each failed a real strict combined request with provider-side
+`404` route-admission errors. No exact Free route is therefore currently
+approved for the full Phase 20 runtime contract. Failed candidates can remain
+in the model audit catalog for future rechecks, but they should not be promoted
+into tenant-visible selectors until a strict live probe succeeds.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
-as `invalid_json`, `missing_required_fields`, `blank_answer_text`, and
-`invalid_presentation_keys`; do not persist raw completions, reasoning text, or
-prompts to debug these cases. OpenRouter response healing is a possible
-non-streaming experiment, not a default behavior, until a bounded live matrix
-shows that it reduces malformed envelopes without hiding semantic failures or
-adding unacceptable latency.
+as `invalid_json`, `missing_required_fields`, `blank_answer_text`,
+`invalid_presentation_keys`, and `route_admission_failed`; do not persist raw
+completions, reasoning text, or prompts to debug these cases. OpenRouter
+response healing is a possible non-streaming experiment, not a default behavior,
+until a bounded live matrix shows that it reduces malformed envelopes without
+hiding semantic failures or adding unacceptable latency.
 
 ## Phase 19 Assistant Evaluation
 

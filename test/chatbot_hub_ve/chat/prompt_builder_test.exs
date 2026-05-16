@@ -40,6 +40,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt.input_message_count == 2
   end
 
+  test "keeps schema-owned JSON field names out of the global system prompt" do
+    prompt = PromptBuilder.system_prompt()
+
+    refute prompt =~ "answer_text"
+    refute prompt =~ "card_mode"
+    refute prompt =~ "selected_citation_keys"
+  end
+
   test "bounds recent message context by configured character budget" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

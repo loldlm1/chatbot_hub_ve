@@ -315,7 +315,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
 
   defp error_for_status(status, body) do
     message = error_message(body)
-    metadata = %{status: status}
+    metadata = error_metadata(status, message)
 
     case status do
       400 -> Error.invalid_request(message, metadata)
@@ -334,4 +334,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
   defp error_message(%{"error" => %{"message" => message}}) when is_binary(message), do: message
   defp error_message(%{"error" => message}) when is_binary(message), do: message
   defp error_message(_body), do: "OpenRouter stream failed"
+
+  defp error_metadata(404, message) when is_binary(message) do
+    metadata = %{status: 404}
+
+    if String.contains?(String.downcase(message), "no endpoints found") do
+      Map.put(metadata, :failure_class, "route_admission_failed")
+    else
+      metadata
+    end
+  end
+
+  defp error_metadata(status, _message), do: %{status: status}
 end

@@ -471,7 +471,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        live_llm_model: "google/gemma-4-26b-a4b-it:free",
+        live_llm_model: "nvidia/nemotron-nano-9b-v2:free",
         live_llm_daily_attempt_limit: 10
       )
 
@@ -481,16 +481,16 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         payload = Jason.decode!(body)
 
         assert payload["stream"] == false
-        assert payload["models"] == ["google/gemma-4-26b-a4b-it:free"]
+        assert payload["models"] == ["nvidia/nemotron-nano-9b-v2:free"]
         assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
-        assert payload["provider"]["require_parameters"] == false
+        assert payload["provider"]["require_parameters"] == true
         assert payload["response_format"]["type"] == "json_schema"
         refute Map.has_key?(payload, "reasoning")
         refute Map.has_key?(payload, "tools")
 
         json(conn, 200, %{
           "id" => "gen_widget_live",
-          "model" => "google/gemma-4-26b-a4b-it:free",
+          "model" => "nvidia/nemotron-nano-9b-v2:free",
           "choices" => [
             %{
               "finish_reason" => "stop",
@@ -520,13 +520,13 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
       assert assistant_json["content_redacted"] == "Respuesta QA con modelo Free."
       assert assistant_json["metadata"]["provider"] == "openrouter"
-      assert assistant_json["metadata"]["model"] == "google/gemma-4-26b-a4b-it:free"
+      assert assistant_json["metadata"]["model"] == "nvidia/nemotron-nano-9b-v2:free"
       assert assistant_json["metadata"]["estimated_cost_micros"] == 0
       refute inspect(assistant_json) =~ raw_token
 
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "openrouter"
-      assert stored_assistant.metadata["model"] == "google/gemma-4-26b-a4b-it:free"
+      assert stored_assistant.metadata["model"] == "nvidia/nemotron-nano-9b-v2:free"
     end
 
     test "rejects missing messages with a safe error", %{conn: conn} do

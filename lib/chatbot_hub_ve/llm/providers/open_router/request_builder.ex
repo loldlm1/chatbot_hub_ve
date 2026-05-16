@@ -5,8 +5,6 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
 
-  @required_capabilities [:reasoning, :tools, :tool_choice, :structured_outputs]
-
   def build(%Request{} = request, opts \\ []) do
     with {:ok, models} <- models(request, opts),
          :ok <- validate_models(models),
@@ -57,7 +55,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
 
   defp validate_models(models) do
     Enum.reduce_while(models, :ok, fn model_id, :ok ->
-      case ModelCatalog.require_capabilities(model_id, @required_capabilities) do
+      case ModelCatalog.require_capabilities(model_id, ModelCatalog.strict_runtime_capabilities()) do
         {:ok, _model} -> {:cont, :ok}
         {:error, error} -> {:halt, {:error, error}}
       end

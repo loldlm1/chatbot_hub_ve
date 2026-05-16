@@ -23,7 +23,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 16 Inbound E-Commerce Webhooks And Incremental Sync: complete. Detailed implementation plan archived at `docs/archive/phase-16-inbound-ecommerce-webhooks-and-incremental-sync-plan.md`.
 - Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: complete. Detailed implementation plan archived at `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
 - Phase 18 Usage, Retention, And Observability: complete. Detailed implementation plan archived at `docs/archive/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
-- Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: in progress. Detailed implementation plan at `docs/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
+- Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: complete. Detailed implementation plan archived at `docs/archive/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
+- Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: in progress. Detailed implementation plan at `docs/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
 
 ## Planning Principles
 
@@ -42,6 +43,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   quality improves without duplicating the safety contract.
 - Add agentic read-only behavior only after the production-like non-agentic path
   is named, measurable, and operator-visible.
+- Admit live-chat model routes by exact provider behavior, not only family-level
+  marketing claims or best-effort compatibility.
+- Keep public widget streaming safe and deterministic even when provider-token
+  streaming is consumed internally for better runtime behavior.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -502,7 +507,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 ## Phase 19: Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration
 
-**Status:** In progress.
+**Status:** Complete.
 
 **Goal:** Improve answer quality by store while making the live assistant path
 architecturally representative of future production behavior.
@@ -539,6 +544,55 @@ architecturally representative of future production behavior.
   measurable differences between generic, niche-aware, and tool-enabled flows,
   while the harness reports the larger provider-request ceiling when agentic
   tool rounds are enabled.
+
+## Phase 20: Strict LLM Runtime, Model Admission, And Secure Streaming
+
+**Status:** In progress.
+
+**Goal:** Make staging and production share one strict live-chat contract so
+assistant answers are safer, more valid, and easier to audit across approved
+model routes.
+
+**Scope:**
+
+- Require every selectable live-chat route to support reasoning, tool/function
+  calling, structured outputs, and `response_format`, with
+  `require_parameters: true` enforced at request time.
+- Treat exact route variants as the unit of admission. Use `:free` routes on
+  staging only when those exact routes pass both metadata checks and live strict
+  probes; while staging has no paid credits, allow a smaller passing Free route
+  as an interim QA floor rather than weakening the hard contract.
+- Keep the initial named families
+  `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and
+  `google/gemma-4-26b-a4b-it`, then add one weaker QA family and one stronger QA
+  family that are also valid future production fallback options once verified.
+- Add a repeatable model-audit command for future additions and route drift
+  checks.
+- Keep widget output security-first: public-safe progress states may stream,
+  provider-token streaming may be consumed internally if it improves the system,
+  and only final validated structured answers reach shoppers.
+- Remove redundant JSON-shape prompt prose when the schema already owns the
+  transport contract and tests show no regression.
+- Carry forward the unresolved Phase 19 strict-runtime evaluation and manual QA
+  work into this phase.
+
+**Done when:**
+
+- Tenant-selectable live routes are limited to exact strict-approved routes.
+- The approved model set contains the three existing production families plus
+  one weaker QA family and one stronger QA family, with explicit staging and
+  production route variants.
+- A repeatable audit command can evaluate future model additions without leaking
+  prompts, keys, or provider payloads.
+- Staging uses Free routes only when the exact route passes the hard contract;
+  otherwise it intentionally uses paid routes rather than weaker compatibility
+  fallbacks.
+- Live widget answers use validated JSON envelopes consistently, safe diagnostics
+  distinguish route-admission failures from malformed answers, and public
+  streaming remains deterministic and non-sensitive.
+- Final staging verification includes deterministic tests, compact browser
+  smoke, bounded new-Free-route probes, and manual widget QA against the strict
+  runtime.
 
 ## Phase Planning Rule
 

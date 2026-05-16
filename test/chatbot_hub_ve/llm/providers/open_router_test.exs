@@ -62,6 +62,24 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["status"] == 402
   end
 
+  test "classifies strict-route admission failures separately from malformed answers", %{
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 404, %{
+        "error" => %{
+          "message" => "No endpoints found that can handle the requested parameters."
+        }
+      })
+    end)
+
+    assert {:error, %Error{type: :invalid_response, metadata: metadata}} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert metadata["status"] == 404
+    assert metadata["failure_class"] == "route_admission_failed"
+  end
+
   test "normalizes tool-call-only responses without storing raw arguments in metadata", %{
     bypass: bypass
   } do
