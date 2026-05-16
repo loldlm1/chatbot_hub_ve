@@ -63,6 +63,12 @@ between staging and production.
   `tools` and `response_format` are accepted separately but rejected together.
   The Cerebras strict QA route now prioritizes the final structured answer
   envelope and disables tool sending for `live_agentic` Cerebras widget turns.
+- PASS: Deployed the hardened Cerebras route to staging on 2026-05-16 after
+  the required `kamal app stop -d staging` sequence. `/up` and
+  `/widget/v1/embed.js` returned `200`, Chromium widget smoke passed `3/3`,
+  and deployed Cerebras widget-settings smoke attempt `133` succeeded with
+  `gpt-oss-120b`, `1882` input tokens, `91` output tokens, `390 ms` provider
+  latency, `presentation: none`, and `0` product cards.
 - FAIL/DEFERRED: A bounded strict live probe for
   `nvidia/nemotron-3-super-120b-a12b:free` returned OpenRouter `404` on
   2026-05-16. Together with the earlier widget-path `404` for
