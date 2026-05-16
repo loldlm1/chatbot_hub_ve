@@ -53,7 +53,7 @@ env:
     RAG_EMBEDDING_PROVIDER: "bumblebee"
     RAG_BUMBLEBEE_ENABLED: "true"
     RAG_BUMBLEBEE_MODEL_ID: "sentence-transformers/all-MiniLM-L6-v2"
-    OPENROUTER_MODELS: "openai/gpt-oss-20b:free,google/gemma-4-26b-a4b-it:free,openai/gpt-oss-120b:free"
+    OPENROUTER_MODELS: "nvidia/nemotron-nano-9b-v2:free,openai/gpt-oss-20b:free,google/gemma-4-26b-a4b-it:free,openai/gpt-oss-120b:free"
     OPENROUTER_OPTIONAL_MODELS: ""
     OPENROUTER_MAX_PROMPT_PRICE: "0.0"
     OPENROUTER_MAX_COMPLETION_PRICE: "0.0"
