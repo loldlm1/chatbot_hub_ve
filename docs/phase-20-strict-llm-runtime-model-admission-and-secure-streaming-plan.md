@@ -50,8 +50,8 @@ between staging and production.
   `cerebras/gpt-oss-120b` as the tenant-visible route id and `gpt-oss-120b` as
   the provider model id, without changing the OpenRouter inference adapter.
 - PASS: Cerebras widget requests reuse the same app-level response schema,
-  recommendation presentation validation, read-only tool envelope, attempt
-  logging, and public-safe buffered stream completion path.
+  recommendation presentation validation, attempt logging, RAG context, and
+  public-safe buffered stream completion path.
 - PASS: Direct Cerebras strict smoke passed on 2026-05-16 with
   `gpt-oss-120b`, validating the structured final envelope through the same
   app-side presentation normalizer.
@@ -59,6 +59,10 @@ between staging and production.
   Cerebras rejected `maxItems` in the response schema, so the Cerebras request
   builder removes that provider-unsupported keyword while the app validator
   still enforces card limits after parsing.
+- PASS: Identified a second provider-specific Cerebras constraint:
+  `tools` and `response_format` are accepted separately but rejected together.
+  The Cerebras strict QA route now prioritizes the final structured answer
+  envelope and disables tool sending for `live_agentic` Cerebras widget turns.
 - FAIL/DEFERRED: A bounded strict live probe for
   `nvidia/nemotron-3-super-120b-a12b:free` returned OpenRouter `404` on
   2026-05-16. Together with the earlier widget-path `404` for
@@ -100,6 +104,11 @@ between staging and production.
   structured outputs, `response_format`, and streaming support, while
   `llama3.1-8b` lacks reasoning and is therefore not part of the strict
   contract.
+- Cerebras accepts strict `response_format` and tools as separate request
+  modes, but the API currently rejects the combined shape with
+  `"tools" is incompatible with "response_format"`. The widget QA path must
+  therefore treat Cerebras as a strict structured-output provider, not as proof
+  that the OpenRouter combined tools-plus-schema path will pass.
 - The paid routes for `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, and
   `google/gemma-4-26b-a4b-it` currently expose the full hard-parameter set in
   OpenRouter metadata. Their exact Free variants do not currently expose the
@@ -601,9 +610,10 @@ currently satisfy the full strict contract.
   `lib/chatbot_hub_ve/llm/providers/cerebras/runtime_config.ex`,
   `config/runtime.exs`
 - **Description**: Add an OpenAI-compatible Cerebras adapter that sends
-  `model`, `messages`, strict `response_format`, tools, `tool_choice`, and
-  hidden low-effort reasoning fields without OpenRouter-specific routing
-  parameters.
+  `model`, `messages`, strict `response_format`, and hidden low-effort
+  reasoning fields without OpenRouter-specific routing parameters. Tools remain
+  available only for Cerebras requests that do not also include
+  `response_format`, because Cerebras rejects that combined request shape.
 - **Dependencies**: Sprint 1.
 - **Acceptance Criteria**:
   - OpenRouter remains the main provider and is not refactored into Cerebras.

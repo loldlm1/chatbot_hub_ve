@@ -109,6 +109,18 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
     assert metadata["status"] == 429
   end
 
+  test "maps top-level Cerebras error messages", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 400, %{"message" => "\"tools\" is incompatible with \"response_format\""})
+    end)
+
+    assert {:error, %Error{type: :invalid_request, message: message, metadata: metadata}} =
+             Cerebras.complete(request_fixture(), cerebras_opts(bypass))
+
+    assert message == "\"tools\" is incompatible with \"response_format\""
+    assert metadata["status"] == 400
+  end
+
   test "stream keeps public output buffered until the final normalized response", %{
     bypass: bypass
   } do

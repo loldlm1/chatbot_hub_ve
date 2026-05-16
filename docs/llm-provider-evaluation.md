@@ -154,7 +154,12 @@ strict path because Cerebras metadata does not advertise reasoning for it.
 Cerebras currently rejects `maxItems` in the JSON Schema response format, so the
 Cerebras adapter removes that provider-unsupported schema keyword before sending
 the request. The app still validates selected-card limits after parsing, so this
-does not loosen the local presentation contract.
+does not loosen the local presentation contract. Cerebras also rejects requests
+that combine `tools` with `response_format`. For the staging widget, the
+Cerebras route therefore validates the strict final answer envelope and disables
+tool sending when `live_agentic` is selected. Tool support still needs separate
+provider probes, and OpenRouter must pass its own combined strict request before
+it is treated as equivalent.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such

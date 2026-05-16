@@ -69,5 +69,16 @@ defmodule ChatbotHubVe.LLM.RuntimeProfile do
     |> Keyword.put(:tools_enabled, true)
     |> Keyword.put(:live_facts_enabled, Keyword.get(profile_opts, :live_facts_enabled, false))
     |> Keyword.delete(:reasoning)
+    |> maybe_disable_provider_incompatible_tools()
+  end
+
+  defp maybe_disable_provider_incompatible_tools(opts) do
+    if Keyword.get(opts, :provider) == :cerebras do
+      opts
+      |> Keyword.put(:tools_enabled, false)
+      |> Keyword.put(:tool_contract_mode, :structured_output_without_tools)
+    else
+      opts
+    end
   end
 end

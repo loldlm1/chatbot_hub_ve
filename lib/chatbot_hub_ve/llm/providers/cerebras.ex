@@ -245,5 +245,6 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
 
   defp error_message(%{"error" => %{"message" => message}}) when is_binary(message), do: message
   defp error_message(%{"error" => message}) when is_binary(message), do: message
+  defp error_message(%{"message" => message}) when is_binary(message), do: message
   defp error_message(_body), do: "Cerebras request failed"
 end

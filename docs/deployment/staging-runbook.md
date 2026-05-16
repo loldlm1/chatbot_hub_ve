@@ -148,11 +148,17 @@ server-only secret.
 Cerebras has a provider-specific JSON Schema subset. The app removes
 provider-unsupported `maxItems` from the Cerebras request schema and keeps the
 selected-card limit enforced by the local presentation validator.
+Cerebras also rejects `tools` and `response_format` in the same request. The
+staging Cerebras route is therefore used to validate strict structured final
+answers; if `Live agentic` is selected, tool sending is disabled for Cerebras
+while preserving reasoning and the same RAG/presentation pipeline.
 
 For manual QA:
 
 1. Open the tenant in Hub admin.
-2. Set the runtime profile to `Live production-like` or `Live agentic`.
+2. Set the runtime profile to `Live production-like` for strict structured
+   answer QA. `Live agentic` is allowed, but Cerebras disables tools because of
+   the provider incompatibility above.
 3. Set Live model to `Cerebras GPT OSS 120B`.
 4. Run a small smoke first, then expand only if the first attempts expose
    actionable failures.

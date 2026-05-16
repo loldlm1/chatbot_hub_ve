@@ -26,6 +26,22 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilderTest do
     assert body["reasoning_format"] == "hidden"
     assert body["response_format"]["type"] == "json_schema"
     refute inspect(body["response_format"]) =~ "maxItems"
+    refute Map.has_key?(body, "tools")
+    refute Map.has_key?(body, "tool_choice")
+    refute Map.has_key?(body, "parallel_tool_calls")
+  end
+
+  test "sends tools only when strict response_format is not present" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "gpt-oss-120b",
+        messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request, tools_enabled: true)
+
+    refute Map.has_key?(body, "response_format")
     assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     assert body["parallel_tool_calls"] == false

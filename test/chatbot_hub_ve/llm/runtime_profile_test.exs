@@ -33,5 +33,11 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
     assert cerebras[:llm_opts][:provider] == :cerebras
     assert cerebras[:llm_opts][:model] == "gpt-oss-120b"
     assert cerebras[:llm_opts][:cerebras_route_id] == "cerebras/gpt-oss-120b"
+
+    cerebras_agentic =
+      RuntimeProfile.chat_response_attrs("live_agentic", "cerebras/gpt-oss-120b")
+
+    assert cerebras_agentic[:llm_opts][:tools_enabled] == false
+    assert cerebras_agentic[:llm_opts][:tool_contract_mode] == :structured_output_without_tools
   end
 end
