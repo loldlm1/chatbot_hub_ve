@@ -181,6 +181,15 @@
   returned `{"status":"ok","app":"chatbot_hub_ve"}`.
 - PASS: Sprint 11 compact staging widget browser smoke passed in Chromium with
   `3 passed`.
+- PASS: Added the current weak strict-output Free staging QA candidate
+  `nvidia/nemotron-nano-9b-v2:free` as `58455e0`, including catalog metadata,
+  tenant model selection, the widget-settings DB constraint, and model-specific
+  strict routing with `require_parameters: true`.
+- PASS: Corrected the staging runtime allowlist as `4260570`, redeployed after
+  stopping the app first, migrated
+  `20260515235505_add_nemotron_nano_live_llm_model`, verified the effective
+  container model list includes `nvidia/nemotron-nano-9b-v2:free`, and reran
+  compact Chromium staging widget smoke with `3 passed`.
 - PASS: One compatibility-mode live Free-model probe succeeded after the final
   deploy: `openai/gpt-oss-120b:free`, attempt `130`, `latency_ms=60589`,
   `input_tokens=1861`, `output_tokens=1584`.
