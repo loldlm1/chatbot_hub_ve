@@ -172,6 +172,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "tone" => "venezuelan_ecommerce_support",
           "avatar_url" => "https://cdn.example.com/avatar.png",
           "workflow_contract" => "planned_answer",
+          "prompt_budget_mode" => "16k",
           "live_llm_routes" => "openrouter/google/gemma-4-26b-a4b-it:free",
           "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
@@ -187,6 +188,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.runtime_profile == "live_production_like"
     assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
     assert settings.workflow_contract == "planned_answer"
+    assert settings.prompt_budget_mode == "16k"
     assert settings.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert settings.live_llm_daily_attempt_limit == 25
 
@@ -194,6 +196,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["position"] == "bottom_left"
     assert event.metadata["llm_mode"] == "live_openrouter"
     assert event.metadata["workflow_contract"] == "planned_answer"
+    assert event.metadata["context_budget_mode"] == "16k"
     assert event.metadata["live_llm_routes"] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"
@@ -364,7 +367,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert {:ok, _summary} =
              ChatbotHubVe.Chat.compact_session(scope, session,
                reason: "manual",
-               mode: :local,
                prompt_budget_mode: "8k",
                preserve_latest_messages: 0
              )
@@ -379,6 +381,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert session_html =~ "Compacts at"
     assert session_html =~ "Compact summary window"
     assert session_html =~ "Source range"
+    assert session_html =~ "structured_compaction_v1"
+    assert session_html =~ "Intent"
     assert session_html =~ "8k"
     assert session_html =~ "[EMAIL]"
     refute session_html =~ "ana@example.com"

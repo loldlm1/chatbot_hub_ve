@@ -143,6 +143,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dd><.badge value={@audit.current_summary.status} /></dd>
             <dt class="text-base-content/60">Budget</dt>
             <dd>{@audit.current_summary.metadata["prompt_budget_mode"] || "-"}</dd>
+            <dt class="text-base-content/60">Contract</dt>
+            <dd>{@audit.current_summary.metadata["summary_contract_version"] || "legacy"}</dd>
+            <dt class="text-base-content/60">Degraded</dt>
+            <dd>{if @audit.current_summary.metadata["local_fallback"], do: "yes", else: "no"}</dd>
             <dt class="text-base-content/60">Reason</dt>
             <dd>{@audit.current_summary.reason}</dd>
             <dt class="text-base-content/60">Source range</dt>
@@ -160,9 +164,36 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               {@audit.current_summary.provider}/{@audit.current_summary.model}
             </dd>
           </dl>
-          <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3 text-sm lg:col-span-2">
-            {@audit.current_summary.summary_text_redacted}
-          </p>
+          <div class="space-y-3 lg:col-span-2">
+            <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3 text-sm">
+              {@audit.current_summary.summary_text_redacted}
+            </p>
+            <div
+              :if={structured_summary_sections(@audit.current_summary) != []}
+              class="grid gap-2 md:grid-cols-2"
+            >
+              <div
+                :for={section <- structured_summary_sections(@audit.current_summary)}
+                class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+              >
+                <p class="text-xs font-semibold uppercase text-base-content/60">
+                  {section.label}
+                </p>
+                <p :if={is_binary(section.value)} class="mt-1 whitespace-pre-wrap">
+                  {section.value}
+                </p>
+                <div :if={is_list(section.value)} class="mt-2 flex flex-wrap gap-1">
+                  <span
+                    :for={item <- section.value}
+                    class="rounded-full bg-base-100 px-2 py-1 text-xs text-base-content/80"
+                  >
+                    {item}
+                  </span>
+                  <span :if={section.value == []} class="text-base-content/60">-</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <p :if={!@audit.current_summary} class="text-sm text-base-content/60">
           No compact summary is active for this chat yet.
@@ -174,6 +205,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               <tr>
                 <th>Status</th>
                 <th>Reason</th>
+                <th>Contract</th>
                 <th>Budget</th>
                 <th>Range</th>
                 <th>Source</th>
@@ -185,6 +217,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               <tr :for={summary <- @audit.summaries}>
                 <td><.badge value={summary.status} /></td>
                 <td>{summary.reason}</td>
+                <td>{summary.metadata["summary_contract_version"] || "legacy"}</td>
                 <td>{summary.metadata["prompt_budget_mode"] || "-"}</td>
                 <td>{summary_range(summary)}</td>
                 <td>{summary.source_token_estimate} tokens</td>
@@ -192,7 +225,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                 <td>{format_datetime(summary.inserted_at)}</td>
               </tr>
               <tr :if={@audit.summaries == []}>
-                <td colspan="7" class="text-base-content/60">
+                <td colspan="8" class="text-base-content/60">
                   No compaction history for this chat.
                 </td>
               </tr>
@@ -396,6 +429,28 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   end
 
   defp summary_range(_summary), do: "-"
+
+  defp structured_summary_sections(%{metadata: %{"structured_summary" => structured}})
+       when is_map(structured) do
+    [
+      {"Intent", structured["stable_customer_intent"]},
+      {"Constraints", structured["known_constraints"]},
+      {"Products", structured["products_discussed"]},
+      {"Negative findings", structured["negative_catalog_findings"]},
+      {"Open questions", structured["unresolved_questions"]},
+      {"Safe alternatives", structured["safe_alternatives"]},
+      {"Decisions", structured["decisions_already_made"]},
+      {"Dropped context", structured["stale_or_dropped_context"]},
+      {"Next-turn notes", structured["handoff_notes_for_next_turn"]}
+    ]
+    |> Enum.map(fn {label, value} -> %{label: label, value: value} end)
+    |> Enum.reject(fn
+      %{value: value} when value in [nil, "", []] -> true
+      _section -> false
+    end)
+  end
+
+  defp structured_summary_sections(_summary), do: []
 
   defp compression_ratio(%{source_token_estimate: source, summary_token_estimate: summary})
        when is_integer(source) and is_integer(summary) and summary > 0 do

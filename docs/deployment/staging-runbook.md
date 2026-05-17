@@ -196,6 +196,31 @@ For manual storefront QA:
 Keep the remaining manual QA budget after the formal run visible before opening
 the storefront widget for demos or operator review.
 
+## Phase 23 Long Conversation Compaction And Economics QA
+
+Phase 23 makes required context compaction part of the chat turn. When a chat
+crosses the configured context budget, the hub should run a structured
+compaction request before planner/final-answer work, then continue with the
+structured summary plus recent redacted messages.
+
+For manual QA:
+
+1. Open the tenant in Hub admin.
+2. Set `Context budget` to `App default (8k)`, `16k`, or `32k` for the pass.
+3. Run one linked long chat per budget. Do not compare budgets using many short
+   unrelated chats.
+4. Inspect `Chat session audit` and confirm:
+   - workflow steps show `compaction` before planner/answer when forced,
+   - current summary contract is `structured_compaction_v1`,
+   - local fallback is not used unless explicitly testing degraded behavior,
+   - no raw prompts, raw transcripts, tokens, or credentials are shown.
+5. Use `Usage economics` on the tenant page to compare observed mean/P50/P90/P95
+   token use, compaction overhead, and Starter/Growth/Pro allowance estimates.
+
+The economics panel uses pricing assumptions for planning only. Update pricing
+assumptions in code/config when provider pricing changes. A customer-facing
+`Pro` unlimited offer still requires internal fair-use and abuse review.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

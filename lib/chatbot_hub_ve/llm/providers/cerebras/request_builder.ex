@@ -139,7 +139,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
 
   defp drop_unsupported_schema_keywords(%{} = schema) do
     schema
-    |> Map.drop(["maxItems"])
+    |> Map.drop(["maxItems", "maxLength", "minLength"])
     |> Map.new(fn {key, value} -> {key, drop_unsupported_schema_keywords(value)} end)
   end
 

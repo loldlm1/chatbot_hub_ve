@@ -42,4 +42,31 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
     assert {:ok, "12345678"} = SummaryPromptBuilder.validate_summary("123456789", policy: policy)
     assert {:error, :empty_summary} = SummaryPromptBuilder.validate_summary("   ")
   end
+
+  test "validates structured summaries and rejects missing fields" do
+    content =
+      Jason.encode!(%{
+        "summary_text" => "Cliente busca limpiar una pieza y necesita continuidad.",
+        "stable_customer_intent" => "Encontrar un producto de limpieza seguro.",
+        "known_constraints" => ["No inventar stock."],
+        "products_discussed" => ["Limpiador multiuso"],
+        "negative_catalog_findings" => [],
+        "unresolved_questions" => ["Confirmar material de la pieza."],
+        "safe_alternatives" => ["Sugerir revisar productos recuperados."],
+        "decisions_already_made" => [],
+        "stale_or_dropped_context" => [],
+        "handoff_notes_for_next_turn" => ["Responder breve y con evidencia."]
+      })
+
+    assert {:ok, summary, structured} = SummaryPromptBuilder.validate_structured_summary(content)
+    assert summary =~ "Cliente busca"
+    assert structured["known_constraints"] == ["No inventar stock."]
+
+    invalid = Jason.encode!(%{"summary_text" => "Solo resumen"})
+
+    assert {:error, {:missing_fields, fields}} =
+             SummaryPromptBuilder.validate_structured_summary(invalid)
+
+    assert "stable_customer_intent" in fields
+  end
 end

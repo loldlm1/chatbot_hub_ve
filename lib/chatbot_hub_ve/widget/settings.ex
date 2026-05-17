@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   @positions ~w(bottom_right bottom_left)
   @llm_modes ~w(fake live_openrouter)
+  @prompt_budget_modes ~w(8k 16k 32k)
   @default_prompts [
     "Busco un producto especifico",
     "Que opciones me recomiendas?",
@@ -36,6 +37,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :runtime_profile, :string, default: "demo"
     field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
     field :workflow_contract, :string, default: "direct_answer"
+    field :prompt_budget_mode, :string
 
     field :live_llm_routes, {:array, :string},
       default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
@@ -54,6 +56,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   def llm_modes, do: @llm_modes
   def workflow_contracts, do: Workflow.contracts()
   def live_llm_routes, do: RouteCatalog.route_ids()
+  def prompt_budget_modes, do: @prompt_budget_modes
 
   def default_attrs do
     %{
@@ -72,6 +75,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       runtime_profile: "demo",
       live_llm_model: LiveOpenRouter.default_free_model(),
       workflow_contract: "direct_answer",
+      prompt_budget_mode: nil,
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
@@ -95,6 +99,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       :runtime_profile,
       :live_llm_model,
       :workflow_contract,
+      :prompt_budget_mode,
       :live_llm_routes,
       :live_llm_daily_attempt_limit,
       :metadata
@@ -109,6 +114,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:runtime_profile)
     |> normalize_text(:live_llm_model)
     |> normalize_text(:workflow_contract)
+    |> normalize_optional_text(:prompt_budget_mode)
     |> normalize_routes()
     |> normalize_prompts()
     |> sync_legacy_runtime_fields()
@@ -133,6 +139,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_inclusion(:position, @positions)
     |> validate_inclusion(:llm_mode, @llm_modes)
     |> validate_inclusion(:workflow_contract, Workflow.contracts())
+    |> validate_optional_inclusion(:prompt_budget_mode, @prompt_budget_modes)
     |> validate_subset(:live_llm_routes, live_llm_routes())
     |> validate_length(:live_llm_routes, min: 1, max: 5)
     |> validate_number(:live_llm_daily_attempt_limit,
@@ -154,6 +161,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:primary_color, name: :widget_settings_primary_color_check)
     |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
     |> check_constraint(:workflow_contract, name: :widget_settings_workflow_contract_check)
+    |> check_constraint(:prompt_budget_mode, name: :widget_settings_prompt_budget_mode_check)
     |> check_constraint(:live_llm_routes,
       name: :widget_settings_live_llm_routes_nonempty_check
     )
@@ -166,6 +174,25 @@ defmodule ChatbotHubVe.Widget.Settings do
     update_change(changeset, field, fn
       value when is_binary(value) -> String.trim(value)
       value -> value
+    end)
+  end
+
+  defp normalize_optional_text(changeset, field) do
+    update_change(changeset, field, fn
+      value when is_binary(value) ->
+        case String.trim(value) do
+          "" -> nil
+          value -> value
+        end
+
+      value ->
+        value
+    end)
+  end
+
+  defp validate_optional_inclusion(changeset, field, allowed) do
+    validate_change(changeset, field, fn ^field, value ->
+      if is_nil(value) or value in allowed, do: [], else: [{field, "is invalid"}]
     end)
   end
 

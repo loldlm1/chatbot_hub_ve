@@ -104,18 +104,19 @@ defmodule ChatbotHubVe.ChatTurnTest do
                tenant_id: scope.tenant_id,
                chat_turn_id: turn.id,
                step_index: 1,
-               stage: "planner",
+               stage: "compaction",
                status: "succeeded",
                metadata: %{
-                 "answer_kind" => "grounded",
-                 "recommended_final_effort" => "low"
+                 "prompt_budget_mode" => "8k",
+                 "summary_id" => 123
                }
              })
              |> Repo.insert()
 
     assert [%WorkflowStep{} = step] = Chat.list_workflow_steps(scope, turn)
     assert step.step_index == 1
-    assert step.metadata["answer_kind"] == "grounded"
+    assert step.stage == "compaction"
+    assert step.metadata["prompt_budget_mode"] == "8k"
     refute inspect(step.metadata) =~ "private customer turn"
     assert {:error, :not_found} = Chat.list_workflow_steps(other_scope, turn)
   end

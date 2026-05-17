@@ -26,7 +26,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: complete. Detailed implementation plan archived at `docs/archive/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
 - Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: complete. Detailed implementation plan archived at `docs/archive/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
 - Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
-- Phase 22 Chat Session Context Memory And Conversation Analytics: staging QA ready with deterministic server-tool planning deployed and smoke-tested. Detailed implementation plan at `docs/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
+- Phase 22 Chat Session Context Memory And Conversation Analytics: complete. Detailed implementation plan archived at `docs/archive/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
+- Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: planned. Detailed implementation plan at `docs/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
 
 ## Planning Principles
 
@@ -57,6 +58,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   auditable.
 - Make chat/session context the primary continuity object; turn audits should be
   drill-down diagnostics for a larger session timeline, memory, and token budget.
+- Treat required long-chat compaction as part of the chat-turn workflow when the
+  active context crosses threshold: compact first, then answer from validated
+  compact context, instead of relying on poor local emergency summaries.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -664,7 +668,7 @@ and safer to extend.
 
 ## Phase 22: Chat Session Context Memory And Conversation Analytics
 
-**Status:** Staging QA ready.
+**Status:** Complete.
 
 **Goal:** Make the chat/session the primary continuity and audit object so
 multi-turn conversations stay coherent, measurable, and cost-aware without
@@ -723,6 +727,66 @@ depending on hidden provider memory.
   limiting, or cancellation.
 - Automated and manual QA demonstrate better multi-turn answers without
   uncontrolled token spend.
+
+## Phase 23: Structured Context Compaction And Long Conversation Budget Architecture
+
+**Status:** Planned.
+
+**Goal:** Make context compaction a high-quality, auditable chat-turn step so
+long conversations can stay coherent and cost-aware without relying on noisy
+local emergency summaries.
+
+**Scope:**
+
+- Add an explicit `compaction` workflow stage that runs before planner and final
+  answer when the active chat context crosses the configured threshold.
+- Replace normal forced local compaction with blocking LLM structured
+  compaction inside the current chat turn. Accept the slower turn when needed so
+  the answer is grounded in validated compact context.
+- Keep background Oban compaction as summary pre-warming, not the only
+  correctness path.
+- Define a strict structured summary contract with bounded fields for stable
+  customer intent, known constraints, products discussed, negative catalog
+  findings, unresolved questions, safe alternatives, decisions already made,
+  stale context, and handoff notes for the next turn.
+- Persist structured summary metadata while keeping redacted summary text for
+  compatibility and admin display.
+- Feed planner and final-answer prompts from structured compact context plus
+  recent preserved messages instead of copying noisy old transcript text.
+- Merge validated structured summary fields back into deterministic session
+  memory so compaction can repair memory without an extra extractor call.
+- Add stale-context pruning so old compacted product details do not survive
+  unrelated topic changes.
+- Upgrade admin chat audit to show compaction workflow status, structured
+  summary sections, quality diagnostics, token savings, route/provider/model,
+  latency, and degraded/local flags.
+- Extend one-session-per-budget evaluation to compare long-chat answer quality,
+  latency, token cost, repeated clarification rate, card alignment, and summary
+  quality across `8k`, `16k`, and `32k`.
+- Add tenant-level compaction budget override only, with the effective mode
+  resolving as tenant override then app default. Do not make context window a
+  tier-level setting.
+- Add tier economics analytics for `Starter` `$150/month`, `Growth`
+  `$300/month`, and `Pro` `$500/month`, using observed average/percentile token
+  usage, configurable provider prices, configurable margin target, and
+  compaction overhead included in allowance.
+
+**Done when:**
+
+- A chat turn that crosses the compaction threshold records `compaction ->
+  planner -> server_tools -> answer` in workflow audit.
+- The final answer only runs after required compaction succeeds or a valid
+  current summary already exists.
+- Local deterministic compaction is no longer the normal production answer path;
+  any local/degraded usage is explicit in admin.
+- Structured compaction output is validated, redacted, bounded, persisted, and
+  visible in chat audit without raw prompts or raw customer text.
+- Long linked-chat QA proves whether structured in-turn compaction improves
+  continuity and cost enough to keep `8k` as default or promote `16k`.
+- Admin can estimate messages per `1M` input/output tokens, provider cost per
+  message block, and suggested tier allowances from actual usage data.
+- Rollback can return to Phase 22 behavior without deleting sessions,
+  summaries, messages, attempts, or memory rows.
 
 ## Phase Planning Rule
 

@@ -66,7 +66,14 @@ defmodule ChatbotHubVe.Widget do
     Workflow.chat_response_attrs(mode, settings.workflow_contract, settings.live_llm_routes,
       daily_attempt_limit: settings.live_llm_daily_attempt_limit
     )
+    |> Keyword.put(:prompt_budget_mode, effective_prompt_budget_mode(settings))
   end
+
+  def effective_prompt_budget_mode(%Settings{prompt_budget_mode: mode})
+      when mode in ["8k", "16k", "32k"],
+      do: mode
+
+  def effective_prompt_budget_mode(%Settings{}), do: "8k"
 
   defp create_default_settings(%Scope{} = scope) do
     attrs = Settings.default_attrs()

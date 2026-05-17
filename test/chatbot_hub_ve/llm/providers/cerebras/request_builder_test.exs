@@ -26,6 +26,8 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilderTest do
     assert body["reasoning_format"] == "hidden"
     assert body["response_format"]["type"] == "json_schema"
     refute inspect(body["response_format"]) =~ "maxItems"
+    refute inspect(body["response_format"]) =~ "maxLength"
+    refute inspect(body["response_format"]) =~ "minLength"
     refute Map.has_key?(body, "tools")
     refute Map.has_key?(body, "tool_choice")
     refute Map.has_key?(body, "parallel_tool_calls")

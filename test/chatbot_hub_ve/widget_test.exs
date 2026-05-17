@@ -21,6 +21,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.workflow_contract == "direct_answer"
       assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
       assert settings.live_llm_daily_attempt_limit == 3
+      assert settings.prompt_budget_mode == nil
+      assert Widget.effective_prompt_budget_mode(settings) == "8k"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
       assert same_settings.id == settings.id
@@ -41,6 +43,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  suggested_prompts: ["Tienen delivery?", "Busco zapatos"],
                  avatar_url: "https://cdn.example.com/avatar.png",
                  workflow_contract: "planned_answer",
+                 prompt_budget_mode: "16k",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
@@ -55,6 +58,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.runtime_profile == "live_production_like"
       assert updated.live_llm_model == "google/gemma-4-26b-a4b-it:free"
       assert updated.workflow_contract == "planned_answer"
+      assert updated.prompt_budget_mode == "16k"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
@@ -76,6 +80,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  ],
                  avatar_url: "http://cdn.example.com/avatar.png",
                  workflow_contract: "paid",
+                 prompt_budget_mode: "64k",
                  live_llm_routes: ["missing/provider-model"],
                  live_llm_daily_attempt_limit: 0
                })
@@ -85,6 +90,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "must include at most 4 prompts" in errors_on(changeset).suggested_prompts
       assert "must be an https URL" in errors_on(changeset).avatar_url
       assert "is invalid" in errors_on(changeset).workflow_contract
+      assert "is invalid" in errors_on(changeset).prompt_budget_mode
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
@@ -131,6 +137,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:model] == "fake:test"
       assert attrs[:workflow_contract] == "direct_answer"
+      assert attrs[:prompt_budget_mode] == "8k"
       assert attrs[:llm_opts] == [provider: :fake, workflow_contract: "direct_answer"]
     end
 
@@ -139,6 +146,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       widget_settings_fixture(scope,
         workflow_contract: "direct_answer",
+        prompt_budget_mode: "32k",
         live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
         live_llm_daily_attempt_limit: 10
       )
@@ -153,6 +161,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+      assert attrs[:prompt_budget_mode] == "32k"
 
       assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
                prompt: 0.0,

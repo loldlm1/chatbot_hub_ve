@@ -91,6 +91,7 @@ defmodule ChatbotHubVe.AdminOperations do
       integration_events: scoped_count_by(Event, scope, :status),
       recent_integration_events: recent_integration_events(scope),
       usage_rollups: Usage.list_daily_rollups(scope, limit: 14),
+      usage_economics: Usage.message_economics(scope),
       retention_backlog: Retention.backlog(tenant_id: scope.tenant_id),
       estimated_cost_micros: estimated_cost_micros(scope)
     }
@@ -228,6 +229,14 @@ defmodule ChatbotHubVe.AdminOperations do
       provider: attempt.provider,
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
+      prompt_budget_mode:
+        fragment(
+          "coalesce(?->>?, ?->>?)",
+          attempt.metadata,
+          "prompt_budget_mode",
+          attempt.metadata,
+          "context_budget_mode"
+        ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       status: attempt.status,
       error_type: attempt.error_type,
@@ -427,7 +436,14 @@ defmodule ChatbotHubVe.AdminOperations do
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
       workflow_contract: fragment("?->>?", attempt.metadata, "workflow_contract"),
-      prompt_budget_mode: fragment("?->>?", attempt.metadata, "prompt_budget_mode"),
+      prompt_budget_mode:
+        fragment(
+          "coalesce(?->>?, ?->>?)",
+          attempt.metadata,
+          "prompt_budget_mode",
+          attempt.metadata,
+          "context_budget_mode"
+        ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       status: attempt.status,
       error_type: attempt.error_type,
@@ -725,7 +741,18 @@ defmodule ChatbotHubVe.AdminOperations do
       source_started_at: summary.source_started_at,
       source_ended_at: summary.source_ended_at,
       summary_text_redacted: summary.summary_text_redacted,
-      metadata: Map.take(summary.metadata || %{}, ["prompt_budget_mode", "reasoning_effort"]),
+      metadata:
+        Map.take(summary.metadata || %{}, [
+          "prompt_budget_mode",
+          "reasoning_effort",
+          "summary_contract_version",
+          "summary_quality",
+          "structured_summary",
+          "local_fallback",
+          "fallback_reason",
+          "attempt_id",
+          "failed_attempt_count"
+        ]),
       inserted_at: summary.inserted_at
     }
   end

@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.ContextEstimator do
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.RAG.Context, as: RAGContext
@@ -46,6 +47,10 @@ defmodule ChatbotHubVe.Chat.ContextEstimator do
 
   defp estimate_text(text) when is_binary(text), do: PromptBudget.estimate_tokens(text)
   defp estimate_text(_text), do: 0
+
+  defp estimate_summary(%SessionSummary{metadata: %{"structured_summary" => structured}})
+       when is_map(structured),
+       do: structured |> SessionSummaryContract.prompt_text(4_000) |> estimate_text()
 
   defp estimate_summary(%SessionSummary{summary_text_redacted: text}), do: estimate_text(text)
   defp estimate_summary(_summary), do: 0

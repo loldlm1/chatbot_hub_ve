@@ -67,6 +67,14 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
   end
 
   defp grounded_content(%Request{} = request) do
+    if request.metadata["task"] == "session_compaction" do
+      compacted_content(request)
+    else
+      grounded_answer_content(request)
+    end
+  end
+
+  defp grounded_answer_content(%Request{} = request) do
     citations = get_in(request.metadata, ["grounding", "citations"]) || []
 
     case citations do
@@ -79,6 +87,26 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
       _other ->
         @default_content
     end
+  end
+
+  defp compacted_content(%Request{} = request) do
+    source =
+      request.messages
+      |> Enum.map_join("\n", & &1.content)
+      |> String.slice(0, 900)
+
+    Jason.encode!(%{
+      "summary_text" => "Resumen compacto de prueba: #{source}",
+      "stable_customer_intent" => "Continuar la conversacion con contexto previo redactado.",
+      "known_constraints" => ["Usar solo informacion redactada disponible."],
+      "products_discussed" => [],
+      "negative_catalog_findings" => [],
+      "unresolved_questions" => [],
+      "safe_alternatives" => [],
+      "decisions_already_made" => [],
+      "stale_or_dropped_context" => [],
+      "handoff_notes_for_next_turn" => ["Mantener continuidad sin inventar datos."]
+    })
   end
 
   defp recommendation_metadata(%Request{} = request) do

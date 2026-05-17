@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
@@ -214,6 +215,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
       _other -> []
     end
+  end
+
+  defp build_summary_messages(
+         %SessionSummary{metadata: %{"structured_summary" => structured}},
+         _session,
+         character_budget
+       )
+       when is_map(structured) and character_budget > 0 do
+    structured
+    |> SessionSummaryContract.prompt_text(character_budget)
+    |> compact_summary_message(character_budget)
   end
 
   defp build_summary_messages(

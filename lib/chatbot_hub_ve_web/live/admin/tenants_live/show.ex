@@ -130,7 +130,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               llm_mode: settings.llm_mode,
               workflow_contract: settings.workflow_contract,
               live_llm_routes: settings.live_llm_routes,
-              live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit
+              live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
+              context_budget_mode: settings.prompt_budget_mode
             }
           )
 
@@ -246,6 +247,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     )
     |> assign_profile_texts(assistant_profile)
     |> assign(:assistant_runtime_summary, Workflow.summary(widget_settings.workflow_contract))
+    |> assign(:effective_prompt_budget_mode, Widget.effective_prompt_budget_mode(widget_settings))
     |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
     |> assign(:widget_preview_version, System.unique_integer([:positive]))
   end
@@ -269,6 +271,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "avatar_url",
       "llm_mode",
       "workflow_contract",
+      "prompt_budget_mode",
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
@@ -388,6 +391,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     ]
   end
 
+  defp widget_prompt_budget_options do
+    [{"App default (8k)", ""}] ++
+      Enum.map(WidgetSettings.prompt_budget_modes(), &{&1, &1})
+  end
+
   defp widget_live_llm_route_options, do: RouteCatalog.options()
 
   defp embed_script_snippet(tenant_public_id, token \\ "YOUR_WIDGET_TOKEN") do
@@ -462,6 +470,70 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           href={~p"/admin/tenants/#{@tenant.id}/connections"}
         />
       </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 class="font-semibold">Usage economics</h2>
+            <p class="text-sm text-base-content/60">
+              Estimated from redacted usage metadata, provider attempts, and current pricing assumptions.
+            </p>
+          </div>
+          <span class="badge badge-outline">
+            margin {round(@summary.chat_activity.usage_economics.margin_target * 100)}%
+          </span>
+        </div>
+        <div class="mt-4 grid gap-3 md:grid-cols-4">
+          <.stat
+            label="Completed messages"
+            value={@summary.chat_activity.usage_economics.completed_message_count}
+          />
+          <.stat
+            label="Mean input tokens"
+            value={@summary.chat_activity.usage_economics.averages.mean_input_tokens}
+          />
+          <.stat
+            label="Mean output tokens"
+            value={@summary.chat_activity.usage_economics.averages.mean_output_tokens}
+          />
+          <.stat
+            label="Cost / message"
+            value={
+              format_money_micros(
+                @summary.chat_activity.usage_economics.estimated_cost_per_message_micros
+              )
+            }
+          />
+        </div>
+        <div class="mt-4 overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Tier</th>
+                <th>Price</th>
+                <th>Suggested allowance</th>
+                <th>Mode</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={{tier, row} <- @summary.chat_activity.usage_economics.tiers}>
+                <td class="font-medium">{tier}</td>
+                <td>{format_money_micros(row.monthly_price_micros)}</td>
+                <td>{row.suggested_visible_message_allowance || "needs data"}</td>
+                <td>
+                  {row.customer_label}
+                  <span
+                    :if={Map.get(row, :internal_fair_use_required?)}
+                    class="text-base-content/60"
+                  >
+                    · fair-use audit
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -646,6 +718,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
+                field={f[:prompt_budget_mode]}
+                type="select"
+                label="Context budget"
+                options={widget_prompt_budget_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
                 field={f[:live_llm_daily_attempt_limit]}
                 type="number"
                 label="Daily live cap"
@@ -757,6 +836,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   <dd class="font-medium">
                     {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
                   </dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">Context budget</dt>
+                  <dd class="font-medium">{@effective_prompt_budget_mode}</dd>
                 </div>
               </dl>
             </div>

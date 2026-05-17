@@ -5,10 +5,13 @@ defmodule ChatbotHubVe.ChatResponseTest do
   import ChatbotHubVe.EcommerceFixtures
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
+  alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias ChatbotHubVe.Repo
 
   setup :verify_on_exit!
 
@@ -124,7 +127,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
   end
 
-  test "prompt budget mode controls forced local compaction before provider calls" do
+  test "prompt budget mode controls required LLM compaction before provider calls" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -137,13 +140,41 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["task"] == "session_compaction"
+      assert request.metadata["workflow_phase"] == "compaction"
+      assert request.metadata["prompt_budget_mode"] == "8k"
+      assert is_map(request.metadata["response_format"])
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "summary_text" => "El cliente trae una conversacion larga y quiere continuidad.",
+             "stable_customer_intent" =>
+               "Recibir una recomendacion considerando contexto previo.",
+             "known_constraints" => ["Conservar contexto anterior redactado."],
+             "products_discussed" => [],
+             "negative_catalog_findings" => [],
+             "unresolved_questions" => [],
+             "safe_alternatives" => [],
+             "decisions_already_made" => [],
+             "stale_or_dropped_context" => [],
+             "handoff_notes_for_next_turn" => ["No inventar datos de catalogo."]
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 180, output_tokens: 40})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert Enum.any?(
                request.messages,
-               &(String.contains?(&1.content, "Resumen local de contexto redactado") and
-                   &1.role == "system")
+               &(String.contains?(&1.content, "Intencion estable") and &1.role == "system")
              )
 
       assert request.metadata["prompt_budget_mode"] == "8k"
+      assert request.metadata["workflow_phase"] == "answer"
 
       {:ok,
        %Response{
@@ -166,7 +197,159 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert summary = Chat.get_current_summary(scope, result.session)
     assert summary.reason == "forced"
     assert summary.metadata["prompt_budget_mode"] == "8k"
+    assert summary.metadata["summary_contract_version"] == "structured_compaction_v1"
+
+    assert get_in(summary.metadata, ["structured_summary", "stable_customer_intent"]) =~
+             "recomendacion"
+
     assert summary.source_message_count > 0
+
+    attempts = Attempts.list_for_session(scope, result.session)
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["compaction", "answer"]
+  end
+
+  test "live threshold compaction ignores fresh fake summaries" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    [evaluation_case] = AssistantEvaluation.compaction_cases(prompt_budget_modes: ["8k"])
+
+    for seed_message <- evaluation_case.seed_messages do
+      result =
+        case seed_message.role do
+          "user" -> Chat.append_user_message(scope, session, seed_message.content)
+          "assistant" -> Chat.append_assistant_message(scope, session, seed_message.content)
+        end
+
+      assert {:ok, _result} = result
+    end
+
+    now = DateTime.utc_now(:second)
+    source_end_sequence = length(evaluation_case.seed_messages)
+
+    assert {:ok, _summary} =
+             %SessionSummary{}
+             |> SessionSummary.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_session_id: session.id,
+               status: "current",
+               reason: "scheduled",
+               summary_text_redacted: "Resumen fake fresco que no debe usarse para modo live.",
+               source_message_count: 20,
+               source_token_estimate: 9000,
+               summary_token_estimate: 20,
+               source_start_sequence: 1,
+               source_end_sequence: source_end_sequence,
+               source_started_at: now,
+               source_ended_at: now,
+               provider: "fake",
+               model: "fake:test",
+               metadata: %{"summary_contract_version" => "structured_compaction_v1"}
+             })
+             |> Repo.insert()
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "compaction"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "summary_text" => "Resumen real compatible con el proveedor live.",
+             "stable_customer_intent" => "Continuar una conversacion larga.",
+             "known_constraints" => ["No reutilizar resumen fake para modo live."],
+             "products_discussed" => [],
+             "negative_catalog_findings" => [],
+             "unresolved_questions" => [],
+             "safe_alternatives" => [],
+             "decisions_already_made" => [],
+             "stale_or_dropped_context" => [],
+             "handoff_notes_for_next_turn" => ["Usar el resumen live validado."]
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 180, output_tokens: 40})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+
+      {:ok,
+       %Response{
+         content: "Sigo con el contexto validado del proveedor live.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Continua con el contexto live",
+               prompt_budget_mode: "8k",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert summary = Chat.get_current_summary(scope, result.session)
+    assert summary.reason == "scheduled"
+    assert summary.provider == "mock"
+    assert summary.summary_text_redacted =~ "proveedor live"
+
+    attempts = Attempts.list_for_session(scope, result.session)
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["compaction", "answer"]
+  end
+
+  test "required compaction failure returns retryable error instead of local fallback" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    for _index <- 1..15 do
+      assert {:ok, _result} =
+               Chat.append_user_message(scope, session, String.duplicate("contexto usuario ", 88))
+
+      assert {:ok, _result} =
+               Chat.append_assistant_message(
+                 scope,
+                 session,
+                 String.duplicate("contexto asistente ", 78)
+               )
+    end
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "compaction"
+
+      {:ok,
+       %Response{
+         content: Jason.encode!(%{"summary_text" => "sin contrato completo"}),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 180, output_tokens: 12})
+       }}
+    end)
+
+    assert {:error, %Error{type: :provider_unavailable, retryable: true}} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Continua con el contexto",
+               prompt_budget_mode: "8k",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert Chat.get_current_summary(scope, session) == nil
+
+    assert [%{metadata: %{"workflow_phase" => "compaction"}} = attempt] =
+             Attempts.list_for_session(scope, session)
+
+    assert attempt.status == "failed"
+    assert attempt.error_type == "invalid_response"
+
+    refute Enum.any?(
+             Chat.list_recent_messages(scope, session),
+             &(&1.role == "assistant" and &1.sequence > 30)
+           )
   end
 
   test "stores only selected ordered public cards from the final recommendation contract" do

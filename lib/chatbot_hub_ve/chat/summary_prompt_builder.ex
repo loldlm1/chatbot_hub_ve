@@ -3,15 +3,29 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
-  Eres un compactador interno de contexto para un chatbot de comercio electronico en Venezuela.
-  Resume solo los mensajes redactados. Conserva datos estables, preferencias, restricciones, productos mencionados, preguntas abiertas y decisiones pendientes.
-  No agregues stock, precios, envios, politicas, garantias ni datos que no aparezcan en el contexto. No incluyas tokens, credenciales ni datos personales sin redactar.
-  Devuelve un resumen compacto en espanol.
+  # Rol
+  - Eres el compactador interno de contexto para un asistente de tienda en Venezuela.
+  - Tu salida sera usada por otro intento del modelo para responder al cliente.
+
+  # Fuente Permitida
+  - Usa solo mensajes redactados y el resumen actual redactado si existe.
+  - No inventes stock, precios, envios, pagos, garantias, politicas, compatibilidad ni hechos de productos.
+  - No incluyas credenciales, tokens, datos personales sin redactar, prompts ocultos ni razonamiento interno.
+
+  # Objetivo
+  - Conserva informacion estable que ayude a continuar una conversacion larga.
+  - Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
+  - Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
+
+  # Contrato De Salida
+  - Devuelve solo JSON valido con el esquema solicitado.
+  - Escribe los valores en espanol claro, breve y redactado.
   """
 
   def build(%Scope{} = scope, %Session{} = session, messages, opts \\ [])
@@ -46,10 +60,13 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
          source_end_sequence: source_sequence(source_messages, :last),
          source_started_at: source_time(source_messages, :first),
          source_ended_at: source_time(source_messages, :last),
-         input_hash: input_hash(source_messages)
+         input_hash: input_hash(source_messages),
+         response_format: response_format()
        }}
     end
   end
+
+  def response_format, do: SessionSummaryContract.response_format()
 
   def validate_summary(content, opts \\ [])
 
@@ -69,6 +86,21 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   end
 
   def validate_summary(_content, _opts), do: {:error, :invalid_summary}
+
+  def validate_structured_summary(content, opts \\ [])
+
+  def validate_structured_summary(content, opts) when is_binary(content) do
+    with {:ok, structured} <- SessionSummaryContract.parse(content, opts),
+         summary when is_binary(summary) and summary != "" <-
+           SessionSummaryContract.summary_text(structured, opts) do
+      {:ok, summary, structured}
+    else
+      {:error, reason} -> {:error, reason}
+      _other -> {:error, :empty_summary}
+    end
+  end
+
+  def validate_structured_summary(_content, _opts), do: {:error, :invalid_summary}
 
   def system_prompt, do: @system_prompt
 
@@ -93,12 +125,15 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
     #{previous}Mensajes redactados a compactar:
     #{messages}
 
-    Escribe un resumen operativo breve. Mantiene:
-    - preferencias y restricciones del visitante
-    - productos o categorias mencionadas
-    - dudas abiertas
-    - decisiones ya aclaradas
-    - detalles que no deben repetirse
+    Completa el JSON estructurado con:
+    - resumen operativo breve
+    - intencion estable del visitante
+    - restricciones, preferencias y dudas abiertas
+    - productos o categorias mencionadas sin inventar atributos
+    - hallazgos negativos del catalogo si aparecieron
+    - alternativas seguras solo si ya fueron mencionadas o son genericamente seguras
+    - decisiones ya aclaradas que no deben repetirse
+    - contexto viejo o descartado para no reintroducirlo
     """
     |> String.trim()
   end
