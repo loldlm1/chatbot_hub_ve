@@ -156,6 +156,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     preview = PromptBuilder.effective_prompt_preview(profile)
 
+    assert preview.compaction_contract =~ "# Rol"
+    assert preview.compaction_contract =~ "# Contrato De Salida"
     assert preview.planner_contract =~ "# Planificacion De Herramientas"
     assert preview.final_answer_contract =~ "# Voz Del Asistente"
     assert preview.planner_tenant_context =~ "# Contexto De Planificacion Del Tenant"

@@ -46,8 +46,8 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
     },
     "gpt-oss-120b" => %{
       id: "gpt-oss-120b",
-      prompt_micros_per_million: 350_000,
-      completion_micros_per_million: 750_000,
+      prompt_micros_per_million: 250_000,
+      completion_micros_per_million: 690_000,
       context_length: 131_072,
       max_completion_tokens: 40_960,
       capabilities: @strict_capabilities,

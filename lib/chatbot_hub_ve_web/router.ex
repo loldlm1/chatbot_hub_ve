@@ -69,6 +69,7 @@ defmodule ChatbotHubVeWeb.Router do
     live_session :admin,
       on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_authenticated}] do
       live "/", DashboardLive
+      live "/economics", EconomicsLive.Index
       live "/tenants", TenantsLive.Index
       live "/tenants/:id", TenantsLive.Show
       live "/tenants/:tenant_id/api-keys", ApiKeysLive.Index

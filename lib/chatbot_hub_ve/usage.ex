@@ -9,18 +9,13 @@ defmodule ChatbotHubVe.Usage do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage.DailyRollup
+  alias ChatbotHubVe.Usage.EconomicsCalculator
   alias ChatbotHubVe.Usage.Event
+  alias ChatbotHubVe.Usage.Pricing
+  alias ChatbotHubVe.Usage.PricingScenario
 
   @rollup_conflict_target [:tenant_id, :date, :event_type, :source, :status, :provider, :model]
   @default_margin_target 0.70
-  @default_pricing %{
-    "provider" => "cerebras",
-    "model" => "gpt-oss-120b",
-    "currency" => "USD",
-    "input_micros_per_million" => 350_000,
-    "output_micros_per_million" => 750_000
-  }
-
   @tier_prices %{
     "Starter" => 150_000_000,
     "Growth" => 300_000_000,
@@ -138,12 +133,86 @@ defmodule ChatbotHubVe.Usage do
   end
 
   def message_economics(%Scope{} = scope, opts \\ []) do
+    attempts = where(Attempt, [attempt], attempt.tenant_id == ^scope.tenant_id)
+    message_economics_from_query(attempts, opts)
+  end
+
+  def global_message_economics(opts \\ []) do
+    message_economics_from_query(Attempt, opts)
+  end
+
+  def calculator_defaults(opts \\ []) do
+    pricing = opts |> Keyword.get(:pricing, Pricing.default_pricing())
+    economics = global_message_economics(pricing: pricing)
+    EconomicsCalculator.default_inputs(economics.averages, pricing)
+  end
+
+  def calculator(attrs, opts \\ []) when is_map(attrs) do
+    pricing = opts |> Keyword.get(:pricing, Pricing.default_pricing())
+    defaults = calculator_defaults(pricing: pricing)
+    attrs = Map.merge(defaults, stringify_keys(attrs))
+
+    %{
+      baseline: global_message_economics(pricing: pricing),
+      pricing: pricing,
+      result: EconomicsCalculator.calculate(attrs)
+    }
+  end
+
+  def list_pricing_scenarios do
+    PricingScenario
+    |> order_by([scenario], asc: scenario.provider, asc: scenario.model, asc: scenario.name)
+    |> Repo.all()
+  end
+
+  def get_pricing_scenario!(id), do: Repo.get!(PricingScenario, id)
+
+  def change_pricing_scenario(%PricingScenario{} = scenario, attrs \\ %{}) do
+    PricingScenario.changeset(scenario, attrs)
+  end
+
+  def create_pricing_scenario(attrs) do
+    Repo.transaction(fn ->
+      attrs = Map.new(attrs)
+      maybe_deactivate_route_scenarios(attrs)
+
+      %PricingScenario{}
+      |> PricingScenario.changeset(attrs)
+      |> Repo.insert()
+      |> case do
+        {:ok, scenario} -> scenario
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+    |> unwrap_transaction()
+  end
+
+  def update_pricing_scenario(%PricingScenario{} = scenario, attrs) do
+    Repo.transaction(fn ->
+      attrs =
+        scenario
+        |> pricing_scenario_attrs()
+        |> Map.merge(stringify_keys(attrs))
+
+      maybe_deactivate_route_scenarios(attrs, scenario.id)
+
+      scenario
+      |> PricingScenario.changeset(attrs)
+      |> Repo.update()
+      |> case do
+        {:ok, scenario} -> scenario
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+    |> unwrap_transaction()
+  end
+
+  defp message_economics_from_query(queryable, opts) do
     pricing = pricing_assumptions(opts)
     margin_target = margin_target(opts)
 
     rows =
-      Attempt
-      |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+      queryable
       |> where([attempt], not is_nil(attempt.user_message_id))
       |> maybe_filter_attempts(opts)
       |> select([attempt], %{
@@ -328,9 +397,45 @@ defmodule ChatbotHubVe.Usage do
 
   defp pricing_assumptions(opts) do
     opts
-    |> Keyword.get(:pricing, %{})
+    |> Keyword.get(:pricing, Pricing.default_pricing())
     |> Map.new(fn {key, value} -> {to_string(key), value} end)
-    |> then(&Map.merge(@default_pricing, &1))
+  end
+
+  defp maybe_deactivate_route_scenarios(attrs, exclude_id \\ nil) do
+    attrs = stringify_keys(attrs)
+
+    if attrs["active"] in [true, "true"] do
+      query =
+        PricingScenario
+        |> where([scenario], scenario.provider == ^attrs["provider"])
+        |> where([scenario], scenario.model == ^attrs["model"])
+
+      query =
+        if is_integer(exclude_id) do
+          where(query, [scenario], scenario.id != ^exclude_id)
+        else
+          query
+        end
+
+      Repo.update_all(query, set: [active: false])
+    end
+  end
+
+  defp unwrap_transaction({:ok, result}), do: {:ok, result}
+  defp unwrap_transaction({:error, changeset}), do: {:error, changeset}
+
+  defp pricing_scenario_attrs(%PricingScenario{} = scenario) do
+    %{
+      "name" => scenario.name,
+      "provider" => scenario.provider,
+      "model" => scenario.model,
+      "currency" => scenario.currency,
+      "input_micros_per_million" => scenario.input_micros_per_million,
+      "output_micros_per_million" => scenario.output_micros_per_million,
+      "margin_benefit_percent" => scenario.margin_benefit_percent,
+      "active" => scenario.active,
+      "metadata" => scenario.metadata
+    }
   end
 
   defp margin_target(opts) do

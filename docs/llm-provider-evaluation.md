@@ -19,7 +19,8 @@ cards the hub may safely expose.
 - Prefer cheap, fast external APIs first.
 - Keep local inference as an experiment until real traffic proves it is operationally cheaper or required for privacy.
 - Route by tenant tier, model quality, retrieval confidence, latency, and cost.
-- Store normalized token usage and estimated cost for every assistant attempt.
+- Store normalized token usage and an attempt-time estimated-cost snapshot for
+  every assistant attempt.
 
 ## Phase 8 OpenRouter Defaults
 
@@ -82,7 +83,7 @@ profiles describe niche customers, terminology, selection heuristics, useful
 clarification questions, and claims to avoid. They should not repeat global
 truthfulness, privacy, provider, or read-only rules.
 
-The benchmark task supports dry-run cost estimates without a key and real OpenRouter calls only when `OPENROUTER_API_KEY` is present:
+The benchmark task supports dry-run cost estimates without a key and real OpenRouter calls only when `OPENROUTER_API_KEY` is present. Runtime cost estimates resolve from the active configured `provider + model` pricing scenario when one exists, then fall back to the model catalog:
 
 ```bash
 mix openrouter.benchmark --dry-run --limit 1

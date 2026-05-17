@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.UsageTest do
 
   alias ChatbotHubVe.Usage
   alias ChatbotHubVe.Usage.Event
+  alias ChatbotHubVe.Usage.Pricing
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage, as: LLMUsage
@@ -167,5 +168,77 @@ defmodule ChatbotHubVe.UsageTest do
     assert economics.tiers["Starter"].monthly_price_micros == 150_000_000
     assert economics.tiers["Pro"].customer_label == "unlimited"
     refute inspect(economics) =~ "private customer question"
+  end
+
+  test "calculator uses global completed-turn averages and editable margin benefit math" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "pregunta privada")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "answer"),
+               input_message_count: 3,
+               metadata: %{workflow_phase: "answer"}
+             })
+
+    assert {:ok, _attempt} =
+             Attempts.mark_intermediate_succeeded(
+               scope,
+               attempt,
+               %Response{
+                 content: "Respuesta",
+                 provider: "cerebras",
+                 model: "gpt-oss-120b",
+                 usage: LLMUsage.new(%{input_tokens: 2_000, output_tokens: 500})
+               },
+               %{"workflow_phase" => "answer"}
+             )
+
+    calculator =
+      Usage.calculator(%{
+        "mean_input_tokens" => "2000",
+        "mean_output_tokens" => "500",
+        "input_micros_per_million" => "350000",
+        "output_micros_per_million" => "750000",
+        "total_messages" => "5000",
+        "margin_benefit_percent" => "50"
+      })
+
+    assert calculator.baseline.completed_message_count >= 1
+    assert calculator.result.expected_input_tokens == 10_000_000
+    assert calculator.result.expected_output_tokens == 2_500_000
+    assert calculator.result.expected_provider_cost_micros == 5_375_000
+    assert calculator.result.sell_price_micros == 8_062_500
+    assert calculator.result.expected_benefit_micros == 2_687_500
+  end
+
+  test "pricing scenarios resolve active route prices for future snapshots" do
+    assert {:ok, scenario} =
+             Usage.create_pricing_scenario(%{
+               name: "QA Scenario #{System.unique_integer([:positive])}",
+               provider: "qa-provider",
+               model: "qa-model",
+               currency: "USD",
+               input_micros_per_million: 100_000,
+               output_micros_per_million: 200_000,
+               margin_benefit_percent: 50,
+               active: true
+             })
+
+    assert scenario.active
+
+    pricing = Pricing.active_or_fallback("qa-provider", "qa-model")
+    assert pricing["source"] == "scenario"
+    assert pricing["input_micros_per_million"] == 100_000
+    assert pricing["output_micros_per_million"] == 200_000
+
+    estimate = Pricing.estimate("qa-provider", "qa-model", 1_000, 1_000)
+    assert estimate.estimated_cost_micros == 300
   end
 end

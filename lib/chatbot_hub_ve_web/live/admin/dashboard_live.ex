@@ -30,6 +30,7 @@ defmodule ChatbotHubVeWeb.Admin.DashboardLive do
         <.stat label="Catalog products" value={total_count(@summary.catalog_products)} />
         <.stat label="RAG chunks" value={total_count(@summary.rag_chunks)} />
         <.stat label="Usage rollups" value={total_count(@summary.usage_rollups)} />
+        <.stat label="Economics" value="Calculator" href={~p"/admin/economics"} />
         <.stat label="Expired messages" value={@summary.retention_backlog.expired_messages} />
         <.stat label="Stale sessions" value={@summary.retention_backlog.stale_sessions} />
         <.stat

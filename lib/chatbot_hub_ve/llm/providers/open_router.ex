@@ -267,7 +267,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     model = if is_binary(model), do: model, else: request.model
 
     estimated_cost_micros =
-      case CostEstimator.estimate(model, input_tokens, output_tokens) do
+      case CostEstimator.estimate(:openrouter, model, input_tokens, output_tokens) do
         {:ok, estimate} -> estimate.estimated_cost_micros
         {:error, _error} -> 0
       end
@@ -277,7 +277,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
        input_tokens: input_tokens,
        output_tokens: output_tokens,
        estimated_cost_micros: estimated_cost_micros,
-       metadata: %{"total_tokens" => usage["total_tokens"]}
+       metadata:
+         %{"total_tokens" => usage["total_tokens"]}
+         |> Map.merge(pricing_metadata(model, input_tokens, output_tokens))
      })}
   end
 
@@ -288,6 +290,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
 
   defp selected_model(_body, %Request{model: model}) when is_binary(model), do: model
   defp selected_model(_body, _request), do: "unknown"
+
+  defp pricing_metadata(model, input_tokens, output_tokens) do
+    case CostEstimator.estimate(:openrouter, model, input_tokens, output_tokens) do
+      {:ok, estimate} -> ChatbotHubVe.Usage.Pricing.pricing_metadata(estimate.pricing)
+      {:error, _error} -> %{}
+    end
+  end
 
   defp response_metadata(body, %Req.Response{} = response) do
     %{

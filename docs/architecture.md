@@ -135,7 +135,11 @@ already retrieved RAG candidates, then exposes only the selected ordered public
 cards to the widget. Retrieval rank keys remain internal and no extra tool round
 is spent merely to arrange UI cards.
 
-LLM attempts store safe observability metadata such as tenant, session, user message, assistant message, provider, model, status, latency, token estimates, cost estimates, error type, and sanitized error text. They do not store raw prompts, raw provider requests, raw provider responses, provider keys, or raw customer text.
+LLM attempts store safe observability metadata such as tenant, session, user
+message, assistant message, provider, model, status, latency, token estimates,
+attempt-time cost snapshots, error type, and sanitized error text. They do not
+store raw prompts, raw provider requests, raw provider responses, provider keys,
+or raw customer text.
 
 `Usage` owns append-only tenant usage events and daily rollups. Events are
 emitted from domain contexts after safe local state changes, such as chat
@@ -143,6 +147,13 @@ messages, LLM attempts, RAG retrieval traces, and integration events. Rollups
 aggregate counts, token totals, cost estimates, provider/model names, statuses,
 and error categories by tenant/day. They do not store raw prompts, raw provider
 payloads, raw customer messages, tokens, credentials, or transcripts.
+
+`Usage` also owns global pricing scenarios used by operator economics planning.
+Historical attempt rows keep the estimate written at attempt time; editable
+calculator scenarios are live what-if projections and must not rewrite old
+usage history. Active write-time pricing resolves by `provider + model`, so new
+attempt snapshots follow the current configured route price without conflating
+different providers.
 
 Retention workers enforce the bounded recent-message policy and prune older
 operational detail rows after rollups/summaries can carry safe operational

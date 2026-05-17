@@ -27,7 +27,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: complete. Detailed implementation plan archived at `docs/archive/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
 - Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
 - Phase 22 Chat Session Context Memory And Conversation Analytics: complete. Detailed implementation plan archived at `docs/archive/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
-- Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: planned. Detailed implementation plan at `docs/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
+- Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
+- Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: planned. Detailed implementation plan at `docs/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
 
 ## Planning Principles
 
@@ -61,6 +62,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Treat required long-chat compaction as part of the chat-turn workflow when the
   active context crosses threshold: compact first, then answer from validated
   compact context, instead of relying on poor local emergency summaries.
+- Keep commercial planning separate from historical usage audit: persist
+  attempt-time cost snapshots, but use explicit editable pricing scenarios for
+  operator what-if calculations and plan design.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -730,7 +734,7 @@ depending on hidden provider memory.
 
 ## Phase 23: Structured Context Compaction And Long Conversation Budget Architecture
 
-**Status:** Planned.
+**Status:** Complete.
 
 **Goal:** Make context compaction a high-quality, auditable chat-turn step so
 long conversations can stay coherent and cost-aware without relying on noisy
@@ -743,8 +747,9 @@ local emergency summaries.
 - Replace normal forced local compaction with blocking LLM structured
   compaction inside the current chat turn. Accept the slower turn when needed so
   the answer is grounded in validated compact context.
-- Keep background Oban compaction as summary pre-warming, not the only
-  correctness path.
+- Established deterministic in-turn compaction as the authoritative live path;
+  the remaining background pre-warming path is intentionally superseded by the
+  next phase so client retries re-run the same turn-local compaction contract.
 - Define a strict structured summary contract with bounded fields for stable
   customer intent, known constraints, products discussed, negative catalog
   findings, unresolved questions, safe alternatives, decisions already made,
@@ -787,6 +792,51 @@ local emergency summaries.
   message block, and suggested tier allowances from actual usage data.
 - Rollback can return to Phase 22 behavior without deleting sessions,
   summaries, messages, attempts, or memory rows.
+
+## Phase 24: LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup
+
+**Status:** Planned.
+
+**Goal:** Add a real operator economics calculator and finish the runtime cleanup
+needed to make long-chat behavior, pricing assumptions, and admin audit surfaces
+explicit and coherent.
+
+**Scope:**
+
+- Add a stateless admin economics calculator that starts from observed averages
+  across completed chat turns and lets operators edit every important field:
+  input tokens, output tokens, total visible messages, input/output prices,
+  margin-benefit percentage, and other pricing assumptions.
+- Support reusable global saved pricing scenarios while keeping each calculator
+  run a stateless what-if calculation.
+- Report total expected provider cost, sell price after margin benefit, expected
+  gross benefit, cost/message, and suggested `total messages` for Starter,
+  Growth, and Pro.
+- Keep persisted attempt-time cost snapshots for audit, but derive new stored
+  snapshots from the active `provider + model` pricing assumptions at write time
+  instead of treating historical cost rows as live calculator output.
+- Surface the compaction system prompt in tenant admin `Effective prompt
+  preview` ahead of the planner contract.
+- Remove background compaction maintenance/pre-warming from runtime so
+  compaction is deterministic inside the chat turn when required; a client retry
+  reruns the same contract after failure.
+- Keep activity/admin displays clear about the difference between historical
+  stored cost and current calculator scenarios.
+
+**Done when:**
+
+- Operators can open a tenant economics calculator, start from observed completed
+  turn averages, edit all pricing inputs, load/save reusable pricing scenarios,
+  and immediately see expected cost, sell price, benefit, and suggested total
+  messages for each tier.
+- Historical attempt cost rows remain auditable and stable, while future rows
+  use the then-active pricing assumptions.
+- The tenant prompt preview shows the compaction contract before planner and
+  final-answer contracts.
+- No normal runtime path enqueues background compaction work; required
+  compaction happens in-turn, and failures rely on explicit client retry.
+- Admin wording distinguishes historical audit cost from calculator scenario
+  cost so operators do not confuse the two.
 
 ## Phase Planning Rule
 

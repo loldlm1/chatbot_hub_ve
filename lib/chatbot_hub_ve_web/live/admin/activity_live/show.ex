@@ -33,7 +33,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
         <.stat label="Summaries" value={@activity.summaries} />
         <.stat label="Retrieval traces" value={@activity.retrieval_traces} />
         <.stat
-          label="Estimated LLM cost"
+          label="Historical estimated LLM cost"
           value={format_money_micros(@activity.estimated_cost_micros)}
         />
         <.stat label="Expired messages" value={@activity.retention_backlog.expired_messages} />
@@ -73,7 +73,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                   <th>Status</th>
                   <th>Events</th>
                   <th>Tokens</th>
-                  <th>Cost</th>
+                  <th>Stored cost</th>
                 </tr>
               </thead>
               <tbody>
@@ -110,7 +110,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                   <th>Requests</th>
                   <th>Failures</th>
                   <th>Tokens</th>
-                  <th>Cost</th>
+                  <th>Stored cost</th>
                   <th>Last seen</th>
                 </tr>
               </thead>

@@ -46,6 +46,7 @@ defmodule ChatbotHubVeWeb.Layouts do
         </a>
 
         <nav :if={@section == :admin} class="flex flex-1 flex-wrap items-center gap-1 text-sm">
+          <.link navigate={~p"/admin/economics"} class="btn btn-ghost btn-sm">Economics</.link>
           <.link navigate={~p"/admin/tenants"} class="btn btn-ghost btn-sm">Tenants</.link>
           <.link navigate={~p"/admin/jobs"} class="btn btn-ghost btn-sm">Jobs</.link>
         </nav>

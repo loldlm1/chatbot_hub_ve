@@ -44,7 +44,6 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage
   alias ChatbotHubVe.Widget
-  alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   @session_collision_attempts 3
   @client_turn_id_pattern ~r/^[A-Za-z0-9_-]+$/
@@ -417,25 +416,6 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  def schedule_session_compaction(%Scope{} = scope, %Session{} = session, opts \\ []) do
-    with :ok <- ensure_session_tenant(scope, session),
-         messages when is_list(messages) <- list_recent_messages(scope, session) do
-      policy = compaction_policy(opts)
-
-      case CompactionPolicy.decision(messages, policy: policy) do
-        :not_needed ->
-          {:ok, :not_needed}
-
-        decision ->
-          ChatCompactionWorker.enqueue(scope.tenant_id, session.id,
-            reason: compaction_reason(decision),
-            prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode),
-            unique_period: Keyword.get(opts, :unique_period, 300)
-          )
-      end
-    end
-  end
-
   def compact_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
     with :ok <- ensure_session_tenant(scope, session),
          messages when is_list(messages) <- list_recent_messages(scope, session) do
@@ -562,7 +542,6 @@ defmodule ChatbotHubVe.Chat do
     |> case do
       {:ok, result} ->
         _ignored = Usage.record_message(scope, result.message)
-        _ignored = maybe_schedule_session_compaction(scope, result.session)
         {:ok, result}
 
       {:error, error} ->
@@ -643,9 +622,8 @@ defmodule ChatbotHubVe.Chat do
       {:ok, {:existing, turn}} ->
         {:ok, %{turn: turn, created?: false}}
 
-      {:ok, {:created, turn, session, user_message}} ->
+      {:ok, {:created, turn, _session, user_message}} ->
         _ignored = Usage.record_message(scope, user_message)
-        _ignored = maybe_schedule_session_compaction(scope, session)
 
         with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
           {:ok, %{turn: turn, created?: true}}
@@ -2608,12 +2586,6 @@ defmodule ChatbotHubVe.Chat do
             {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
 
           nil ->
-            _ignored =
-              maybe_schedule_session_compaction(scope, session,
-                policy: policy,
-                prompt_budget_mode: budget_mode
-              )
-
             prompt_messages = messages_for_prompt(messages, current_summary, policy)
             {:ok, session, prompt_messages, current_summary}
 
@@ -2640,13 +2612,6 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp messages_for_prompt(messages, _summary, _policy), do: messages
-
-  defp maybe_schedule_session_compaction(%Scope{} = scope, %Session{} = session, opts \\ []) do
-    case schedule_session_compaction(scope, session, opts) do
-      {:ok, _result} -> :ok
-      {:error, _reason} -> :ok
-    end
-  end
 
   defp valid_compaction_summary(%SessionSummary{} = summary, messages, policy, attrs) do
     source_messages = CompactionPolicy.compactable_messages(messages, policy: policy)
@@ -3099,10 +3064,6 @@ defmodule ChatbotHubVe.Chat do
     |> Redactor.redact()
     |> elem(0)
   end
-
-  defp compaction_reason(:required_before_provider_call), do: "forced"
-  defp compaction_reason(:schedule), do: "scheduled"
-  defp compaction_reason(_decision), do: "scheduled"
 
   defp normalize_summary_reason(reason)
        when reason in ["scheduled", "forced", "manual", "repair"],

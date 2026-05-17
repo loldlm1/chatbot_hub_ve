@@ -8,14 +8,11 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.LLM.Usage
+  alias ChatbotHubVe.Usage.Pricing
 
   @provider "cerebras"
   @chat_path "/chat/completions"
   @default_base_url "https://api.cerebras.ai/v1"
-
-  @pricing_micros_per_million %{
-    "gpt-oss-120b" => %{prompt: 350_000, completion: 750_000}
-  }
 
   @impl true
   def complete(%Request{} = request, opts) do
@@ -194,37 +191,20 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
     output_tokens = usage["completion_tokens"] || usage["output_tokens"] || 0
     model = if is_binary(model), do: model, else: request.model
 
+    pricing = Pricing.estimate(:cerebras, model, input_tokens, output_tokens)
+
     {:ok,
      Usage.new(%{
        input_tokens: input_tokens,
        output_tokens: output_tokens,
-       estimated_cost_micros: estimated_cost_micros(model, input_tokens, output_tokens),
-       metadata: %{"total_tokens" => usage["total_tokens"]}
+       estimated_cost_micros: pricing.estimated_cost_micros,
+       metadata:
+         %{"total_tokens" => usage["total_tokens"]}
+         |> Map.merge(Pricing.pricing_metadata(pricing.pricing))
      })}
   end
 
   defp usage_from_body(_body, _request), do: {:ok, %Usage{}}
-
-  defp estimated_cost_micros(model, input_tokens, output_tokens) do
-    case Map.get(@pricing_micros_per_million, model) do
-      %{prompt: prompt, completion: completion} ->
-        cost_micros(input_tokens, prompt) + cost_micros(output_tokens, completion)
-
-      _other ->
-        0
-    end
-  end
-
-  defp cost_micros(tokens, micros_per_million) do
-    tokens
-    |> nonnegative()
-    |> Kernel.*(micros_per_million)
-    |> Kernel.+(999_999)
-    |> div(1_000_000)
-  end
-
-  defp nonnegative(value) when is_integer(value) and value >= 0, do: value
-  defp nonnegative(_value), do: 0
 
   defp selected_model(%{"model" => model}, _request) when is_binary(model) and model != "",
     do: model

@@ -47,7 +47,13 @@ defmodule ChatbotHubVe.LLM.Attempts do
         estimated_cost_micros: usage.estimated_cost_micros,
         error_type: nil,
         error_message: nil,
-        metadata: safe_metadata(Map.merge(attempt.metadata || %{}, response.metadata))
+        metadata:
+          safe_metadata(
+            attempt.metadata
+            |> Kernel.||(%{})
+            |> Map.merge(response.metadata)
+            |> Map.merge(usage.metadata)
+          )
       })
       |> Repo.update()
       |> tap_usage(scope)
@@ -77,6 +83,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
             attempt.metadata
             |> Kernel.||(%{})
             |> Map.merge(response.metadata)
+            |> Map.merge(usage.metadata)
             |> Map.merge(metadata)
           )
       })

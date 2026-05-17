@@ -474,14 +474,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 class="font-semibold">Usage economics</h2>
+            <h2 class="font-semibold">Usage observations</h2>
             <p class="text-sm text-base-content/60">
-              Estimated from redacted usage metadata, provider attempts, and current pricing assumptions.
+              Observed from stored attempt snapshots and redacted usage metadata.
             </p>
           </div>
-          <span class="badge badge-outline">
-            margin {round(@summary.chat_activity.usage_economics.margin_target * 100)}%
-          </span>
+          <.link navigate={~p"/admin/economics"} class="btn btn-outline btn-sm">
+            Open calculator
+          </.link>
         </div>
         <div class="mt-4 grid gap-3 md:grid-cols-4">
           <.stat
@@ -511,7 +511,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               <tr>
                 <th>Tier</th>
                 <th>Price</th>
-                <th>Suggested allowance</th>
+                <th>Suggested total messages</th>
                 <th>Mode</th>
               </tr>
             </thead>
@@ -1058,6 +1058,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </div>
 
         <div class="mt-4 divide-y divide-base-300 overflow-hidden rounded-lg border border-base-300">
+          <details open class="bg-base-100 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Compaction contract</summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.compaction_contract}</pre>
+          </details>
+
           <details open class="bg-base-100 p-3">
             <summary class="cursor-pointer text-sm font-semibold">Planner contract</summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_contract}</pre>

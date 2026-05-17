@@ -40,7 +40,12 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
         provider: "fake",
         model: "fake:test",
         latency_ms: 12,
-        usage: Usage.new(%{input_tokens: 4, output_tokens: 2}),
+        usage:
+          Usage.new(%{
+            input_tokens: 4,
+            output_tokens: 2,
+            metadata: %{"pricing_scenario_name" => "Fake current"}
+          }),
         metadata: %{deterministic: true, provider_response: "raw"}
       }
 
@@ -52,6 +57,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
 
     assert succeeded.metadata == %{
              "deterministic" => true,
+             "pricing_scenario_name" => "Fake current",
              "session_public_id" => session.public_id
            }
   end

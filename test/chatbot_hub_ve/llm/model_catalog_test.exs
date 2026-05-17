@@ -14,8 +14,8 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.route_status == :strict_approved
 
     assert {:ok, cerebras_model} = ModelCatalog.fetch("gpt-oss-120b")
-    assert cerebras_model.prompt_micros_per_million == 350_000
-    assert cerebras_model.completion_micros_per_million == 750_000
+    assert cerebras_model.prompt_micros_per_million == 250_000
+    assert cerebras_model.completion_micros_per_million == 690_000
     assert cerebras_model.route_type == :cerebras_free
     assert cerebras_model.capabilities.reasoning
   end

@@ -93,6 +93,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
 - Streaming widget responses must expose only safe SSE events: start, deltas, tool-call progress, completion, and public errors. Mid-stream provider errors must not expose provider internals, raw prompts, raw provider payloads, or keys.
 - Prompt compaction works only on redacted recent messages and compact summaries. It must not persist raw prompts or raw transcripts.
+- Required prompt compaction runs inside the live chat turn when threshold is
+  crossed. A failed compaction returns a retryable public-safe failure; normal
+  runtime does not rely on background pre-warming jobs for correctness.
 - Durable session summaries are tenant-scoped records. They may store compact redacted context, source counts, token estimates, provider/model metadata, and safe status metadata only.
 - LLM-backed compaction should default to medium reasoning for summary quality, escalate to high only for rare repair or high-risk sessions, and never persist provider reasoning content.
 - Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with excluded reasoning content by default.

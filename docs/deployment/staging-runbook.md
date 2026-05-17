@@ -214,12 +214,15 @@ For manual QA:
    - current summary contract is `structured_compaction_v1`,
    - local fallback is not used unless explicitly testing degraded behavior,
    - no raw prompts, raw transcripts, tokens, or credentials are shown.
-5. Use `Usage economics` on the tenant page to compare observed mean/P50/P90/P95
-   token use, compaction overhead, and Starter/Growth/Pro allowance estimates.
+5. Use `Usage observations` on the tenant page to compare observed
+   mean/P50/P90/P95 token use and compaction overhead.
+6. Open `/admin/economics` to run pricing scenarios, edit provider/model costs,
+   set `Margin benefit %`, and inspect Starter/Growth/Pro `total messages`.
 
-The economics panel uses pricing assumptions for planning only. Update pricing
-assumptions in code/config when provider pricing changes. A customer-facing
-`Pro` unlimited offer still requires internal fair-use and abuse review.
+The calculator is a live what-if workspace backed by global saved scenarios.
+Activity/chat cost fields are historical attempt-time snapshots and should not be
+confused with current calculator scenarios. A customer-facing `Pro` unlimited
+offer still requires internal fair-use and abuse review.
 
 ## Files
 

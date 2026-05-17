@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
+  alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
@@ -134,6 +135,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def effective_prompt_preview(profile) do
     %{
+      compaction_contract: SummaryPromptBuilder.system_prompt(),
       planner_contract: @planner_prompt,
       planner_tenant_context: TenantExpertise.compile_for_planner(profile),
       final_answer_contract: @system_prompt,

@@ -7,7 +7,6 @@ defmodule ChatbotHubVe.ChatTest do
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
-  alias ChatbotHubVe.Workers.ChatCompactionWorker
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -224,33 +223,6 @@ defmodule ChatbotHubVe.ChatTest do
 
       assert statuses[first.id] == "superseded"
       assert statuses[second.id] == "current"
-    end
-
-    test "schedule_session_compaction/3 enqueues summary work when policy requires it" do
-      scope = scope_fixture()
-      session = chat_session_fixture(scope)
-
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Necesito ayuda")
-
-      policy =
-        CompactionPolicy.new(trigger_tokens: 1, force_tokens: 2, preserve_latest_messages: 0)
-
-      assert {:ok, %Oban.Job{}} =
-               Chat.schedule_session_compaction(scope, session,
-                 policy: policy,
-                 prompt_budget_mode: "8k",
-                 unique_period: 60
-               )
-
-      assert_enqueued(
-        worker: ChatCompactionWorker,
-        args: %{
-          "tenant_id" => scope.tenant_id,
-          "chat_session_id" => session.id,
-          "reason" => "forced",
-          "prompt_budget_mode" => "8k"
-        }
-      )
     end
   end
 end

@@ -215,6 +215,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
 
     estimated_cost_micros =
       case CostEstimator.estimate(
+             :openrouter,
              parser.model || parser.request.model,
              input_tokens,
              output_tokens
@@ -227,8 +228,22 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
       input_tokens: input_tokens,
       output_tokens: output_tokens,
       estimated_cost_micros: estimated_cost_micros,
-      metadata: %{"total_tokens" => parser.usage["total_tokens"]}
+      metadata:
+        %{"total_tokens" => parser.usage["total_tokens"]}
+        |> Map.merge(pricing_metadata(parser, input_tokens, output_tokens))
     })
+  end
+
+  defp pricing_metadata(parser, input_tokens, output_tokens) do
+    case CostEstimator.estimate(
+           :openrouter,
+           parser.model || parser.request.model,
+           input_tokens,
+           output_tokens
+         ) do
+      {:ok, estimate} -> ChatbotHubVe.Usage.Pricing.pricing_metadata(estimate.pricing)
+      {:error, _error} -> %{}
+    end
   end
 
   defp maybe_put_model(parser, %{"model" => model}) when is_binary(model) and model != "" do
