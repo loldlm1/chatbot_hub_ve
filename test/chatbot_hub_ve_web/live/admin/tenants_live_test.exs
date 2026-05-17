@@ -344,4 +344,43 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"
   end
+
+  test "admin opens chat session audit with compaction summary context", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Compaction Audit Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             ChatbotHubVe.Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Mi correo ana@example.com y necesito limpiar una pocesa",
+               client_turn_id: "widget_session_live_audit_123"
+             )
+
+    assert {:ok, _turn} = ChatbotHubVe.Chat.run_widget_turn(scope, turn)
+
+    assert {:ok, _summary} =
+             ChatbotHubVe.Chat.compact_session(scope, session,
+               reason: "manual",
+               mode: :local,
+               prompt_budget_mode: "8k",
+               preserve_latest_messages: 0
+             )
+
+    {:ok, _session_view, session_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/chat-sessions/#{session.public_id}")
+
+    assert session_html =~ "Chat session audit"
+    assert session_html =~ "Context budget"
+    assert session_html =~ "Compacts at"
+    assert session_html =~ "Compact summary window"
+    assert session_html =~ "Source range"
+    assert session_html =~ "8k"
+    assert session_html =~ "[EMAIL]"
+    refute session_html =~ "ana@example.com"
+  end
 end

@@ -869,6 +869,97 @@ and freshness model are in their intended final shape.
   - Bounded live QA respecting Cerebras rate limits and daily token budget.
   - Manual QA checklist updated with card-alignment and long-context checks.
 
+## Sprint 12: Single-Session Long-Chat Compaction Evaluation
+
+**Goal**: Prove actual context-window behavior by growing one linked chat per
+budget mode instead of running many short four-message chats.
+
+**Demo/Validation**:
+- Run a long-chat QA sequence where each budget mode uses exactly one chat ID.
+- Verify when the chat crosses the budget's compaction trigger and force
+  thresholds.
+- Open the chat-session audit page and see the active context estimate, summary
+  window, source message range, compression ratio, recent transcript, memory,
+  attempts, and retrieval traces in one place.
+
+### Task 12.1: Add a one-session-per-budget long-chat harness
+- **Location**:
+  `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`,
+  `lib/mix/tasks/assistant.evaluate.ex`, or a dedicated
+  `assistant.compaction_evaluate` task.
+- **Description**: Add a compaction-specific QA mode that creates one chat
+  session per selected budget (`8k`, `16k`, `32k`) and sends a configured
+  sequence of linked turns in that same session.
+- **Dependencies**: Sprint 11.
+- **Acceptance Criteria**:
+  - Each budget mode returns one chat session ID, not one chat per prompt case.
+  - The report includes total turns, visible messages, provider requests,
+    attempts, input/output tokens, current summary ID, source sequence range,
+    summary tokens, active context estimate, compaction decision, and failures.
+  - The dry run estimates provider requests and approximate token budget before
+    live execution.
+  - Live mode respects Cerebras `5 RPM` behavior with global pacing, not only
+    per-turn pacing.
+- **Validation**:
+  - Unit tests for dry-run counts and one-session-per-budget behavior.
+  - Staging dry run before any live request spending.
+
+### Task 12.2: Respect prompt-budget mode in compaction decisions
+- **Location**:
+  `lib/chatbot_hub_ve/chat.ex`,
+  `lib/chatbot_hub_ve/workers/chat_compaction_worker.ex`,
+  tests under `test/chatbot_hub_ve/chat*_test.exs`.
+- **Description**: Ensure `8k`, `16k`, and `32k` are used by the compaction
+  decision path, scheduled summary worker, emergency local fallback, and summary
+  metadata.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Provider calls using `prompt_budget_mode: "8k"` force/schedule compaction at
+    the `8k` thresholds.
+  - Scheduled compaction jobs carry the budget mode when available.
+  - Current summaries record the budget mode used to create them.
+- **Validation**:
+  - Tests prove an `8k` run can force local compaction before provider call and
+    expose `prompt_budget_mode` in the summary/attempt audit metadata.
+
+### Task 12.3: Improve chat-session compaction audit UX
+- **Location**:
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  `lib/chatbot_hub_ve/chat/context_estimator.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`,
+  LiveView/admin tests.
+- **Description**: Make the admin chat-session page explain compaction state
+  without requiring operators to infer it from raw attempts.
+- **Dependencies**: Task 12.2.
+- **Acceptance Criteria**:
+  - Context budget shows active estimate, target, compaction trigger, force
+    threshold, hard cap, and source-level token estimates.
+  - Summary window shows status, budget mode, reason, source sequence range,
+    source messages, source tokens, summary tokens, compression ratio,
+    provider/model, and redacted summary text.
+  - Compaction history shows recent current/superseded summaries for the chat.
+  - No raw customer text or raw provider prompts are exposed.
+- **Validation**:
+  - LiveView test renders the compaction audit panel with redacted transcript
+    and no raw secret leakage.
+
+### Task 12.4: Run the staged long-chat comparison
+- **Location**:
+  `docs/deployment/staging-runbook.md`,
+  this phase audit log.
+- **Description**: Execute the one-session long-chat harness after Task 12.1 is
+  implemented and deployed.
+- **Dependencies**: Tasks 12.1-12.3.
+- **Acceptance Criteria**:
+  - `8k` is tested first to confirm compaction actually triggers and preserves
+    continuity.
+  - `16k` and `32k` are only promoted if they materially improve long-chat
+    continuity or reduce repeated clarification/fallback errors enough to
+    justify their token cost.
+  - Results include operator-visible chat IDs for manual QA.
+- **Validation**:
+  - Staging live QA report and manual admin audit review.
+
 ## Testing Strategy
 
 - Unit tests for chat memory schema, redaction, tenant isolation, context
@@ -1199,3 +1290,47 @@ Remaining manual QA:
   especially the post-fix replacement for failed planner attempt `203`.
 - Run a dedicated long-chat continuity comparison before considering `16k` or
   `32k` as a default budget.
+
+### 2026-05-17 Sprint 12 Single-Session Long-Chat Compaction Evaluation
+
+Implemented:
+
+- Added a dedicated compaction evaluation mode to the assistant evaluation
+  harness.
+- The new compaction mode creates exactly one chat session per prompt-budget
+  mode and seeds enough safe redacted transcript messages to cross that mode's
+  compaction threshold before running linked live turns in the same chat ID.
+- Added `mix assistant.evaluate --compaction --prompt-budget-modes 8k,16k,32k`
+  dry-run/live support with compact output for planned chat sessions, seed
+  messages, seed token estimates, compaction trigger, force threshold, hard cap,
+  provider request ceiling, and resulting session IDs after live execution.
+- Propagated `prompt_budget_mode` through provider-call compaction decisions,
+  scheduled compaction jobs, emergency local summaries, attempts, session
+  metadata, and summary metadata.
+- Improved the chat-session audit page with a dedicated compact summary window:
+  active context estimate, budget target, compaction trigger, force threshold,
+  hard cap, source token breakdown, current summary range, source messages,
+  source tokens, summary tokens, compression ratio, provider/model, summary
+  text, and recent summary history.
+
+Validation:
+
+- Focused local matrix passed:
+  `mix test test/chatbot_hub_ve/chat_test.exs test/chatbot_hub_ve/chat_response_test.exs test/chatbot_hub_ve/admin_operations_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/mix/tasks/assistant_evaluate_test.exs test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  returned `50 tests, 0 failures`.
+- Compaction worker regression test passed:
+  `mix test test/chatbot_hub_ve/workers/chat_compaction_worker_test.exs`
+  returned `1 test, 0 failures`.
+- Final local verification passed:
+  `mix format --check-formatted && mix precommit` returned
+  `366 tests, 0 failures`.
+
+Remaining manual QA:
+
+- Run the new compaction dry-run on staging first:
+  `mix assistant.evaluate --tenant-public-id <tenant> --origin <store-origin> --compaction --prompt-budget-modes 8k,16k,32k`.
+- Execute the live compaction run only when ready to spend provider requests:
+  add `--execute` and keep conservative Cerebras pacing.
+- Open each reported chat session ID in Hub admin and verify the compact
+  summary window shows the expected source range, budget mode, active estimate,
+  and redacted summary continuity.

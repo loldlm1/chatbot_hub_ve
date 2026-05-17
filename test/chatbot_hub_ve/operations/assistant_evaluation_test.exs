@@ -42,6 +42,42 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     refute Map.has_key?(summary, :prompts)
   end
 
+  test "compaction_dry_run plans one long linked chat per budget mode" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.compaction_dry_run(
+               scope.tenant_public_id,
+               "https://store.example.com",
+               daily_attempt_limit: 50,
+               prompt_budget_modes: ["8k", "16k"]
+             )
+
+    assert summary.dry_run
+    assert summary.evaluation_kind == "single_session_compaction"
+    assert summary.planned_cases == 2
+    assert summary.planned_chat_sessions == 2
+    assert summary.max_provider_requests == 8
+    assert summary.remaining_daily_attempts_after_max == 42
+    assert summary.prompt_budget_modes == ["8k", "16k"]
+
+    assert [%{prompt_budget_mode: "8k"} = eight_k, %{prompt_budget_mode: "16k"} = sixteen_k] =
+             summary.cases
+
+    assert eight_k.planned_chat_sessions == 1
+    assert eight_k.seed_message_count > 4
+    assert eight_k.seed_token_estimate >= eight_k.session_compaction_min_tokens
+    assert eight_k.max_provider_requests == 4
+
+    assert sixteen_k.planned_chat_sessions == 1
+    assert sixteen_k.seed_message_count > eight_k.seed_message_count
+    assert sixteen_k.seed_token_estimate >= sixteen_k.session_compaction_min_tokens
+
+    refute inspect(summary) =~ "Sigo con el mismo caso"
+    refute inspect(summary) =~ "Contexto largo"
+  end
+
   test "dry_run refuses to exceed the configured live QA attempt budget" do
     scope = scope_fixture()
     enable_assistant_profile(scope)

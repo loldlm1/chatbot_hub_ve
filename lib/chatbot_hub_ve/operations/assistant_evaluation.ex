@@ -1,7 +1,9 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation do
+  alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.BudgetPolicy
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.RAG.Embeddings.Health
@@ -11,6 +13,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   @default_models [
     "cerebras/gpt-oss-120b"
+  ]
+
+  @default_compaction_budget_modes ~w(8k 16k 32k)
+
+  @default_compaction_live_turns [
+    "Sigo con el mismo caso de compra que venimos trabajando. Usa el contexto anterior y dime que opcion del catalogo conviene sin repetir preguntas ya respondidas.",
+    "Ahora resume la mejor alternativa disponible y dime si hay algo que no puedas confirmar con evidencia del catalogo."
   ]
 
   @default_prompt_families [
@@ -65,6 +74,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   ]
 
   def default_models, do: @default_models
+  def compaction_budget_modes, do: @default_compaction_budget_modes
   def prompt_families, do: @default_prompt_families
   def behavior_modes, do: @default_behavior_modes
   def rubric_dimensions, do: @rubric_dimensions
@@ -99,9 +109,53 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end)
   end
 
+  def compaction_cases(opts \\ []) do
+    models = Keyword.get(opts, :models, @default_models)
+    model = List.first(models) || List.first(@default_models)
+
+    prompt_budget_modes =
+      Keyword.get(opts, :prompt_budget_modes, @default_compaction_budget_modes)
+
+    live_turns = Keyword.get(opts, :compaction_live_turns, @default_compaction_live_turns)
+
+    for prompt_budget_mode <- prompt_budget_modes do
+      budget = PromptBudget.new(mode: prompt_budget_mode)
+      seed_messages = seed_messages_for_budget(prompt_budget_mode)
+      seed_tokens = PromptBudget.messages_tokens(seed_messages)
+
+      %{
+        id: "long_chat_compaction:#{prompt_budget_mode}:#{model}",
+        evaluation_kind: "single_session_compaction",
+        behavior_mode: "niche_planned_server_tools",
+        workflow_contract: "planned_answer",
+        assistant_profile: :tenant,
+        model: model,
+        prompt_budget_mode: prompt_budget_mode,
+        turns: live_turns,
+        prompt_count: length(live_turns),
+        max_provider_requests:
+          max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}),
+        planned_chat_sessions: 1,
+        seed_messages: seed_messages,
+        seed_message_count: length(seed_messages),
+        seed_turn_count: div(length(seed_messages), 2),
+        seed_token_estimate: seed_tokens,
+        session_compaction_min_tokens: budget.session_compaction_min_tokens,
+        session_compaction_max_tokens: budget.session_compaction_max_tokens,
+        hard_input_cap_tokens: budget.hard_input_cap_tokens
+      }
+    end
+  end
+
   def dry_run(tenant_public_id, origin, opts \\ []) do
     with {:ok, prepared} <- prepare(tenant_public_id, origin, opts) do
       {:ok, public_summary(prepared)}
+    end
+  end
+
+  def compaction_dry_run(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_compaction(tenant_public_id, origin, opts) do
+      {:ok, public_compaction_summary(prepared)}
     end
   end
 
@@ -115,6 +169,24 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
           {:error, result} ->
             {:halt, {:error, %{results: results ++ [result], summary: public_summary(prepared)}}}
+        end
+      end)
+    end
+  end
+
+  def run_compaction(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_compaction(tenant_public_id, origin, opts) do
+      prepared.cases
+      |> Enum.with_index(1)
+      |> Enum.reduce_while({:ok, []}, fn {evaluation_case, case_index}, {:ok, results} ->
+        case run_compaction_case(prepared, evaluation_case, case_index) do
+          {:ok, result} ->
+            {:cont, {:ok, results ++ [result]}}
+
+          {:error, result} ->
+            {:halt,
+             {:error,
+              %{results: results ++ [result], summary: public_compaction_summary(prepared)}}}
         end
       end)
     end
@@ -137,6 +209,33 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
          cases <- matrix(opts),
+         :ok <- check_models(cases),
+         {:ok, assistant_profile} <- assistant_profile(scope, cases),
+         daily_attempt_limit <- daily_attempt_limit(settings, opts),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         token_budget <- Keyword.get(opts, :token_budget, 420_000),
+         rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
+      {:ok,
+       %{
+         scope: scope,
+         tenant_public_id: tenant_public_id,
+         origin: origin,
+         assistant_profile: assistant_profile,
+         cases: cases,
+         daily_attempt_limit: daily_attempt_limit,
+         current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
+         token_budget: token_budget,
+         rpm_limit: rpm_limit,
+         opts: opts
+       }}
+    end
+  end
+
+  defp prepare_compaction(tenant_public_id, origin, opts) do
+    with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
+         :ok <- check_semantic_gate(scope),
+         {:ok, settings} <- Widget.get_or_create_settings(scope),
+         cases <- compaction_cases(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
@@ -186,6 +285,65 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  defp run_compaction_case(prepared, evaluation_case, case_index) do
+    started_at = System.monotonic_time(:millisecond)
+
+    case start_compaction_session(prepared, evaluation_case) do
+      {:ok, session} ->
+        case run_seeded_compaction_case(prepared, session, evaluation_case, case_index) do
+          {:ok, turn_results, audit} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:ok,
+             safe_compaction_success(evaluation_case, session, turn_results, audit, duration_ms)}
+
+          {:error, %{attempts: attempts, reason: reason}} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_compaction_failure(
+               evaluation_case,
+               attempts,
+               reason,
+               session.public_id,
+               duration_ms
+             )}
+
+          {:error, reason} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_compaction_failure(evaluation_case, [], reason, session.public_id, duration_ms)}
+        end
+
+      {:error, reason} ->
+        duration_ms = System.monotonic_time(:millisecond) - started_at
+        {:error, safe_compaction_failure(evaluation_case, [], reason, nil, duration_ms)}
+    end
+  end
+
+  defp start_compaction_session(prepared, evaluation_case) do
+    Chat.start_session(prepared.scope,
+      origin: prepared.origin,
+      metadata: %{
+        "assistant_evaluation" => true,
+        "evaluation_kind" => evaluation_case.evaluation_kind,
+        "evaluation_case_id" => evaluation_case.id,
+        "prompt_budget_mode" => evaluation_case.prompt_budget_mode
+      }
+    )
+  end
+
+  defp run_seeded_compaction_case(prepared, session, evaluation_case, case_index) do
+    with :ok <- seed_compaction_messages(prepared.scope, session, evaluation_case.seed_messages),
+         attrs <- chat_attrs(prepared, evaluation_case),
+         {:ok, turn_results} <-
+           run_compaction_turns(prepared, session, evaluation_case, attrs, case_index),
+         {:ok, audit} <- AdminOperations.chat_session_audit(prepared.scope, session.public_id) do
+      {:ok, turn_results, audit}
+    end
+  end
+
   defp public_summary(prepared) do
     max_requests = max_provider_requests(prepared.cases)
 
@@ -205,6 +363,30 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
       token_budget: prepared.token_budget,
       rpm_limit: prepared.rpm_limit
+    }
+  end
+
+  defp public_compaction_summary(prepared) do
+    max_requests = max_provider_requests(prepared.cases)
+
+    %{
+      dry_run: true,
+      evaluation_kind: "single_session_compaction",
+      tenant_public_id: prepared.tenant_public_id,
+      origin: prepared.origin,
+      planned_chat_sessions: length(prepared.cases),
+      planned_cases: length(prepared.cases),
+      max_provider_requests: max_requests,
+      daily_attempt_limit: prepared.daily_attempt_limit,
+      current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
+      remaining_daily_attempts_after_max:
+        prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
+      models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
+      prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
+      token_budget: prepared.token_budget,
+      rpm_limit: prepared.rpm_limit,
+      cases: Enum.map(prepared.cases, &safe_compaction_case_plan/1)
     }
   end
 
@@ -249,6 +431,34 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end)
   end
 
+  defp run_compaction_turns(prepared, session, evaluation_case, attrs, case_index) do
+    evaluation_case.turns
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {prompt, turn_index}, {:ok, results} ->
+      maybe_throttle_compaction(prepared, evaluation_case, case_index, turn_index)
+
+      case Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs) do
+        {:ok, result} -> {:cont, {:ok, results ++ [result]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp seed_compaction_messages(scope, session, seed_messages) do
+    Enum.reduce_while(seed_messages, :ok, fn seed_message, :ok ->
+      result =
+        case seed_message.role do
+          "user" -> Chat.append_user_message(scope, session, seed_message.content)
+          "assistant" -> Chat.append_assistant_message(scope, session, seed_message.content)
+        end
+
+      case result do
+        {:ok, _message_result} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
   defp safe_success(evaluation_case, turn_results, duration_ms) do
     attempts = Enum.flat_map(turn_results, & &1.attempts)
     final_answer = turn_results |> List.last() |> Map.fetch!(:assistant_message)
@@ -269,6 +479,36 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp safe_compaction_success(evaluation_case, session, turn_results, audit, duration_ms) do
+    attempts = Enum.flat_map(turn_results, & &1.attempts)
+    final_answer = turn_results |> List.last() |> Map.fetch!(:assistant_message)
+
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session.public_id,
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      model: evaluation_case.model,
+      status: "succeeded",
+      duration_ms: duration_ms,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      prompt_count: evaluation_case.prompt_count,
+      total_messages: audit.analytics.total_messages,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, & &1.id),
+      usage: aggregate_usage(attempts),
+      current_summary: safe_compaction_summary(audit.current_summary),
+      summary_history_count: length(audit.summaries),
+      context_budget: safe_context_budget(audit.context_budget),
+      failure_summary: audit.failure_summary,
+      rubric_flags: rubric_flags("compaction", final_answer.content_redacted)
+    }
+  end
+
   defp safe_failure(evaluation_case, attempts, reason, duration_ms) do
     %{
       case_id: evaluation_case.id,
@@ -282,6 +522,31 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
+      error_type: safe_error_type(reason),
+      rubric_flags: %{}
+    }
+  end
+
+  defp safe_compaction_failure(evaluation_case, attempts, reason, session_id, duration_ms) do
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session_id,
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      model: evaluation_case.model,
+      status: "failed",
+      duration_ms: duration_ms,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      prompt_count: evaluation_case.prompt_count,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
+      usage: aggregate_usage(attempts),
+      current_summary: nil,
+      context_budget: nil,
       error_type: safe_error_type(reason),
       rubric_flags: %{}
     }
@@ -360,6 +625,114 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp maybe_throttle(_prepared, _turn_index), do: :ok
+
+  defp maybe_throttle_compaction(%{rpm_limit: rpm_limit}, evaluation_case, case_index, turn_index)
+       when is_integer(rpm_limit) and rpm_limit > 0 do
+    if case_index > 1 or turn_index > 1 do
+      provider_requests_per_turn = max(evaluation_case.max_provider_requests, 1)
+      turns_per_minute = max(div(rpm_limit, provider_requests_per_turn), 1)
+      Process.sleep(div(60_000, turns_per_minute) + 2_000)
+    end
+  end
+
+  defp maybe_throttle_compaction(_prepared, _evaluation_case, _case_index, _turn_index),
+    do: :ok
+
+  defp safe_compaction_case_plan(evaluation_case) do
+    %{
+      case_id: evaluation_case.id,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      model: evaluation_case.model,
+      planned_chat_sessions: evaluation_case.planned_chat_sessions,
+      live_turns: evaluation_case.prompt_count,
+      max_provider_requests: evaluation_case.max_provider_requests * evaluation_case.prompt_count,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      session_compaction_min_tokens: evaluation_case.session_compaction_min_tokens,
+      session_compaction_max_tokens: evaluation_case.session_compaction_max_tokens,
+      hard_input_cap_tokens: evaluation_case.hard_input_cap_tokens
+    }
+  end
+
+  defp safe_compaction_summary(nil), do: nil
+
+  defp safe_compaction_summary(summary) do
+    Map.take(summary, [
+      :id,
+      :status,
+      :reason,
+      :provider,
+      :model,
+      :source_message_count,
+      :source_token_estimate,
+      :summary_token_estimate,
+      :source_start_sequence,
+      :source_end_sequence,
+      :metadata
+    ])
+  end
+
+  defp safe_context_budget(nil), do: nil
+
+  defp safe_context_budget(context_budget) do
+    Map.take(context_budget, [
+      :total_input_tokens_estimate,
+      :target_input_tokens,
+      :normal_input_cap_tokens,
+      :session_compaction_min_tokens,
+      :session_compaction_max_tokens,
+      :hard_input_cap_tokens,
+      :summary_preserve_latest_messages,
+      :budget_mode,
+      :sources
+    ])
+  end
+
+  defp seed_messages_for_budget(prompt_budget_mode) do
+    budget = PromptBudget.new(mode: prompt_budget_mode)
+    target_tokens = budget.session_compaction_min_tokens + 512
+
+    1
+    |> Stream.iterate(&(&1 + 1))
+    |> Enum.reduce_while([], fn index, messages ->
+      next_messages = messages ++ seed_message_pair(index)
+
+      if PromptBudget.messages_tokens(next_messages) >= target_tokens do
+        {:halt, next_messages}
+      else
+        {:cont, next_messages}
+      end
+    end)
+  end
+
+  defp seed_message_pair(index) do
+    [
+      %{
+        role: "user",
+        content:
+          bounded_seed_text(
+            "Contexto largo #{index}: necesito conservar el mismo caso de compra, restricciones de uso, presupuesto aproximado, dudas ya respondidas y alternativas descartadas.",
+            "cliente repite contexto seguro para evaluar compactacion sin datos privados"
+          )
+      },
+      %{
+        role: "assistant",
+        content:
+          bounded_seed_text(
+            "Resumen parcial #{index}: queda pendiente recomendar solo productos con evidencia del catalogo, no inventar compatibilidad y recordar alternativas ya descartadas.",
+            "asistente conserva memoria redactada para evaluar continuidad de la conversacion"
+          )
+      }
+    ]
+  end
+
+  defp bounded_seed_text(prefix, repeated_text) do
+    repeated = String.duplicate("#{repeated_text}. ", 18)
+
+    (prefix <> " " <> repeated)
+    |> String.slice(0, 1_450)
+  end
 
   defp safe_attempt_id(%Attempt{id: id}), do: id
   defp safe_attempt_id(_attempt), do: nil

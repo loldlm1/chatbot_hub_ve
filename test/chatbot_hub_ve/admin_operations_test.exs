@@ -143,6 +143,15 @@ defmodule ChatbotHubVe.AdminOperationsTest do
              )
 
     assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
+
+    assert {:ok, _summary} =
+             Chat.compact_session(scope, session,
+               reason: "manual",
+               mode: :local,
+               prompt_budget_mode: "8k",
+               preserve_latest_messages: 0
+             )
+
     assert {:ok, audit} = AdminOperations.chat_session_audit(scope, session.public_id)
 
     assert audit.session.id == session.public_id
@@ -150,6 +159,11 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.analytics.total_messages == 2
     assert audit.analytics.provider_requests == 1
     assert audit.context_budget.sources["recent_transcript"] > 0
+    assert audit.context_budget.budget_mode == "8k"
+    assert audit.context_budget.session_compaction_min_tokens == 8192
+    assert audit.context_budget.sources["summary"] > 0
+    assert [%{status: "current", metadata: %{"prompt_budget_mode" => "8k"}}] = audit.summaries
+    assert audit.current_summary.metadata["prompt_budget_mode"] == "8k"
     assert [%{id: turn_id}] = audit.turns
     assert turn_id == completed_turn.public_id
 

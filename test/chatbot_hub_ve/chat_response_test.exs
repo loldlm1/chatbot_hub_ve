@@ -124,6 +124,51 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
   end
 
+  test "prompt budget mode controls forced local compaction before provider calls" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    for _index <- 1..15 do
+      user_text = String.duplicate("usuario contexto ", 88)
+      assistant_text = String.duplicate("asistente contexto ", 78)
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, user_text)
+      assert {:ok, _result} = Chat.append_assistant_message(scope, session, assistant_text)
+    end
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert Enum.any?(
+               request.messages,
+               &(String.contains?(&1.content, "Resumen local de contexto redactado") and
+                   &1.role == "system")
+             )
+
+      assert request.metadata["prompt_budget_mode"] == "8k"
+
+      {:ok,
+       %Response{
+         content: "Conservo el contexto anterior y puedo seguir ayudando.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Ahora recuerda lo anterior y dame una recomendacion",
+               prompt_budget_mode: "8k",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert summary = Chat.get_current_summary(scope, result.session)
+    assert summary.reason == "forced"
+    assert summary.metadata["prompt_budget_mode"] == "8k"
+    assert summary.source_message_count > 0
+  end
+
   test "stores only selected ordered public cards from the final recommendation contract" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

@@ -18,6 +18,8 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           token_budget: :integer,
           rpm_limit: :integer,
           prompt_budget_mode: :string,
+          prompt_budget_modes: :string,
+          compaction: :boolean,
           execute: :boolean
         ],
         aliases: [t: :tenant_public_id, o: :origin, m: :models]
@@ -30,41 +32,38 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     eval_opts = evaluation_opts(opts)
 
     if Keyword.get(opts, :execute, false) do
-      run_live(tenant_public_id, origin, eval_opts)
+      run_live(tenant_public_id, origin, eval_opts, opts)
     else
-      dry_run(tenant_public_id, origin, eval_opts)
+      dry_run(tenant_public_id, origin, eval_opts, opts)
     end
   end
 
-  defp dry_run(tenant_public_id, origin, opts) do
-    case AssistantEvaluation.dry_run(tenant_public_id, origin, opts) do
+  defp dry_run(tenant_public_id, origin, eval_opts, task_opts) do
+    result =
+      if Keyword.get(task_opts, :compaction, false) do
+        AssistantEvaluation.compaction_dry_run(tenant_public_id, origin, eval_opts)
+      else
+        AssistantEvaluation.dry_run(tenant_public_id, origin, eval_opts)
+      end
+
+    case result do
       {:ok, summary} ->
-        Mix.shell().info("dry_run=#{summary.dry_run}")
-        Mix.shell().info("tenant_public_id=#{summary.tenant_public_id}")
-        Mix.shell().info("origin=#{summary.origin}")
-        Mix.shell().info("planned_cases=#{summary.planned_cases}")
-        Mix.shell().info("max_provider_requests=#{summary.max_provider_requests}")
-        Mix.shell().info("daily_attempt_limit=#{summary.daily_attempt_limit}")
-
-        Mix.shell().info(
-          "remaining_daily_attempts_after_max=#{summary.remaining_daily_attempts_after_max}"
-        )
-
-        Mix.shell().info("models=#{Enum.join(summary.models, ",")}")
-        Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
-        Mix.shell().info("prompt_families=#{Enum.join(summary.prompt_families, ",")}")
-        Mix.shell().info("prompt_budget_modes=#{Enum.join(summary.prompt_budget_modes, ",")}")
-        Mix.shell().info("token_budget=#{summary.token_budget}")
-        Mix.shell().info("rpm_limit=#{summary.rpm_limit}")
-        Mix.shell().info("pass --execute to spend provider requests")
+        print_summary(summary)
 
       {:error, reason} ->
         raise_for(reason)
     end
   end
 
-  defp run_live(tenant_public_id, origin, opts) do
-    case AssistantEvaluation.run(tenant_public_id, origin, opts) do
+  defp run_live(tenant_public_id, origin, eval_opts, task_opts) do
+    result =
+      if Keyword.get(task_opts, :compaction, false) do
+        AssistantEvaluation.run_compaction(tenant_public_id, origin, eval_opts)
+      else
+        AssistantEvaluation.run(tenant_public_id, origin, eval_opts)
+      end
+
+    case result do
       {:ok, results} ->
         Enum.each(results, &print_result/1)
         Mix.shell().info("completed_cases=#{length(results)}")
@@ -78,12 +77,50 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     end
   end
 
+  defp print_summary(summary) do
+    Mix.shell().info("dry_run=#{summary.dry_run}")
+    Mix.shell().info("evaluation_kind=#{Map.get(summary, :evaluation_kind, "standard_matrix")}")
+    Mix.shell().info("tenant_public_id=#{summary.tenant_public_id}")
+    Mix.shell().info("origin=#{summary.origin}")
+    Mix.shell().info("planned_cases=#{summary.planned_cases}")
+
+    if Map.has_key?(summary, :planned_chat_sessions) do
+      Mix.shell().info("planned_chat_sessions=#{summary.planned_chat_sessions}")
+    end
+
+    Mix.shell().info("max_provider_requests=#{summary.max_provider_requests}")
+    Mix.shell().info("daily_attempt_limit=#{summary.daily_attempt_limit}")
+
+    Mix.shell().info(
+      "remaining_daily_attempts_after_max=#{summary.remaining_daily_attempts_after_max}"
+    )
+
+    Mix.shell().info("models=#{Enum.join(summary.models, ",")}")
+    Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
+
+    if Map.has_key?(summary, :prompt_families) do
+      Mix.shell().info("prompt_families=#{Enum.join(summary.prompt_families, ",")}")
+    end
+
+    Mix.shell().info("prompt_budget_modes=#{Enum.join(summary.prompt_budget_modes, ",")}")
+    Mix.shell().info("token_budget=#{summary.token_budget}")
+    Mix.shell().info("rpm_limit=#{summary.rpm_limit}")
+    Enum.each(Map.get(summary, :cases, []), &print_compaction_plan/1)
+    Mix.shell().info("pass --execute to spend provider requests")
+  end
+
   defp print_result(result) do
     usage = result.usage
 
-    Mix.shell().info(
-      "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
-    )
+    if Map.get(result, :evaluation_kind) == "single_session_compaction" do
+      Mix.shell().info(
+        "case=#{result.case_id} status=#{result.status} budget=#{result.prompt_budget_mode} session=#{result.session_id || "n/a"} workflow=#{result.workflow_contract} route=#{result.model} seed_messages=#{result.seed_message_count} seed_tokens=#{result.seed_token_estimate} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} summary_id=#{summary_id(result.current_summary)} active_context_tokens=#{active_context_tokens(result.context_budget)} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+      )
+    else
+      Mix.shell().info(
+        "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+      )
+    end
   end
 
   defp evaluation_opts(opts) do
@@ -93,6 +130,10 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     |> maybe_put(:token_budget, Keyword.get(opts, :token_budget))
     |> maybe_put(:rpm_limit, Keyword.get(opts, :rpm_limit))
     |> maybe_put(:prompt_budget_mode, Keyword.get(opts, :prompt_budget_mode))
+    |> maybe_put(
+      :prompt_budget_modes,
+      parse_prompt_budget_modes(Keyword.get(opts, :prompt_budget_modes))
+    )
   end
 
   defp parse_models(nil), do: nil
@@ -102,6 +143,26 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     |> String.split(",", trim: true)
     |> Enum.map(&String.trim/1)
   end
+
+  defp parse_prompt_budget_modes(nil), do: nil
+
+  defp parse_prompt_budget_modes(prompt_budget_modes) when is_binary(prompt_budget_modes) do
+    prompt_budget_modes
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+  end
+
+  defp print_compaction_plan(plan) do
+    Mix.shell().info(
+      "compaction_case=#{plan.case_id} budget=#{plan.prompt_budget_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate} compacts_at=#{plan.session_compaction_min_tokens} forces_at=#{plan.session_compaction_max_tokens} hard_cap=#{plan.hard_input_cap_tokens}"
+    )
+  end
+
+  defp summary_id(%{id: id}) when not is_nil(id), do: id
+  defp summary_id(_summary), do: "none"
+
+  defp active_context_tokens(%{total_input_tokens_estimate: tokens}), do: tokens
+  defp active_context_tokens(_context_budget), do: "n/a"
 
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)

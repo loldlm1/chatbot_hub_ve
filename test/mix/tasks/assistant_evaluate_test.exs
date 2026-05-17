@@ -29,6 +29,34 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "pass --execute"
   end
 
+  test "supports a compaction dry-run with one chat per budget" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "50",
+          "--compaction",
+          "--prompt-budget-modes",
+          "8k,16k"
+        ])
+      end)
+
+    assert output =~ "evaluation_kind=single_session_compaction"
+    assert output =~ "planned_chat_sessions=2"
+    assert output =~ "max_provider_requests=8"
+    assert output =~ "compaction_case=long_chat_compaction:8k:cerebras/gpt-oss-120b"
+    assert output =~ "budget=16k"
+    assert output =~ "seed_messages="
+    assert output =~ "pass --execute"
+  end
+
   defp enable_assistant_profile(scope) do
     {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
 

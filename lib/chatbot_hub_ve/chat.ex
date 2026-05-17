@@ -417,7 +417,7 @@ defmodule ChatbotHubVe.Chat do
   def schedule_session_compaction(%Scope{} = scope, %Session{} = session, opts \\ []) do
     with :ok <- ensure_session_tenant(scope, session),
          messages when is_list(messages) <- list_recent_messages(scope, session) do
-      policy = Keyword.get(opts, :policy, CompactionPolicy.new(opts))
+      policy = compaction_policy(opts)
 
       case CompactionPolicy.decision(messages, policy: policy) do
         :not_needed ->
@@ -426,6 +426,7 @@ defmodule ChatbotHubVe.Chat do
         decision ->
           ChatCompactionWorker.enqueue(scope.tenant_id, session.id,
             reason: compaction_reason(decision),
+            prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode),
             unique_period: Keyword.get(opts, :unique_period, 300)
           )
       end
@@ -435,7 +436,7 @@ defmodule ChatbotHubVe.Chat do
   def compact_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
     with :ok <- ensure_session_tenant(scope, session),
          messages when is_list(messages) <- list_recent_messages(scope, session) do
-      policy = Keyword.get(opts, :policy, CompactionPolicy.new(opts))
+      policy = compaction_policy(opts)
       current_summary = get_current_summary(scope, session)
 
       with {:ok, compact_request} <-
@@ -830,7 +831,14 @@ defmodule ChatbotHubVe.Chat do
     metadata
     |> Enum.map(fn {key, value} -> {to_string(key), value} end)
     |> Map.new()
-    |> Map.take(["locale", "external_visitor_id"])
+    |> Map.take([
+      "locale",
+      "external_visitor_id",
+      "assistant_evaluation",
+      "evaluation_case_id",
+      "evaluation_kind",
+      "prompt_budget_mode"
+    ])
   end
 
   defp safe_turn_metadata(_metadata), do: %{}
@@ -839,7 +847,7 @@ defmodule ChatbotHubVe.Chat do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
         with {:ok, session, prompt_messages, current_summary} <-
-               prepare_compaction_context(scope, session, messages) do
+               prepare_compaction_context(scope, session, messages, attrs) do
           prompt_budget = prompt_budget(attrs)
           memory = get_session_memory(scope, session)
 
@@ -2045,6 +2053,7 @@ defmodule ChatbotHubVe.Chat do
           input_hash: prompt.input_hash,
           input_message_count: prompt.input_message_count,
           grounding: internal_grounding_metadata(grounding_context),
+          prompt_budget_mode: prompt_budget_mode(prompt_budget(attrs), attrs),
           reasoning: reasoning,
           reasoning_effort: reasoning.effort,
           workflow_phase: phase,
@@ -2545,8 +2554,10 @@ defmodule ChatbotHubVe.Chat do
       |> Keyword.get(:models, [route.model])
   end
 
-  defp prepare_compaction_context(%Scope{} = scope, %Session{} = session, messages) do
-    policy = CompactionPolicy.new(prompt_budget: PromptBudget.new())
+  defp prepare_compaction_context(%Scope{} = scope, %Session{} = session, messages, attrs) do
+    budget = prompt_budget(attrs)
+    budget_mode = prompt_budget_mode(budget, attrs)
+    policy = CompactionPolicy.new(prompt_budget: budget)
     current_summary = get_current_summary(scope, session)
 
     case CompactionPolicy.decision(messages, policy: policy) do
@@ -2554,12 +2565,20 @@ defmodule ChatbotHubVe.Chat do
         {:ok, session, messages, current_summary}
 
       :schedule ->
-        _ignored = maybe_schedule_session_compaction(scope, session, policy: policy)
+        _ignored =
+          maybe_schedule_session_compaction(scope, session,
+            policy: policy,
+            prompt_budget_mode: budget_mode
+          )
+
         prompt_messages = messages_for_prompt(messages, current_summary, policy)
         {:ok, session, prompt_messages, current_summary}
 
       :required_before_provider_call ->
-        case current_summary || emergency_local_summary(scope, session, messages, policy) do
+        case current_summary ||
+               emergency_local_summary(scope, session, messages, policy,
+                 prompt_budget_mode: budget_mode
+               ) do
           %SessionSummary{} = summary ->
             {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
 
@@ -2582,8 +2601,13 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp emergency_local_summary(%Scope{} = scope, %Session{} = session, _messages, policy) do
-    case compact_session(scope, session, reason: "forced", mode: :local, policy: policy) do
+  defp emergency_local_summary(%Scope{} = scope, %Session{} = session, _messages, policy, opts) do
+    case compact_session(scope, session,
+           reason: "forced",
+           mode: :local,
+           policy: policy,
+           prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode)
+         ) do
       {:ok, %SessionSummary{} = summary} -> summary
       {:error, _reason} -> nil
     end
@@ -2703,6 +2727,10 @@ defmodule ChatbotHubVe.Chat do
         model: result.model,
         metadata:
           safe_summary_metadata(result.metadata)
+          |> maybe_put_summary_metadata(
+            "prompt_budget_mode",
+            fetch_attr(opts, :prompt_budget_mode)
+          )
           |> Map.put("reasoning_effort", "medium")
       }
 
@@ -2752,9 +2780,38 @@ defmodule ChatbotHubVe.Chat do
         PromptBudget.new(opts)
 
       _other ->
-        PromptBudget.new(mode: fetch_attr(attrs, :prompt_budget_mode, "8k"))
+        PromptBudget.new(mode: fetch_attr(attrs, :prompt_budget_mode, "8k") || "8k")
     end
   end
+
+  defp compaction_policy(opts) do
+    case Keyword.get(opts, :policy) do
+      %CompactionPolicy{} = policy ->
+        policy
+
+      _other ->
+        opts
+        |> Keyword.put_new(:prompt_budget, prompt_budget_from_opts(opts))
+        |> CompactionPolicy.new()
+    end
+  end
+
+  defp prompt_budget_from_opts(opts) do
+    case Keyword.get(opts, :prompt_budget) do
+      %PromptBudget{} = budget -> budget
+      opts when is_list(opts) -> PromptBudget.new(opts)
+      _other -> PromptBudget.new(mode: Keyword.get(opts, :prompt_budget_mode) || "8k")
+    end
+  end
+
+  defp prompt_budget_mode(%PromptBudget{metadata: metadata}, attrs) do
+    metadata[:budget_mode] || metadata["budget_mode"] || fetch_attr(attrs, :prompt_budget_mode) ||
+      "8k"
+  end
+
+  defp maybe_put_summary_metadata(metadata, _key, nil), do: metadata
+  defp maybe_put_summary_metadata(metadata, _key, ""), do: metadata
+  defp maybe_put_summary_metadata(metadata, key, value), do: Map.put(metadata, key, value)
 
   defp maybe_update_session_memory(
          %Scope{} = scope,
@@ -2911,7 +2968,14 @@ defmodule ChatbotHubVe.Chat do
     metadata
     |> Enum.map(fn {key, value} -> {to_string(key), value} end)
     |> Map.new()
-    |> Map.take(["locale", "external_visitor_id"])
+    |> Map.take([
+      "locale",
+      "external_visitor_id",
+      "assistant_evaluation",
+      "evaluation_case_id",
+      "evaluation_kind",
+      "prompt_budget_mode"
+    ])
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
     |> Map.new()
   end

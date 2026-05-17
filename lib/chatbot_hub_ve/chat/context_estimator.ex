@@ -30,7 +30,10 @@ defmodule ChatbotHubVe.Chat.ContextEstimator do
       total_input_tokens_estimate: total,
       target_input_tokens: budget.target_input_tokens,
       normal_input_cap_tokens: budget.normal_input_cap_tokens,
+      session_compaction_min_tokens: budget.session_compaction_min_tokens,
+      session_compaction_max_tokens: budget.session_compaction_max_tokens,
       hard_input_cap_tokens: budget.hard_input_cap_tokens,
+      summary_preserve_latest_messages: budget.summary_preserve_latest_messages,
       budget_mode: budget.metadata[:budget_mode] || "custom",
       sources: source_tokens
     }

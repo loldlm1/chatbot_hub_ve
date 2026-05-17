@@ -84,9 +84,22 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dd>{@audit.context_budget.total_input_tokens_estimate} tokens</dd>
             <dt class="text-base-content/60">Target</dt>
             <dd>{@audit.context_budget.target_input_tokens}</dd>
+            <dt class="text-base-content/60">Compacts at</dt>
+            <dd>{@audit.context_budget.session_compaction_min_tokens}</dd>
+            <dt class="text-base-content/60">Forces at</dt>
+            <dd>{@audit.context_budget.session_compaction_max_tokens}</dd>
             <dt class="text-base-content/60">Hard cap</dt>
             <dd>{@audit.context_budget.hard_input_cap_tokens}</dd>
           </dl>
+          <div class="mt-4 space-y-2 border-t border-base-300 pt-3 text-xs">
+            <div
+              :for={source <- context_sources(@audit.context_budget.sources)}
+              class="flex items-center justify-between gap-3"
+            >
+              <span class="text-base-content/60">{source.label}</span>
+              <span class="font-mono">{source.tokens}</span>
+            </div>
+          </div>
         </section>
       </div>
 
@@ -115,6 +128,77 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         <p :if={!@audit.memory} class="text-sm text-base-content/60">
           No memory row has been created for this chat yet.
         </p>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Compact summary window</h2>
+          <p class="text-xs text-base-content/60">
+            Current redacted summary plus the source message window it replaced in active context.
+          </p>
+        </div>
+        <div :if={@audit.current_summary} class="grid gap-4 lg:grid-cols-3">
+          <dl class="grid grid-cols-2 gap-2 text-sm lg:col-span-1">
+            <dt class="text-base-content/60">Status</dt>
+            <dd><.badge value={@audit.current_summary.status} /></dd>
+            <dt class="text-base-content/60">Budget</dt>
+            <dd>{@audit.current_summary.metadata["prompt_budget_mode"] || "-"}</dd>
+            <dt class="text-base-content/60">Reason</dt>
+            <dd>{@audit.current_summary.reason}</dd>
+            <dt class="text-base-content/60">Source range</dt>
+            <dd>{summary_range(@audit.current_summary)}</dd>
+            <dt class="text-base-content/60">Source messages</dt>
+            <dd>{@audit.current_summary.source_message_count}</dd>
+            <dt class="text-base-content/60">Source tokens</dt>
+            <dd>{@audit.current_summary.source_token_estimate}</dd>
+            <dt class="text-base-content/60">Summary tokens</dt>
+            <dd>{@audit.current_summary.summary_token_estimate}</dd>
+            <dt class="text-base-content/60">Compression</dt>
+            <dd>{compression_ratio(@audit.current_summary)}</dd>
+            <dt class="text-base-content/60">Source</dt>
+            <dd class="break-all">
+              {@audit.current_summary.provider}/{@audit.current_summary.model}
+            </dd>
+          </dl>
+          <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3 text-sm lg:col-span-2">
+            {@audit.current_summary.summary_text_redacted}
+          </p>
+        </div>
+        <p :if={!@audit.current_summary} class="text-sm text-base-content/60">
+          No compact summary is active for this chat yet.
+        </p>
+
+        <div class="mt-4 overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Reason</th>
+                <th>Budget</th>
+                <th>Range</th>
+                <th>Source</th>
+                <th>Summary</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={summary <- @audit.summaries}>
+                <td><.badge value={summary.status} /></td>
+                <td>{summary.reason}</td>
+                <td>{summary.metadata["prompt_budget_mode"] || "-"}</td>
+                <td>{summary_range(summary)}</td>
+                <td>{summary.source_token_estimate} tokens</td>
+                <td>{summary.summary_token_estimate} tokens</td>
+                <td>{format_datetime(summary.inserted_at)}</td>
+              </tr>
+              <tr :if={@audit.summaries == []}>
+                <td colspan="7" class="text-base-content/60">
+                  No compaction history for this chat.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
@@ -272,4 +356,52 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
     </div>
     """
   end
+
+  defp context_sources(sources) when is_map(sources) do
+    order = [
+      "system",
+      "expertise",
+      "summary",
+      "memory",
+      "recent_transcript",
+      "rag_context",
+      "planner_state",
+      "tool_results",
+      "final_answer_contract"
+    ]
+
+    order
+    |> Enum.map(fn key ->
+      %{label: context_source_label(key), tokens: Map.get(sources, key, 0)}
+    end)
+    |> Enum.reject(&(&1.tokens == 0))
+  end
+
+  defp context_sources(_sources), do: []
+
+  defp context_source_label("system"), do: "System"
+  defp context_source_label("expertise"), do: "Expertise"
+  defp context_source_label("summary"), do: "Compact summary"
+  defp context_source_label("memory"), do: "Session memory"
+  defp context_source_label("recent_transcript"), do: "Recent transcript"
+  defp context_source_label("rag_context"), do: "RAG context"
+  defp context_source_label("planner_state"), do: "Planner state"
+  defp context_source_label("tool_results"), do: "Tool results"
+  defp context_source_label("final_answer_contract"), do: "Final contract"
+  defp context_source_label(key), do: key
+
+  defp summary_range(%{source_start_sequence: start_sequence, source_end_sequence: end_sequence})
+       when is_integer(start_sequence) and is_integer(end_sequence) do
+    "#{start_sequence}-#{end_sequence}"
+  end
+
+  defp summary_range(_summary), do: "-"
+
+  defp compression_ratio(%{source_token_estimate: source, summary_token_estimate: summary})
+       when is_integer(source) and is_integer(summary) and summary > 0 do
+    ratio = Float.round(source / summary, 1)
+    "#{ratio}:1"
+  end
+
+  defp compression_ratio(_summary), do: "-"
 end

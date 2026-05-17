@@ -236,14 +236,19 @@ defmodule ChatbotHubVe.ChatTest do
         CompactionPolicy.new(trigger_tokens: 1, force_tokens: 2, preserve_latest_messages: 0)
 
       assert {:ok, %Oban.Job{}} =
-               Chat.schedule_session_compaction(scope, session, policy: policy, unique_period: 60)
+               Chat.schedule_session_compaction(scope, session,
+                 policy: policy,
+                 prompt_budget_mode: "8k",
+                 unique_period: 60
+               )
 
       assert_enqueued(
         worker: ChatCompactionWorker,
         args: %{
           "tenant_id" => scope.tenant_id,
           "chat_session_id" => session.id,
-          "reason" => "forced"
+          "reason" => "forced",
+          "prompt_budget_mode" => "8k"
         }
       )
     end

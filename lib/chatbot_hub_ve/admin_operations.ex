@@ -16,6 +16,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Embeddings.Health, as: EmbeddingHealth
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -325,6 +326,7 @@ defmodule ChatbotHubVe.AdminOperations do
         attempts = attempts_for_session(scope, session)
         traces = retrieval_traces_for_session(scope, session)
         workflow_steps = workflow_steps_for_session(scope, session)
+        prompt_budget = prompt_budget_for_session(session, attempts)
 
         {:ok,
          %{
@@ -333,15 +335,19 @@ defmodule ChatbotHubVe.AdminOperations do
            transcript: Enum.map(messages, &safe_message/1),
            memory: safe_memory(memory),
            context_budget:
-             ContextEstimator.estimate(%{
-               system_prompt: ChatbotHubVe.Chat.PromptBuilder.system_prompt(),
-               assistant_profile: ChatbotHubVe.Tenants.get_assistant_profile(scope),
-               current_summary: summary_struct(current_summary),
-               memory: memory,
-               messages: Enum.take(messages, -12),
-               grounding_context: nil
-             }),
+             ContextEstimator.estimate(
+               %{
+                 system_prompt: ChatbotHubVe.Chat.PromptBuilder.system_prompt(),
+                 assistant_profile: ChatbotHubVe.Tenants.get_assistant_profile(scope),
+                 current_summary: summary_struct(current_summary),
+                 memory: memory,
+                 messages: Enum.take(messages, -12),
+                 grounding_context: nil
+               },
+               prompt_budget: prompt_budget
+             ),
            current_summary: current_summary,
+           summaries: summaries_for_session(scope, session),
            turns: turns,
            workflow_steps: workflow_steps,
            attempts: attempts,
@@ -421,6 +427,7 @@ defmodule ChatbotHubVe.AdminOperations do
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
       workflow_contract: fragment("?->>?", attempt.metadata, "workflow_contract"),
+      prompt_budget_mode: fragment("?->>?", attempt.metadata, "prompt_budget_mode"),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       status: attempt.status,
       error_type: attempt.error_type,
@@ -615,6 +622,25 @@ defmodule ChatbotHubVe.AdminOperations do
 
   defp summary_struct(_summary), do: nil
 
+  defp prompt_budget_for_session(%Session{metadata: metadata}, attempts) do
+    mode =
+      prompt_budget_mode_from_metadata(metadata) ||
+        attempts
+        |> Enum.map(& &1[:prompt_budget_mode])
+        |> Enum.find(&valid_prompt_budget_mode?/1) ||
+        "8k"
+
+    PromptBudget.new(mode: mode)
+  end
+
+  defp prompt_budget_mode_from_metadata(metadata) when is_map(metadata) do
+    metadata["prompt_budget_mode"]
+  end
+
+  defp prompt_budget_mode_from_metadata(_metadata), do: nil
+
+  defp valid_prompt_budget_mode?(mode), do: mode in ["8k", "16k", "32k"]
+
   defp safe_turn(%Turn{} = turn) do
     %{
       id: turn.public_id,
@@ -688,6 +714,7 @@ defmodule ChatbotHubVe.AdminOperations do
     %{
       id: summary.id,
       reason: summary.reason,
+      status: summary.status,
       provider: summary.provider,
       model: summary.model,
       source_message_count: summary.source_message_count,
@@ -695,9 +722,22 @@ defmodule ChatbotHubVe.AdminOperations do
       summary_token_estimate: summary.summary_token_estimate,
       source_start_sequence: summary.source_start_sequence,
       source_end_sequence: summary.source_end_sequence,
+      source_started_at: summary.source_started_at,
+      source_ended_at: summary.source_ended_at,
       summary_text_redacted: summary.summary_text_redacted,
+      metadata: Map.take(summary.metadata || %{}, ["prompt_budget_mode", "reasoning_effort"]),
       inserted_at: summary.inserted_at
     }
+  end
+
+  defp summaries_for_session(%Scope{} = scope, %Session{} = session) do
+    SessionSummary
+    |> where([summary], summary.tenant_id == ^scope.tenant_id)
+    |> where([summary], summary.chat_session_id == ^session.id)
+    |> order_by([summary], desc: summary.inserted_at, desc: summary.id)
+    |> limit(10)
+    |> Repo.all()
+    |> Enum.map(&safe_summary/1)
   end
 
   defp workflow_steps_for_turn(%Scope{} = scope, %Turn{} = turn) do
