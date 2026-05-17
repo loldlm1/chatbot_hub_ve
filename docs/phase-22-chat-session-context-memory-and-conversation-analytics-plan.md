@@ -703,7 +703,151 @@ read-only tool execution, and terminal structured answer JSON.
   - Admin operation tests and LiveView smoke.
   - Evaluation harness can still run a direct-answer baseline explicitly.
 
-### Task 9.6: Extend QA matrix to `8k`, `16k`, and `32k`
+## Sprint 10: Prompt Architecture And Deterministic Freshness Hardening
+
+**Goal**: Make the planned workflow easier for models to follow, keep
+tenant-specific behavior out of global prompts, and move volatile product
+freshness into deterministic server-side enrichment before the final answer.
+
+**Demo/Validation**:
+- Compare planner/final-answer prompt previews before and after the refactor.
+- Run a product-discovery turn where planner chooses only `search_products`,
+  server-side enrichment adds current facts, and the final answer sees the
+  merged grounded context.
+- Inspect the compiled effective prompt in admin without exposing raw provider
+  prompts or unredacted customer text.
+
+### Task 10.1: Reduce the planner-visible tool surface to discovery only
+- **Location**:
+  `lib/chatbot_hub_ve/chat/planner_decision.ex`,
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/llm/tool_plan_executor.ex`,
+  `lib/chatbot_hub_ve/rag/`
+- **Description**: Make `search_products` the normal planner-selected tool for
+  commerce discovery. Keep ID-based product enrichment as deterministic
+  server-side work after candidate discovery instead of asking the planner to
+  guess `external_id` or `sku` values it may not know yet.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - The planner-visible tool contract no longer requires the model to choose
+    ID-dependent enrichment tools for the normal product-discovery path.
+  - Search-discovered candidates are enriched server-side with available live
+    facts before the final answer attempt.
+  - The final answer receives one merged grounding context with current fact
+    status for all enriched candidates.
+  - ID-based helper functions may remain internal implementation details, but
+    they are not required for normal planner output.
+- **Validation**:
+  - Contract tests proving valid planner output can contain only
+    `search_products`.
+  - Regression test proving products discovered by search are enriched before
+    final answer grounding.
+  - Failure test proving unavailable live facts degrade honestly instead of
+    causing invented claims.
+
+### Task 10.2: Refactor prompt assembly into compact Markdown instruction layers
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/chat/tenant_expertise.ex`,
+  prompt-builder tests,
+  docs.
+- **Description**: Replace paragraph-style global prompts with concise,
+  auditable Markdown sections that separate role, hard rules, answer format,
+  recommendation policy, conversation style, and tenant expertise.
+- **Dependencies**: Task 10.1.
+- **Acceptance Criteria**:
+  - Planner and final-answer prompts use short stable Markdown headings and
+    bullets instead of dense prose blocks.
+  - Hard safety/grounding rules remain separate from style and tenant-specific
+    expertise.
+  - Tenant expertise compiles into a clearly subordinate Markdown section and
+    does not repeat global system invariants.
+  - Prompt text stays bounded and version-reviewable.
+- **Validation**:
+  - Prompt snapshot/contract tests for global prompts and compiled expertise.
+  - Context-estimator tests updated for the new prompt structure.
+
+### Task 10.3: Generalize planner language handling for all tenant niches
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/chat/tenant_expertise.ex`,
+  planner tests.
+- **Description**: Remove hardcoded ferreteria-specific examples from the
+  global planner prompt. Express the rule generically in Spanish, including
+  `errores ortograficos`, informal phrasing, regional variants, and nearby
+  semantics. Feed the planner a bounded planner-safe tenant expertise subset
+  when expertise is enabled.
+- **Dependencies**: Task 10.2.
+- **Acceptance Criteria**:
+  - Global planner instructions are niche-agnostic.
+  - Store-specific aliases, preferred terms, common intents, and clarification
+    heuristics come from tenant expertise rather than global prompt literals.
+  - Planner-safe expertise includes only the fields needed to improve planning
+    and excludes unrelated operator notes when they would add noise.
+  - Disabled expertise preserves normal generic behavior.
+- **Validation**:
+  - Planner prompt tests for generic language handling.
+  - Tenant expertise tests for enabled/disabled planner subsets.
+  - Multi-niche fixtures proving one store's vocabulary is not leaked into
+    another store's planner context.
+
+### Task 10.4: Add a bounded assistant voice layer
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/chat/tenant_expertise.ex`,
+  docs.
+- **Description**: Add a concise system-owned assistant voice layer inspired by
+  the useful separation in OpenClaw's `SOUL.md`: voice, stance, and brevity live
+  apart from operating rules, while remaining suitable for a customer-facing
+  commerce widget.
+- **Dependencies**: Task 10.2.
+- **Acceptance Criteria**:
+  - The assistant voice is practical, warm, concise, and non-corporate without
+    pretending to be a human or weakening truthfulness rules.
+  - Voice rules are short enough to keep token cost bounded and are distinct
+    from tenant expertise.
+  - Customer-visible tone remains appropriate for public store conversations.
+- **Validation**:
+  - Prompt snapshot tests.
+  - Focused manual QA prompts covering direct answer, clarification, no-match,
+    and safe-alternative responses.
+
+### Task 10.5: Remove legacy prompt residue and add an effective prompt preview
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  admin operations,
+  relevant admin LiveViews,
+  tests.
+- **Description**: Remove obsolete provider-tool prompt residue left behind by
+  the deterministic server-tool refactor and expose the effective prompt layers
+  in admin as an auditable preview.
+- **Dependencies**: Tasks 10.1-10.4.
+- **Acceptance Criteria**:
+  - Unused legacy tool-phase prompt code is removed or clearly quarantined for
+    backwards compatibility.
+  - Admin can inspect planner contract, final-answer contract, compiled tenant
+    expertise, and dynamic-layer metadata separately.
+  - Admin preview remains redacted and does not persist raw provider prompts or
+    unredacted customer content.
+  - Operators can tell which text is system-owned, tenant-owned, and
+    turn-dynamic.
+- **Validation**:
+  - Dead-code regression tests or focused tests proving the obsolete provider
+    tool prompt is not part of the normal runtime.
+  - Admin LiveView tests for prompt preview, redaction, and tenant isolation.
+
+## Sprint 11: Final Evaluation Matrix And Budget Decision
+
+**Goal**: Evaluate the stabilized Phase 22 architecture only after the prompt
+and freshness model are in their intended final shape.
+
+**Demo/Validation**:
+- Run the same QA corpus across `8k`, `16k`, and `32k`.
+- Compare quality, cost, latency, card alignment, freshness, and long-chat
+  continuity from one report.
+- Choose the default budget only after prompt/tool hardening passes smoke QA.
+
+### Task 11.1: Extend QA matrix to `8k`, `16k`, and `32k`
 - **Location**:
   `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`,
   `lib/mix/tasks/assistant.evaluate.ex`,
@@ -711,7 +855,7 @@ read-only tool execution, and terminal structured answer JSON.
   this phase audit log.
 - **Description**: Re-run the same multi-turn QA cases across `8k`, `16k`, and
   `32k` prompt-budget modes after deterministic tool planning is implemented.
-- **Dependencies**: Tasks 9.1-9.5.
+- **Dependencies**: Sprint 10.
 - **Acceptance Criteria**:
   - Matrix compares answer quality, card alignment, unsupported-product
     honesty, long-chat continuity, latency, provider request count, input/output
@@ -733,6 +877,8 @@ read-only tool execution, and terminal structured answer JSON.
 - Unit and contract tests for planner `tool_plan` validation, server-side
   tool-plan execution, stable product identity selection, and card-alignment
   regressions.
+- Prompt contract tests for Markdown instruction layers, bounded assistant
+  voice, planner-safe tenant expertise, and effective prompt previews.
 - Context tests proving active prompt assembly uses summaries, memory, recent
   transcript, RAG, planner state, and tool results without raw prompts or stale
   payloads.
@@ -783,6 +929,17 @@ read-only tool execution, and terminal structured answer JSON.
   citation keys to product identities touches backend validation and widget
   metadata. Mitigation: keep backward compatibility for old attempts and add a
   regression test for answer/card mismatch.
+- **Planner prompt becomes tenant-biased again**: putting niche examples back in
+  the global prompt would reduce portability across stores. Mitigation: keep the
+  global planner niche-agnostic and move vocabulary into bounded tenant
+  expertise.
+- **Voice rules can become fluff or policy drift**: a larger persona block can
+  waste tokens or weaken hard rules. Mitigation: keep voice short, system-owned,
+  and separately testable from safety/grounding instructions.
+- **Search freshness can still be stale after discovery**: if enrichment is not
+  run after planner-triggered search, final answers may see new products with old
+  facts. Mitigation: make post-search enrichment deterministic before answer
+  assembly and test the merged grounding context directly.
 
 ## Rollback Plan
 
@@ -803,7 +960,8 @@ read-only tool execution, and terminal structured answer JSON.
 - Whether `16k` improves quality enough to replace the initial `8k` staging
   baseline.
 - Whether `16k` or `32k` active input context provides the best
-  cost-efficient default after deterministic tool planning is implemented.
+  cost-efficient default after deterministic tool planning, prompt layering,
+  and deterministic freshness enrichment are implemented.
 - Whether the widget should expose any new public state for “remembered context”
   later. Phase 22 keeps this backend/admin-first unless a safe state clearly
   improves shopper UX.
@@ -925,5 +1083,60 @@ Remaining manual QA:
 
 - Run storefront widget manual QA against `Planned server tools answer`.
 - Review the new attempts `185,186` and their chat session in Hub admin.
-- Continue the `8k` vs `16k` vs `32k` comparison before changing the default
-  prompt budget.
+- Continue the `8k` vs `16k` vs `32k` comparison only after Sprint 10 prompt
+  layering and deterministic freshness enrichment are implemented.
+
+### 2026-05-17 Sprint 10 Prompt Architecture And Deterministic Freshness Hardening
+
+Implemented:
+
+- Reduced the planner-visible commerce tool contract to discovery only:
+  `search_products`.
+- Kept ID-based product helpers internal while moving post-search live-fact
+  enrichment into deterministic server-side execution before the final answer.
+- Replaced paragraph-style planner/final-answer prompts with compact Markdown
+  instruction layers for role, hard rules, visible-answer format,
+  recommendation policy, assistant voice, and tool planning.
+- Removed global ferreteria-specific language examples from the planner prompt
+  and replaced them with generic Spanish handling for informal wording,
+  `errores ortograficos`, regional variants, and semantic neighbors.
+- Added bounded planner-safe tenant context so the planner can use tenant niche,
+  intents, preferred terms, selection heuristics, and clarification guidance
+  without copying all final-answer expertise.
+- Added a bounded assistant voice layer that remains system-owned and separate
+  from tenant expertise.
+- Removed the obsolete provider-tool prompt residue from the normal prompt
+  builder surface.
+- Added tenant-admin **Effective prompt preview** sections for planner contract,
+  planner tenant context, final-answer contract, final-answer tenant expertise,
+  and dynamic layer metadata.
+- Updated permanent architecture, provider-evaluation, roadmap, and staging
+  runbook docs to describe planner-guided discovery plus deterministic
+  enrichment.
+
+Validation:
+
+- Focused local matrix passed:
+  `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs test/chatbot_hub_ve/chat/planner_decision_test.exs test/chatbot_hub_ve/llm/tool_plan_executor_test.exs test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs test/chatbot_hub_ve/admin_operations_test.exs`
+  returned `30 tests, 0 failures`.
+- Additional workflow coverage passed:
+  `mix test test/chatbot_hub_ve/chat_response_test.exs test/chatbot_hub_ve/chat_stream_response_test.exs test/chatbot_hub_ve/llm/tools_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/mix/tasks/assistant_evaluate_test.exs`
+  returned `23 tests, 0 failures`.
+- Final local verification passed:
+  `mix precommit` returned `361 tests, 0 failures`.
+- Staging deploy completed after the required `kamal app stop -d staging`
+  sequence; deployed image version suffix:
+  `2b4f83263dbdeca97b466ab27024bf224032cbbd_uncommitted_bfa99f9e51b8786d`.
+- Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `.qa/web` Chromium staging widget smoke passed:
+  `3 passed`.
+
+Remaining manual QA:
+
+- Inspect the new **Effective prompt preview** panel in tenant admin for the
+  staging tenant.
+- Manually compare the same product-discovery turns before and after the
+  deterministic enrichment change, especially when planner-triggered search
+  finds a better candidate than initial RAG.
+- Run Sprint 11 `8k` vs `16k` vs `32k` evaluation only after this prompt/tool
+  architecture has had manual smoke QA.

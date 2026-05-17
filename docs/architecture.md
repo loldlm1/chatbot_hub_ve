@@ -60,9 +60,10 @@ Assistant prompting now has four explicit layers:
    clarification questions.
 3. RAG injects tenant-scoped catalog grounding before the first provider call.
 4. Workflow contracts decide whether the turn is a direct one-step answer or a
-   planned answer. Planned answers use a structured planner `tool_plan`; the
-   hub executes read-only tools server-side and sends the merged candidate set
-   to the terminal strict JSON answer.
+   planned answer. Planned answers let the planner choose catalog discovery via
+   `search_products`; the hub performs post-search live-fact enrichment
+   deterministically server-side and sends the merged candidate set to the
+   terminal strict JSON answer.
 
 The tenant profile is structured store guidance, not an unrestricted prompt
 editor. It should not repeat global safety rules, provider rules, or credential

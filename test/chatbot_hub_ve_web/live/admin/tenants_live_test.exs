@@ -91,6 +91,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert html =~ "Workflow contract"
     assert html =~ "Planned server tools answer"
     assert html =~ "Assistant expertise"
+    assert html =~ "Effective prompt preview"
+    assert html =~ "Planner contract"
+    assert html =~ "Final-answer contract"
     assert html =~ "Tenant setup flow"
     assert html =~ "Use runtime env var"
     assert html =~ "https://store.example.com"
@@ -218,6 +221,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       })
 
     assert html =~ "Assistant expertise updated."
+    assert html =~ "Tenant Planning Context"
+    assert html =~ "Tenant Expertise"
     profile = Tenants.get_assistant_profile(scope)
     assert profile.enabled
     assert profile.niche == "Ferreteria"

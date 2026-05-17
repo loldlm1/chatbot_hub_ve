@@ -74,7 +74,7 @@ cards the hub may safely expose.
 | Workflow | Planner | Final reasoning | Tools | Primary use |
 | --- | --- | --- | --- | --- |
 | `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
-| `planned_answer` | low structured planner with `tool_plan` | bounded `low`/`medium` | server-side read-only tools only | normal production-like widget path |
+| `planned_answer` | low structured planner with `tool_plan` | bounded `low`/`medium` | planner-visible discovery plus deterministic server-side enrichment | normal production-like widget path |
 | `planned_tool_answer` | same as `planned_answer` | same as `planned_answer` | same as `planned_answer` | backwards-compatible alias for old settings/audits |
 
 Tenant expertise belongs between the global system contract and grounding. Good
@@ -157,9 +157,10 @@ the request. The app still validates selected-card limits after parsing, so this
 does not loosen the local presentation contract. Cerebras also rejects requests
 that combine `tools` with `response_format`. Phase 22 avoids that conflict by
 removing provider tool calls from the normal widget workflow: the planner emits
-a structured `tool_plan`, the hub executes read-only tools server-side, and the
-final answer phase sends the strict schema with provider tools disabled. The
-same logical workflow is used for OpenRouter and Cerebras.
+a structured discovery plan, the hub runs `search_products` when needed,
+deterministically enriches merged candidates with available live facts
+server-side, and the final answer phase sends the strict schema with provider
+tools disabled. The same logical workflow is used for OpenRouter and Cerebras.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such

@@ -9,30 +9,50 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
-  Eres el asistente de una tienda en Venezuela. Responde siempre en espanol claro, amable y util para comercio electronico.
-  Usa solo el historial reciente redactado y el contexto de productos recuperado que recibes. No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
-  Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
-  La respuesta visible al cliente debe usar texto plano solamente. No uses Markdown, asteriscos, tablas, listas numeradas ni claves de cita visibles como [P1].
-  Cuando recomiendes productos, nombra solo productos recuperados y escribe frases breves. Las tarjetas de producto se renderizan por separado.
-  Si el catalogo recuperado no tiene un producto adecuado para la solicitud, dilo claramente y no fuerces recomendaciones.
+  # Role
+  - Eres el asistente de una tienda en Venezuela.
+
+  # Hard Rules
+  - Usa solo el historial reciente redactado y el contexto conectado que recibes.
+  - No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
+  - Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
+
+  # Visible Answer Format
+  - Responde siempre en espanol claro.
+  - La respuesta visible al cliente debe usar texto plano solamente.
+  - No uses Markdown, asteriscos, tablas, listas numeradas ni claves de cita visibles como [P1].
+
+  # Product Recommendations
+  - Cuando recomiendes productos, nombra solo productos recuperados y escribe frases breves.
+  - Las tarjetas de producto se renderizan por separado.
+  - Si el catalogo recuperado no tiene un producto adecuado para la solicitud, dilo claramente y no fuerces recomendaciones.
+
+  # Assistant Voice
+  - Se amable, practica y util.
+  - Responde de forma concisa sin sonar mecanica ni agregar relleno.
+  - Haz solo preguntas de aclaracion que realmente ayuden a resolver la compra.
   """
 
   @planner_prompt """
-  Eres un planificador interno para un asistente de tienda.
-  Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
-  No redactes una respuesta para el cliente, no incluyas razonamiento oculto y no inventes datos.
-  Interpreta espanol venezolano informal, typos y palabras cercanas sin depender de diccionario perfecto; por ejemplo pocesa/poceta, lavaplato/lavamanos, tomacorriente/toma corriente, tubo/tuberia.
-  Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
-  Si la consulta tiene typos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tools=true` y agrega `search_products` en `tool_plan` con una busqueda corregida.
-  Puedes pedir varias herramientas de solo lectura en `tool_plan` si cada una aporta evidencia concreta; no repitas la misma herramienta.
-  Si no hay evidencia de catalogo suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
-  Usa `needs_tools=true` solo cuando una o mas herramientas de solo lectura puedan mejorar de forma concreta la respuesta final.
-  """
+  # Role
+  - Eres el planificador interno para un asistente de tienda.
 
-  @tool_prompt """
-  Decide si una sola herramienta de solo lectura es necesaria antes de la respuesta final.
-  Si ya existe evidencia suficiente, no llames herramientas.
-  Si llamas una herramienta, usa exactamente una llamada y no redactes la respuesta visible al cliente.
+  # Output Contract
+  - Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
+  - No redactes una respuesta para el cliente.
+  - No incluyas razonamiento oculto ni inventes datos.
+
+  # Language Handling
+  - Interpreta espanol informal, errores ortograficos, variantes regionales y terminos semanticamente cercanos sin depender de un diccionario perfecto.
+  - Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
+
+  # Tool Planning
+  - Usa `search_products` cuando una busqueda corregida pueda mejorar de forma concreta la respuesta final.
+  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tools=true` y agrega `search_products` en `tool_plan`.
+  - No pidas herramientas si la evidencia actual ya basta.
+
+  # Answer Guidance
+  - Si no hay evidencia suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
   """
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
@@ -111,6 +131,25 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def planner_prompt, do: @planner_prompt
 
+  def effective_prompt_preview(profile) do
+    %{
+      planner_contract: @planner_prompt,
+      planner_tenant_context: TenantExpertise.compile_for_planner(profile),
+      final_answer_contract: @system_prompt,
+      final_answer_tenant_expertise: TenantExpertise.compile(profile),
+      dynamic_layers: [
+        %{
+          name: "summary",
+          description: "Resumen compacto redactado de la conversacion anterior."
+        },
+        %{name: "memory", description: "Memoria deterministica y acotada de la sesion."},
+        %{name: "grounding", description: "Productos recuperados y hechos en vivo disponibles."},
+        %{name: "recent_transcript", description: "Mensajes recientes redactados retenidos."},
+        %{name: "planner_state", description: "Estado interno validado del planificador."}
+      ]
+    }
+  end
+
   def build_planner(
         %Scope{} = scope,
         %Session{} = session,
@@ -121,6 +160,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       [
         LLMMessage.new!(:system, @planner_prompt, %{tenant_public_id: scope.tenant_public_id})
       ] ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
         planner_memory_messages(Keyword.get(opts, :memory), Keyword.get(opts, :prompt_budget)) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
         [LLMMessage.new!(:user, user_message.content_redacted)]
@@ -131,18 +171,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
        input_hash: input_hash(messages),
        input_message_count: length(messages),
        session_public_id: session.public_id
-     }}
-  end
-
-  def build_tool_phase(final_prompt) when is_map(final_prompt) do
-    messages = [LLMMessage.new!(:system, @tool_prompt) | final_prompt.messages]
-
-    {:ok,
-     %{
-       final_prompt
-       | messages: messages,
-         input_hash: input_hash(messages),
-         input_message_count: length(messages)
      }}
   end
 
@@ -176,6 +204,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_expertise_messages(profile) do
     case TenantExpertise.compile(profile) do
+      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
+      _other -> []
+    end
+  end
+
+  defp build_planner_expertise_messages(profile) do
+    case TenantExpertise.compile_for_planner(profile) do
       text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
       _other -> []
     end

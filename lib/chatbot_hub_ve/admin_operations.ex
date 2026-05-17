@@ -335,6 +335,7 @@ defmodule ChatbotHubVe.AdminOperations do
            context_budget:
              ContextEstimator.estimate(%{
                system_prompt: ChatbotHubVe.Chat.PromptBuilder.system_prompt(),
+               assistant_profile: ChatbotHubVe.Tenants.get_assistant_profile(scope),
                current_summary: summary_struct(current_summary),
                memory: memory,
                messages: Enum.take(messages, -12),

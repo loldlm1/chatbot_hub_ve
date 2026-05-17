@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   alias ChatbotHubVe.LLM.ToolExecutor
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
+  alias ChatbotHubVe.RAG.LiveFacts
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.RAG.Query
   alias ChatbotHubVe.Tenants.Scope
@@ -21,7 +22,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
         execute_tool(scope, tool_request, opts, state)
       end)
 
-    {:ok, build_result(scope, base_context, tool_plan, state)}
+    {:ok, build_result(scope, base_context, tool_plan, state, opts)}
   end
 
   def execute(%Scope{}, _base_context, _tool_plan, _opts),
@@ -102,7 +103,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     put_failure(state, tool || "unknown", :invalid_tool)
   end
 
-  defp build_result(scope, base_context, tool_plan, state) do
+  defp build_result(scope, base_context, tool_plan, state, opts) do
     base_context = base_context || empty_context(scope, tool_plan)
     results = apply_live_facts(state.results, state.facts)
 
@@ -110,7 +111,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       if match?(%RAGContext{}, base_context) do
         RAGContext.merge_results(base_context, results,
           retrieval_mode: "server_tools",
-          live_facts_status: live_facts_status(base_context, state.facts),
+          live_facts_status: base_context.live_facts_status,
           metadata: %{
             "server_tool_names" => Enum.map(tool_plan, & &1.tool),
             "server_tool_result_count" => length(results),
@@ -120,6 +121,8 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       else
         nil
       end
+
+    grounding_context = maybe_enrich_live_facts(scope, grounding_context, opts)
 
     %{
       grounding_context: grounding_context,
@@ -220,8 +223,31 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     end)
   end
 
-  defp live_facts_status(%RAGContext{} = context, []), do: context.live_facts_status
-  defp live_facts_status(_context, _facts), do: "server_tools"
+  defp maybe_enrich_live_facts(_scope, nil, _opts), do: nil
+
+  defp maybe_enrich_live_facts(%Scope{} = scope, %RAGContext{} = context, opts) do
+    case Keyword.get(opts, :live_facts) do
+      %{setting: setting, token: token} -> enrich_live_facts(scope, context, setting, token, opts)
+      [setting: setting, token: token] -> enrich_live_facts(scope, context, setting, token, opts)
+      %{setting: setting} -> enrich_live_facts(scope, context, setting, opts)
+      [setting: setting] -> enrich_live_facts(scope, context, setting, opts)
+      _other -> context
+    end
+  end
+
+  defp enrich_live_facts(scope, context, setting, token, opts) do
+    case LiveFacts.enrich(scope, context, setting, token, opts) do
+      {:ok, enriched} -> enriched
+      {:error, _reason} -> context
+    end
+  end
+
+  defp enrich_live_facts(scope, context, setting, opts) do
+    case LiveFacts.enrich(scope, context, setting, opts) do
+      {:ok, enriched} -> enriched
+      {:error, _reason} -> context
+    end
+  end
 
   defp candidate_count(%RAGContext{} = context), do: length(context.citations)
   defp candidate_count(_context), do: 0

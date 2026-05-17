@@ -5,6 +5,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.ApiKeys
+  alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Tenants
@@ -235,6 +236,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
     |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
     |> assign(:assistant_profile, assistant_profile)
+    |> assign(
+      :effective_prompt_preview,
+      PromptBuilder.effective_prompt_preview(assistant_profile)
+    )
     |> assign(
       :assistant_profile_form,
       to_form(Tenants.change_assistant_profile(assistant_profile), as: :assistant_profile)
@@ -959,6 +964,52 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             </button>
           </div>
         </.form>
+      </section>
+
+      <section id="effective-prompt-preview" class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div>
+          <h2 class="font-semibold">Effective prompt preview</h2>
+          <p class="text-sm text-base-content/60">
+            Stable model instructions only. Dynamic chat data stays redacted and is summarized separately.
+          </p>
+        </div>
+
+        <div class="mt-4 divide-y divide-base-300 overflow-hidden rounded-lg border border-base-300">
+          <details open class="bg-base-100 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Planner contract</summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_contract}</pre>
+          </details>
+
+          <details class="bg-base-100 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Planner tenant context</summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_tenant_context || "No planner tenant context while expertise is disabled or empty."}</pre>
+          </details>
+
+          <details open class="bg-base-100 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Final-answer contract</summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_contract}</pre>
+          </details>
+
+          <details class="bg-base-100 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">
+              Final-answer tenant expertise
+            </summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_tenant_expertise || "No tenant expertise while expertise is disabled or empty."}</pre>
+          </details>
+
+          <div class="bg-base-100 p-3">
+            <h3 class="text-sm font-semibold">Dynamic turn layers</h3>
+            <dl class="mt-3 grid gap-2 text-xs md:grid-cols-2">
+              <div
+                :for={layer <- @effective_prompt_preview.dynamic_layers}
+                class="rounded-md border border-base-300 bg-base-200/40 p-2"
+              >
+                <dt class="font-semibold">{layer.name}</dt>
+                <dd class="mt-1 text-base-content/70">{layer.description}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
       </section>
     </Layouts.app>
     """

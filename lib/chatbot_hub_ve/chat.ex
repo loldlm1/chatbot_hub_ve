@@ -1096,6 +1096,7 @@ defmodule ChatbotHubVe.Chat do
     with {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
              grounding_context: grounding_context,
+             assistant_profile: assistant_profile(scope, attrs),
              memory: get_session_memory(scope, session),
              prompt_budget: prompt_budget(attrs)
            ),

@@ -51,15 +51,14 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert [%{arguments: %{"query" => "zapatos", "limit" => 3}}] = decision.tool_plan
   end
 
-  test "skips known tool requests with missing required arguments" do
+  test "rejects tools outside the simplified planner-visible discovery contract" do
     response = %Response{
       content:
         Jason.encode!(%{
           "answer_kind" => "grounded",
           "needs_tools" => true,
           "tool_plan" => [
-            %{"tool" => "get_product_context", "external_id" => ""},
-            %{"tool" => "get_live_facts", "products" => []}
+            %{"tool" => "get_product_context", "external_id" => ""}
           ],
           "needs_clarification" => false,
           "recommended_final_effort" => "low",
@@ -69,9 +68,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    refute decision.needs_tools
-    assert decision.tool_plan == []
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "unknown_tool"}
   end
 
   test "rejects unknown tools without exposing raw planner content" do

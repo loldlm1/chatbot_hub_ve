@@ -99,8 +99,9 @@ Use explicit response mode plus workflow contract, not blended runtime profiles:
 
 - `Response mode = Demo response`: deterministic widget smoke with no provider quota.
 - `direct_answer`: one-step baseline.
-- `planned_answer`: low planner, deterministic server-side read-only tools when
-  requested by the planner `tool_plan`, then strict final answer.
+- `planned_answer`: low planner, planner-guided `search_products` discovery when
+  needed, deterministic server-side live-fact enrichment, then strict final
+  answer.
 - `planned_tool_answer`: backwards-compatible alias for the same planned
   server-tools workflow.
 
@@ -153,9 +154,9 @@ provider-unsupported `maxItems` from the Cerebras request schema and keeps the
 selected-card limit enforced by the local presentation validator.
 Cerebras also rejects `tools` and `response_format` in the same request. The
 Phase 22 workflow avoids that incompatibility by keeping provider tools disabled
-for normal widget turns: the planner returns `tool_plan`, the hub executes
-read-only tools server-side, and the final answer uses strict JSON with tools
-disabled.
+for normal widget turns: the planner returns a discovery plan, the hub runs
+`search_products` when needed, enriches candidate products deterministically
+server-side, and the final answer uses strict JSON with tools disabled.
 
 For manual QA:
 

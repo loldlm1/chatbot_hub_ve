@@ -1,12 +1,17 @@
 defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
   use ChatbotHubVe.DataCase, async: true
 
+  import Mox
+
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Ecommerce.LiveFact
   alias ChatbotHubVe.LLM.ToolPlanExecutor
 
-  test "executes planner-selected read-only tools server-side and returns merged candidates" do
+  setup :verify_on_exit!
+
+  test "search discoveries are enriched server-side before the final grounding context" do
     scope = scope_fixture()
-    setting = connection_setting_fixture(scope)
+    setting = connection_setting_fixture(scope, raw_credential: "live-facts-tool-plan-token")
 
     assert {:ok, {:inserted, _product}} =
              Catalog.upsert_product(
@@ -20,26 +25,40 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
              )
 
     tool_plan = [
-      %{tool: "search_products", arguments: %{"query" => "martillo", "limit" => 1}},
-      %{tool: "get_product_context", arguments: %{"external_id" => "prod_martillo_phase22"}},
-      %{
-        tool: "get_live_facts",
-        arguments: %{"products" => [%{"external_id" => "prod_martillo_phase22"}]}
-      }
+      %{tool: "search_products", arguments: %{"query" => "martillo", "limit" => 1}}
     ]
 
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
+      assert connection.token == "live-facts-tool-plan-token"
+      assert [%{external_id: "prod_martillo_phase22"}] = products
+
+      {:ok,
+       [
+         %LiveFact{
+           external_id: "prod_martillo_phase22",
+           sku: "SKU-prod_martillo_phase22",
+           in_stock: true,
+           purchasable: true,
+           available: true,
+           currency: "USD",
+           price: "22.00",
+           updated_at: ~U[2026-05-17 00:00:00Z]
+         }
+       ]}
+    end)
+
     assert {:ok, result} =
-             ToolPlanExecutor.execute(scope, nil, tool_plan, use_embeddings: false)
+             ToolPlanExecutor.execute(scope, nil, tool_plan,
+               use_embeddings: false,
+               live_facts: %{setting: setting}
+             )
 
-    assert result.tool_names == ["search_products", "get_product_context", "get_live_facts"]
-    assert result.failed_tool_count == 1
-    assert result.tool_result_count >= 1
+    assert result.tool_names == ["search_products"]
+    assert result.failed_tool_count == 0
+    assert result.tool_result_count == 1
+    assert result.grounding_context.live_facts_status == "succeeded"
 
-    assert Enum.any?(
-             result.grounding_context.citations,
-             &(&1.external_id == "prod_martillo_phase22")
-           )
-
-    assert Enum.any?(result.tool_results, &(&1["tool"] == "get_live_facts"))
+    assert [%{external_id: "prod_martillo_phase22", price: "22.00"}] =
+             result.grounding_context.citations
   end
 end

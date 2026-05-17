@@ -22,7 +22,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     [system_message, user_prompt_message] = prompt.messages
     assert system_message.role == "system"
+    assert system_message.content =~ "# Role"
     assert system_message.content =~ "Venezuela"
+    assert system_message.content =~ "# Hard Rules"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
 
@@ -107,8 +109,62 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system"]
     assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
-    assert Enum.at(prompt.messages, 1).content =~ "Contexto experto especifico"
+    assert Enum.at(prompt.messages, 1).content =~ "# Tenant Expertise"
     assert Enum.at(prompt.messages, 1).content =~ "Ferreteria"
     refute Enum.at(prompt.messages, 1).content =~ "No inventes stock"
+  end
+
+  test "builds planner prompts with generic language rules and bounded tenant planning context" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
+
+    assert {:ok, profile} =
+             Tenants.update_assistant_profile(scope, profile, %{
+               enabled: true,
+               niche: "Moda",
+               customer_intents: ["ropa para oficina"],
+               preferred_terms: ["talla", "corte"]
+             })
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Busco una blusa formal")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_planner(scope, session, user_message, assistant_profile: profile)
+
+    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
+    assert Enum.at(prompt.messages, 0).content =~ "errores ortograficos"
+    refute Enum.at(prompt.messages, 0).content =~ "pocesa"
+    assert Enum.at(prompt.messages, 1).content =~ "# Tenant Planning Context"
+    assert Enum.at(prompt.messages, 1).content =~ "Moda"
+    assert Enum.at(prompt.messages, 1).content =~ "talla; corte"
+  end
+
+  test "exposes stable prompt layers for admin preview without dynamic transcript content" do
+    scope = scope_fixture()
+    {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
+
+    assert {:ok, profile} =
+             Tenants.update_assistant_profile(scope, profile, %{
+               enabled: true,
+               niche: "Ferreteria",
+               preferred_terms: ["rosca"]
+             })
+
+    preview = PromptBuilder.effective_prompt_preview(profile)
+
+    assert preview.planner_contract =~ "# Tool Planning"
+    assert preview.final_answer_contract =~ "# Assistant Voice"
+    assert preview.planner_tenant_context =~ "# Tenant Planning Context"
+    assert preview.final_answer_tenant_expertise =~ "# Tenant Expertise"
+
+    assert Enum.map(preview.dynamic_layers, & &1.name) == [
+             "summary",
+             "memory",
+             "grounding",
+             "recent_transcript",
+             "planner_state"
+           ]
   end
 end

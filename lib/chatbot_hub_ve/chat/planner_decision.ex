@@ -1,18 +1,15 @@
 defmodule ChatbotHubVe.Chat.PlannerDecision do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
-  alias ChatbotHubVe.LLM.Tools
-
   @answer_kinds ~w(simple grounded comparison clarification)
   @final_efforts ~w(low medium)
   @max_product_refs 5
+  @planner_tools ~w(search_products)
 
   def answer_kinds, do: @answer_kinds
   def final_efforts, do: @final_efforts
 
   def response_format do
-    tool_names = Tools.registered_names()
-
     %{
       "type" => "json_schema",
       "json_schema" => %{
@@ -26,39 +23,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "needs_tools" => %{"type" => "boolean"},
             "tool_plan" => %{
               "type" => "array",
-              "maxItems" => Tools.registered_count(),
+              "maxItems" => length(@planner_tools),
               "items" => %{
                 "type" => "object",
                 "additionalProperties" => false,
                 "properties" => %{
-                  "tool" => %{"type" => "string", "enum" => tool_names},
+                  "tool" => %{"type" => "string", "enum" => @planner_tools},
                   "query" => %{
                     "type" => "string",
-                    "description" =>
-                      "Busqueda corta y corregida para search_products; vacio para otras herramientas."
+                    "description" => "Busqueda corta y corregida para search_products."
                   },
                   "limit" => %{
                     "type" => "integer",
                     "minimum" => 1,
                     "maximum" => @max_product_refs
-                  },
-                  "external_id" => %{
-                    "type" => "string",
-                    "description" =>
-                      "external_id del producto para get_product_context; vacio si no aplica."
-                  },
-                  "products" => %{
-                    "type" => "array",
-                    "maxItems" => @max_product_refs,
-                    "items" => %{
-                      "type" => "object",
-                      "additionalProperties" => false,
-                      "properties" => %{
-                        "external_id" => %{"type" => "string"},
-                        "sku" => %{"type" => "string"}
-                      }
-                    },
-                    "description" => "Productos para get_live_facts; vacio si no aplica."
                   }
                 },
                 "required" => ["tool"]
@@ -195,7 +173,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   defp normalize_tool_plan(tool_plan, normalized_query) do
     cond do
-      length(tool_plan) > Tools.registered_count() ->
+      length(tool_plan) > length(@planner_tools) ->
         {:error, :too_many_tools}
 
       true ->
@@ -247,32 +225,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     end
   end
 
-  defp normalize_tool_request(%{"tool" => "get_product_context"} = request, _normalized_query) do
-    external_id = request |> Map.get("external_id") |> string_value()
-
-    if external_id == "" do
-      {:skip, :external_id_required}
-    else
-      {:ok,
-       %{
-         tool: "get_product_context",
-         arguments: %{"external_id" => String.slice(external_id, 0, 255)}
-       }}
-    end
-  end
-
-  defp normalize_tool_request(%{"tool" => "get_live_facts"} = request, _normalized_query) do
-    products = normalize_products(request["products"])
-
-    if products == [] do
-      {:skip, :products_required}
-    else
-      {:ok, %{tool: "get_live_facts", arguments: %{"products" => products}}}
-    end
-  end
-
   defp normalize_tool_request(%{"tool" => tool}, _normalized_query) when is_binary(tool) do
-    if Tools.allowed_name?(tool), do: {:error, :invalid_tool_shape}, else: {:error, :unknown_tool}
+    if tool in @planner_tools, do: {:error, :invalid_tool_shape}, else: {:error, :unknown_tool}
   end
 
   defp normalize_tool_request(_request, _normalized_query), do: {:error, :invalid_tool_shape}
@@ -287,7 +241,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp legacy_tool_plan(true, tool, _normalized_query) when is_binary(tool) do
-    if Tools.allowed_name?(tool),
+    if tool in @planner_tools,
       do: {:error, :legacy_tool_args_missing},
       else: {:error, :unknown_tool}
   end
@@ -306,23 +260,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp normalize_limit(_value), do: @max_product_refs
-
-  defp normalize_products(products) when is_list(products) do
-    products
-    |> Enum.take(@max_product_refs)
-    |> Enum.filter(&is_map/1)
-    |> Enum.map(fn product ->
-      %{
-        "external_id" => string_value(product["external_id"] || product[:external_id]),
-        "sku" => string_value(product["sku"] || product[:sku])
-      }
-      |> Enum.reject(fn {_key, value} -> value == "" end)
-      |> Map.new()
-    end)
-    |> Enum.reject(&(&1 == %{}))
-  end
-
-  defp normalize_products(_products), do: []
 
   defp string_value(value) when is_binary(value), do: String.trim(value)
   defp string_value(_value), do: ""

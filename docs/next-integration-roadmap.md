@@ -630,9 +630,10 @@ and safer to extend.
   existing redacted user messages, bounded history, summaries, RAG context,
   structured planner output, and tool results. Do not duplicate raw customer
   text only to simulate provider memory.
-- Keep tool-enabled workflows read-only and bounded. Phase 22 moves tool choice
-  into a planner-emitted `tool_plan` and executes those tools server-side so the
-  final answer can stay terminal and structured.
+- Keep tool-enabled workflows read-only and bounded. Phase 22 lets the planner
+  choose catalog discovery through `search_products`, then performs volatile
+  product enrichment deterministically server-side so the final answer can stay
+  terminal and structured.
 - Replace single-model widget configuration with an ordered route list using
   explicit route ids such as `openrouter/openai/gpt-oss-120b` and
   `cerebras/gpt-oss-120b`, where the first route is primary and later routes are
@@ -700,9 +701,9 @@ depending on hidden provider memory.
 - Replace transient citation-card selection with stable product identity
   selection (`external_id`/`sku`) so the widget renders only the products named
   by the final answer.
-- Use a planner `tool_plan` array to run all needed registered read-only tools
-  server-side before the final answer; provider tools stay disabled on the
-  terminal strict JSON answer.
+- Use planner-guided catalog discovery plus deterministic post-search
+  server-side enrichment before the final answer; provider tools stay disabled
+  on the terminal strict JSON answer.
 
 **Done when:**
 
