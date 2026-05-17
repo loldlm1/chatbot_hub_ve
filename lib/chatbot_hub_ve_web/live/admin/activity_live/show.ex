@@ -94,9 +94,57 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
         </section>
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <div class="mb-3">
+            <h2 class="font-semibold">Recent chats</h2>
+            <p class="text-xs text-base-content/60">
+              Session-first audit with redacted transcript, child turns, token totals, and failures.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Chat</th>
+                  <th>Status</th>
+                  <th>Messages</th>
+                  <th>Turns</th>
+                  <th>Requests</th>
+                  <th>Failures</th>
+                  <th>Tokens</th>
+                  <th>Cost</th>
+                  <th>Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={row <- @activity.recent_chat_sessions}>
+                  <td>
+                    <.link
+                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-sessions/#{row.session.id}"}
+                      class="link link-primary"
+                    >
+                      {row.session.id}
+                    </.link>
+                  </td>
+                  <td><.badge value={row.session.status} /></td>
+                  <td>{row.analytics.total_messages}</td>
+                  <td>{row.analytics.total_turns}</td>
+                  <td>{row.analytics.provider_requests}</td>
+                  <td>{row.analytics.failed_attempts}</td>
+                  <td>{row.analytics.input_tokens + row.analytics.output_tokens}</td>
+                  <td>{format_money_micros(row.analytics.estimated_cost_micros)}</td>
+                  <td>{format_datetime(row.session.last_seen_at)}</td>
+                </tr>
+                <tr :if={@activity.recent_chat_sessions == []}>
+                  <td colspan="9" class="text-base-content/60">No chats yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
             <h2 class="font-semibold">Recent chat turns</h2>
             <p class="text-xs text-base-content/60">
-              Safe lifecycle metadata only; no transcript content.
+              Turn-level diagnostics remain available as drill-down children.
             </p>
           </div>
           <div class="overflow-x-auto">
@@ -268,7 +316,8 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
       </div>
 
       <p class="rounded-lg border border-base-300 bg-base-100 p-4 text-sm text-base-content/70">
-        Full chat transcripts and raw prompts are intentionally not rendered in this admin phase.
+        Chat audit renders stored redacted transcript content only. Raw prompts, provider reasoning,
+        secrets, and raw customer text remain unavailable.
       </p>
     </Layouts.app>
     """

@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
+  alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.TenantExpertise
@@ -51,13 +52,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:current_summary)
       |> build_summary_messages(session, summary_character_budget(budget))
 
+    memory_messages =
+      opts
+      |> Keyword.get(:memory)
+      |> build_memory_messages(memory_character_budget(budget))
+
     grounding_messages =
       opts
       |> Keyword.get(:grounding_context)
       |> build_grounding_messages(
         max(
           max_characters -
-            fixed_character_count([system_message | expertise_messages ++ summary_messages]),
+            fixed_character_count([
+              system_message | expertise_messages ++ summary_messages ++ memory_messages
+            ]),
           0
         )
       )
@@ -72,7 +80,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         chat_messages,
         max(
           max_characters -
-            fixed_character_count([system_message | expertise_messages ++ summary_messages]) -
+            fixed_character_count([
+              system_message | expertise_messages ++ summary_messages ++ memory_messages
+            ]) -
             grounding_characters,
           0
         )
@@ -81,7 +91,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     messages =
       [
         system_message
-        | expertise_messages ++ summary_messages ++ grounding_messages ++ context_messages
+        | expertise_messages ++
+            summary_messages ++ memory_messages ++ grounding_messages ++ context_messages
       ]
 
     messages = trim_to_hard_cap(messages, budget)
@@ -109,6 +120,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       [
         LLMMessage.new!(:system, @planner_prompt, %{tenant_public_id: scope.tenant_public_id})
       ] ++
+        planner_memory_messages(Keyword.get(opts, :memory), Keyword.get(opts, :prompt_budget)) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
         [LLMMessage.new!(:user, user_message.content_redacted)]
 
@@ -191,6 +203,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_summary_messages(_summary, _session, _character_budget), do: []
 
+  defp build_memory_messages(memory, character_budget) when character_budget > 0 do
+    case Memory.prompt_text(memory, character_budget: character_budget) do
+      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
+      _other -> []
+    end
+  end
+
+  defp build_memory_messages(_memory, _character_budget), do: []
+
   defp compact_summary_message(summary, character_budget) do
     summary =
       summary
@@ -245,6 +266,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   defp planner_grounding_messages(_grounding_context), do: []
+
+  defp planner_memory_messages(memory, %PromptBudget{} = budget) do
+    build_memory_messages(memory, memory_character_budget(budget))
+  end
+
+  defp planner_memory_messages(memory, _budget) do
+    build_memory_messages(memory, 1_200)
+  end
 
   defp build_context_messages(chat_messages, character_budget) do
     chat_messages
@@ -315,6 +344,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Map.fetch!(:summary_target_tokens)
     |> PromptBudget.token_to_character_budget()
   end
+
+  defp memory_character_budget(%PromptBudget{target_input_tokens: target}) when target <= 8_192,
+    do: PromptBudget.token_to_character_budget(400)
+
+  defp memory_character_budget(_budget), do: PromptBudget.token_to_character_budget(800)
 
   defp input_hash(messages) do
     messages

@@ -80,6 +80,50 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Cinta metrica compacta sirve para medir espacios. Confirma stock."
   end
 
+  test "completed answers update deterministic session memory and feed it to the next prompt" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn _request, _opts ->
+      {:ok,
+       %Response{
+         content: "No tenemos ese producto exacto en catalogo ahora.",
+         provider: "mock",
+         model: "fake:test",
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, _result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Tengo una pocesa negra",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert {:ok, memory} = Chat.get_or_create_session_memory(scope, session)
+    assert memory.normalized_intent =~ "poceta negra"
+    assert [%{"query" => query}] = memory.negative_catalog_findings
+    assert query =~ "poceta negra"
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      system_text = Enum.map_join(request.messages, "\n", & &1.content)
+      assert system_text =~ "Memoria compacta validada"
+      assert system_text =~ "poceta negra"
+
+      {:ok,
+       %Response{
+         content: "Ya revisamos eso; no tenemos el producto exacto.",
+         provider: "mock",
+         model: "fake:test",
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, _result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Y alguna alternativa?",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+  end
+
   test "stores only selected ordered public cards from the final recommendation contract" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

@@ -71,6 +71,16 @@ defmodule ChatbotHubVe.LLM.Error do
   def retryable?(%__MODULE__{retryable: retryable}), do: retryable
   def retryable?(_error), do: false
 
+  def failure_category(%__MODULE__{metadata: metadata} = error) do
+    case metadata["failure_category"] || metadata[:failure_category] do
+      category when is_binary(category) and category != "" ->
+        category
+
+      _other ->
+        do_failure_category(error)
+    end
+  end
+
   def sanitize_message(message) do
     message
     |> to_string()
@@ -105,6 +115,26 @@ defmodule ChatbotHubVe.LLM.Error do
   defp default_message(:safety_blocked), do: "LLM request was blocked"
   defp default_message(:invalid_response), do: "Invalid LLM response"
   defp default_message(:stream_aborted), do: "LLM stream ended before completion"
+
+  defp do_failure_category(%__MODULE__{type: :rate_limited}), do: "rate_limited"
+  defp do_failure_category(%__MODULE__{type: :stream_aborted}), do: "client_cancelled"
+
+  defp do_failure_category(%__MODULE__{type: :timeout, metadata: metadata}) do
+    cond do
+      metadata["status"] == 408 or metadata[:status] == 408 -> "provider_408"
+      metadata["transport_reason"] in ["recv_timeout", "timeout"] -> "receive_timeout"
+      metadata["transport_reason"] in ["etimedout"] -> "transport_timeout"
+      true -> "receive_timeout"
+    end
+  end
+
+  defp do_failure_category(%__MODULE__{type: :provider_unavailable}),
+    do: "provider_unavailable"
+
+  defp do_failure_category(%__MODULE__{type: :temporary_unavailable}),
+    do: "provider_unavailable"
+
+  defp do_failure_category(_error), do: "unknown_provider_failure"
 
   defp sanitize_metadata(metadata) when is_map(metadata) do
     Map.new(metadata, fn {key, value} -> {to_string(key), value} end)

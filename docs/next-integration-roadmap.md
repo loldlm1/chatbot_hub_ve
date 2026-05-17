@@ -26,6 +26,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: complete. Detailed implementation plan archived at `docs/archive/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
 - Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: complete. Detailed implementation plan archived at `docs/archive/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
 - Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
+- Phase 22 Chat Session Context Memory And Conversation Analytics: staging QA ready. Detailed implementation plan at `docs/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
 
 ## Planning Principles
 
@@ -54,6 +55,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Separate tenant expertise, workflow contracts, and provider/model routes so
   business context, execution policy, and fallback behavior stay independently
   auditable.
+- Make chat/session context the primary continuity object; turn audits should be
+  drill-down diagnostics for a larger session timeline, memory, and token budget.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -655,6 +658,60 @@ and safer to extend.
   providers without invalid provider/model combinations.
 - Formal evaluation shows the quality, latency, token, and tool-use tradeoffs of
   one-step, two-step, and three-step flows before broad rollout.
+
+## Phase 22: Chat Session Context Memory And Conversation Analytics
+
+**Status:** Staging QA ready.
+
+**Goal:** Make the chat/session the primary continuity and audit object so
+multi-turn conversations stay coherent, measurable, and cost-aware without
+depending on hidden provider memory.
+
+**Scope:**
+
+- Add session-first admin audit where one chat ID owns many turn IDs, attempts,
+  retrieval traces, workflow steps, summaries, redacted messages, and usage
+  metrics.
+- Render a redacted chat transcript in admin while continuing to forbid raw
+  customer messages, raw provider prompts, hidden reasoning, tool arguments,
+  credentials, or browser-visible secrets.
+- Persist bounded chat memory that improves later turns:
+  `normalized_intent`, `known_constraints`, `products_discussed`,
+  `negative_catalog_findings`, `unresolved_question`, and
+  `last_recommendation_summary`, starting with deterministic updates only.
+- Distinguish cumulative spend from active next-turn context budget, with initial
+  QA targets at `8k` and `16k` input tokens before considering `32k`; use `8k`
+  as the baseline unless `16k` clearly improves quality.
+- Add context source analytics for summary, recent transcript, RAG, workflow
+  planner state, tool results, expertise, and final-answer contract overhead.
+- Improve unsupported-product behavior so the assistant says exact catalog gaps
+  earlier while offering safe alternatives when retrieved product evidence
+  supports them.
+- Add a cautious clarification budget to reduce repeated questions for the same
+  unresolved intent, subject to careful QA before broad enforcement.
+- Classify provider/runtime failures precisely enough to tell app-side receive
+  timeout, provider `408`, rate limit, client cancellation, and provider
+  unavailable cases apart.
+- Expand the live evaluation harness to multi-turn chats with explicit RPM and
+  token-spend controls, using Cerebras budget conservatively and leaving room for
+  manual QA.
+
+**Done when:**
+
+- Tenant Activity prioritizes recent chats over isolated turns, with turn audit
+  available as drill-down.
+- Chat audit shows redacted transcript, child turns, memory state, context
+  budget, cumulative token/cost analytics, failures by category, retrieval
+  traces, and recommendation/card consistency metrics.
+- Prompt assembly can use bounded chat memory and compact summaries to avoid
+  repeated clarification loops and stale context.
+- Long-chat QA proves whether `8k` or `16k` active context should be the staging
+  default.
+- Timeout/failure audit makes clear whether recent Cerebras failures were
+  app-side transport/receive timeout, provider-side response failure, rate
+  limiting, or cancellation.
+- Automated and manual QA demonstrate better multi-turn answers without
+  uncontrolled token spend.
 
 ## Phase Planning Rule
 

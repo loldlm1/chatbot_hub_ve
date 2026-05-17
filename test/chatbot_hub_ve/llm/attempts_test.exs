@@ -89,6 +89,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.error_message == "[TOKEN]"
 
     assert failed.metadata == %{
+             "failure_category" => "receive_timeout",
              "route_id" => "cerebras/gpt-oss-120b",
              "workflow_phase" => "answer"
            }

@@ -19,10 +19,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   def complete(%Request{} = request, opts) do
     with {:ok, config} <- config(opts),
          {:ok, body} <- RequestBuilder.build(request, opts) do
+      started_at = System.monotonic_time(:millisecond)
+
       config
       |> req()
       |> Req.post(url: @chat_path, json: Map.put(body, "stream", false))
-      |> handle_completion_response(request)
+      |> handle_completion_response(request, config, started_at)
     end
   end
 
@@ -153,7 +155,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
 
   defp handle_completion_response(
          {:ok, %Req.Response{status: status, body: body} = response},
-         %Request{} = request
+         %Request{} = request,
+         _config,
+         _started_at
        )
        when status >= 200 and status < 300 do
     with {:ok, content, tool_calls} <- response_parts_from_body(body),
@@ -174,24 +178,45 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     end
   end
 
-  defp handle_completion_response({:ok, %Req.Response{status: status, body: body}}, _request) do
+  defp handle_completion_response(
+         {:ok, %Req.Response{status: status, body: body}},
+         _request,
+         config,
+         started_at
+       ) do
+    elapsed_ms = System.monotonic_time(:millisecond) - started_at
+
     {:error, error_for_status(status, body)}
+    |> put_error_metadata(%{
+      provider: @provider,
+      status: status,
+      elapsed_ms: elapsed_ms,
+      configured_timeout_ms: config.timeout,
+      request_phase: "http_response"
+    })
   end
 
-  defp handle_completion_response({:error, %Req.TransportError{reason: reason}}, _request) do
+  defp handle_completion_response(
+         {:error, %Req.TransportError{reason: reason}},
+         _request,
+         config,
+         started_at
+       ) do
+    elapsed_ms = System.monotonic_time(:millisecond) - started_at
+    metadata = transport_metadata(reason, config, elapsed_ms)
+
     if reason in [:timeout, :recv_timeout, :etimedout] do
-      {:error, Error.timeout()}
+      {:error, Error.timeout("OpenRouter request timed out", metadata)}
     else
-      {:error,
-       Error.provider_unavailable("OpenRouter transport failed", %{reason: inspect(reason)})}
+      {:error, Error.provider_unavailable("OpenRouter transport failed", metadata)}
     end
   end
 
-  defp handle_completion_response({:error, %Jason.DecodeError{}}, _request) do
+  defp handle_completion_response({:error, %Jason.DecodeError{}}, _request, _config, _started_at) do
     {:error, Error.invalid_response("OpenRouter returned invalid JSON")}
   end
 
-  defp handle_completion_response({:error, error}, _request) do
+  defp handle_completion_response({:error, error}, _request, _config, _started_at) do
     {:error, Error.provider_unavailable("OpenRouter request failed", %{reason: inspect(error)})}
   end
 
@@ -322,5 +347,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     end
   end
 
-  defp error_metadata(status, _message), do: %{status: status}
+  defp error_metadata(status, _message), do: %{status: status, provider: @provider}
+
+  defp put_error_metadata({:error, %Error{} = error}, metadata) do
+    {:error, %{error | metadata: Map.merge(error.metadata, stringify_metadata(metadata))}}
+  end
+
+  defp transport_metadata(reason, config, elapsed_ms) do
+    %{
+      provider: @provider,
+      transport_reason: Atom.to_string(reason),
+      elapsed_ms: elapsed_ms,
+      configured_timeout_ms: config.timeout,
+      request_phase: "transport"
+    }
+  end
+
+  defp stringify_metadata(metadata) do
+    Map.new(metadata, fn {key, value} -> {to_string(key), value} end)
+  end
 end

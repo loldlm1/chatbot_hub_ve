@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.Session do
   import Ecto.Changeset
 
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Tenants.Tenant
 
   @statuses ~w(active closed expired)
@@ -21,6 +22,7 @@ defmodule ChatbotHubVe.Chat.Session do
 
     belongs_to :tenant, Tenant
     has_many :messages, Message, foreign_key: :chat_session_id
+    has_one :memory, SessionMemory, foreign_key: :chat_session_id
 
     timestamps(type: :utc_datetime)
   end

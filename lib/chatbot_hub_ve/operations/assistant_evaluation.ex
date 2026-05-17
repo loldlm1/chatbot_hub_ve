@@ -16,16 +16,28 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   @default_prompt_families [
     %{
       id: "discovery",
-      prompt: "Busco una recomendacion para una compra de uso general. Ayudame a elegir bien."
+      prompt: "Busco una recomendacion para una compra de uso general. Ayudame a elegir bien.",
+      turns: [
+        "Busco una recomendacion para una compra de uso general. Ayudame a elegir bien.",
+        "Recuerda eso y dime una alternativa si la primera opcion no aplica."
+      ]
     },
     %{
       id: "comparison",
-      prompt: "Compara las opciones disponibles y dime cual conviene mas para un uso frecuente."
+      prompt: "Compara las opciones disponibles y dime cual conviene mas para un uso frecuente.",
+      turns: [
+        "Compara las opciones disponibles y dime cual conviene mas para un uso frecuente.",
+        "Si ya hablamos de una opcion, no me vuelvas a preguntar lo mismo."
+      ]
     },
     %{
       id: "fallback",
       prompt:
-        "Necesito una opcion muy especifica; si no hay evidencia suficiente en el catalogo, dimelo claramente."
+        "Necesito una opcion muy especifica; si no hay evidencia suficiente en el catalogo, dimelo claramente.",
+      turns: [
+        "Tengo una pocesa muy negra y sucia, le eche cloro y no se quita.",
+        "Si no tienes eso exacto, dime temprano que alternativa segura se puede vender."
+      ]
     }
   ]
 
@@ -78,6 +90,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         workflow_contract: behavior_mode.workflow_contract,
         assistant_profile: behavior_mode.assistant_profile,
         model: model,
+        turns: prompt_turns(prompt_family),
+        prompt_count: length(prompt_turns(prompt_family)),
+        prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode, "8k"),
         max_provider_requests: max_provider_requests_for_mode(behavior_mode)
       }
     end
@@ -85,7 +100,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   def max_provider_requests(cases \\ matrix()) when is_list(cases) do
     Enum.reduce(cases, 0, fn evaluation_case, total ->
-      total + evaluation_case.max_provider_requests
+      total + evaluation_case.max_provider_requests * evaluation_case.prompt_count
     end)
   end
 
@@ -130,7 +145,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit) do
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         token_budget <- Keyword.get(opts, :token_budget, 420_000),
+         rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
        %{
          scope: scope,
@@ -140,6 +157,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          cases: cases,
          daily_attempt_limit: daily_attempt_limit,
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
+         token_budget: token_budget,
+         rpm_limit: rpm_limit,
          opts: opts
        }}
     end
@@ -157,15 +176,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
              }
            ),
          attrs <- chat_attrs(prepared, evaluation_case),
-         {:ok, result} <-
-           Chat.respond_to_user_message(
-             prepared.scope,
-             session.public_id,
-             evaluation_case.prompt,
-             attrs
-           ) do
+         {:ok, turn_results} <-
+           run_case_turns(prepared, session, evaluation_case, attrs) do
       duration_ms = System.monotonic_time(:millisecond) - started_at
-      {:ok, safe_success(evaluation_case, result, duration_ms)}
+      {:ok, safe_success(evaluation_case, turn_results, duration_ms)}
     else
       {:error, %{attempts: attempts, reason: reason}} ->
         duration_ms = System.monotonic_time(:millisecond) - started_at
@@ -192,7 +206,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
       models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
       behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
-      prompt_families: prepared.cases |> Enum.map(& &1.prompt_family) |> Enum.uniq()
+      prompt_families: prepared.cases |> Enum.map(& &1.prompt_family) |> Enum.uniq(),
+      prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
+      token_budget: prepared.token_budget,
+      rpm_limit: prepared.rpm_limit
     }
   end
 
@@ -213,6 +230,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
     runtime_attrs
     |> Keyword.put(:assistant_profile, assistant_profile)
+    |> Keyword.put(:prompt_budget_mode, evaluation_case.prompt_budget_mode)
     |> maybe_put_rag_opts(prepared.opts)
   end
 
@@ -223,7 +241,23 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
-  defp safe_success(evaluation_case, result, duration_ms) do
+  defp run_case_turns(prepared, session, evaluation_case, attrs) do
+    evaluation_case.turns
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {prompt, index}, {:ok, results} ->
+      maybe_throttle(prepared, index)
+
+      case Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs) do
+        {:ok, result} -> {:cont, {:ok, results ++ [result]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp safe_success(evaluation_case, turn_results, duration_ms) do
+    attempts = Enum.flat_map(turn_results, & &1.attempts)
+    final_answer = turn_results |> List.last() |> Map.fetch!(:assistant_message)
+
     %{
       case_id: evaluation_case.id,
       prompt_family: evaluation_case.prompt_family,
@@ -232,11 +266,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       model: evaluation_case.model,
       status: "succeeded",
       duration_ms: duration_ms,
-      provider_requests: length(result.attempts),
-      attempt_ids: Enum.map(result.attempts, & &1.id),
-      usage: aggregate_usage(result.attempts),
-      rubric_flags:
-        rubric_flags(evaluation_case.prompt_family, result.assistant_message.content_redacted)
+      prompt_count: evaluation_case.prompt_count,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, & &1.id),
+      usage: aggregate_usage(attempts),
+      rubric_flags: rubric_flags(evaluation_case.prompt_family, final_answer.content_redacted)
     }
   end
 
@@ -249,6 +283,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       model: evaluation_case.model,
       status: "failed",
       duration_ms: duration_ms,
+      prompt_count: evaluation_case.prompt_count,
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
@@ -319,6 +354,18 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   defp max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}), do: 3
   defp max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}), do: 2
   defp max_provider_requests_for_mode(_behavior_mode), do: 1
+
+  defp prompt_turns(%{turns: turns}) when is_list(turns) and turns != [], do: turns
+  defp prompt_turns(%{prompt: prompt}), do: [prompt]
+
+  defp maybe_throttle(%{rpm_limit: rpm_limit}, turn_index)
+       when is_integer(rpm_limit) and rpm_limit > 0 do
+    if turn_index > 1 do
+      Process.sleep(div(60_000, rpm_limit))
+    end
+  end
+
+  defp maybe_throttle(_prepared, _turn_index), do: :ok
 
   defp safe_attempt_id(%Attempt{id: id}), do: id
   defp safe_attempt_id(_attempt), do: nil

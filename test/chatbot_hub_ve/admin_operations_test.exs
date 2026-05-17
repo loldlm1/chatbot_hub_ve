@@ -129,4 +129,40 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert [%{provider: "fake", model: "fake:test", workflow_phase: "answer"}] = audit.attempts
     refute inspect(audit) =~ "ana@example.com"
   end
+
+  test "chat session audit groups transcript, turns, attempts, memory, and analytics by chat id" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Mi correo ana@example.com y tengo una pocesa negra",
+               client_turn_id: "widget_session_audit_123"
+             )
+
+    assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
+    assert {:ok, audit} = AdminOperations.chat_session_audit(scope, session.public_id)
+
+    assert audit.session.id == session.public_id
+    assert audit.analytics.total_turns == 1
+    assert audit.analytics.total_messages == 2
+    assert audit.analytics.provider_requests == 1
+    assert audit.context_budget.sources["recent_transcript"] > 0
+    assert [%{id: turn_id}] = audit.turns
+    assert turn_id == completed_turn.public_id
+
+    assert [%{role: "user", content_redacted: redacted_user}, %{role: "assistant"}] =
+             audit.transcript
+
+    assert redacted_user =~ "[EMAIL]"
+    refute inspect(audit) =~ "ana@example.com"
+
+    public_id = session.public_id
+    assert audit.memory.normalized_intent =~ "poceta negra"
+
+    assert [%{session: %{id: ^public_id}, analytics: %{total_turns: 1}}] =
+             AdminOperations.recent_chat_sessions(scope)
+  end
 end

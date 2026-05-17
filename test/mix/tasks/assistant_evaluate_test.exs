@@ -17,13 +17,15 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
           "--origin",
           "https://store.example.com",
           "--daily-attempt-limit",
-          "30"
+          "50"
         ])
       end)
 
     assert output =~ "dry_run=true"
     assert output =~ "planned_cases=9"
-    assert output =~ "max_provider_requests=18"
+    assert output =~ "max_provider_requests=36"
+    assert output =~ "prompt_budget_modes=8k"
+    assert output =~ "token_budget=420000"
     assert output =~ "pass --execute"
   end
 

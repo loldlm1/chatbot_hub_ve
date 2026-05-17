@@ -3,12 +3,14 @@ defmodule ChatbotHubVe.Chat do
 
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.LocalCompactor
+  alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.Chat.Turn
@@ -334,6 +336,80 @@ defmodule ChatbotHubVe.Chat do
       |> where([summary], summary.chat_session_id == ^session.id)
       |> order_by([summary], desc: summary.inserted_at)
       |> Repo.all()
+    end
+  end
+
+  def get_session_memory(%Scope{} = scope, %Session{} = session) do
+    with :ok <- ensure_session_tenant(scope, session) do
+      Repo.get_by(SessionMemory, tenant_id: scope.tenant_id, chat_session_id: session.id)
+    end
+  end
+
+  def get_or_create_session_memory(%Scope{} = scope, %Session{} = session) do
+    with :ok <- ensure_session_tenant(scope, session) do
+      case get_session_memory(scope, session) do
+        %SessionMemory{} = memory ->
+          {:ok, memory}
+
+        nil ->
+          %SessionMemory{}
+          |> SessionMemory.create_changeset(
+            Memory.empty_attrs()
+            |> Map.put(:tenant_id, scope.tenant_id)
+            |> Map.put(:chat_session_id, session.id)
+          )
+          |> Repo.insert()
+          |> case do
+            {:ok, memory} ->
+              {:ok, memory}
+
+            {:error, changeset} ->
+              if Keyword.has_key?(changeset.errors, :chat_session_id) do
+                {:ok,
+                 Repo.get_by!(SessionMemory,
+                   tenant_id: scope.tenant_id,
+                   chat_session_id: session.id
+                 )}
+              else
+                {:error, changeset}
+              end
+          end
+      end
+    end
+  end
+
+  def update_session_memory(
+        %Scope{} = scope,
+        %Session{} = session,
+        %Message{} = user_message,
+        %Message{} = assistant_message,
+        opts \\ []
+      ) do
+    with {:ok, memory} <- get_or_create_session_memory(scope, session) do
+      attrs = Memory.update_attrs(memory, user_message, assistant_message, opts)
+
+      memory
+      |> SessionMemory.update_changeset(attrs)
+      |> Repo.update()
+    end
+  end
+
+  def repair_session_memory(%Scope{} = scope, %Session{} = session) do
+    with :ok <- ensure_session_tenant(scope, session),
+         {:ok, memory} <- get_or_create_session_memory(scope, session),
+         messages when is_list(messages) <- list_recent_messages(scope, session) do
+      traces =
+        RetrievalTrace
+        |> where([trace], trace.tenant_id == ^scope.tenant_id)
+        |> where([trace], trace.chat_session_id == ^session.id)
+        |> order_by([trace], asc: trace.inserted_at, asc: trace.id)
+        |> Repo.all()
+
+      attrs = Memory.rebuild_attrs(messages, traces)
+
+      memory
+      |> SessionMemory.update_changeset(attrs)
+      |> Repo.update()
     end
   end
 
@@ -763,11 +839,15 @@ defmodule ChatbotHubVe.Chat do
       messages when is_list(messages) ->
         with {:ok, session, prompt_messages, current_summary} <-
                prepare_compaction_context(scope, session, messages) do
+          prompt_budget = prompt_budget(attrs)
+          memory = get_session_memory(scope, session)
+
           PromptBuilder.build(scope, session, prompt_messages,
             grounding_context: grounding_context,
-            prompt_budget: PromptBudget.new(),
+            prompt_budget: prompt_budget,
             current_summary: current_summary,
-            assistant_profile: assistant_profile(scope, attrs)
+            assistant_profile: assistant_profile(scope, attrs),
+            memory: memory
           )
         end
 
@@ -1014,7 +1094,9 @@ defmodule ChatbotHubVe.Chat do
        ) do
     with {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
-             grounding_context: grounding_context
+             grounding_context: grounding_context,
+             memory: get_session_memory(scope, session),
+             prompt_budget: prompt_budget(attrs)
            ),
          {:ok, planner_state} <-
            run_planner_phase(
@@ -1678,6 +1760,14 @@ defmodule ChatbotHubVe.Chat do
 
       maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
+      maybe_update_session_memory(
+        scope,
+        session,
+        user_message,
+        assistant_message,
+        grounding_context
+      )
+
       StreamEvent.completed(response, %{
         "session" => session,
         "user_message" => user_message,
@@ -1726,6 +1816,14 @@ defmodule ChatbotHubVe.Chat do
         Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
 
       maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
+
+      maybe_update_session_memory(
+        scope,
+        session,
+        user_message,
+        assistant_message,
+        grounding_context
+      )
 
       {:ok,
        %{
@@ -2689,6 +2787,34 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp safe_summary_metadata(_metadata), do: %{}
+
+  defp prompt_budget(attrs) do
+    case fetch_attr(attrs, :prompt_budget) do
+      %PromptBudget{} = budget ->
+        budget
+
+      opts when is_list(opts) ->
+        PromptBudget.new(opts)
+
+      _other ->
+        PromptBudget.new(mode: fetch_attr(attrs, :prompt_budget_mode, "8k"))
+    end
+  end
+
+  defp maybe_update_session_memory(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         %Message{} = assistant_message,
+         grounding_context
+       ) do
+    case update_session_memory(scope, session, user_message, assistant_message,
+           grounding_context: grounding_context
+         ) do
+      {:ok, _memory} -> :ok
+      {:error, _reason} -> :ok
+    end
+  end
 
   defp chat_reasoning_policy(%RAGContext{citations: citations}) when length(citations) > 1 do
     ReasoningPolicy.for(:product_comparison)

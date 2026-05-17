@@ -12,13 +12,15 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
             summary_target_tokens: 2_000,
             summary_max_tokens: 5_000,
             summary_preserve_latest_messages: 6,
-            max_completion_tokens: 500
+            max_completion_tokens: 500,
+            metadata: %{}
 
   def new(opts \\ []) do
     opts =
       llm_config()
       |> Keyword.get(:prompt_budget, [])
       |> Keyword.merge(opts)
+      |> apply_budget_profile()
 
     %__MODULE__{
       target_input_tokens: positive_integer(opts[:target_input_tokens], 5_120),
@@ -34,7 +36,8 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
       summary_preserve_latest_messages:
         positive_integer(opts[:summary_preserve_latest_messages], 6),
       max_completion_tokens:
-        positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 500)
+        positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 500),
+      metadata: opts[:metadata] || %{}
     }
     |> normalize_limits()
   end
@@ -108,6 +111,53 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
         summary_target_tokens:
           min(budget.summary_target_tokens, budget.session_compaction_min_tokens)
     }
+  end
+
+  defp apply_budget_profile(opts) do
+    case opts[:mode] || opts[:budget_mode] do
+      "8k" ->
+        opts |> Keyword.merge(profile_8k()) |> Keyword.put(:metadata, %{budget_mode: "8k"})
+
+      :"8k" ->
+        opts |> Keyword.merge(profile_8k()) |> Keyword.put(:metadata, %{budget_mode: "8k"})
+
+      "16k" ->
+        opts |> Keyword.merge(profile_16k()) |> Keyword.put(:metadata, %{budget_mode: "16k"})
+
+      :"16k" ->
+        opts |> Keyword.merge(profile_16k()) |> Keyword.put(:metadata, %{budget_mode: "16k"})
+
+      _other ->
+        opts
+    end
+  end
+
+  defp profile_8k do
+    [
+      target_input_tokens: 6_400,
+      normal_input_cap_tokens: 8_192,
+      soft_overflow_tokens: 9_216,
+      hard_input_cap_tokens: 10_240,
+      session_compaction_min_tokens: 8_192,
+      session_compaction_max_tokens: 10_240,
+      summary_target_tokens: 1_200,
+      summary_max_tokens: 2_400,
+      summary_preserve_latest_messages: 8
+    ]
+  end
+
+  defp profile_16k do
+    [
+      target_input_tokens: 12_000,
+      normal_input_cap_tokens: 16_384,
+      soft_overflow_tokens: 18_432,
+      hard_input_cap_tokens: 20_480,
+      session_compaction_min_tokens: 16_000,
+      session_compaction_max_tokens: 20_000,
+      summary_target_tokens: 2_000,
+      summary_max_tokens: 4_000,
+      summary_preserve_latest_messages: 12
+    ]
   end
 
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value

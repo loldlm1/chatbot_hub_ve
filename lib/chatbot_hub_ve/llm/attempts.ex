@@ -92,7 +92,13 @@ defmodule ChatbotHubVe.LLM.Attempts do
         status: status,
         error_type: Atom.to_string(error.type),
         error_message: Error.sanitize_message(error.message),
-        metadata: safe_metadata(Map.merge(attempt.metadata || %{}, error.metadata))
+        metadata:
+          safe_metadata(
+            attempt.metadata
+            |> Kernel.||(%{})
+            |> Map.merge(error.metadata)
+            |> Map.put("failure_category", Error.failure_category(error))
+          )
       })
       |> Repo.update()
       |> tap_usage(scope)

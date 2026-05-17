@@ -4,11 +4,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   alias ChatbotHubVe.Operations.AssistantEvaluation
   alias ChatbotHubVe.Tenants
 
-  test "default matrix compares the three workflows with an 18-request worst-case ceiling" do
+  test "default matrix compares multi-turn prompts with a bounded worst-case ceiling" do
     matrix = AssistantEvaluation.matrix()
 
     assert length(matrix) == 9
-    assert AssistantEvaluation.max_provider_requests(matrix) == 18
+    assert AssistantEvaluation.max_provider_requests(matrix) == 36
+    assert Enum.all?(matrix, &(&1.prompt_count == 2))
 
     assert Enum.uniq(Enum.map(matrix, & &1.prompt_family)) == [
              "discovery",
@@ -29,13 +30,16 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert {:ok, summary} =
              AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",
-               daily_attempt_limit: 30
+               daily_attempt_limit: 50
              )
 
     assert summary.dry_run
     assert summary.planned_cases == 9
-    assert summary.max_provider_requests == 18
-    assert summary.remaining_daily_attempts_after_max == 12
+    assert summary.max_provider_requests == 36
+    assert summary.remaining_daily_attempts_after_max == 14
+    assert summary.prompt_budget_modes == ["8k"]
+    assert summary.token_budget == 420_000
+    assert summary.rpm_limit == 5
     refute Map.has_key?(summary, :prompts)
   end
 
@@ -47,7 +51,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
             {:daily_attempt_budget_not_ready,
              %{
                current_daily_openrouter_attempts: 0,
-               required_provider_requests: 18,
+               required_provider_requests: 36,
                daily_attempt_limit: 15
              }}} =
              AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",

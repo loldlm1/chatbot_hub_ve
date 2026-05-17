@@ -654,6 +654,46 @@ The public widget config endpoint intentionally does not expose `llm_mode`,
 selected model, daily live cap, OpenRouter keys, provider payloads, prompts, or
 retrieval trace internals. Those controls are server-side admin settings only.
 
+## Phase 22 Chat Audit And Memory QA
+
+Phase 22 makes the chat session the primary admin audit object. Use this after a
+manual widget or automated live-evaluation run:
+
+1. Open Hub admin for the tenant and go to **Activity**.
+2. Use **Recent chats** as the primary entry point. A chat ID owns the child
+   turn IDs, attempts, workflow steps, retrieval traces, and token totals.
+3. Open a chat audit page and verify:
+   - Redacted transcript is visible, but raw prompts, raw customer messages,
+     hidden reasoning, tool arguments, and secrets are not visible.
+   - Conversation memory shows bounded deterministic fields such as normalized
+     intent, known constraints, products discussed, negative catalog findings,
+     unresolved question, clarification count, and last recommendation summary.
+   - Context budget separates active next-turn token estimates from cumulative
+     provider spend.
+   - Failure summary distinguishes receive timeout, provider `408`, rate limit,
+     provider unavailable, client cancelled, and unknown provider failure.
+   - Child turn links still open the Phase 21 turn audit for planner/tool/final
+     diagnostics.
+
+Repair deterministic memory for one retained redacted chat without spending LLM
+tokens:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); session = ChatbotHubVe.Chat.get_session_by_public_id(scope, \"chat_sess_...\"); IO.inspect(ChatbotHubVe.Chat.repair_session_memory(scope, session))'"
+```
+
+Dry-run the multi-turn evaluation harness before spending provider requests:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+Execute only when Cerebras quota, RPM, and daily token budget are acceptable:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
 ## Usage, Retention, And Sentry
 
 Usage rollups and retention jobs run through Oban cron. Operator repair commands

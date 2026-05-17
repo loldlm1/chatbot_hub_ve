@@ -15,6 +15,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           origin: :string,
           models: :string,
           daily_attempt_limit: :integer,
+          token_budget: :integer,
+          rpm_limit: :integer,
+          prompt_budget_mode: :string,
           execute: :boolean
         ],
         aliases: [t: :tenant_public_id, o: :origin, m: :models]
@@ -50,6 +53,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
         Mix.shell().info("models=#{Enum.join(summary.models, ",")}")
         Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
         Mix.shell().info("prompt_families=#{Enum.join(summary.prompt_families, ",")}")
+        Mix.shell().info("prompt_budget_modes=#{Enum.join(summary.prompt_budget_modes, ",")}")
+        Mix.shell().info("token_budget=#{summary.token_budget}")
+        Mix.shell().info("rpm_limit=#{summary.rpm_limit}")
         Mix.shell().info("pass --execute to spend provider requests")
 
       {:error, reason} ->
@@ -76,7 +82,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     usage = result.usage
 
     Mix.shell().info(
-      "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+      "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
     )
   end
 
@@ -84,6 +90,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     []
     |> maybe_put(:models, parse_models(Keyword.get(opts, :models)))
     |> maybe_put(:daily_attempt_limit, Keyword.get(opts, :daily_attempt_limit))
+    |> maybe_put(:token_budget, Keyword.get(opts, :token_budget))
+    |> maybe_put(:rpm_limit, Keyword.get(opts, :rpm_limit))
+    |> maybe_put(:prompt_budget_mode, Keyword.get(opts, :prompt_budget_mode))
   end
 
   defp parse_models(nil), do: nil

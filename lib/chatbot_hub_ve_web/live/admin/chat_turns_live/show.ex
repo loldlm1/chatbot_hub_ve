@@ -31,7 +31,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
       <.admin_header
         title="Chat turn audit"
         subtitle={"#{@tenant.name} · #{@audit.turn.id}"}
-        back={~p"/admin/tenants/#{@tenant.id}/activity"}
+        back={~p"/admin/tenants/#{@tenant.id}/chat-sessions/#{@audit.session.id}"}
       />
 
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

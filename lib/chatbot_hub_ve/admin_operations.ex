@@ -5,9 +5,11 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
+  alias ChatbotHubVe.Chat.ContextEstimator
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStep
@@ -81,6 +83,7 @@ defmodule ChatbotHubVe.AdminOperations do
       turns: scoped_count_by(Turn, scope, :status),
       retrieval_traces: scoped_count(RetrievalTrace, scope),
       llm_attempts: scoped_count_by(Attempt, scope, :status),
+      recent_chat_sessions: recent_chat_sessions(scope),
       recent_chat_turns: recent_chat_turns(scope),
       recent_llm_attempts: recent_llm_attempts(scope),
       recent_workflow_steps: recent_workflow_steps(scope),
@@ -291,6 +294,67 @@ defmodule ChatbotHubVe.AdminOperations do
 
   def turn_audit(%Scope{}, _turn_public_id), do: {:error, :not_found}
 
+  def recent_chat_sessions(%Scope{} = scope, limit \\ @recent_limit) do
+    Session
+    |> where([session], session.tenant_id == ^scope.tenant_id)
+    |> order_by([session], desc: session.last_seen_at, desc: session.id)
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.map(fn session ->
+      %{
+        session: safe_session(session),
+        analytics: session_analytics(scope, session),
+        memory: safe_memory(get_session_memory(scope, session))
+      }
+    end)
+  end
+
+  def chat_session_audit(%Scope{} = scope, session_public_id) when is_binary(session_public_id) do
+    session =
+      Session
+      |> where([session], session.tenant_id == ^scope.tenant_id)
+      |> where([session], session.public_id == ^session_public_id)
+      |> Repo.one()
+
+    case session do
+      %Session{} = session ->
+        messages = messages_for_session(scope, session, limit: 80)
+        memory = get_session_memory(scope, session)
+        current_summary = current_session_summary(scope, session)
+        turns = turns_for_session(scope, session)
+        attempts = attempts_for_session(scope, session)
+        traces = retrieval_traces_for_session(scope, session)
+        workflow_steps = workflow_steps_for_session(scope, session)
+
+        {:ok,
+         %{
+           session: safe_session(session),
+           analytics: session_analytics(scope, session, attempts: attempts, messages: messages),
+           transcript: Enum.map(messages, &safe_message/1),
+           memory: safe_memory(memory),
+           context_budget:
+             ContextEstimator.estimate(%{
+               system_prompt: ChatbotHubVe.Chat.PromptBuilder.system_prompt(),
+               current_summary: summary_struct(current_summary),
+               memory: memory,
+               messages: Enum.take(messages, -12),
+               grounding_context: nil
+             }),
+           current_summary: current_summary,
+           turns: turns,
+           workflow_steps: workflow_steps,
+           attempts: attempts,
+           retrieval_traces: traces,
+           failure_summary: failure_summary(attempts)
+         }}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  def chat_session_audit(%Scope{}, _session_public_id), do: {:error, :not_found}
+
   defp count_by(schema, field) do
     schema
     |> group_by([row], field(row, ^field))
@@ -320,6 +384,235 @@ defmodule ChatbotHubVe.AdminOperations do
     |> select([attempt], coalesce(sum(attempt.estimated_cost_micros), 0))
     |> Repo.one()
   end
+
+  defp get_session_memory(%Scope{} = scope, %Session{} = session) do
+    Repo.get_by(SessionMemory, tenant_id: scope.tenant_id, chat_session_id: session.id)
+  end
+
+  defp messages_for_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    Message
+    |> where([message], message.tenant_id == ^scope.tenant_id)
+    |> where([message], message.chat_session_id == ^session.id)
+    |> order_by([message], desc: message.sequence)
+    |> limit(^Keyword.get(opts, :limit, 80))
+    |> Repo.all()
+    |> Enum.reverse()
+  end
+
+  defp turns_for_session(%Scope{} = scope, %Session{} = session) do
+    Turn
+    |> where([turn], turn.tenant_id == ^scope.tenant_id)
+    |> where([turn], turn.chat_session_id == ^session.id)
+    |> order_by([turn], asc: turn.inserted_at, asc: turn.id)
+    |> preload([:user_message, :assistant_message])
+    |> Repo.all()
+    |> Enum.map(&safe_turn_row/1)
+  end
+
+  defp attempts_for_session(%Scope{} = scope, %Session{} = session) do
+    Attempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.chat_session_id == ^session.id)
+    |> order_by([attempt], asc: attempt.inserted_at, asc: attempt.id)
+    |> select([attempt], %{
+      id: attempt.id,
+      provider: attempt.provider,
+      model: attempt.model,
+      workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
+      workflow_contract: fragment("?->>?", attempt.metadata, "workflow_contract"),
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      status: attempt.status,
+      error_type: attempt.error_type,
+      failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
+      attempt_number: attempt.attempt_number,
+      input_message_count: attempt.input_message_count,
+      input_tokens: attempt.input_tokens,
+      output_tokens: attempt.output_tokens,
+      estimated_cost_micros: attempt.estimated_cost_micros,
+      latency_ms: attempt.latency_ms,
+      inserted_at: attempt.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp workflow_steps_for_session(%Scope{} = scope, %Session{} = session) do
+    WorkflowStep
+    |> join(:inner, [step], turn in Turn,
+      on: turn.tenant_id == step.tenant_id and turn.id == step.chat_turn_id
+    )
+    |> join(:left, [step, _turn], attempt in Attempt,
+      on: attempt.tenant_id == step.tenant_id and attempt.id == step.llm_attempt_id
+    )
+    |> where(
+      [step, turn],
+      step.tenant_id == ^scope.tenant_id and turn.chat_session_id == ^session.id
+    )
+    |> order_by([step], asc: step.inserted_at, asc: step.id)
+    |> select([step, turn, attempt], %{
+      turn_id: turn.public_id,
+      step_index: step.step_index,
+      stage: step.stage,
+      status: step.status,
+      metadata: step.metadata,
+      attempt_id: attempt.id,
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      provider: attempt.provider,
+      model: attempt.model,
+      input_tokens: attempt.input_tokens,
+      output_tokens: attempt.output_tokens,
+      estimated_cost_micros: attempt.estimated_cost_micros,
+      latency_ms: attempt.latency_ms,
+      inserted_at: step.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp retrieval_traces_for_session(%Scope{} = scope, %Session{} = session) do
+    RetrievalTrace
+    |> where([trace], trace.tenant_id == ^scope.tenant_id)
+    |> where([trace], trace.chat_session_id == ^session.id)
+    |> order_by([trace], asc: trace.inserted_at, asc: trace.id)
+    |> select([trace], %{
+      id: trace.public_id,
+      query_redacted: trace.query_redacted,
+      retrieval_mode: trace.retrieval_mode,
+      top_k: trace.top_k,
+      result_count: trace.result_count,
+      live_facts_status: trace.live_facts_status,
+      items: trace.items,
+      inserted_at: trace.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp session_analytics(%Scope{} = scope, %Session{} = session, opts \\ []) do
+    messages = Keyword.get_lazy(opts, :messages, fn -> messages_for_session(scope, session) end)
+    attempts = Keyword.get_lazy(opts, :attempts, fn -> attempts_for_session(scope, session) end)
+    turns = Keyword.get_lazy(opts, :turns, fn -> turns_for_session(scope, session) end)
+    assistant_messages = Enum.filter(messages, &(&1.role == "assistant"))
+
+    %{
+      total_turns: length(turns),
+      total_messages: length(messages),
+      provider_requests: length(attempts),
+      input_tokens: Enum.sum(Enum.map(attempts, &(&1.input_tokens || 0))),
+      output_tokens: Enum.sum(Enum.map(attempts, &(&1.output_tokens || 0))),
+      estimated_cost_micros: Enum.sum(Enum.map(attempts, &(&1.estimated_cost_micros || 0))),
+      average_latency_ms: average(Enum.map(attempts, & &1.latency_ms)),
+      failed_attempts: Enum.count(attempts, &(&1.status in ["failed", "retrying"])),
+      failure_counts: failure_summary(attempts),
+      unsupported_product_answers: Enum.count(assistant_messages, &unsupported_answer?/1),
+      recommendation_card_uses: Enum.count(assistant_messages, &card_answer?/1),
+      turns_to_first_useful_answer: turns_to_first_useful_answer(messages)
+    }
+  end
+
+  defp safe_turn_row(%Turn{} = turn) do
+    %{
+      id: turn.public_id,
+      status: turn.status,
+      public_status: turn.public_status,
+      retry_count: turn.retry_count,
+      error_type: turn.error_type,
+      user_message_id: turn.user_message_id,
+      assistant_message_id: turn.assistant_message_id,
+      inserted_at: turn.inserted_at,
+      started_at: turn.started_at,
+      completed_at: turn.completed_at,
+      user_preview: message_preview(turn.user_message),
+      assistant_preview: message_preview(turn.assistant_message)
+    }
+  end
+
+  defp message_preview(%Message{content_redacted: content}) when is_binary(content) do
+    String.slice(content, 0, 180)
+  end
+
+  defp message_preview(_message), do: nil
+
+  defp safe_memory(nil), do: nil
+
+  defp safe_memory(%SessionMemory{} = memory) do
+    %{
+      normalized_intent: memory.normalized_intent,
+      known_constraints: memory.known_constraints || [],
+      products_discussed: memory.products_discussed || [],
+      negative_catalog_findings: memory.negative_catalog_findings || [],
+      unresolved_question: memory.unresolved_question,
+      clarification_count: memory.clarification_count || 0,
+      last_recommendation_summary: memory.last_recommendation_summary,
+      last_calculated_at: memory.last_calculated_at,
+      metadata: memory.metadata || %{}
+    }
+  end
+
+  defp failure_summary(attempts) do
+    attempts
+    |> Enum.filter(&(&1.status in ["failed", "retrying"]))
+    |> Enum.group_by(&failure_category/1)
+    |> Map.new(fn {category, rows} -> {category, length(rows)} end)
+  end
+
+  defp failure_category(%{failure_category: category})
+       when is_binary(category) and category != "",
+       do: category
+
+  defp failure_category(%{error_type: "timeout"}), do: "receive_timeout"
+  defp failure_category(%{error_type: "rate_limited"}), do: "rate_limited"
+  defp failure_category(%{error_type: "provider_unavailable"}), do: "provider_unavailable"
+  defp failure_category(%{error_type: nil}), do: "none"
+  defp failure_category(_attempt), do: "unknown_provider_failure"
+
+  defp unsupported_answer?(%Message{content_redacted: content, metadata: metadata}) do
+    mode = get_in(metadata || %{}, ["grounding", "presentation", "mode"])
+
+    mode == "none" and
+      is_binary(content) and
+      String.contains?(String.downcase(content), [
+        "no tenemos",
+        "no dispon",
+        "no contamos",
+        "no hay",
+        "no encontre",
+        "no encontr"
+      ])
+  end
+
+  defp card_answer?(%Message{metadata: metadata}) do
+    case get_in(metadata || %{}, ["grounding", "citations"]) do
+      cards when is_list(cards) and cards != [] -> true
+      _other -> false
+    end
+  end
+
+  defp turns_to_first_useful_answer(messages) do
+    messages
+    |> Enum.filter(&(&1.role == "assistant"))
+    |> Enum.find_index(fn message ->
+      not unsupported_answer?(message) or card_answer?(message)
+    end)
+    |> case do
+      nil -> nil
+      index -> index + 1
+    end
+  end
+
+  defp average(values) do
+    values =
+      values
+      |> Enum.filter(&is_integer/1)
+
+    case values do
+      [] -> nil
+      values -> div(Enum.sum(values), length(values))
+    end
+  end
+
+  defp summary_struct(%{summary_text_redacted: text}) when is_binary(text) do
+    %SessionSummary{summary_text_redacted: text}
+  end
+
+  defp summary_struct(_summary), do: nil
 
   defp safe_turn(%Turn{} = turn) do
     %{

@@ -78,6 +78,7 @@ defmodule ChatbotHubVeWeb.Router do
       live "/tenants/:tenant_id/sync-runs", SyncRunsLive.Index
       live "/tenants/:tenant_id/rag", RagLive.Index
       live "/tenants/:tenant_id/activity", ActivityLive.Show
+      live "/tenants/:tenant_id/chat-sessions/:session_id", ChatSessionsLive.Show
       live "/tenants/:tenant_id/chat-turns/:turn_id", ChatTurnsLive.Show
       live "/jobs", JobsLive.Index
     end
