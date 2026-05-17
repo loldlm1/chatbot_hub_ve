@@ -127,6 +127,12 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
       :"16k" ->
         opts |> Keyword.merge(profile_16k()) |> Keyword.put(:metadata, %{budget_mode: "16k"})
 
+      "32k" ->
+        opts |> Keyword.merge(profile_32k()) |> Keyword.put(:metadata, %{budget_mode: "32k"})
+
+      :"32k" ->
+        opts |> Keyword.merge(profile_32k()) |> Keyword.put(:metadata, %{budget_mode: "32k"})
+
       _other ->
         opts
     end
@@ -157,6 +163,20 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
       summary_target_tokens: 2_000,
       summary_max_tokens: 4_000,
       summary_preserve_latest_messages: 12
+    ]
+  end
+
+  defp profile_32k do
+    [
+      target_input_tokens: 24_000,
+      normal_input_cap_tokens: 32_768,
+      soft_overflow_tokens: 36_864,
+      hard_input_cap_tokens: 40_960,
+      session_compaction_min_tokens: 32_000,
+      session_compaction_max_tokens: 40_000,
+      summary_target_tokens: 3_000,
+      summary_max_tokens: 6_000,
+      summary_preserve_latest_messages: 16
     ]
   end
 

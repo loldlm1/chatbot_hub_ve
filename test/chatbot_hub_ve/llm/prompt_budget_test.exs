@@ -35,9 +35,10 @@ defmodule ChatbotHubVe.LLM.PromptBudgetTest do
     refute PromptBudget.within_hard_cap?(12_289)
   end
 
-  test "supports deterministic 8k and 16k budget profiles" do
+  test "supports deterministic 8k, 16k, and 32k budget profiles" do
     eight = PromptBudget.new(mode: "8k")
     sixteen = PromptBudget.new(mode: "16k")
+    thirty_two = PromptBudget.new(mode: "32k")
 
     assert eight.metadata.budget_mode == "8k"
     assert eight.normal_input_cap_tokens == 8_192
@@ -47,5 +48,10 @@ defmodule ChatbotHubVe.LLM.PromptBudgetTest do
     assert sixteen.normal_input_cap_tokens == 16_384
     assert sixteen.session_compaction_min_tokens == 16_000
     assert sixteen.hard_input_cap_tokens > eight.hard_input_cap_tokens
+
+    assert thirty_two.metadata.budget_mode == "32k"
+    assert thirty_two.normal_input_cap_tokens == 32_768
+    assert thirty_two.session_compaction_min_tokens == 32_000
+    assert thirty_two.hard_input_cap_tokens > sixteen.hard_input_cap_tokens
   end
 end

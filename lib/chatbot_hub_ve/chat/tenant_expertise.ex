@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
       _lines ->
         """
-        # Tenant Expertise
+        # Contexto Experto Del Tenant
         #{Enum.join(lines, "\n")}
 
         - Usa este contexto solo para decidir como ayudar dentro de este nicho.
@@ -53,7 +53,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
         bullet("Intenciones frecuentes", profile.customer_intents),
         bullet("Terminos preferidos", profile.preferred_terms),
         bullet("Criterios de seleccion", profile.selection_heuristics),
-        bullet("Preguntas de aclaracion utiles", profile.clarification_questions)
+        bullet("Senales utiles para aclarar", profile.clarification_questions)
       ]
       |> Enum.reject(&is_nil/1)
 
@@ -63,7 +63,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
       _lines ->
         """
-        # Tenant Planning Context
+        # Contexto De Planificacion Del Tenant
         #{Enum.join(lines, "\n")}
 
         - Usa este contexto solo para interpretar mejor la consulta actual.

@@ -22,9 +22,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     [system_message, user_prompt_message] = prompt.messages
     assert system_message.role == "system"
-    assert system_message.content =~ "# Role"
+    assert system_message.content =~ "# Rol"
     assert system_message.content =~ "Venezuela"
-    assert system_message.content =~ "# Hard Rules"
+    assert system_message.content =~ "# Reglas Obligatorias"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
 
@@ -109,7 +109,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system"]
     assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
-    assert Enum.at(prompt.messages, 1).content =~ "# Tenant Expertise"
+    assert Enum.at(prompt.messages, 1).content =~ "# Contexto Experto Del Tenant"
     assert Enum.at(prompt.messages, 1).content =~ "Ferreteria"
     refute Enum.at(prompt.messages, 1).content =~ "No inventes stock"
   end
@@ -124,7 +124,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
                enabled: true,
                niche: "Moda",
                customer_intents: ["ropa para oficina"],
-               preferred_terms: ["talla", "corte"]
+               preferred_terms: ["talla", "corte"],
+               clarification_questions: ["preguntar talla cuando falte"]
              })
 
     assert {:ok, %{message: user_message}} =
@@ -136,9 +137,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
     assert Enum.at(prompt.messages, 0).content =~ "errores ortograficos"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
-    assert Enum.at(prompt.messages, 1).content =~ "# Tenant Planning Context"
+    assert Enum.at(prompt.messages, 1).content =~ "# Contexto De Planificacion Del Tenant"
     assert Enum.at(prompt.messages, 1).content =~ "Moda"
     assert Enum.at(prompt.messages, 1).content =~ "talla; corte"
+    assert Enum.at(prompt.messages, 1).content =~ "Senales utiles para aclarar"
   end
 
   test "exposes stable prompt layers for admin preview without dynamic transcript content" do
@@ -154,10 +156,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     preview = PromptBuilder.effective_prompt_preview(profile)
 
-    assert preview.planner_contract =~ "# Tool Planning"
-    assert preview.final_answer_contract =~ "# Assistant Voice"
-    assert preview.planner_tenant_context =~ "# Tenant Planning Context"
-    assert preview.final_answer_tenant_expertise =~ "# Tenant Expertise"
+    assert preview.planner_contract =~ "# Planificacion De Herramientas"
+    assert preview.final_answer_contract =~ "# Voz Del Asistente"
+    assert preview.planner_tenant_context =~ "# Contexto De Planificacion Del Tenant"
+    assert preview.final_answer_tenant_expertise =~ "# Contexto Experto Del Tenant"
 
     assert Enum.map(preview.dynamic_layers, & &1.name) == [
              "summary",
