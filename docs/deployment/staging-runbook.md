@@ -93,20 +93,21 @@ Manual screenshot checklist for operator QA:
 
 Do not include raw tokens, e-commerce credentials, provider prompts, customer messages, or server-only admin/integration tokens in screenshots, logs, or smoke output.
 
-## Phase 19 Assistant QA
+## Phase 21 Assistant QA
 
-Use named runtime profiles instead of ad hoc toggles:
+Use explicit response mode plus workflow contract, not blended runtime profiles:
 
-- `demo`: deterministic widget smoke with no provider quota.
-- `live_basic`: weak-model compatibility baseline.
-- `live_production_like`: main manual QA profile with app-owned reasoning.
-- `live_agentic`: full read-only assistant architecture with the bounded tool
-  loop.
+- `Response mode = Demo response`: deterministic widget smoke with no provider quota.
+- `direct_answer`: one-step baseline.
+- `planned_answer`: low planner plus strict final answer.
+- `planned_tool_answer`: low planner, one bounded read-only tool phase, then
+  strict final answer.
 
 Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
-enabled assistant expertise profile. The default harness is `18` assistant cases
-but can consume up to `24` OpenRouter provider requests if every agentic case
-uses one tool round, so reserve quota accordingly.
+enabled assistant expertise profile. The default harness is `9` assistant cases
+but can consume up to `18` provider requests because planned-tool cases may use
+planner, tool, and final-answer phases. Larger authorized runs can expand to
+`30+` bounded Cerebras attempts.
 
 ## Phase 20 Strict Model Admission
 
@@ -149,18 +150,18 @@ Cerebras has a provider-specific JSON Schema subset. The app removes
 provider-unsupported `maxItems` from the Cerebras request schema and keeps the
 selected-card limit enforced by the local presentation validator.
 Cerebras also rejects `tools` and `response_format` in the same request. The
-staging Cerebras route is therefore used to validate strict structured final
-answers; if `Live agentic` is selected, tool sending is disabled for Cerebras
-while preserving reasoning and the same RAG/presentation pipeline.
+Phase 21 workflow avoids that incompatibility by separating tool selection from
+the strict final answer: optional tool phase without final schema, then final
+answer with strict JSON and tools disabled.
 
 For manual QA:
 
 1. Open the tenant in Hub admin.
-2. Set the runtime profile to `Live production-like` for strict structured
-   answer QA. `Live agentic` is allowed, but Cerebras disables tools because of
-   the provider incompatibility above.
-3. Set Live model to `Cerebras GPT OSS 120B`.
-4. Run a small smoke first, then expand only if the first attempts expose
+2. Set `Response mode` to `Live routes`.
+3. Set `Workflow contract` to `Planned answer` for strict structured answer QA,
+   or `Planned tool answer` for the full bounded workflow.
+4. Put `cerebras/gpt-oss-120b` first in `Ordered LLM routes`.
+5. Run a small smoke first, then expand only if the first attempts expose
    actionable failures.
 
 Do not configure Gemini for this phase. It remains disabled until its project
@@ -181,12 +182,11 @@ mix assistant.evaluate \
 
 For manual storefront QA:
 
-1. Use `live_basic` with the weaker approved Free model first to inspect
-   baseline behavior.
-2. Switch to `live_production_like` to compare the same questions with tenant
-   expertise and reasoning.
-3. Use `live_agentic` only for the final read-only pass where an extra retrieval
-   round is useful.
+1. Use `direct_answer` first to inspect the one-step baseline.
+2. Switch to `planned_answer` to compare the same questions with planner-guided
+   reasoning.
+3. Use `planned_tool_answer` for the final read-only pass where an extra
+   retrieval phase is useful.
 4. Ask one discovery, one comparison, and one missing-fit prompt per pass.
 5. Record whether the answer is grounded, niche-aware, plain text, read-only,
    and honest when no suitable catalog evidence exists.

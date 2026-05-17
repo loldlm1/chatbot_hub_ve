@@ -113,7 +113,14 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
               </thead>
               <tbody>
                 <tr :for={turn <- @activity.recent_chat_turns}>
-                  <td>{turn.id}</td>
+                  <td>
+                    <.link
+                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{turn.id}"}
+                      class="link link-primary"
+                    >
+                      {turn.id}
+                    </.link>
+                  </td>
                   <td><.badge value={turn.status} /></td>
                   <td>{turn.public_status}</td>
                   <td>{turn.retry_count}</td>
@@ -142,6 +149,8 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                   <th>Turn</th>
                   <th>Provider</th>
                   <th>Model</th>
+                  <th>Phase</th>
+                  <th>Route</th>
                   <th>Status</th>
                   <th>Error</th>
                   <th>Latency</th>
@@ -150,15 +159,74 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
               <tbody>
                 <tr :for={attempt <- @activity.recent_llm_attempts}>
                   <td>{attempt.id}</td>
-                  <td>{attempt.turn_id || "-"}</td>
+                  <td>
+                    <.link
+                      :if={attempt.turn_id}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{attempt.turn_id}"}
+                      class="link link-primary"
+                    >
+                      {attempt.turn_id}
+                    </.link>
+                    <span :if={!attempt.turn_id}>-</span>
+                  </td>
                   <td>{attempt.provider}</td>
                   <td>{attempt.model}</td>
+                  <td>{attempt.workflow_phase || "-"}</td>
+                  <td>{attempt.route_id || "-"}</td>
                   <td><.badge value={attempt.status} /></td>
                   <td>{attempt.error_type || "-"}</td>
                   <td>{attempt.latency_ms || "-"} ms</td>
                 </tr>
                 <tr :if={@activity.recent_llm_attempts == []}>
-                  <td colspan="7" class="text-base-content/60">No LLM attempts yet.</td>
+                  <td colspan="9" class="text-base-content/60">No LLM attempts yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Recent workflow steps</h2>
+            <p class="text-xs text-base-content/60">
+              Safe planner, tool, and answer diagnostics only.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Turn</th>
+                  <th>Step</th>
+                  <th>Stage</th>
+                  <th>Workflow</th>
+                  <th>Outcome</th>
+                  <th>Route</th>
+                  <th>Status</th>
+                  <th>Error</th>
+                  <th>Latency</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={step <- @activity.recent_workflow_steps}>
+                  <td>
+                    <.link
+                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{step.turn_id}"}
+                      class="link link-primary"
+                    >
+                      {step.turn_id}
+                    </.link>
+                  </td>
+                  <td>{step.step_index}</td>
+                  <td>{step.stage}</td>
+                  <td>{step.workflow_contract || "-"}</td>
+                  <td>{step.answer_kind || step.final_effort || "-"}</td>
+                  <td>{step.route_id || "-"}</td>
+                  <td><.badge value={step.status} /></td>
+                  <td>{step.error_type || "-"}</td>
+                  <td>{step.latency_ms || "-"} ms</td>
+                </tr>
+                <tr :if={@activity.recent_workflow_steps == []}>
+                  <td colspan="9" class="text-base-content/60">No workflow steps yet.</td>
                 </tr>
               </tbody>
             </table>

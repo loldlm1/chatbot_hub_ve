@@ -59,8 +59,9 @@ Assistant prompting now has four explicit layers:
    guidance such as target customers, preferred terms, selection heuristics, and
    clarification questions.
 3. RAG injects tenant-scoped catalog grounding before the first provider call.
-4. Read-only tools may add follow-up evidence when a named runtime profile
-   allows the bounded tool loop.
+4. Workflow contracts decide whether the turn is direct, planned, or
+   planned-with-tools. Read-only tools may add follow-up evidence only inside
+   the bounded tool phase.
 
 The tenant profile is structured store guidance, not an unrestricted prompt
 editor. It should not repeat global safety rules, provider rules, or credential
@@ -104,12 +105,23 @@ Do not store permanent full transcripts by default. Store bounded redacted recen
 The current `Chat` boundary stores tenant-scoped sessions with opaque `chat_sess_...` public IDs and bounded recent redacted user messages. Raw browser-submitted message text is redacted before persistence, retention timestamps are explicit, and database IDs are not part of the widget contract.
 
 The current `LLM` boundary uses hub-owned request, message, response, usage,
-error, retry, and attempt structs. Named runtime profiles keep behavior
-auditable: `demo`, `live_basic`, `live_production_like`, and `live_agentic`.
-`live_production_like` restores the app-owned reasoning policy for real chat QA;
-`live_agentic` adds a bounded read-only tool loop. LangChain-compatible
-provider work remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`,
-future jobs, and future RAG modules must not depend on provider SDK structs.
+error, retry, and attempt structs. Phase 21 replaces blended runtime behavior
+with explicit workflow contracts: `direct_answer`, `planned_answer`, and
+`planned_tool_answer`. Multiple provider calls do not share hidden memory; each
+phase rebuilds its request from app-owned state such as the stored redacted user
+message, bounded recent history, current summary, RAG context, structured
+planner output, and bounded tool results. Durable `chat_turn_workflow_steps`
+store only safe structured step metadata, never another raw copy of the shopper
+question. LangChain-compatible provider work remains internal to
+`ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and future RAG modules
+must not depend on provider SDK structs.
+
+Live routing is tenant-configured as an ordered list of explicit provider/model
+route ids such as `openrouter/openai/gpt-oss-120b` and
+`cerebras/gpt-oss-120b`. The first route is primary. Later routes are app-owned
+fallbacks only for typed runtime/provider failures such as timeouts, rate
+limits, capacity limits, or provider unavailability, not for ordinary answer
+quality concerns.
 
 The final assistant answer uses a bounded structured presentation contract:
 shopper-visible plain text plus `none`, `related`, or `recommended` card mode

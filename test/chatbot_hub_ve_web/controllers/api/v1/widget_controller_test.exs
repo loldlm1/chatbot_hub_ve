@@ -485,7 +485,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
         assert payload["provider"]["require_parameters"] == true
         assert payload["response_format"]["type"] == "json_schema"
-        refute Map.has_key?(payload, "reasoning")
+        assert payload["reasoning"] == %{"effort" => "low", "exclude" => true}
         refute Map.has_key?(payload, "tools")
 
         json(conn, 200, %{
@@ -544,8 +544,8 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        runtime_profile: "live_production_like",
-        live_llm_model: "cerebras/gpt-oss-120b",
+        workflow_contract: "direct_answer",
+        live_llm_routes: ["cerebras/gpt-oss-120b"],
         live_llm_daily_attempt_limit: 10
       )
 

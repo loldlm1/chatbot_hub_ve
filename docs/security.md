@@ -62,9 +62,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - The iframe loader must never place raw widget tokens in URLs. Tokens may appear only in the storefront snippet as public low-privilege widget credentials and are passed to the iframe through `postMessage`.
 - Widget frame responses use a dedicated frame surface and CSP `frame-ancestors` instead of the normal browser app shell. Storefront CSS and widget CSS are isolated by the iframe boundary. The frame allows hub-controlled inline styles only for sanitized runtime theming; scripts remain self-only.
 - Widget public config may expose only presentation settings: enabled state, position, color, labels, welcome copy, prompts, locale, tone, and safe avatar URL.
-- Runtime profile names, tenant expertise text, provider prompts, and read-only
-  tool payloads remain server-owned and are not exposed through public widget
-  config.
+- Workflow contracts, route lists, tenant expertise text, provider prompts, and
+  read-only tool payloads remain server-owned and are not exposed through public
+  widget config.
 
 ## Message Data
 
@@ -83,6 +83,11 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
+- Multi-phase turns must rebuild each provider request from canonical app-owned
+  state. Durable workflow-step rows may store only bounded safe classifications,
+  step status, selected route, safe tool names, and error classes; they must not
+  duplicate raw customer text, prompts, planner prose, tool arguments, or raw
+  tool results.
 - Retry uses the same compact in-memory request for bounded transient failures. Do not call fallback agents that reread larger context.
 - Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts that are not present in grounded context.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.

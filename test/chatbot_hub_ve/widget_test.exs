@@ -18,6 +18,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.llm_mode == "fake"
       assert settings.runtime_profile == "demo"
       assert settings.live_llm_model == "openai/gpt-oss-120b:free"
+      assert settings.workflow_contract == "direct_answer"
+      assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
       assert settings.live_llm_daily_attempt_limit == 3
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -38,8 +40,8 @@ defmodule ChatbotHubVe.WidgetTest do
                  input_placeholder: "Pregunta sobre productos...",
                  suggested_prompts: ["Tienen delivery?", "Busco zapatos"],
                  avatar_url: "https://cdn.example.com/avatar.png",
-                 runtime_profile: "live_production_like",
-                 live_llm_model: "google/gemma-4-26b-a4b-it:free",
+                 workflow_contract: "planned_answer",
+                 live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
 
@@ -52,6 +54,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.llm_mode == "live_openrouter"
       assert updated.runtime_profile == "live_production_like"
       assert updated.live_llm_model == "google/gemma-4-26b-a4b-it:free"
+      assert updated.workflow_contract == "planned_answer"
+      assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
 
@@ -71,8 +75,8 @@ defmodule ChatbotHubVe.WidgetTest do
                    "Cinco"
                  ],
                  avatar_url: "http://cdn.example.com/avatar.png",
-                 runtime_profile: "paid",
-                 live_llm_model: "openai/gpt-oss-120b",
+                 workflow_contract: "paid",
+                 live_llm_routes: ["missing/provider-model"],
                  live_llm_daily_attempt_limit: 0
                })
 
@@ -80,8 +84,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "has invalid format" in errors_on(changeset).primary_color
       assert "must include at most 4 prompts" in errors_on(changeset).suggested_prompts
       assert "must be an https URL" in errors_on(changeset).avatar_url
-      assert "is invalid" in errors_on(changeset).runtime_profile
-      assert "is invalid" in errors_on(changeset).live_llm_model
+      assert "is invalid" in errors_on(changeset).workflow_contract
+      assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end
@@ -116,6 +120,8 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :llm_mode)
       refute Map.has_key?(config, :runtime_profile)
       refute Map.has_key?(config, :live_llm_model)
+      refute Map.has_key?(config, :workflow_contract)
+      refute Map.has_key?(config, :live_llm_routes)
       refute Map.has_key?(config, :live_llm_daily_attempt_limit)
     end
 
@@ -124,15 +130,16 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:model] == "fake:test"
-      assert attrs[:llm_opts] == [provider: :fake, runtime_profile: "demo"]
+      assert attrs[:workflow_contract] == "direct_answer"
+      assert attrs[:llm_opts] == [provider: :fake, workflow_contract: "direct_answer"]
     end
 
     test "chat_response_attrs/1 builds strict live OpenRouter Free-model attrs" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        runtime_profile: "live_basic",
-        live_llm_model: "google/gemma-4-26b-a4b-it:free",
+        workflow_contract: "direct_answer",
+        live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
         live_llm_daily_attempt_limit: 10
       )
 
@@ -142,8 +149,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it:free"]
       assert attrs[:llm_opts][:live_qa] == true
       assert attrs[:llm_opts][:max_attempts] == 1
-      assert attrs[:llm_opts][:tools_enabled] == false
-      assert attrs[:llm_opts][:reasoning] == false
+      assert attrs[:llm_opts][:workflow_contract] == "direct_answer"
+      assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
 
@@ -157,8 +164,8 @@ defmodule ChatbotHubVe.WidgetTest do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        runtime_profile: "live_basic",
-        live_llm_model: "nvidia/nemotron-nano-9b-v2:free"
+        workflow_contract: "direct_answer",
+        live_llm_routes: ["openrouter/nvidia/nemotron-nano-9b-v2:free"]
       )
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
@@ -170,8 +177,8 @@ defmodule ChatbotHubVe.WidgetTest do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        runtime_profile: "live_production_like",
-        live_llm_model: "cerebras/gpt-oss-120b",
+        workflow_contract: "planned_answer",
+        live_llm_routes: ["cerebras/gpt-oss-120b"],
         live_llm_daily_attempt_limit: 10
       )
 
@@ -182,23 +189,22 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:cerebras_route_id] == "cerebras/gpt-oss-120b"
       assert attrs[:llm_opts][:live_qa] == true
       assert attrs[:llm_opts][:max_attempts] == 1
-      assert attrs[:llm_opts][:tools_enabled] == false
-      refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
+      assert attrs[:llm_opts][:workflow_contract] == "planned_answer"
     end
 
-    test "chat_response_attrs/1 enables reasoning and tools only for named profiles" do
+    test "chat_response_attrs/1 exposes the configured planned tool workflow" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        runtime_profile: "live_agentic",
-        live_llm_model: "openai/gpt-oss-120b:free"
+        llm_mode: "live_openrouter",
+        workflow_contract: "planned_tool_answer",
+        live_llm_routes: ["openrouter/openai/gpt-oss-120b:free"]
       )
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
-      assert attrs[:llm_opts][:runtime_profile] == "live_agentic"
+      assert attrs[:workflow_contract] == "planned_tool_answer"
+      assert attrs[:llm_opts][:workflow_contract] == "planned_tool_answer"
       assert attrs[:llm_opts][:max_attempts] == 1
-      assert attrs[:llm_opts][:tools_enabled]
-      refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
     end
   end
 end

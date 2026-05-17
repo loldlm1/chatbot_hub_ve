@@ -47,7 +47,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         estimated_cost_micros: usage.estimated_cost_micros,
         error_type: nil,
         error_message: nil,
-        metadata: safe_metadata(response.metadata)
+        metadata: safe_metadata(Map.merge(attempt.metadata || %{}, response.metadata))
       })
       |> Repo.update()
       |> tap_usage(scope)
@@ -72,7 +72,13 @@ defmodule ChatbotHubVe.LLM.Attempts do
         estimated_cost_micros: usage.estimated_cost_micros,
         error_type: nil,
         error_message: nil,
-        metadata: safe_metadata(Map.merge(response.metadata, metadata))
+        metadata:
+          safe_metadata(
+            attempt.metadata
+            |> Kernel.||(%{})
+            |> Map.merge(response.metadata)
+            |> Map.merge(metadata)
+          )
       })
       |> Repo.update()
       |> tap_usage(scope)
@@ -86,7 +92,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         status: status,
         error_type: Atom.to_string(error.type),
         error_message: Error.sanitize_message(error.message),
-        metadata: safe_metadata(error.metadata)
+        metadata: safe_metadata(Map.merge(attempt.metadata || %{}, error.metadata))
       })
       |> Repo.update()
       |> tap_usage(scope)

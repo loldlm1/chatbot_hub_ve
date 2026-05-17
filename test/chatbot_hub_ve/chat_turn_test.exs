@@ -3,7 +3,9 @@ defmodule ChatbotHubVe.ChatTurnTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
+  alias ChatbotHubVe.LLM.Attempts
 
   test "widget turns dedupe repeated client ids and complete through one durable job" do
     scope = scope_fixture()
@@ -63,5 +65,58 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert retried_turn.public_status == "searching"
     assert retried_turn.retry_count == 1
     assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+  end
+
+  test "running turns are not executed a second time" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_running_123"
+             )
+
+    assert {:ok, running_turn} =
+             turn
+             |> Turn.update_changeset(%{status: "running", public_status: "thinking"})
+             |> Repo.update()
+
+    assert {:ok, skipped_turn} = Chat.run_widget_turn(scope, running_turn)
+    assert skipped_turn.status == "running"
+    assert skipped_turn.public_status == "thinking"
+    assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+    assert Attempts.list_for_session(scope, session) == []
+  end
+
+  test "workflow steps are ordered and tenant scoped without storing raw prompt text" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "private customer turn",
+               client_turn_id: "widget_turn_steps_123"
+             )
+
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 1,
+               stage: "planner",
+               status: "succeeded",
+               metadata: %{
+                 "answer_kind" => "grounded",
+                 "recommended_final_effort" => "low"
+               }
+             })
+             |> Repo.insert()
+
+    assert [%WorkflowStep{} = step] = Chat.list_workflow_steps(scope, turn)
+    assert step.step_index == 1
+    assert step.metadata["answer_kind"] == "grounded"
+    refute inspect(step.metadata) =~ "private customer turn"
+    assert {:error, :not_found} = Chat.list_workflow_steps(other_scope, turn)
   end
 end

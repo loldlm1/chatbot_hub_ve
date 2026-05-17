@@ -1,6 +1,6 @@
 defmodule ChatbotHubVe.Widget do
   alias ChatbotHubVe.Repo
-  alias ChatbotHubVe.LLM.RuntimeProfile
+  alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Widget.Settings
 
@@ -61,7 +61,9 @@ defmodule ChatbotHubVe.Widget do
   end
 
   def chat_response_attrs(%Settings{} = settings) do
-    RuntimeProfile.chat_response_attrs(settings.runtime_profile, settings.live_llm_model,
+    mode = if settings.llm_mode == "fake", do: "demo", else: "live"
+
+    Workflow.chat_response_attrs(mode, settings.workflow_contract, settings.live_llm_routes,
       daily_attempt_limit: settings.live_llm_daily_attempt_limit
     )
   end

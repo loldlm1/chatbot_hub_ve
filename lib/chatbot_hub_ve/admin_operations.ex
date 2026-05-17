@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
@@ -82,6 +83,7 @@ defmodule ChatbotHubVe.AdminOperations do
       llm_attempts: scoped_count_by(Attempt, scope, :status),
       recent_chat_turns: recent_chat_turns(scope),
       recent_llm_attempts: recent_llm_attempts(scope),
+      recent_workflow_steps: recent_workflow_steps(scope),
       integration_events: scoped_count_by(Event, scope, :status),
       recent_integration_events: recent_integration_events(scope),
       usage_rollups: Usage.list_daily_rollups(scope, limit: 14),
@@ -221,6 +223,8 @@ defmodule ChatbotHubVe.AdminOperations do
       session_id: attempt.chat_session_id,
       provider: attempt.provider,
       model: attempt.model,
+      workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
       status: attempt.status,
       error_type: attempt.error_type,
       latency_ms: attempt.latency_ms,
@@ -228,6 +232,64 @@ defmodule ChatbotHubVe.AdminOperations do
     })
     |> Repo.all()
   end
+
+  def recent_workflow_steps(%Scope{} = scope, limit \\ @recent_limit) do
+    WorkflowStep
+    |> join(:inner, [step], turn in Turn,
+      on: turn.tenant_id == step.tenant_id and turn.id == step.chat_turn_id
+    )
+    |> join(:left, [step, _turn], attempt in Attempt,
+      on: attempt.tenant_id == step.tenant_id and attempt.id == step.llm_attempt_id
+    )
+    |> where([step], step.tenant_id == ^scope.tenant_id)
+    |> order_by([step], desc: step.inserted_at, desc: step.id)
+    |> limit(^limit)
+    |> select([step, turn, attempt], %{
+      turn_id: turn.public_id,
+      step_index: step.step_index,
+      stage: step.stage,
+      status: step.status,
+      workflow_contract: fragment("?->>?", step.metadata, "workflow_contract"),
+      answer_kind: fragment("?->>?", step.metadata, "answer_kind"),
+      final_effort: fragment("?->>?", step.metadata, "final_effort"),
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      error_type: fragment("?->>?", step.metadata, "error_type"),
+      latency_ms: attempt.latency_ms,
+      inserted_at: step.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  def turn_audit(%Scope{} = scope, turn_public_id) when is_binary(turn_public_id) do
+    turn =
+      Turn
+      |> where([turn], turn.tenant_id == ^scope.tenant_id)
+      |> where([turn], turn.public_id == ^turn_public_id)
+      |> preload([:session, :user_message, :assistant_message])
+      |> Repo.one()
+
+    case turn do
+      %Turn{} = turn ->
+        {:ok,
+         %{
+           turn: safe_turn(turn),
+           session: safe_session(turn.session),
+           context_messages: turn_context_messages(scope, turn),
+           assistant_message: safe_message(turn.assistant_message),
+           current_summary: current_session_summary(scope, turn.session),
+           workflow_steps: workflow_steps_for_turn(scope, turn),
+           attempts: attempts_for_turn(scope, turn),
+           retrieval_traces: retrieval_traces_for_turn(scope, turn),
+           rendered_grounding: rendered_grounding(turn.assistant_message),
+           usage: usage_for_turn(scope, turn)
+         }}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  def turn_audit(%Scope{}, _turn_public_id), do: {:error, :not_found}
 
   defp count_by(schema, field) do
     schema
@@ -257,6 +319,177 @@ defmodule ChatbotHubVe.AdminOperations do
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
     |> select([attempt], coalesce(sum(attempt.estimated_cost_micros), 0))
     |> Repo.one()
+  end
+
+  defp safe_turn(%Turn{} = turn) do
+    %{
+      id: turn.public_id,
+      status: turn.status,
+      public_status: turn.public_status,
+      retry_count: turn.retry_count,
+      error_type: turn.error_type,
+      inserted_at: turn.inserted_at,
+      started_at: turn.started_at,
+      completed_at: turn.completed_at
+    }
+  end
+
+  defp safe_session(%Session{} = session) do
+    %{
+      id: session.public_id,
+      origin: session.origin,
+      status: session.status,
+      last_seen_at: session.last_seen_at,
+      inserted_at: session.inserted_at
+    }
+  end
+
+  defp safe_message(nil), do: nil
+
+  defp safe_message(%Message{} = message) do
+    %{
+      id: message.id,
+      role: message.role,
+      sequence: message.sequence,
+      content_redacted: message.content_redacted,
+      inserted_at: message.inserted_at,
+      metadata: Map.take(message.metadata || %{}, ["provider", "model", "grounding"])
+    }
+  end
+
+  defp turn_context_messages(%Scope{} = scope, %Turn{} = turn) do
+    max_sequence = turn.user_message && turn.user_message.sequence
+
+    Message
+    |> where([message], message.tenant_id == ^scope.tenant_id)
+    |> where([message], message.chat_session_id == ^turn.chat_session_id)
+    |> then(fn query ->
+      if is_integer(max_sequence) do
+        where(query, [message], message.sequence <= ^max_sequence)
+      else
+        query
+      end
+    end)
+    |> order_by([message], desc: message.sequence)
+    |> limit(24)
+    |> Repo.all()
+    |> Enum.reverse()
+    |> Enum.map(&safe_message/1)
+  end
+
+  defp current_session_summary(%Scope{} = scope, %Session{} = session) do
+    SessionSummary
+    |> where([summary], summary.tenant_id == ^scope.tenant_id)
+    |> where([summary], summary.chat_session_id == ^session.id)
+    |> where([summary], summary.status == "current")
+    |> order_by([summary], desc: summary.inserted_at)
+    |> limit(1)
+    |> Repo.one()
+    |> safe_summary()
+  end
+
+  defp safe_summary(nil), do: nil
+
+  defp safe_summary(%SessionSummary{} = summary) do
+    %{
+      id: summary.id,
+      reason: summary.reason,
+      provider: summary.provider,
+      model: summary.model,
+      source_message_count: summary.source_message_count,
+      source_token_estimate: summary.source_token_estimate,
+      summary_token_estimate: summary.summary_token_estimate,
+      source_start_sequence: summary.source_start_sequence,
+      source_end_sequence: summary.source_end_sequence,
+      summary_text_redacted: summary.summary_text_redacted,
+      inserted_at: summary.inserted_at
+    }
+  end
+
+  defp workflow_steps_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    WorkflowStep
+    |> join(:left, [step], attempt in Attempt,
+      on: attempt.tenant_id == step.tenant_id and attempt.id == step.llm_attempt_id
+    )
+    |> where([step], step.tenant_id == ^scope.tenant_id)
+    |> where([step], step.chat_turn_id == ^turn.id)
+    |> order_by([step], asc: step.step_index, asc: step.id)
+    |> select([step, attempt], %{
+      step_index: step.step_index,
+      stage: step.stage,
+      status: step.status,
+      metadata: step.metadata,
+      attempt_id: attempt.id,
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      provider: attempt.provider,
+      model: attempt.model,
+      input_tokens: attempt.input_tokens,
+      output_tokens: attempt.output_tokens,
+      estimated_cost_micros: attempt.estimated_cost_micros,
+      latency_ms: attempt.latency_ms,
+      inserted_at: step.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp attempts_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    Attempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.chat_session_id == ^turn.chat_session_id)
+    |> where([attempt], attempt.user_message_id == ^turn.user_message_id)
+    |> order_by([attempt], asc: attempt.attempt_number, asc: attempt.id)
+    |> select([attempt], %{
+      id: attempt.id,
+      provider: attempt.provider,
+      model: attempt.model,
+      workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
+      route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      status: attempt.status,
+      error_type: attempt.error_type,
+      attempt_number: attempt.attempt_number,
+      input_message_count: attempt.input_message_count,
+      input_tokens: attempt.input_tokens,
+      output_tokens: attempt.output_tokens,
+      estimated_cost_micros: attempt.estimated_cost_micros,
+      latency_ms: attempt.latency_ms,
+      inserted_at: attempt.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp retrieval_traces_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    RetrievalTrace
+    |> where([trace], trace.tenant_id == ^scope.tenant_id)
+    |> where([trace], trace.user_message_id == ^turn.user_message_id)
+    |> order_by([trace], asc: trace.inserted_at, asc: trace.id)
+    |> select([trace], %{
+      id: trace.public_id,
+      query_redacted: trace.query_redacted,
+      retrieval_mode: trace.retrieval_mode,
+      top_k: trace.top_k,
+      result_count: trace.result_count,
+      live_facts_status: trace.live_facts_status,
+      items: trace.items,
+      inserted_at: trace.inserted_at
+    })
+    |> Repo.all()
+  end
+
+  defp rendered_grounding(%Message{metadata: metadata}) when is_map(metadata) do
+    metadata["grounding"] || %{}
+  end
+
+  defp rendered_grounding(_message), do: %{}
+
+  defp usage_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    attempts = attempts_for_turn(scope, turn)
+
+    %{
+      input_tokens: Enum.sum(Enum.map(attempts, &(&1.input_tokens || 0))),
+      output_tokens: Enum.sum(Enum.map(attempts, &(&1.output_tokens || 0))),
+      estimated_cost_micros: Enum.sum(Enum.map(attempts, &(&1.estimated_cost_micros || 0))),
+      provider_requests: length(attempts)
+    }
   end
 
   defp normalize_counts(rows) do

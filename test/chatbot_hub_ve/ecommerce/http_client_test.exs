@@ -250,7 +250,7 @@ defmodule ChatbotHubVe.Ecommerce.HttpClientTest do
       spawn(fn ->
         case :gen_tcp.accept(listen_socket) do
           {:ok, socket} ->
-            Process.sleep(100)
+            Process.sleep(500)
             :gen_tcp.close(socket)
 
           {:error, _reason} ->

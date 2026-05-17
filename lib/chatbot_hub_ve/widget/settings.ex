@@ -3,9 +3,9 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   import Ecto.Changeset
 
-  alias ChatbotHubVe.LLM.LiveCerebras
   alias ChatbotHubVe.LLM.LiveOpenRouter
-  alias ChatbotHubVe.LLM.RuntimeProfile
+  alias ChatbotHubVe.LLM.RouteCatalog
+  alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.Tenants.Tenant
 
   @positions ~w(bottom_right bottom_left)
@@ -35,6 +35,10 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :llm_mode, :string, default: "fake"
     field :runtime_profile, :string, default: "demo"
     field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
+    field :workflow_contract, :string, default: "direct_answer"
+
+    field :live_llm_routes, {:array, :string},
+      default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
 
     field :live_llm_daily_attempt_limit, :integer,
       default: LiveOpenRouter.default_daily_attempt_limit()
@@ -48,8 +52,8 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   def positions, do: @positions
   def llm_modes, do: @llm_modes
-  def runtime_profiles, do: RuntimeProfile.profiles()
-  def live_llm_models, do: LiveCerebras.route_ids() ++ LiveOpenRouter.free_models()
+  def workflow_contracts, do: Workflow.contracts()
+  def live_llm_routes, do: RouteCatalog.route_ids()
 
   def default_attrs do
     %{
@@ -67,6 +71,8 @@ defmodule ChatbotHubVe.Widget.Settings do
       llm_mode: "fake",
       runtime_profile: "demo",
       live_llm_model: LiveOpenRouter.default_free_model(),
+      workflow_contract: "direct_answer",
+      live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
     }
@@ -88,6 +94,8 @@ defmodule ChatbotHubVe.Widget.Settings do
       :llm_mode,
       :runtime_profile,
       :live_llm_model,
+      :workflow_contract,
+      :live_llm_routes,
       :live_llm_daily_attempt_limit,
       :metadata
     ])
@@ -100,8 +108,10 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:llm_mode)
     |> normalize_text(:runtime_profile)
     |> normalize_text(:live_llm_model)
+    |> normalize_text(:workflow_contract)
+    |> normalize_routes()
     |> normalize_prompts()
-    |> sync_legacy_llm_mode()
+    |> sync_legacy_runtime_fields()
     |> validate_required([
       :tenant_id,
       :enabled,
@@ -116,12 +126,15 @@ defmodule ChatbotHubVe.Widget.Settings do
       :llm_mode,
       :runtime_profile,
       :live_llm_model,
+      :workflow_contract,
+      :live_llm_routes,
       :live_llm_daily_attempt_limit
     ])
     |> validate_inclusion(:position, @positions)
     |> validate_inclusion(:llm_mode, @llm_modes)
-    |> validate_inclusion(:runtime_profile, RuntimeProfile.profiles())
-    |> validate_inclusion(:live_llm_model, live_llm_models())
+    |> validate_inclusion(:workflow_contract, Workflow.contracts())
+    |> validate_subset(:live_llm_routes, live_llm_routes())
+    |> validate_length(:live_llm_routes, min: 1, max: 5)
     |> validate_number(:live_llm_daily_attempt_limit,
       greater_than_or_equal_to: 1,
       less_than_or_equal_to: LiveOpenRouter.max_daily_attempt_limit()
@@ -140,8 +153,10 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:position, name: :widget_settings_position_check)
     |> check_constraint(:primary_color, name: :widget_settings_primary_color_check)
     |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
-    |> check_constraint(:runtime_profile, name: :widget_settings_runtime_profile_check)
-    |> check_constraint(:live_llm_model, name: :widget_settings_live_llm_model_check)
+    |> check_constraint(:workflow_contract, name: :widget_settings_workflow_contract_check)
+    |> check_constraint(:live_llm_routes,
+      name: :widget_settings_live_llm_routes_nonempty_check
+    )
     |> check_constraint(:live_llm_daily_attempt_limit,
       name: :widget_settings_live_llm_daily_attempt_limit_check
     )
@@ -169,28 +184,92 @@ defmodule ChatbotHubVe.Widget.Settings do
     end)
   end
 
-  defp sync_legacy_llm_mode(changeset) do
+  defp normalize_routes(changeset) do
+    update_change(changeset, :live_llm_routes, fn
+      routes when is_list(routes) -> RouteCatalog.normalize_route_ids(routes)
+      routes -> routes
+    end)
+  end
+
+  defp sync_legacy_runtime_fields(changeset) do
     cond do
       get_change(changeset, :runtime_profile) ->
-        case get_field(changeset, :runtime_profile) do
-          "demo" ->
-            put_change(changeset, :llm_mode, "fake")
+        changeset
+        |> put_change(
+          :workflow_contract,
+          Workflow.from_legacy_profile(get_field(changeset, :runtime_profile))
+        )
+        |> put_change(:llm_mode, legacy_profile_mode(changeset))
 
-          profile when profile in ["live_basic", "live_production_like", "live_agentic"] ->
-            put_change(changeset, :llm_mode, "live_openrouter")
+      get_change(changeset, :live_llm_model) ->
+        changeset
+        |> put_change(:live_llm_routes, [
+          RouteCatalog.from_legacy_model(get_field(changeset, :live_llm_model))
+        ])
+        |> put_change(:llm_mode, "live_openrouter")
 
-          _other ->
-            changeset
-        end
+      not is_nil(get_change(changeset, :workflow_contract)) or
+          not is_nil(get_change(changeset, :live_llm_routes)) ->
+        changeset
+        |> maybe_put_runtime_profile_from_workflow()
+        |> maybe_put_live_model_from_routes()
+        |> put_change(:llm_mode, live_mode(changeset))
 
       get_change(changeset, :llm_mode) == "live_openrouter" ->
-        put_change(changeset, :runtime_profile, "live_basic")
+        changeset
+        |> put_change(:workflow_contract, "direct_answer")
+        |> put_change(:runtime_profile, "live_basic")
 
       get_change(changeset, :llm_mode) == "fake" ->
-        put_change(changeset, :runtime_profile, "demo")
+        changeset
+        |> put_change(:workflow_contract, "direct_answer")
+        |> put_change(:runtime_profile, "demo")
 
       true ->
         changeset
+    end
+  end
+
+  defp first_legacy_model(changeset) do
+    changeset
+    |> get_field(:live_llm_routes, [])
+    |> List.first()
+    |> RouteCatalog.legacy_model()
+  end
+
+  defp maybe_put_runtime_profile_from_workflow(changeset) do
+    if get_change(changeset, :workflow_contract) do
+      put_change(
+        changeset,
+        :runtime_profile,
+        Workflow.legacy_profile(get_field(changeset, :workflow_contract))
+      )
+    else
+      changeset
+    end
+  end
+
+  defp maybe_put_live_model_from_routes(changeset) do
+    if get_change(changeset, :live_llm_routes) do
+      put_change(changeset, :live_llm_model, first_legacy_model(changeset))
+    else
+      changeset
+    end
+  end
+
+  defp live_mode(changeset) do
+    if get_field(changeset, :llm_mode) == "fake" and
+         is_nil(get_change(changeset, :live_llm_routes)) do
+      "fake"
+    else
+      "live_openrouter"
+    end
+  end
+
+  defp legacy_profile_mode(changeset) do
+    case get_field(changeset, :runtime_profile) do
+      "demo" -> "fake"
+      _profile -> "live_openrouter"
     end
   end
 

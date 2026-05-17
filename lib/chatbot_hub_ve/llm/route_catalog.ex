@@ -1,0 +1,159 @@
+defmodule ChatbotHubVe.LLM.RouteCatalog do
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.LiveCerebras
+  alias ChatbotHubVe.LLM.LiveOpenRouter
+  alias ChatbotHubVe.LLM.ModelCatalog
+
+  @routes %{
+    "openrouter/openai/gpt-oss-120b:free" => %{
+      provider: :openrouter,
+      model: "openai/gpt-oss-120b:free",
+      label: "OpenRouter GPT OSS 120B Free"
+    },
+    "openrouter/openai/gpt-oss-20b:free" => %{
+      provider: :openrouter,
+      model: "openai/gpt-oss-20b:free",
+      label: "OpenRouter GPT OSS 20B Free"
+    },
+    "openrouter/google/gemma-4-26b-a4b-it:free" => %{
+      provider: :openrouter,
+      model: "google/gemma-4-26b-a4b-it:free",
+      label: "OpenRouter Gemma 4 26B A4B Free"
+    },
+    "openrouter/nvidia/nemotron-nano-9b-v2:free" => %{
+      provider: :openrouter,
+      model: "nvidia/nemotron-nano-9b-v2:free",
+      label: "OpenRouter Nemotron Nano 9B V2 Free"
+    },
+    "openrouter/openai/gpt-oss-120b" => %{
+      provider: :openrouter,
+      model: "openai/gpt-oss-120b",
+      label: "OpenRouter GPT OSS 120B"
+    },
+    "openrouter/openai/gpt-oss-20b" => %{
+      provider: :openrouter,
+      model: "openai/gpt-oss-20b",
+      label: "OpenRouter GPT OSS 20B"
+    },
+    "openrouter/google/gemma-4-26b-a4b-it" => %{
+      provider: :openrouter,
+      model: "google/gemma-4-26b-a4b-it",
+      label: "OpenRouter Gemma 4 26B A4B"
+    },
+    "openrouter/google/gemma-4-31b-it" => %{
+      provider: :openrouter,
+      model: "google/gemma-4-31b-it",
+      label: "OpenRouter Gemma 4 31B"
+    },
+    "cerebras/gpt-oss-120b" => %{
+      provider: :cerebras,
+      model: "gpt-oss-120b",
+      label: "Cerebras GPT OSS 120B"
+    }
+  }
+
+  def route_ids do
+    @routes
+    |> Map.keys()
+    |> Enum.sort()
+  end
+
+  def options do
+    @routes
+    |> Enum.map(fn {id, route} -> {route.label, id} end)
+    |> Enum.sort()
+  end
+
+  def normalize_route_ids(route_ids) when is_list(route_ids) do
+    route_ids
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+  end
+
+  def normalize_route_ids(_route_ids), do: []
+
+  def fetch(route_id) when is_binary(route_id) do
+    case Map.fetch(@routes, route_id) do
+      {:ok, route} ->
+        {:ok, Map.put(route, :id, route_id)}
+
+      :error ->
+        {:error,
+         Error.configuration_error("LLM route is not allowed", %{
+           route_id: String.slice(route_id, 0, 180)
+         })}
+    end
+  end
+
+  def fetch(_route_id), do: {:error, Error.configuration_error("LLM route is not configured")}
+
+  def first_route_attrs(route_ids, opts \\ []) do
+    case normalize_route_ids(route_ids) do
+      [route_id | _rest] -> route_attrs(route_id, opts)
+      [] -> {:error, Error.configuration_error("No LLM routes configured")}
+    end
+  end
+
+  def route_attrs(route_id, opts \\ []) do
+    with {:ok, route} <- fetch(route_id),
+         :ok <- validate_route_model(route) do
+      {:ok, %{route_id: route.id, model: route.model, llm_opts: llm_opts(route, opts)}}
+    end
+  end
+
+  def from_legacy_model(model) when is_binary(model) do
+    cond do
+      LiveCerebras.allowed_model?(model) -> model
+      true -> "openrouter/" <> model
+    end
+  end
+
+  def from_legacy_model(_model), do: "openrouter/" <> LiveOpenRouter.default_free_model()
+
+  def legacy_model(route_id) do
+    case fetch(route_id) do
+      {:ok, %{provider: :cerebras, id: id}} -> id
+      {:ok, %{model: model}} -> model
+      {:error, _error} -> LiveOpenRouter.default_free_model()
+    end
+  end
+
+  defp validate_route_model(%{model: model}) do
+    if ModelCatalog.allowed?(model), do: :ok, else: {:error, Error.configuration_error()}
+  end
+
+  defp llm_opts(%{provider: :openrouter, model: model}, opts) do
+    base_opts = [
+      provider: :openrouter,
+      model: model,
+      models: [model]
+    ]
+
+    if String.ends_with?(model, ":free") do
+      base_opts
+      |> Keyword.put(:provider_policy, LiveOpenRouter.free_provider_policy(model))
+      |> maybe_mark_live_qa(model, opts)
+    else
+      base_opts
+    end
+  end
+
+  defp llm_opts(%{provider: :cerebras, id: route_id}, opts) do
+    LiveCerebras.llm_opts(route_id, daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit))
+  end
+
+  defp maybe_mark_live_qa(opts, model, attrs) do
+    if String.ends_with?(model, ":free") do
+      opts
+      |> Keyword.put(:live_qa, true)
+      |> maybe_put(:live_qa_daily_attempt_limit, Keyword.get(attrs, :daily_attempt_limit))
+    else
+      opts
+    end
+  end
+
+  defp maybe_put(opts, _key, nil), do: opts
+  defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+end

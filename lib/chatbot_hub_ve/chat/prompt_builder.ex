@@ -16,6 +16,23 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   Si el catalogo recuperado no tiene un producto adecuado para la solicitud, dilo claramente y no fuerces recomendaciones.
   """
 
+  @planner_prompt """
+  Eres un planificador interno para un asistente de tienda.
+  Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
+  No redactes una respuesta para el cliente, no incluyas razonamiento oculto y no inventes datos.
+  Interpreta espanol venezolano informal, typos y palabras cercanas sin depender de diccionario perfecto; por ejemplo pocesa/poceta, lavaplato/lavamanos, tomacorriente/toma corriente, tubo/tuberia.
+  Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
+  Si la consulta tiene typos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tool=true` con `tool_goal=search_products` cuando el contrato permita una busqueda adicional.
+  Si no hay evidencia de catalogo suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
+  Usa `needs_tool=true` solo cuando una consulta adicional de solo lectura pueda mejorar de forma concreta la respuesta final.
+  """
+
+  @tool_prompt """
+  Decide si una sola herramienta de solo lectura es necesaria antes de la respuesta final.
+  Si ya existe evidencia suficiente, no llames herramientas.
+  Si llamas una herramienta, usa exactamente una llamada y no redactes la respuesta visible al cliente.
+  """
+
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
     budget = Keyword.get(opts, :prompt_budget, PromptBudget.new())
@@ -80,6 +97,70 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def system_prompt, do: @system_prompt
 
+  def planner_prompt, do: @planner_prompt
+
+  def build_planner(
+        %Scope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts \\ []
+      ) do
+    messages =
+      [
+        LLMMessage.new!(:system, @planner_prompt, %{tenant_public_id: scope.tenant_public_id})
+      ] ++
+        planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
+        [LLMMessage.new!(:user, user_message.content_redacted)]
+
+    {:ok,
+     %{
+       messages: messages,
+       input_hash: input_hash(messages),
+       input_message_count: length(messages),
+       session_public_id: session.public_id
+     }}
+  end
+
+  def build_tool_phase(final_prompt) when is_map(final_prompt) do
+    messages = [LLMMessage.new!(:system, @tool_prompt) | final_prompt.messages]
+
+    {:ok,
+     %{
+       final_prompt
+       | messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages)
+     }}
+  end
+
+  def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
+    messages =
+      prompt.messages ++
+        [
+          LLMMessage.new!(
+            :system,
+            """
+            Estado interno validado del planificador:
+            tipo_respuesta=#{decision.answer_kind}
+            necesita_herramienta=#{decision.needs_tool}
+            objetivo_herramienta=#{decision.tool_goal}
+            necesita_aclaracion=#{decision.needs_clarification}
+            esfuerzo_final=#{decision.recommended_final_effort}
+            busqueda_normalizada=#{decision.normalized_query}
+            Usa este estado solo para orientar la respuesta final. No lo muestres al cliente.
+            """
+            |> String.trim()
+          )
+        ]
+
+    %{
+      prompt
+      | messages: messages,
+        input_hash: input_hash(messages),
+        input_message_count: length(messages)
+    }
+  end
+
   defp build_expertise_messages(profile) do
     case TenantExpertise.compile(profile) do
       text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
@@ -143,6 +224,27 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   defp build_grounding_messages(_grounding_context, _character_budget), do: []
+
+  defp planner_grounding_messages(nil), do: []
+
+  defp planner_grounding_messages(%{retrieval_mode: retrieval_mode, citations: citations}) do
+    citation_summary =
+      citations
+      |> List.wrap()
+      |> Enum.take(5)
+      |> Enum.map_join("; ", fn citation ->
+        "#{citation.key}: #{citation.title}"
+      end)
+
+    [
+      LLMMessage.new!(
+        :system,
+        "Estado de recuperacion: modo=#{retrieval_mode || "unknown"} productos_recuperados=#{length(citations || [])}. Productos visibles para planificar: #{citation_summary}."
+      )
+    ]
+  end
+
+  defp planner_grounding_messages(_grounding_context), do: []
 
   defp build_context_messages(chat_messages, character_budget) do
     chat_messages

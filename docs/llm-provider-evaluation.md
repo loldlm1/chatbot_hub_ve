@@ -4,10 +4,11 @@ The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Con
 
 Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context.
 
-Phase 19 adds tenant-aware answer quality architecture on top of that boundary:
-structured assistant expertise profiles, named runtime profiles, and a bounded
-read-only tool loop. The intended comparison is now between generic baseline,
-tenant expertise plus reasoning, and tenant expertise plus reasoning plus tools.
+Phase 19 added tenant-aware answer quality architecture on top of that boundary:
+structured assistant expertise profiles and a bounded read-only tool loop.
+Phase 21 replaces the old blended runtime-profile controls with explicit
+workflow contracts and ordered route lists. The intended comparison is now
+between direct answers, planned answers, and planned tool answers.
 Final chat answers also use a strict structured presentation contract so the
 same provider call chooses the shopper-visible answer text, whether cards should
 be absent/related/recommended, and the ordered internal citation keys for any
@@ -68,14 +69,13 @@ cards the hub may safely expose.
 - Spanish answer quality.
 - Product recommendation usefulness.
 
-## Phase 19 Runtime Profiles
+## Phase 21 Workflow Contracts
 
-| Profile | Reasoning | Tools | Primary use |
-| --- | --- | --- | --- |
-| `demo` | off | off | deterministic smoke and zero-quota demos |
-| `live_basic` | off | off | weak-model/provider compatibility baseline |
-| `live_production_like` | app-owned policy | off | main manual quality QA |
-| `live_agentic` | app-owned policy | bounded read-only loop | final Phase 19 behavior |
+| Workflow | Planner | Final reasoning | Tools | Primary use |
+| --- | --- | --- | --- | --- |
+| `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
+| `planned_answer` | low structured planner | bounded `low`/`medium` | off | main quality comparison path |
+| `planned_tool_answer` | low structured planner | bounded `low`/`medium` | one read-only tool phase | fuller agent-turn path |
 
 Tenant expertise belongs between the global system contract and grounding. Good
 profiles describe niche customers, terminology, selection heuristics, useful
@@ -155,11 +155,11 @@ Cerebras currently rejects `maxItems` in the JSON Schema response format, so the
 Cerebras adapter removes that provider-unsupported schema keyword before sending
 the request. The app still validates selected-card limits after parsing, so this
 does not loosen the local presentation contract. Cerebras also rejects requests
-that combine `tools` with `response_format`. For the staging widget, the
-Cerebras route therefore validates the strict final answer envelope and disables
-tool sending when `live_agentic` is selected. Tool support still needs separate
-provider probes, and OpenRouter must pass its own combined strict request before
-it is treated as equivalent.
+that combine `tools` with `response_format`. Phase 21 avoids that conflict by
+separating the optional tool phase from the strict final-answer phase: the tool
+phase may send one bounded tool call without the final JSON schema, and the
+final answer phase sends the strict schema with tools disabled. The same logical
+workflow is used for OpenRouter and Cerebras.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
@@ -170,20 +170,21 @@ response healing is a possible non-streaming experiment, not a default behavior,
 until a bounded live matrix shows that it reduces malformed envelopes without
 hiding semantic failures or adding unacceptable latency.
 
-## Phase 19 Assistant Evaluation
+## Phase 21 Assistant Evaluation
 
-The default operator harness runs `18` assistant-turn cases:
+The default operator harness runs `9` assistant-turn cases:
 
 - `3` prompt families: discovery, comparison, fallback.
-- `3` behavior modes: generic baseline, niche reasoning, niche agentic.
-- `2` approved OpenRouter Free models by default:
-  `openai/gpt-oss-20b:free` and `openai/gpt-oss-120b:free`.
+- `3` workflow contracts: direct, planned, and planned-tool.
+- `1` safe staging route by default: `cerebras/gpt-oss-120b`.
 
-Because agentic cases may use one follow-up provider round, reserve up to `24`
-OpenRouter provider requests for the default 18-case matrix. The command is
-dry-run by default and refuses to execute if semantic RAG is unhealthy, tenant
-expertise is not enabled, a non-Free model is supplied, or the configured daily
-attempt budget cannot cover the worst-case request ceiling.
+Because `planned_tool_answer` may use planner, tool, and final-answer requests,
+reserve up to `18` provider requests for the default 9-case matrix. Larger
+authorized runs may expand the matrix to at least `30` bounded Cerebras requests
+when staging capacity allows. The command is dry-run by default and refuses to
+execute if semantic RAG is unhealthy, tenant expertise is not enabled, an
+unknown route is supplied, or the configured daily attempt budget cannot cover
+the worst-case request ceiling.
 
 ```bash
 mix assistant.evaluate \
@@ -198,8 +199,8 @@ mix assistant.evaluate \
   --execute
 ```
 
-Harness output stays compact: safe attempt IDs, runtime profile, model, duration,
-token totals, status, and rubric flags only. The rubric keeps fixed categorical
+Harness output stays compact: safe attempt IDs, workflow contract, route,
+duration, token totals, status, and rubric flags only. The rubric keeps fixed categorical
 checks for grounding, niche fit, clarification quality, unsupported-claim
 avoidance, read-only compliance, plain-text compliance, and helpful fallback
 behavior without printing raw prompts or assistant answers.

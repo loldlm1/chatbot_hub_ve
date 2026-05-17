@@ -49,7 +49,11 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert succeeded.assistant_message_id == assistant_message.id
     assert succeeded.input_tokens == 4
     assert succeeded.output_tokens == 2
-    assert succeeded.metadata == %{"deterministic" => true}
+
+    assert succeeded.metadata == %{
+             "deterministic" => true,
+             "session_public_id" => session.public_id
+           }
   end
 
   test "records failed attempts and enforces tenant scoping" do
@@ -66,7 +70,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
                model: "fake:test",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
-               input_message_count: 2
+               input_message_count: 2,
+               metadata: %{workflow_phase: "answer", route_id: "cerebras/gpt-oss-120b"}
              })
 
     assert {:error, :not_found} = Attempts.mark_failed(other_scope, attempt, Error.timeout())
@@ -82,6 +87,12 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.status == "retrying"
     assert failed.error_type == "timeout"
     assert failed.error_message == "[TOKEN]"
+
+    assert failed.metadata == %{
+             "route_id" => "cerebras/gpt-oss-120b",
+             "workflow_phase" => "answer"
+           }
+
     assert Attempts.list_for_session(scope, session) == [failed]
     assert Attempts.list_for_session(other_scope, session) == []
   end

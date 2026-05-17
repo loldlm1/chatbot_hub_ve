@@ -2,17 +2,15 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.BudgetPolicy
-  alias ChatbotHubVe.LLM.LiveOpenRouter
-  alias ChatbotHubVe.LLM.RuntimeProfile
-  alias ChatbotHubVe.LLM.ToolLoop
+  alias ChatbotHubVe.Chat.Workflow
+  alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.RAG.Embeddings.Health
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Widget
 
   @default_models [
-    "openai/gpt-oss-20b:free",
-    "openai/gpt-oss-120b:free"
+    "cerebras/gpt-oss-120b"
   ]
 
   @default_prompt_families [
@@ -34,17 +32,17 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   @default_behavior_modes [
     %{
       id: "generic_baseline",
-      runtime_profile: "live_basic",
+      workflow_contract: "direct_answer",
       assistant_profile: :none
     },
     %{
-      id: "niche_reasoning",
-      runtime_profile: "live_production_like",
+      id: "niche_planned",
+      workflow_contract: "planned_answer",
       assistant_profile: :tenant
     },
     %{
-      id: "niche_agentic",
-      runtime_profile: "live_agentic",
+      id: "niche_planned_tool",
+      workflow_contract: "planned_tool_answer",
       assistant_profile: :tenant
     }
   ]
@@ -77,7 +75,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         prompt_family: prompt_family.id,
         prompt: prompt_family.prompt,
         behavior_mode: behavior_mode.id,
-        runtime_profile: behavior_mode.runtime_profile,
+        workflow_contract: behavior_mode.workflow_contract,
         assistant_profile: behavior_mode.assistant_profile,
         model: model,
         max_provider_requests: max_provider_requests_for_mode(behavior_mode)
@@ -200,9 +198,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   defp chat_attrs(prepared, evaluation_case) do
     runtime_attrs =
-      RuntimeProfile.chat_response_attrs(
-        evaluation_case.runtime_profile,
-        evaluation_case.model,
+      Workflow.chat_response_attrs(
+        "live",
+        evaluation_case.workflow_contract,
+        [evaluation_case.model],
         daily_attempt_limit: prepared.daily_attempt_limit
       )
 
@@ -229,7 +228,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       case_id: evaluation_case.id,
       prompt_family: evaluation_case.prompt_family,
       behavior_mode: evaluation_case.behavior_mode,
-      runtime_profile: evaluation_case.runtime_profile,
+      workflow_contract: evaluation_case.workflow_contract,
       model: evaluation_case.model,
       status: "succeeded",
       duration_ms: duration_ms,
@@ -246,7 +245,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       case_id: evaluation_case.id,
       prompt_family: evaluation_case.prompt_family,
       behavior_mode: evaluation_case.behavior_mode,
-      runtime_profile: evaluation_case.runtime_profile,
+      workflow_contract: evaluation_case.workflow_contract,
       model: evaluation_case.model,
       status: "failed",
       duration_ms: duration_ms,
@@ -283,10 +282,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp check_models(cases) do
-    if Enum.all?(cases, &LiveOpenRouter.allowed_model?(&1.model)) do
+    if Enum.all?(cases, fn evaluation_case ->
+         match?({:ok, _route}, RouteCatalog.fetch(evaluation_case.model))
+       end) do
       :ok
     else
-      {:error, :non_free_model}
+      {:error, :unknown_route}
     end
   end
 
@@ -315,10 +316,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     Keyword.get(opts, :daily_attempt_limit, settings.live_llm_daily_attempt_limit)
   end
 
-  defp max_provider_requests_for_mode(%{runtime_profile: "live_agentic"}) do
-    1 + ToolLoop.max_rounds()
-  end
-
+  defp max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}), do: 3
+  defp max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}), do: 2
   defp max_provider_requests_for_mode(_behavior_mode), do: 1
 
   defp safe_attempt_id(%Attempt{id: id}), do: id

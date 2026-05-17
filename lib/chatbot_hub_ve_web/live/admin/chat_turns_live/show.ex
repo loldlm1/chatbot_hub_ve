@@ -1,0 +1,297 @@
+defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
+  use ChatbotHubVeWeb, :live_view
+
+  import ChatbotHubVeWeb.AdminComponents
+
+  alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.Tenants
+
+  @impl true
+  def mount(%{"tenant_id" => tenant_id, "turn_id" => turn_id}, _session, socket) do
+    tenant = Tenants.get_tenant!(tenant_id)
+    scope = Tenants.scope_for_tenant(tenant)
+
+    case AdminOperations.turn_audit(scope, turn_id) do
+      {:ok, audit} ->
+        {:ok,
+         socket
+         |> assign(:page_title, "Chat Turn Audit")
+         |> assign(:tenant, tenant)
+         |> assign(:audit, audit)}
+
+      {:error, :not_found} ->
+        raise Ecto.NoResultsError, queryable: ChatbotHubVe.Chat.Turn
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+      <.admin_header
+        title="Chat turn audit"
+        subtitle={"#{@tenant.name} · #{@audit.turn.id}"}
+        back={~p"/admin/tenants/#{@tenant.id}/activity"}
+      />
+
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <.stat label="Workflow requests" value={@audit.usage.provider_requests} />
+        <.stat label="Input tokens" value={@audit.usage.input_tokens} />
+        <.stat label="Output tokens" value={@audit.usage.output_tokens} />
+        <.stat label="Estimated cost" value={format_money_micros(@audit.usage.estimated_cost_micros)} />
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Turn</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <dt class="text-base-content/60">Status</dt>
+            <dd><.badge value={@audit.turn.status} /></dd>
+            <dt class="text-base-content/60">Public state</dt>
+            <dd>{@audit.turn.public_status}</dd>
+            <dt class="text-base-content/60">Retries</dt>
+            <dd>{@audit.turn.retry_count}</dd>
+            <dt class="text-base-content/60">Error</dt>
+            <dd>{@audit.turn.error_type || "-"}</dd>
+            <dt class="text-base-content/60">Started</dt>
+            <dd>{format_datetime(@audit.turn.started_at || @audit.turn.inserted_at)}</dd>
+            <dt class="text-base-content/60">Completed</dt>
+            <dd>{format_datetime(@audit.turn.completed_at)}</dd>
+          </dl>
+        </section>
+
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Session</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <dt class="text-base-content/60">Session</dt>
+            <dd>{@audit.session.id}</dd>
+            <dt class="text-base-content/60">Origin</dt>
+            <dd class="break-all">{@audit.session.origin || "-"}</dd>
+            <dt class="text-base-content/60">Status</dt>
+            <dd><.badge value={@audit.session.status} /></dd>
+            <dt class="text-base-content/60">Last seen</dt>
+            <dd>{format_datetime(@audit.session.last_seen_at)}</dd>
+          </dl>
+        </section>
+      </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Assistant response</h2>
+          <p class="text-xs text-base-content/60">
+            Final stored answer for this turn, after redaction and presentation filtering.
+          </p>
+        </div>
+        <div
+          :if={@audit.assistant_message}
+          class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+        >
+          <div class="mb-1 flex items-center justify-between gap-2 text-xs text-base-content/60">
+            <span>{@audit.assistant_message.sequence} · {@audit.assistant_message.role}</span>
+            <span>{format_datetime(@audit.assistant_message.inserted_at)}</span>
+          </div>
+          <p class="whitespace-pre-wrap">{@audit.assistant_message.content_redacted}</p>
+        </div>
+        <p :if={!@audit.assistant_message} class="text-sm text-base-content/60">
+          No assistant message was stored for this turn.
+        </p>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Planner and workflow steps</h2>
+          <p class="text-xs text-base-content/60">
+            Bounded structured state only. No raw provider prompt, hidden reasoning, or tool arguments.
+          </p>
+        </div>
+        <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div
+            :for={step <- planner_steps(@audit.workflow_steps)}
+            class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+          >
+            <p class="text-xs font-semibold uppercase text-base-content/60">
+              Planner step {step.step_index}
+            </p>
+            <dl class="mt-2 grid grid-cols-2 gap-2">
+              <dt class="text-base-content/60">Answer kind</dt>
+              <dd>{step.metadata["answer_kind"] || "-"}</dd>
+              <dt class="text-base-content/60">Needs tool</dt>
+              <dd>{to_string(step.metadata["needs_tool"] || false)}</dd>
+              <dt class="text-base-content/60">Tool goal</dt>
+              <dd>{step.metadata["tool_goal"] || "-"}</dd>
+              <dt class="text-base-content/60">Clarify</dt>
+              <dd>{to_string(step.metadata["needs_clarification"] || false)}</dd>
+              <dt class="text-base-content/60">Final effort</dt>
+              <dd>{step.metadata["recommended_final_effort"] || "-"}</dd>
+              <dt class="text-base-content/60">Normalized query</dt>
+              <dd class="break-words">{step.metadata["normalized_query"] || "-"}</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>Stage</th>
+                <th>Status</th>
+                <th>Route</th>
+                <th>Model</th>
+                <th>Outcome</th>
+                <th>Tokens</th>
+                <th>Latency</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={step <- @audit.workflow_steps}>
+                <td>{step.step_index}</td>
+                <td>{step.stage}</td>
+                <td><.badge value={step.status} /></td>
+                <td>{step.route_id || "-"}</td>
+                <td>{step.model || "-"}</td>
+                <td>{step_label(step.metadata)}</td>
+                <td>{(step.input_tokens || 0) + (step.output_tokens || 0)}</td>
+                <td>{step.latency_ms || "-"} ms</td>
+              </tr>
+              <tr :if={@audit.workflow_steps == []}>
+                <td colspan="8" class="text-base-content/60">
+                  No durable workflow steps for this turn.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Linked redacted context</h2>
+          <p class="text-xs text-base-content/60">
+            Messages stored for this session up to the user turn. Content is already redacted.
+          </p>
+        </div>
+        <div class="space-y-2">
+          <div
+            :for={message <- @audit.context_messages}
+            class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+          >
+            <div class="mb-1 flex items-center justify-between gap-2 text-xs text-base-content/60">
+              <span>{message.sequence} · {message.role}</span>
+              <span>{format_datetime(message.inserted_at)}</span>
+            </div>
+            <p class="whitespace-pre-wrap">{message.content_redacted}</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Compact summary</h2>
+          <div :if={@audit.current_summary} class="mt-3 text-sm">
+            <dl class="mb-3 grid grid-cols-2 gap-2">
+              <dt class="text-base-content/60">Source</dt>
+              <dd>{@audit.current_summary.provider}/{@audit.current_summary.model}</dd>
+              <dt class="text-base-content/60">Reason</dt>
+              <dd>{@audit.current_summary.reason}</dd>
+              <dt class="text-base-content/60">Source messages</dt>
+              <dd>{@audit.current_summary.source_message_count}</dd>
+              <dt class="text-base-content/60">Summary tokens</dt>
+              <dd>{@audit.current_summary.summary_token_estimate}</dd>
+            </dl>
+            <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3">
+              {@audit.current_summary.summary_text_redacted}
+            </p>
+          </div>
+          <p :if={!@audit.current_summary} class="mt-3 text-sm text-base-content/60">
+            No compact summary was active for this session.
+          </p>
+        </section>
+
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Retrieved and rendered products</h2>
+          <div class="mt-3 space-y-3 text-sm">
+            <div :for={trace <- @audit.retrieval_traces}>
+              <p class="font-medium">{trace.id}</p>
+              <p class="text-base-content/60">
+                {trace.retrieval_mode} · {trace.result_count} results · live facts {trace.live_facts_status}
+              </p>
+              <p class="mt-1 whitespace-pre-wrap">{trace.query_redacted}</p>
+            </div>
+            <div :if={@audit.retrieval_traces == []} class="text-base-content/60">
+              No retrieval trace linked to this turn.
+            </div>
+            <pre class="overflow-x-auto rounded-md bg-base-200/50 p-3 text-xs">{safe_json(@audit.rendered_grounding)}</pre>
+          </div>
+        </section>
+      </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">LLM attempts</h2>
+          <p class="text-xs text-base-content/60">
+            Provider diagnostics, tokens, and costs for this user turn.
+          </p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Phase</th>
+                <th>Route</th>
+                <th>Provider</th>
+                <th>Model</th>
+                <th>Status</th>
+                <th>Error</th>
+                <th>Messages</th>
+                <th>Tokens</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={attempt <- @audit.attempts}>
+                <td>{attempt.id}</td>
+                <td>{attempt.workflow_phase || "-"}</td>
+                <td>{attempt.route_id || "-"}</td>
+                <td>{attempt.provider}</td>
+                <td>{attempt.model}</td>
+                <td><.badge value={attempt.status} /></td>
+                <td>{attempt.error_type || "-"}</td>
+                <td>{attempt.input_message_count}</td>
+                <td>{(attempt.input_tokens || 0) + (attempt.output_tokens || 0)}</td>
+                <td>{format_money_micros(attempt.estimated_cost_micros || 0)}</td>
+              </tr>
+              <tr :if={@audit.attempts == []}>
+                <td colspan="10" class="text-base-content/60">No attempts linked to this turn.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </Layouts.app>
+    """
+  end
+
+  defp step_label(metadata) when is_map(metadata) do
+    [
+      metadata["answer_kind"],
+      metadata["normalized_query"],
+      metadata["tool_goal"],
+      metadata["final_effort"],
+      metadata["error_type"]
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.reject(&(&1 == "none"))
+    |> Enum.join(" · ")
+    |> case do
+      "" -> "-"
+      value -> value
+    end
+  end
+
+  defp step_label(_metadata), do: "-"
+
+  defp planner_steps(workflow_steps) do
+    Enum.filter(workflow_steps, &(&1.stage == "planner"))
+  end
+end

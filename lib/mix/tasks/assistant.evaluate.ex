@@ -50,7 +50,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
         Mix.shell().info("models=#{Enum.join(summary.models, ",")}")
         Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
         Mix.shell().info("prompt_families=#{Enum.join(summary.prompt_families, ",")}")
-        Mix.shell().info("pass --execute to spend OpenRouter Free-model requests")
+        Mix.shell().info("pass --execute to spend provider requests")
 
       {:error, reason} ->
         raise_for(reason)
@@ -76,7 +76,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     usage = result.usage
 
     Mix.shell().info(
-      "case=#{result.case_id} status=#{result.status} profile=#{result.runtime_profile} model=#{result.model} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+      "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
     )
   end
 
@@ -105,8 +105,8 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     Mix.raise("semantic RAG gate failed; fix embeddings before assistant evaluation")
   end
 
-  defp raise_for(:non_free_model) do
-    Mix.raise("assistant evaluation requires approved OpenRouter Free model ids")
+  defp raise_for(:unknown_route) do
+    Mix.raise("assistant evaluation requires known explicit route ids")
   end
 
   defp raise_for(

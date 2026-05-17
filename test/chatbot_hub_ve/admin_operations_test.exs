@@ -66,4 +66,67 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert public_id == turn.public_id
     refute inspect(summary.recent_chat_turns) =~ "private customer turn"
   end
+
+  test "activity summary exposes safe workflow-step diagnostics without transcript content" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "private workflow question",
+               client_turn_id: "widget_turn_workflow_123"
+             )
+
+    assert {:ok, _turn} = Chat.run_widget_turn(scope, turn)
+
+    summary = AdminOperations.activity_summary(scope)
+
+    assert [
+             %{
+               stage: "answer",
+               status: "succeeded",
+               workflow_contract: "direct_answer",
+               final_effort: "low"
+             }
+           ] = summary.recent_workflow_steps
+
+    refute inspect(summary.recent_workflow_steps) =~ "private workflow question"
+  end
+
+  test "turn audit exposes linked redacted context, workflow steps, attempts, and usage" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Mi correo ana@example.com y necesito limpiar una pocesa negra",
+               client_turn_id: "widget_turn_audit_123"
+             )
+
+    assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
+    assert {:ok, audit} = AdminOperations.turn_audit(scope, completed_turn.public_id)
+
+    assert audit.turn.id == completed_turn.public_id
+    assert audit.turn.status == "completed"
+    assert audit.assistant_message.role == "assistant"
+    assert audit.usage.provider_requests == 1
+    assert audit.usage.input_tokens > 0
+
+    assert [%{role: "user", content_redacted: redacted_user}] = audit.context_messages
+    assert redacted_user =~ "[EMAIL]"
+    refute redacted_user =~ "ana@example.com"
+
+    assert [
+             %{
+               stage: "answer",
+               status: "succeeded",
+               route_id: nil,
+               metadata: %{"workflow_contract" => "direct_answer", "final_effort" => "low"}
+             }
+           ] = audit.workflow_steps
+
+    assert [%{provider: "fake", model: "fake:test", workflow_phase: "answer"}] = audit.attempts
+    refute inspect(audit) =~ "ana@example.com"
+  end
 end

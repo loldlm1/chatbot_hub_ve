@@ -315,4 +315,284 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(attempts, & &1.status) == ["succeeded", "failed"]
     assert List.last(attempts).error_type == "invalid_request"
   end
+
+  test "planned answers run a bounded planner before the strict final answer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["reasoning_effort"] == "low"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_kind" => "grounded",
+             "needs_tool" => false,
+             "tool_goal" => "none",
+             "needs_clarification" => false,
+             "recommended_final_effort" => "medium",
+             "normalized_query" => "comparar opciones recuperadas"
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["reasoning_effort"] == "medium"
+
+      assert Enum.any?(
+               request.messages,
+               &String.contains?(&1.content, "busqueda_normalizada=comparar opciones recuperadas")
+             )
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Puedo ayudarte a comparar las opciones recuperadas.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Compara estas opciones",
+               workflow_contract: "planned_answer",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert result.assistant_message.content_redacted =~ "comparar"
+    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+  end
+
+  test "planned answers fall back only after a runtime route failure" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.model == "openai/gpt-oss-120b"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_kind" => "grounded",
+             "needs_tool" => false,
+             "tool_goal" => "none",
+             "needs_clarification" => false,
+             "recommended_final_effort" => "low",
+             "normalized_query" => "recomendacion"
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert request.model == "openai/gpt-oss-120b"
+      {:error, Error.timeout("primary timed out")}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert request.model == "openai/gpt-oss-20b"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Respuesta desde la ruta de respaldo.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Necesito una recomendacion",
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 route_ids: [
+                   "openrouter/openai/gpt-oss-120b",
+                   "openrouter/openai/gpt-oss-20b"
+                 ],
+                 skip_budget: true
+               ]
+             )
+
+    assert result.assistant_message.content_redacted == "Respuesta desde la ruta de respaldo."
+    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
+
+    assert Enum.map(result.attempts, & &1.model) == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b"
+           ]
+  end
+
+  test "direct answers use the ordered route list for runtime fallback" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert request.model == "openai/gpt-oss-120b"
+      {:error, Error.timeout("primary timed out")}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert request.model == "openai/gpt-oss-20b"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Respuesta directa desde respaldo.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Necesito una respuesta",
+               workflow_contract: "direct_answer",
+               llm_opts: [
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 route_ids: [
+                   "openrouter/openai/gpt-oss-120b",
+                   "openrouter/openai/gpt-oss-20b"
+                 ],
+                 skip_budget: true
+               ]
+             )
+
+    assert result.assistant_message.content_redacted == "Respuesta directa desde respaldo."
+    assert Enum.map(result.attempts, & &1.status) == ["failed", "succeeded"]
+
+    assert Enum.map(result.attempts, & &1.model) == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b"
+           ]
+  end
+
+  test "planned tool answers separate planner, tool, and final answer phases" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    product_setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             ChatbotHubVe.Catalog.upsert_product(
+               scope,
+               product_setting,
+               ecommerce_product(
+                 external_id: "prod_hammer_phase21",
+                 name: "Martillo fase 21",
+                 description: "Martillo de uso general"
+               )
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_kind" => "grounded",
+             "needs_tool" => true,
+             "tool_goal" => "search_products",
+             "needs_clarification" => false,
+             "recommended_final_effort" => "medium",
+             "normalized_query" => "martillo uso general"
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 10, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "tool"
+
+      assert Enum.any?(
+               request.messages,
+               &String.contains?(&1.content, "busqueda_normalizada=martillo uso general")
+             )
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 4}),
+         tool_calls: [
+           %{
+             "id" => "call_phase21_search",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_products",
+               "arguments" => ~s({"query":"martillo","limit":1})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert Enum.map(request.messages, & &1.role) |> Enum.take(-2) == ["assistant", "tool"]
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "El martillo fase 21 sirve para uso general.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.assistant_message.content_redacted =~ "martillo fase 21"
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool",
+             "answer"
+           ]
+  end
 end

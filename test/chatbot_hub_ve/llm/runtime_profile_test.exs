@@ -4,10 +4,11 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
   alias ChatbotHubVe.LLM.RuntimeProfile
 
   test "builds distinct runtime options for demo, production-like, and agentic profiles" do
-    assert [model: "fake:test", llm_opts: demo_opts] =
+    assert [model: "fake:test", workflow_contract: "direct_answer", llm_opts: demo_opts] =
              RuntimeProfile.chat_response_attrs("demo", nil)
 
     assert demo_opts[:provider] == :fake
+    assert demo_opts[:workflow_contract] == "direct_answer"
 
     production_like =
       RuntimeProfile.chat_response_attrs(
@@ -17,14 +18,14 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
       )
 
     assert production_like[:llm_opts][:provider] == :openrouter
-    assert production_like[:llm_opts][:tools_enabled] == false
-    refute Keyword.has_key?(production_like[:llm_opts], :reasoning)
+    assert production_like[:workflow_contract] == "planned_answer"
+    assert production_like[:llm_opts][:workflow_contract] == "planned_answer"
 
     agentic =
       RuntimeProfile.chat_response_attrs("live_agentic", "openai/gpt-oss-120b:free")
 
-    assert agentic[:llm_opts][:tools_enabled]
-    refute Keyword.has_key?(agentic[:llm_opts], :reasoning)
+    assert agentic[:workflow_contract] == "planned_tool_answer"
+    assert agentic[:llm_opts][:workflow_contract] == "planned_tool_answer"
 
     cerebras =
       RuntimeProfile.chat_response_attrs("live_production_like", "cerebras/gpt-oss-120b")
@@ -37,7 +38,7 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
     cerebras_agentic =
       RuntimeProfile.chat_response_attrs("live_agentic", "cerebras/gpt-oss-120b")
 
-    assert cerebras_agentic[:llm_opts][:tools_enabled] == false
-    assert cerebras_agentic[:llm_opts][:tool_contract_mode] == :structured_output_without_tools
+    assert cerebras_agentic[:workflow_contract] == "planned_tool_answer"
+    assert cerebras_agentic[:llm_opts][:workflow_contract] == "planned_tool_answer"
   end
 end

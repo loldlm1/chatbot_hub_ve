@@ -5,7 +5,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.ApiKeys
-  alias ChatbotHubVe.LLM.RuntimeProfile
+  alias ChatbotHubVe.Chat.Workflow
+  alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Tenants.Tenant
@@ -126,8 +127,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               position: settings.position,
               primary_color: settings.primary_color,
               llm_mode: settings.llm_mode,
-              runtime_profile: settings.runtime_profile,
-              live_llm_model: settings.live_llm_model,
+              workflow_contract: settings.workflow_contract,
+              live_llm_routes: settings.live_llm_routes,
               live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit
             }
           )
@@ -138,7 +139,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           {:noreply,
            socket
            |> assign(:widget_form, to_form(changeset, as: :widget))
-           |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))}
+           |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))
+           |> assign(:widget_routes_text, routes_text(attrs["live_llm_routes"] || []))}
       end
     else
       {:error, :forbidden} ->
@@ -231,13 +233,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_settings, widget_settings)
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
+    |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
     |> assign(:assistant_profile, assistant_profile)
     |> assign(
       :assistant_profile_form,
       to_form(Tenants.change_assistant_profile(assistant_profile), as: :assistant_profile)
     )
     |> assign_profile_texts(assistant_profile)
-    |> assign(:assistant_runtime_summary, RuntimeProfile.summary(widget_settings.runtime_profile))
+    |> assign(:assistant_runtime_summary, Workflow.summary(widget_settings.workflow_contract))
     |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
     |> assign(:widget_preview_version, System.unique_integer([:positive]))
   end
@@ -260,11 +263,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "tone",
       "avatar_url",
       "llm_mode",
-      "runtime_profile",
-      "live_llm_model",
+      "workflow_contract",
+      "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
     |> Map.update("suggested_prompts", [], &parse_prompts/1)
+    |> Map.update("live_llm_routes", [], &parse_routes/1)
     |> Map.update("avatar_url", nil, fn
       "" -> nil
       value -> value
@@ -283,6 +287,19 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp prompts_text(prompts) when is_list(prompts), do: Enum.join(prompts, "\n")
   defp prompts_text(_prompts), do: ""
+
+  defp parse_routes(value) when is_binary(value) do
+    value
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp parse_routes(value) when is_list(value), do: value
+  defp parse_routes(_value), do: []
+
+  defp routes_text(routes) when is_list(routes), do: Enum.join(routes, "\n")
+  defp routes_text(_routes), do: ""
 
   defp normalize_assistant_profile_attrs(attrs) do
     attrs
@@ -350,35 +367,23 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end)
   end
 
-  defp widget_runtime_profile_options do
-    WidgetSettings.runtime_profiles()
+  defp widget_workflow_contract_options do
+    WidgetSettings.workflow_contracts()
     |> Enum.map(fn
-      "demo" -> {"Demo response", "demo"}
-      "live_basic" -> {"Live basic", "live_basic"}
-      "live_production_like" -> {"Live production-like", "live_production_like"}
-      "live_agentic" -> {"Live agentic", "live_agentic"}
+      "direct_answer" -> {"Direct answer", "direct_answer"}
+      "planned_answer" -> {"Planned answer", "planned_answer"}
+      "planned_tool_answer" -> {"Planned tool answer", "planned_tool_answer"}
     end)
   end
 
-  defp widget_live_llm_model_options do
-    WidgetSettings.live_llm_models()
-    |> Enum.map(fn
-      "cerebras/gpt-oss-120b" ->
-        {"Cerebras GPT OSS 120B", "cerebras/gpt-oss-120b"}
-
-      "nvidia/nemotron-nano-9b-v2:free" ->
-        {"Nemotron Nano 9B V2 Free", "nvidia/nemotron-nano-9b-v2:free"}
-
-      "openai/gpt-oss-20b:free" ->
-        {"GPT OSS 20B Free", "openai/gpt-oss-20b:free"}
-
-      "google/gemma-4-26b-a4b-it:free" ->
-        {"Gemma 4 26B A4B Free", "google/gemma-4-26b-a4b-it:free"}
-
-      "openai/gpt-oss-120b:free" ->
-        {"GPT OSS 120B Free", "openai/gpt-oss-120b:free"}
-    end)
+  defp widget_llm_mode_options do
+    [
+      {"Demo response", "fake"},
+      {"Live routes", "live_openrouter"}
+    ]
   end
+
+  defp widget_live_llm_route_options, do: RouteCatalog.options()
 
   defp embed_script_snippet(tenant_public_id, token \\ "YOUR_WIDGET_TOKEN") do
     src = ChatbotHubVeWeb.Endpoint.url() <> "/widget/v1/embed.js"
@@ -622,17 +627,17 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
-                field={f[:runtime_profile]}
+                field={f[:llm_mode]}
                 type="select"
-                label="Assistant profile"
-                options={widget_runtime_profile_options()}
+                label="Response mode"
+                options={widget_llm_mode_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
-                field={f[:live_llm_model]}
+                field={f[:workflow_contract]}
                 type="select"
-                label="Live model"
-                options={widget_live_llm_model_options()}
+                label="Workflow contract"
+                options={widget_workflow_contract_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
@@ -691,6 +696,26 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <label class="fieldset mb-2 md:col-span-2">
+                <span class="label mb-1">Ordered LLM routes</span>
+                <textarea
+                  name="widget[live_llm_routes]"
+                  class="textarea min-h-28 w-full font-mono text-xs"
+                  maxlength="800"
+                  disabled={!AdminAuth.can_mutate?(@current_operator)}
+                >{@widget_routes_text}</textarea>
+                <span class="mt-1 text-xs text-base-content/60">
+                  One explicit route id per line. First route is primary; later routes are runtime fallbacks.
+                </span>
+              </label>
+              <label class="fieldset mb-2 md:col-span-2">
+                <span class="label mb-1">Known route ids</span>
+                <select class="select w-full font-mono text-xs" disabled>
+                  <option :for={{label, route_id} <- widget_live_llm_route_options()} value={route_id}>
+                    {label} - {route_id}
+                  </option>
+                </select>
+              </label>
+              <label class="fieldset mb-2 md:col-span-2">
                 <span class="label mb-1">Suggested prompts</span>
                 <textarea
                   name="widget[suggested_prompts]"
@@ -710,24 +735,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             </.form>
 
             <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
-              <h3 class="font-semibold">Effective assistant runtime</h3>
+              <h3 class="font-semibold">Effective assistant workflow</h3>
               <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
                 <div>
-                  <dt class="text-base-content/60">Reasoning</dt>
+                  <dt class="text-base-content/60">Planner</dt>
                   <dd class="font-medium">
-                    {if @assistant_runtime_summary.reasoning, do: "Enabled", else: "Disabled"}
+                    {if @assistant_runtime_summary.planner, do: "Enabled", else: "Disabled"}
                   </dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">Reasoning</dt>
+                  <dd class="font-medium">{@assistant_runtime_summary.reasoning}</dd>
                 </div>
                 <div>
                   <dt class="text-base-content/60">Tools</dt>
                   <dd class="font-medium">
                     {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">Live provider</dt>
-                  <dd class="font-medium">
-                    {if @assistant_runtime_summary.live, do: "Enabled", else: "Disabled"}
                   </dd>
                 </div>
               </dl>

@@ -88,8 +88,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
-    assert html =~ "Assistant profile"
-    assert html =~ "Live production-like"
+    assert html =~ "Workflow contract"
+    assert html =~ "Planned answer"
     assert html =~ "Assistant expertise"
     assert html =~ "Tenant setup flow"
     assert html =~ "Use runtime env var"
@@ -168,8 +168,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "locale" => "es-VE",
           "tone" => "venezuelan_ecommerce_support",
           "avatar_url" => "https://cdn.example.com/avatar.png",
-          "runtime_profile" => "live_production_like",
-          "live_llm_model" => "google/gemma-4-26b-a4b-it:free",
+          "workflow_contract" => "planned_answer",
+          "live_llm_routes" => "openrouter/google/gemma-4-26b-a4b-it:free",
           "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
         }
@@ -183,13 +183,15 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.llm_mode == "live_openrouter"
     assert settings.runtime_profile == "live_production_like"
     assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
+    assert settings.workflow_contract == "planned_answer"
+    assert settings.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert settings.live_llm_daily_attempt_limit == 25
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_settings.update")
     assert event.metadata["position"] == "bottom_left"
     assert event.metadata["llm_mode"] == "live_openrouter"
-    assert event.metadata["runtime_profile"] == "live_production_like"
-    assert event.metadata["live_llm_model"] == "google/gemma-4-26b-a4b-it:free"
+    assert event.metadata["workflow_contract"] == "planned_answer"
+    assert event.metadata["live_llm_routes"] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"
   end
@@ -297,5 +299,44 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       })
 
     assert html =~ "Viewer role cannot run widget diagnostics"
+  end
+
+  test "admin opens chat turn audit from tenant activity without raw transcript leakage", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Audit Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             ChatbotHubVe.Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Mi correo ana@example.com y tengo una pocesa sucia",
+               client_turn_id: "widget_turn_live_audit_123"
+             )
+
+    assert {:ok, turn} = ChatbotHubVe.Chat.run_widget_turn(scope, turn)
+
+    {:ok, _activity_view, activity_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/activity")
+
+    assert activity_html =~ "Recent chat turns"
+    assert activity_html =~ turn.public_id
+
+    {:ok, _audit_view, audit_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/chat-turns/#{turn.public_id}")
+
+    assert audit_html =~ "Chat turn audit"
+    assert audit_html =~ "Assistant response"
+    assert audit_html =~ "Linked redacted context"
+    assert audit_html =~ "Planner and workflow steps"
+    assert audit_html =~ "[EMAIL]"
+    refute audit_html =~ "ana@example.com"
   end
 end

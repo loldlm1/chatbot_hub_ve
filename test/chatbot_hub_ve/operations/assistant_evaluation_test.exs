@@ -4,11 +4,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   alias ChatbotHubVe.Operations.AssistantEvaluation
   alias ChatbotHubVe.Tenants
 
-  test "default matrix uses 18 assistant cases and a 24-request worst-case ceiling" do
+  test "default matrix compares the three workflows with an 18-request worst-case ceiling" do
     matrix = AssistantEvaluation.matrix()
 
-    assert length(matrix) == 18
-    assert AssistantEvaluation.max_provider_requests(matrix) == 24
+    assert length(matrix) == 9
+    assert AssistantEvaluation.max_provider_requests(matrix) == 18
 
     assert Enum.uniq(Enum.map(matrix, & &1.prompt_family)) == [
              "discovery",
@@ -18,8 +18,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert Enum.uniq(Enum.map(matrix, & &1.behavior_mode)) == [
              "generic_baseline",
-             "niche_reasoning",
-             "niche_agentic"
+             "niche_planned",
+             "niche_planned_tool"
            ]
   end
 
@@ -33,9 +33,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              )
 
     assert summary.dry_run
-    assert summary.planned_cases == 18
-    assert summary.max_provider_requests == 24
-    assert summary.remaining_daily_attempts_after_max == 6
+    assert summary.planned_cases == 9
+    assert summary.max_provider_requests == 18
+    assert summary.remaining_daily_attempts_after_max == 12
     refute Map.has_key?(summary, :prompts)
   end
 
@@ -47,11 +47,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
             {:daily_attempt_budget_not_ready,
              %{
                current_daily_openrouter_attempts: 0,
-               required_provider_requests: 24,
-               daily_attempt_limit: 20
+               required_provider_requests: 18,
+               daily_attempt_limit: 15
              }}} =
              AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",
-               daily_attempt_limit: 20
+               daily_attempt_limit: 15
              )
   end
 

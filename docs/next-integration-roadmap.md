@@ -24,7 +24,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 17 Widget Diagnostics, Mobile UX, And Staging Recovery: complete. Detailed implementation plan archived at `docs/archive/phase-17-widget-diagnostics-mobile-ux-and-staging-recovery-plan.md`.
 - Phase 18 Usage, Retention, And Observability: complete. Detailed implementation plan archived at `docs/archive/phase-18-usage-retention-observability-and-live-llm-readiness-plan.md`.
 - Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: complete. Detailed implementation plan archived at `docs/archive/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
-- Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: in progress. Detailed implementation plan at `docs/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
+- Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: complete. Detailed implementation plan archived at `docs/archive/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
+- Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
 
 ## Planning Principles
 
@@ -47,6 +48,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   marketing claims or best-effort compatibility.
 - Keep public widget streaming safe and deterministic even when provider-token
   streaming is consumed internally for better runtime behavior.
+- Keep conversation continuity explicit: build every model request from bounded
+  durable state, recent safe messages, compact summaries, and workflow-step
+  state instead of relying on hidden provider memory.
+- Separate tenant expertise, workflow contracts, and provider/model routes so
+  business context, execution policy, and fallback behavior stay independently
+  auditable.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -547,7 +554,7 @@ architecturally representative of future production behavior.
 
 ## Phase 20: Strict LLM Runtime, Model Admission, And Secure Streaming
 
-**Status:** In progress.
+**Status:** Complete.
 
 **Goal:** Make staging and production share one strict live-chat contract so
 assistant answers are safer, more valid, and easier to audit across approved
@@ -593,6 +600,61 @@ model routes.
 - Final staging verification includes deterministic tests, compact browser
   smoke, bounded new-Free-route probes, and manual widget QA against the strict
   runtime.
+
+## Phase 21: Agent Turn Orchestration, Context State, And Route Fallback Architecture
+
+**Status:** Complete.
+
+**Goal:** Replace blended runtime-profile behavior with explicit workflow
+contracts, carry conversation state forward intentionally across LLM phases, and
+route live turns through ordered provider/model chains that are easier to audit
+and safer to extend.
+
+**Scope:**
+
+- Keep tenant expertise as store-specific business context, but replace ambiguous
+  runtime “assistant profiles” with explicit workflow contracts:
+  `direct_answer`, `planned_answer`, and `planned_tool_answer`.
+- Introduce provider-agnostic turn orchestration that can run one-step,
+  two-step, or three-step workflows while keeping each LLM phase bounded,
+  recoverable, and auditable.
+- Add a low-effort structured planner phase that classifies the turn, decides
+  whether tools are needed, and recommends the bounded final-answer reasoning
+  level without exposing hidden reasoning.
+- Preserve continuity by assembling each phase from canonical app-owned state:
+  existing redacted user messages, bounded history, summaries, RAG context,
+  structured planner output, and tool results. Do not duplicate raw customer
+  text only to simulate provider memory.
+- Keep the first tool-enabled workflow intentionally bounded to one read-only
+  tool round and one model-selected tool call, while designing the workflow
+  engine so later phases can raise those limits deliberately if evaluation
+  proves it useful.
+- Replace single-model widget configuration with an ordered route list using
+  explicit route ids such as `openrouter/openai/gpt-oss-120b` and
+  `cerebras/gpt-oss-120b`, where the first route is primary and later routes are
+  app-owned fallbacks.
+- Trigger route fallback only for runtime/provider failures such as timeout,
+  rate limit, unavailable, or route-admission failure. Do not silently reroute
+  ordinary low-quality semantic answers.
+- Compare the existing one-step flow against `plan -> answer` and
+  `plan -> tool -> answer` with a formal live evaluation matrix, including at
+  least `30` bounded Cerebras QA attempts when staging capacity allows.
+
+**Done when:**
+
+- Tenant expertise remains independent from workflow selection, and admins no
+  longer see an ambiguous runtime “Assistant profile” control.
+- Every live turn is backed by an explicit workflow contract and durable
+  workflow-step state that can be resumed, audited, and safely rendered after
+  retries.
+- Planner output is strict, bounded, and app-validated before it can influence
+  tools or reasoning effort.
+- The final answer phase always uses the strict shopper-facing JSON envelope,
+  regardless of whether earlier phases used tools.
+- Ordered route lists can express primary plus fallback behavior across
+  providers without invalid provider/model combinations.
+- Formal evaluation shows the quality, latency, token, and tool-use tradeoffs of
+  one-step, two-step, and three-step flows before broad rollout.
 
 ## Phase Planning Rule
 
