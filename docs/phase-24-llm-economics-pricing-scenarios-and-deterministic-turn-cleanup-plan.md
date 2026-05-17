@@ -387,3 +387,12 @@ clear validation against staging data.
   - focused Mix coverage for usage, prompts, attempts, and admin LiveViews;
   - `mix precommit` with `373 tests, 0 failures`;
   - compact Chromium browser smoke for `/admin/economics` with `1 passed`.
+- Staging verification passed:
+  - stopped the existing raw-port Kamal app before deploy to avoid the known
+    bind collision;
+  - deployed commit `2cc4168` to staging and applied migration
+    `20260517215701_create_usage_pricing_scenarios`;
+  - `http://82.39.186.26:34160/up` returned healthy;
+  - executed one live `8k` long-chat compaction QA case on
+    `cerebras/gpt-oss-120b` with `4` provider requests, attempt IDs
+    `326,327,329,330`, current summary `32`, and `plain_text_compliance=pass`.
