@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-17
 **Estimated Complexity**: High
-**Status**: Staging QA ready; Sprint 9 deployed and smoke-tested
+**Status**: Sprint 11 evaluation complete; staging manual QA ready
 
 ## Overview
 
@@ -1140,3 +1140,62 @@ Remaining manual QA:
   finds a better candidate than initial RAG.
 - Run Sprint 11 `8k` vs `16k` vs `32k` evaluation only after this prompt/tool
   architecture has had manual smoke QA.
+
+### 2026-05-17 Sprint 11 Final Evaluation Matrix And Budget Decision
+
+Implemented:
+
+- Localized the model-facing system and planner Markdown headers to Spanish
+  while keeping the admin UI labels unchanged.
+- Refined the planner-only tenant-context label from clarification questions to
+  planning signals so the planner sees guidance without implying it should ask
+  those questions directly.
+- Added the missing real `32k` prompt-budget profile so `32k` evaluation no
+  longer falls back silently to the default budget.
+- Hardened planner parsing after the first live `8k` pass exposed a recoverable
+  edge case:
+  - planner attempt `203` failed with `contract_failure=too_many_tools`;
+  - the model had repeated the same safe `search_products` tool request;
+  - duplicate safe tool requests are now deduplicated before enforcing the
+    visible planner-tool ceiling.
+
+Validation:
+
+- Cleanup verification passed:
+  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs test/chatbot_hub_ve/llm/prompt_budget_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/mix/tasks/assistant_evaluate_test.exs`
+  - `mix precommit`: `361 tests, 0 failures`.
+- Planner hardening verification passed:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+  - `mix precommit`: `362 tests, 0 failures`.
+- Staging deploys completed after the required `kamal app stop -d staging`
+  sequence; final deployed image version:
+  `e66478c43842a8d4d784dd37b1457662a90d4fca`.
+- Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `.qa/web` Chromium staging widget smoke passed before the planner hardening
+  deploy: `3 passed`.
+- Dry runs for `8k`, `16k`, and `32k` each reported:
+  - `6` cases;
+  - `18` worst-case provider requests;
+  - `62` attempts remaining under the temporary `80` cap.
+- Final bounded live Cerebras matrix used conservative `1 RPM` pacing and
+  completed all six cases for every budget mode:
+  - `8k`: `18` provider requests, `32_456` input tokens, `2_400` output tokens;
+  - `16k`: `18` provider requests, `32_431` input tokens, `2_283` output tokens;
+  - `32k`: `18` provider requests, `32_437` input tokens, `2_504` output tokens;
+  - every completed case passed the automated plain-text rubric.
+
+Decision:
+
+- Keep `8k` as the current default. On the stabilized short multi-turn corpus,
+  `16k` and `32k` did not improve automated pass/fail outcomes, provider request
+  count, or input-token efficiency enough to justify promotion.
+- Treat `16k` and `32k` as long-chat candidates only. This matrix is still a
+  short two-turn corpus, so it does not by itself prove long-chat continuity,
+  compaction quality, or a larger-context advantage.
+
+Remaining manual QA:
+
+- Inspect the latest Sprint 11 chat sessions and attempts in Hub admin,
+  especially the post-fix replacement for failed planner attempt `203`.
+- Run a dedicated long-chat continuity comparison before considering `16k` or
+  `32k` as a default budget.
