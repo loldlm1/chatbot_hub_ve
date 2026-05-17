@@ -15,7 +15,10 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         Jason.encode!(%{
           "answer_text" => "La manguera flexible lavamanos es la opcion mas adecuada.",
           "card_mode" => "recommended",
-          "selected_citation_keys" => ["P3", "P1"]
+          "selected_products" => [
+            %{"external_id" => "prod_manguera"},
+            %{"external_id" => "prod_compresor"}
+          ]
         })
       )
 
@@ -23,7 +26,15 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              RecommendationPresentation.normalize_response(response, context)
 
     assert normalized.content == "La manguera flexible lavamanos es la opcion mas adecuada."
-    assert presentation == %{mode: "recommended", selected_citation_keys: ["P3", "P1"]}
+
+    assert presentation == %{
+             mode: "recommended",
+             selected_products: [
+               %{"external_id" => "prod_manguera"},
+               %{"external_id" => "prod_compresor"}
+             ],
+             selected_citation_keys: ["P3", "P1"]
+           }
 
     public_grounding =
       RecommendationPresentation.public_grounding_metadata(context, presentation)
@@ -47,7 +58,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         Jason.encode!(%{
           "answer_text" => "La manguera flexible lavamanos es la opcion mas adecuada.",
           "card_mode" => "recommended",
-          "selected_citation_keys" => ["P3"]
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
         }),
         provider: "cerebras",
         model: "gpt-oss-120b"
@@ -57,10 +68,15 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              RecommendationPresentation.normalize_response(response, context)
 
     assert normalized.content == "La manguera flexible lavamanos es la opcion mas adecuada."
-    assert presentation == %{mode: "recommended", selected_citation_keys: ["P3"]}
+
+    assert presentation == %{
+             mode: "recommended",
+             selected_products: [%{"external_id" => "prod_manguera"}],
+             selected_citation_keys: ["P3"]
+           }
   end
 
-  test "degrades invalid or unsupported selected keys to no public cards" do
+  test "degrades invalid or unsupported selected products to no public cards" do
     context = context_fixture()
 
     response =
@@ -68,15 +84,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         Jason.encode!(%{
           "answer_text" => "Puedo ayudarte a revisar opciones.",
           "card_mode" => "recommended",
-          "selected_citation_keys" => ["P9"]
+          "selected_products" => [%{"external_id" => "prod_inexistente"}]
         })
       )
 
     assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(response, context)
 
-    assert presentation == %{mode: "none", selected_citation_keys: []}
-    assert normalized.metadata["recommendation_presentation_issue"] == "invalid_presentation_keys"
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
+
+    assert normalized.metadata["recommendation_presentation_issue"] ==
+             "invalid_presentation_products"
 
     assert RecommendationPresentation.public_grounding_metadata(context, presentation) == %{
              "retrieval_mode" => "lexical",
@@ -93,14 +111,14 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         Jason.encode!(%{
           "answer_text" => "No dispongo de un producto adecuado para esa reparacion.",
           "card_mode" => "none",
-          "selected_citation_keys" => ["P1"]
+          "selected_products" => [%{"external_id" => "prod_compresor"}]
         })
       )
 
     assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(response, context)
 
-    assert presentation == %{mode: "none", selected_citation_keys: []}
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
     assert normalized.metadata["recommendation_presentation_issue"] == "invalid_presentation_keys"
 
     refute Map.has_key?(
@@ -141,7 +159,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
                  Jason.encode!(%{
                    "answer_text" => "   ",
                    "card_mode" => "none",
-                   "selected_citation_keys" => []
+                   "selected_products" => []
                  })
                ),
                context

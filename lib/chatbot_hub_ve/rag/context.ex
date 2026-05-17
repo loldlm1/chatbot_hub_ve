@@ -56,6 +56,27 @@ defmodule ChatbotHubVe.RAG.Context do
     }
   end
 
+  def merge_results(%__MODULE__{} = context, extra_results, opts \\ [])
+      when is_list(extra_results) do
+    retrieval_mode = Keyword.get(opts, :retrieval_mode, "tool")
+    live_facts_status = Keyword.get(opts, :live_facts_status, context.live_facts_status)
+    metadata = Map.merge(context.metadata || %{}, Keyword.get(opts, :metadata, %{}))
+
+    merged_results =
+      context.results
+      |> Kernel.++(extra_results)
+      |> dedupe_results()
+      |> Enum.take(context.query.top_k)
+
+    context.query
+    |> from_results(merged_results,
+      retrieval_mode: merge_retrieval_mode(context.retrieval_mode, retrieval_mode),
+      live_facts_status: live_facts_status,
+      metadata: metadata
+    )
+    |> with_trace(context.trace_public_id)
+  end
+
   def with_live_facts(%__MODULE__{} = context, results, status) when is_list(results) do
     results = Citations.assign(results)
     citations = Enum.map(results, &Citation.from_result/1)
@@ -116,6 +137,7 @@ defmodule ChatbotHubVe.RAG.Context do
 
         [
           "[#{citation.key}] #{product.name}",
+          optional("external_id", product.external_id),
           optional("SKU", product.sku),
           optional("URL", citation.url),
           optional("Fragmento", result.chunk_content),
@@ -139,10 +161,46 @@ defmodule ChatbotHubVe.RAG.Context do
     Las claves de cita identifican productos para el sistema; no las muestres al cliente.
     Recomienda solo productos recuperados que sean pertinentes. No inventes valores que no aparezcan aqui.
     Usa tarjetas recommended solo si recomiendas productos concretos; usa related solo si ofreces alternativas utiles no exactas; usa none si no hay producto adecuado o solo pides aclaracion.
-    Selecciona unicamente claves de productos realmente presentados, en el mismo orden en que deben mostrarse las tarjetas; no selecciones claves cuando uses none.
+    Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none.
     """
     |> String.trim()
   end
+
+  defp dedupe_results(results) do
+    results
+    |> Enum.reduce(%{}, fn %ProductResult{} = result, acc ->
+      key = product_key(result)
+
+      Map.update(acc, key, result, fn existing ->
+        if result.score > existing.score do
+          %{
+            result
+            | retrieval_mode: merge_retrieval_mode(existing.retrieval_mode, result.retrieval_mode)
+          }
+        else
+          %{
+            existing
+            | retrieval_mode: merge_retrieval_mode(existing.retrieval_mode, result.retrieval_mode)
+          }
+        end
+      end)
+    end)
+    |> Map.values()
+    |> Enum.sort_by(fn %ProductResult{} = result ->
+      {-result.score, result.product.name, result.product.id}
+    end)
+  end
+
+  defp product_key(%ProductResult{product: product}) do
+    product.external_id || product.sku || product.id
+  end
+
+  defp merge_retrieval_mode(nil, new), do: new
+  defp merge_retrieval_mode(existing, nil), do: existing
+  defp merge_retrieval_mode(existing, new) when existing == new, do: existing
+  defp merge_retrieval_mode("none", new), do: new
+  defp merge_retrieval_mode(existing, "none"), do: existing
+  defp merge_retrieval_mode(existing, new), do: "#{existing}+#{new}"
 
   defp optional(_label, nil), do: nil
   defp optional(_label, ""), do: nil

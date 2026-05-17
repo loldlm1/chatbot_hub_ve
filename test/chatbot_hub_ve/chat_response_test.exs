@@ -165,7 +165,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
          metadata: %{
            "recommendation_presentation" => %{
              "mode" => "recommended",
-             "selected_citation_keys" => [selected["key"]]
+             "selected_products" => [
+               %{"external_id" => selected["external_id"], "sku" => selected["sku"]}
+             ]
            }
          }
        }}
@@ -379,7 +381,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "recommended_final_effort" => "medium",
              "normalized_query" => "comparar opciones recuperadas"
            }),
-         provider: "mock",
+         provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
        }}
@@ -540,7 +542,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
            ]
   end
 
-  test "planned tool answers separate planner, tool, and final answer phases" do
+  test "planned tool answers execute planner-selected tools server-side before the final answer" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     product_setting = connection_setting_fixture(scope)
@@ -564,8 +566,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
          content:
            Jason.encode!(%{
              "answer_kind" => "grounded",
-             "needs_tool" => true,
-             "tool_goal" => "search_products",
+             "needs_tools" => true,
+             "tool_plan" => [
+               %{"tool" => "search_products", "query" => "martillo", "limit" => 1}
+             ],
              "needs_clarification" => false,
              "recommended_final_effort" => "medium",
              "normalized_query" => "martillo uso general"
@@ -577,45 +581,27 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "tool"
+      assert request.metadata["workflow_phase"] == "answer"
 
       assert Enum.any?(
                request.messages,
                &String.contains?(&1.content, "busqueda_normalizada=martillo uso general")
              )
 
-      {:ok,
-       %Response{
-         content: "",
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 12, output_tokens: 4}),
-         tool_calls: [
-           %{
-             "id" => "call_phase21_search",
-             "type" => "function",
-             "function" => %{
-               "name" => "search_products",
-               "arguments" => ~s({"query":"martillo","limit":1})
-             }
-           }
-         ]
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      assert Enum.map(request.messages, & &1.role) |> Enum.take(-2) == ["assistant", "tool"]
+      assert Enum.any?(
+               request.messages,
+               &String.contains?(&1.content, "Martillo fase 21")
+             )
 
       {:ok,
        %Response{
          content:
            Jason.encode!(%{
              "answer_text" => "El martillo fase 21 sirve para uso general.",
-             "card_mode" => "none",
-             "selected_citation_keys" => []
+             "card_mode" => "recommended",
+             "selected_products" => [%{"external_id" => "prod_hammer_phase21"}]
            }),
-         provider: "mock",
+         provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
        }}
@@ -625,7 +611,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
                workflow_contract: "planned_tool_answer",
                llm_opts: [
-                 provider: :mock,
+                 provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
                  use_embeddings: false
                ]
@@ -635,8 +621,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
-             "tool",
              "answer"
            ]
+
+    grounding = result.assistant_message.metadata["grounding"]
+    assert [%{"title" => "Martillo fase 21"}] = grounding["citations"]
   end
 end

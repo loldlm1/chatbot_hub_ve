@@ -79,7 +79,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
     parser = StreamParser.new(request)
 
     chunk = """
-    data: {"choices":[{"delta":{"content":"{\\"answer_text\\":\\"Hola\\",\\"card_mode\\":\\"none\\",\\"selected_citation_keys\\":[]}"}}]}
+    data: {"choices":[{"delta":{"content":"{\\"answer_text\\":\\"Hola\\",\\"card_mode\\":\\"none\\",\\"selected_products\\":[]}"}}]}
 
     data: [DONE]
 

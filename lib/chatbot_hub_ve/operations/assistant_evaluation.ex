@@ -48,13 +48,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       assistant_profile: :none
     },
     %{
-      id: "niche_planned",
+      id: "niche_planned_server_tools",
       workflow_contract: "planned_answer",
-      assistant_profile: :tenant
-    },
-    %{
-      id: "niche_planned_tool",
-      workflow_contract: "planned_tool_answer",
       assistant_profile: :tenant
     }
   ]
@@ -351,7 +346,6 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     Keyword.get(opts, :daily_attempt_limit, settings.live_llm_daily_attempt_limit)
   end
 
-  defp max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}), do: 3
   defp max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}), do: 2
   defp max_provider_requests_for_mode(_behavior_mode), do: 1
 

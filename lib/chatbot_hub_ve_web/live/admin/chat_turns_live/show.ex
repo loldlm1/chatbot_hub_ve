@@ -115,10 +115,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
             <dl class="mt-2 grid grid-cols-2 gap-2">
               <dt class="text-base-content/60">Answer kind</dt>
               <dd>{step.metadata["answer_kind"] || "-"}</dd>
-              <dt class="text-base-content/60">Needs tool</dt>
-              <dd>{to_string(step.metadata["needs_tool"] || false)}</dd>
-              <dt class="text-base-content/60">Tool goal</dt>
-              <dd>{step.metadata["tool_goal"] || "-"}</dd>
+              <dt class="text-base-content/60">Needs tools</dt>
+              <dd>
+                {to_string(step.metadata["needs_tools"] || step.metadata["needs_tool"] || false)}
+              </dd>
+              <dt class="text-base-content/60">Tool plan</dt>
+              <dd class="break-words">
+                {step.metadata["tool_plan"] || step.metadata["tool_goal"] || "-"}
+              </dd>
               <dt class="text-base-content/60">Clarify</dt>
               <dd>{to_string(step.metadata["needs_clarification"] || false)}</dd>
               <dt class="text-base-content/60">Final effort</dt>
@@ -276,7 +280,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
     [
       metadata["answer_kind"],
       metadata["normalized_query"],
-      metadata["tool_goal"],
+      metadata["tool_plan"] || metadata["tool_goal"],
       metadata["final_effort"],
       metadata["error_type"]
     ]

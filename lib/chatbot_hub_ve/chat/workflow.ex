@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.Chat.Workflow do
     "demo" => "direct_answer",
     "live_basic" => "direct_answer",
     "live_production_like" => "planned_answer",
-    "live_agentic" => "planned_tool_answer"
+    "live_agentic" => "planned_answer"
   }
 
   def contracts, do: @contracts
@@ -17,21 +17,24 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
   def legacy_profile("direct_answer"), do: "live_basic"
   def legacy_profile("planned_answer"), do: "live_production_like"
-  def legacy_profile("planned_tool_answer"), do: "live_agentic"
+  def legacy_profile("planned_tool_answer"), do: "live_production_like"
   def legacy_profile(_contract), do: "live_basic"
 
   def planner?("planned_answer"), do: true
   def planner?("planned_tool_answer"), do: true
   def planner?(_contract), do: false
 
+  def tool_phase?("planned_answer"), do: true
   def tool_phase?("planned_tool_answer"), do: true
   def tool_phase?(_contract), do: false
 
   def summary("direct_answer"), do: %{planner: false, reasoning: "app policy", tools: false}
-  def summary("planned_answer"), do: %{planner: true, reasoning: "planner bounded", tools: false}
+
+  def summary("planned_answer"),
+    do: %{planner: true, reasoning: "planner bounded", tools: true}
 
   def summary("planned_tool_answer"),
-    do: %{planner: true, reasoning: "planner bounded", tools: true}
+    do: summary("planned_answer")
 
   def summary(_contract), do: summary("direct_answer")
 

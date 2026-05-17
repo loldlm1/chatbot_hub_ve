@@ -26,7 +26,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 19 Tenant Assistant Architecture, Niche Expertise, And Read-Only Tool Orchestration: complete. Detailed implementation plan archived at `docs/archive/phase-19-tenant-assistant-architecture-and-read-only-tool-orchestration-plan.md`.
 - Phase 20 Strict LLM Runtime, Model Admission, And Secure Streaming: complete. Detailed implementation plan archived at `docs/archive/phase-20-strict-llm-runtime-model-admission-and-secure-streaming-plan.md`.
 - Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
-- Phase 22 Chat Session Context Memory And Conversation Analytics: staging QA ready. Detailed implementation plan at `docs/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
+- Phase 22 Chat Session Context Memory And Conversation Analytics: staging QA ready with deterministic server-tool planning deployed and smoke-tested. Detailed implementation plan at `docs/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
 
 ## Planning Principles
 
@@ -547,7 +547,7 @@ architecturally representative of future production behavior.
   effective behavior safely.
 - Live production-like chat uses the app-owned reasoning policy instead of the
   Phase 18 compatibility override that forces `reasoning: false`.
-- A live assistant can complete one bounded read-only tool round end to end and
+- A live assistant can complete one bounded read-only tool flow end to end and
   return a final grounded answer without exposing tool args, prompts, provider
   payloads, or secrets.
 - The 18-case evaluation harness and manual widget QA runbook can show
@@ -616,8 +616,10 @@ and safer to extend.
 **Scope:**
 
 - Keep tenant expertise as store-specific business context, but replace ambiguous
-  runtime “assistant profiles” with explicit workflow contracts:
-  `direct_answer`, `planned_answer`, and `planned_tool_answer`.
+  runtime “assistant profiles” with explicit workflow contracts. `direct_answer`
+  remains the one-step baseline; `planned_answer` is the production-like path.
+  `planned_tool_answer` remains as a compatibility alias for old settings and
+  audits.
 - Introduce provider-agnostic turn orchestration that can run one-step,
   two-step, or three-step workflows while keeping each LLM phase bounded,
   recoverable, and auditable.
@@ -628,10 +630,9 @@ and safer to extend.
   existing redacted user messages, bounded history, summaries, RAG context,
   structured planner output, and tool results. Do not duplicate raw customer
   text only to simulate provider memory.
-- Keep the first tool-enabled workflow intentionally bounded to one read-only
-  tool round and one model-selected tool call, while designing the workflow
-  engine so later phases can raise those limits deliberately if evaluation
-  proves it useful.
+- Keep tool-enabled workflows read-only and bounded. Phase 22 moves tool choice
+  into a planner-emitted `tool_plan` and executes those tools server-side so the
+  final answer can stay terminal and structured.
 - Replace single-model widget configuration with an ordered route list using
   explicit route ids such as `openrouter/openai/gpt-oss-120b` and
   `cerebras/gpt-oss-120b`, where the first route is primary and later routes are
@@ -639,9 +640,10 @@ and safer to extend.
 - Trigger route fallback only for runtime/provider failures such as timeout,
   rate limit, unavailable, or route-admission failure. Do not silently reroute
   ordinary low-quality semantic answers.
-- Compare the existing one-step flow against `plan -> answer` and
-  `plan -> tool -> answer` with a formal live evaluation matrix, including at
-  least `30` bounded Cerebras QA attempts when staging capacity allows.
+- Compare the existing one-step flow against
+  `planner -> server_tools -> answer` with a formal live evaluation matrix,
+  including at least `30` bounded Cerebras QA attempts when staging capacity
+  allows.
 
 **Done when:**
 
@@ -657,7 +659,7 @@ and safer to extend.
 - Ordered route lists can express primary plus fallback behavior across
   providers without invalid provider/model combinations.
 - Formal evaluation shows the quality, latency, token, and tool-use tradeoffs of
-  one-step, two-step, and three-step flows before broad rollout.
+  one-step baseline and planned server-tool flows before broad rollout.
 
 ## Phase 22: Chat Session Context Memory And Conversation Analytics
 
@@ -695,6 +697,12 @@ depending on hidden provider memory.
 - Expand the live evaluation harness to multi-turn chats with explicit RPM and
   token-spend controls, using Cerebras budget conservatively and leaving room for
   manual QA.
+- Replace transient citation-card selection with stable product identity
+  selection (`external_id`/`sku`) so the widget renders only the products named
+  by the final answer.
+- Use a planner `tool_plan` array to run all needed registered read-only tools
+  server-side before the final answer; provider tools stay disabled on the
+  terminal strict JSON answer.
 
 **Done when:**
 
@@ -705,6 +713,8 @@ depending on hidden provider memory.
   traces, and recommendation/card consistency metrics.
 - Prompt assembly can use bounded chat memory and compact summaries to avoid
   repeated clarification loops and stale context.
+- Planner output, server-side tool results, merged product candidates, and final
+  selected product identities are auditable without raw provider prompts.
 - Long-chat QA proves whether `8k` or `16k` active context should be the staging
   default.
 - Timeout/failure audit makes clear whether recent Cerebras failures were

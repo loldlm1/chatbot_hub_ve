@@ -40,7 +40,7 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
                 Jason.encode!(%{
                   "answer_text" => "Respuesta QA desde Cerebras.",
                   "card_mode" => "none",
-                  "selected_citation_keys" => []
+                  "selected_products" => []
                 })
             }
           }
@@ -140,7 +140,7 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
                 Jason.encode!(%{
                   "answer_text" => "Respuesta completa.",
                   "card_mode" => "none",
-                  "selected_citation_keys" => []
+                  "selected_products" => []
                 })
             }
           }

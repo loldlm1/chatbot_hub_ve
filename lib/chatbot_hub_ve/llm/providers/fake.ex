@@ -70,11 +70,11 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
     citations = get_in(request.metadata, ["grounding", "citations"]) || []
 
     case citations do
-      [%{"key" => key, "title" => title} = citation | _rest] ->
+      [%{"title" => title} = citation | _rest] ->
         url = citation["url"]
         link_text = if is_binary(url), do: " Puedes verlo aqui: #{url}.", else: ""
 
-        "Encontre una opcion relacionada: #{title} [#{key}].#{link_text} Si quieres, puedo ayudarte a comparar caracteristicas. Solo confirmare precio o stock cuando la informacion conectada este disponible."
+        "Encontre una opcion relacionada: #{title}.#{link_text} Si quieres, puedo ayudarte a comparar caracteristicas. Solo confirmare precio o stock cuando la informacion conectada este disponible."
 
       _other ->
         @default_content
@@ -85,11 +85,18 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
     citations = get_in(request.metadata, ["grounding", "citations"]) || []
 
     case citations do
-      [%{"key" => key} | _rest] ->
+      [%{} = citation | _rest] ->
         %{
           "recommendation_presentation" => %{
             "mode" => "related",
-            "selected_citation_keys" => [key]
+            "selected_products" => [
+              %{
+                "external_id" => citation["external_id"],
+                "sku" => citation["sku"]
+              }
+              |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+              |> Map.new()
+            ]
           }
         }
 
@@ -97,7 +104,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
         %{
           "recommendation_presentation" => %{
             "mode" => "none",
-            "selected_citation_keys" => []
+            "selected_products" => []
           }
         }
     end

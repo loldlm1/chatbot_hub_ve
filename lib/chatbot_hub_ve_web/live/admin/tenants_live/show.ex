@@ -369,10 +369,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp widget_workflow_contract_options do
     WidgetSettings.workflow_contracts()
+    |> Enum.reject(&(&1 == "planned_tool_answer"))
     |> Enum.map(fn
       "direct_answer" -> {"Direct answer", "direct_answer"}
-      "planned_answer" -> {"Planned answer", "planned_answer"}
-      "planned_tool_answer" -> {"Planned tool answer", "planned_tool_answer"}
+      "planned_answer" -> {"Planned server tools answer", "planned_answer"}
     end)
   end
 

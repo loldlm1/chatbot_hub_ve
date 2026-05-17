@@ -151,7 +151,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["response_format"]["json_schema"]["schema"]["required"] == [
              "answer_text",
              "card_mode",
-             "selected_citation_keys"
+             "selected_products"
            ]
   end
 end

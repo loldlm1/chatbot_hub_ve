@@ -11,6 +11,22 @@ defmodule ChatbotHubVe.LLM.Tools do
     end
   end
 
+  def registered do
+    all(live_facts_enabled: true)
+  end
+
+  def registered_count, do: length(registered())
+
+  def names(opts \\ []) do
+    opts
+    |> all()
+    |> Enum.map(& &1.name)
+  end
+
+  def registered_names do
+    Enum.map(registered(), & &1.name)
+  end
+
   def openrouter_tools(opts \\ []) do
     opts
     |> all()
@@ -18,7 +34,7 @@ defmodule ChatbotHubVe.LLM.Tools do
   end
 
   def allowed_name?(name) when is_binary(name),
-    do: name in Enum.map(all(live_facts_enabled: true), & &1.name)
+    do: name in registered_names()
 
   def allowed_name?(_name), do: false
 

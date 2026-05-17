@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-17
 **Estimated Complexity**: High
-**Status**: Staging QA ready
+**Status**: Staging QA ready; Sprint 9 deployed and smoke-tested
 
 ## Overview
 
@@ -572,11 +572,167 @@ keep an explicit rollback path to Phase 21 behavior.
 - **Validation**:
   - Live evaluation summary and audit log.
 
+## Sprint 9: Deterministic Tool Plan And Stable Product Cards
+
+**Goal**: Replace provider-driven tool calls and transient citation-card
+selection with one deterministic runtime contract: planner JSON, server-side
+read-only tool execution, and terminal structured answer JSON.
+
+**Demo/Validation**:
+- Planner emits a validated `tool_plan` array instead of one `tool_goal`.
+- Backend executes all requested read-only tools server-side, up to the number
+  of registered tools.
+- Final answer never calls provider tools and selects cards by stable product
+  identity.
+- Manual QA cannot reproduce the class of bug where the answer names one
+  product but the widget renders another product card.
+
+### Task 9.1: Replace single `tool_goal` with bounded `tool_plan`
+- **Location**:
+  `lib/chatbot_hub_ve/chat/planner_decision.ex`,
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  tests under `test/chatbot_hub_ve/chat/`
+- **Description**: Redesign the planner response schema to return a list of
+  server-side tool requests, with `maxItems` equal to the registered read-only
+  tool count.
+- **Dependencies**: Sprints 1-8.
+- **Acceptance Criteria**:
+  - Planner schema supports a shape like:
+    ```json
+    {
+      "answer_kind": "grounded",
+      "needs_tools": true,
+      "tool_plan": [
+        {"tool": "search_products", "query": "teflon sellador gotera", "limit": 5},
+        {"tool": "get_product_context", "external_id": "spree_product_98"},
+        {"tool": "get_live_facts", "products": [{"external_id": "spree_product_98"}]}
+      ],
+      "needs_clarification": false,
+      "recommended_final_effort": "medium",
+      "normalized_query": "sellador para gotera"
+    }
+    ```
+  - `tool_plan` only accepts known registered read-only tools.
+  - `maxItems` is derived from the tool registry, not a hardcoded arbitrary
+    small cap.
+  - Unknown tools, invalid parameters, duplicate unsafe work, and write-like
+    operations are rejected before execution.
+- **Validation**:
+  - Unit tests for valid zero-tool, one-tool, and all-tools planner outputs.
+  - Contract tests for malformed plans and unknown tool names.
+
+### Task 9.2: Execute planner tools deterministically server-side
+- **Location**:
+  `lib/chatbot_hub_ve/chat.ex`,
+  `lib/chatbot_hub_ve/llm/tool_executor.ex`,
+  new or existing server-side tool-plan module under `lib/chatbot_hub_ve/llm/`
+- **Description**: Remove the separate provider tool-call LLM attempt from the
+  default widget workflow. Execute the validated planner `tool_plan` locally
+  using existing read-only tool modules.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - Provider `tools` are disabled for the final answer on Cerebras and
+    OpenRouter.
+  - Tool execution remains tenant-scoped and read-only.
+  - Each tool has a bounded timeout and safe failure mode.
+  - Tool results are compacted before being sent to the final answer attempt.
+  - Tool results are auditable as redacted summaries, not raw hidden prompts or
+    sensitive arguments.
+- **Validation**:
+  - Tests proving tool execution is skipped when `tool_plan=[]`.
+  - Tests proving all registered read-only tools can be executed when requested.
+  - Failure tests for partial tool failure, timeout, and invalid parameters.
+
+### Task 9.3: Merge RAG and tool results into stable candidate products
+- **Location**:
+  `lib/chatbot_hub_ve/rag/`,
+  `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`,
+  `lib/chatbot_hub_ve/chat.ex`
+- **Description**: Build a single deduplicated candidate set from initial RAG
+  results and server-side tool results before the final answer attempt.
+- **Dependencies**: Task 9.2.
+- **Acceptance Criteria**:
+  - Candidate products are keyed by stable identity: `external_id` and `sku`,
+    not only transient `P1`, `P2`, etc.
+  - The final answer receives compact candidate rows with title, category,
+    stock/purchasable status, price, URL, and safe evidence snippets.
+  - Duplicate chunks for the same product collapse into one card candidate.
+  - Candidate ordering preserves the strongest evidence while allowing tool
+    search results to correct weak initial retrieval.
+- **Validation**:
+  - Unit tests for dedupe, ordering, and identity preservation.
+  - Regression test for the “answer says teflon, card shows socks” failure
+    class.
+
+### Task 9.4: Make the final answer terminal and product-identity based
+- **Location**:
+  `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`,
+  provider request assembly, fake provider tests, staging QA cases.
+- **Description**: Update final answer structured output so card selection uses
+  stable product identities from the merged candidate set.
+- **Dependencies**: Task 9.3.
+- **Acceptance Criteria**:
+  - Final answer schema selects cards with stable product references such as
+    `selected_products: [{"external_id": "...", "sku": "..."}]`.
+  - Backend validates every selected product against the merged candidate set.
+  - If validation fails, the response safely degrades to no cards or a
+    retryable internal failure according to the existing widget behavior.
+  - The final answer request never enables provider tools, even on providers
+    that support tools plus structured output.
+- **Validation**:
+  - Contract tests for valid selected products, unknown products, duplicate
+    products, and no-card answers.
+  - Widget smoke proving rendered cards match the answer text.
+
+### Task 9.5: Simplify tenant runtime workflow selection
+- **Location**:
+  tenant assistant settings, admin runtime profile display, evaluation harness,
+  docs.
+- **Description**: Make the normal tenant runtime one deterministic workflow:
+  `planner -> server_tools -> answer`. Keep direct single-answer mode only as
+  an internal benchmark or emergency fallback, not as the normal tenant-facing
+  choice.
+- **Dependencies**: Tasks 9.1-9.4.
+- **Acceptance Criteria**:
+  - Admin no longer exposes ambiguous `planned_answer` vs
+    `planned_tool_answer` behavior for normal live widget QA.
+  - Audits show planner decision, server tool plan/results, candidate set, and
+    final answer as distinct phases.
+  - Existing sessions and attempts remain readable in admin.
+- **Validation**:
+  - Admin operation tests and LiveView smoke.
+  - Evaluation harness can still run a direct-answer baseline explicitly.
+
+### Task 9.6: Extend QA matrix to `8k`, `16k`, and `32k`
+- **Location**:
+  `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`,
+  `lib/mix/tasks/assistant.evaluate.ex`,
+  `docs/deployment/staging-runbook.md`,
+  this phase audit log.
+- **Description**: Re-run the same multi-turn QA cases across `8k`, `16k`, and
+  `32k` prompt-budget modes after deterministic tool planning is implemented.
+- **Dependencies**: Tasks 9.1-9.5.
+- **Acceptance Criteria**:
+  - Matrix compares answer quality, card alignment, unsupported-product
+    honesty, long-chat continuity, latency, provider request count, input/output
+    tokens, and estimated cost.
+  - The selected default is justified by quality per token, not only raw answer
+    quality.
+  - `32k` is tested as a stress/long-context candidate and is not promoted to
+    default unless it materially improves quality.
+- **Validation**:
+  - Dry-run budget report before live QA.
+  - Bounded live QA respecting Cerebras rate limits and daily token budget.
+  - Manual QA checklist updated with card-alignment and long-context checks.
+
 ## Testing Strategy
 
 - Unit tests for chat memory schema, redaction, tenant isolation, context
   estimator, budget profiles, pruning, clarification policy, and failure
   taxonomy.
+- Unit and contract tests for planner `tool_plan` validation, server-side
+  tool-plan execution, stable product identity selection, and card-alignment
+  regressions.
 - Context tests proving active prompt assembly uses summaries, memory, recent
   transcript, RAG, planner state, and tool results without raw prompts or stale
   payloads.
@@ -587,7 +743,7 @@ keep an explicit rollback path to Phase 21 behavior.
 - Provider tests for Cerebras/OpenRouter timeout and HTTP failure
   classification.
 - Evaluation harness tests for multi-turn scenarios, token budget enforcement,
-  RPM throttling, and summary output.
+  RPM throttling, `8k`/`16k`/`32k` comparisons, and summary output.
 - Browser smoke for widget loading and public-safe state rendering.
 - If a new widget state is introduced, browser smoke must prove it exposes only
   safe public progress copy and does not leak internal planner, memory, tool, or
@@ -619,6 +775,14 @@ keep an explicit rollback path to Phase 21 behavior.
 - **Aggregation queries can get expensive**: chat audit joins attempts, traces,
   messages, turns, and workflow steps. Mitigation: limit recent transcript by
   default, paginate/expand details, and add indexes if query plans require them.
+- **Tool plans can over-fetch**: allowing up to all registered tools can still
+  waste latency or external API calls. Mitigation: keep tools read-only,
+  validate parameters, execute each registered tool at most once per plan unless
+  explicitly justified, and audit tool latency/result counts.
+- **Stable identity migration can break card rendering**: changing from
+  citation keys to product identities touches backend validation and widget
+  metadata. Mitigation: keep backward compatibility for old attempts and add a
+  regression test for answer/card mismatch.
 
 ## Rollback Plan
 
@@ -638,8 +802,8 @@ keep an explicit rollback path to Phase 21 behavior.
 
 - Whether `16k` improves quality enough to replace the initial `8k` staging
   baseline.
-- Whether `32k` active input context is worth testing in Phase 22 or should wait
-  for a later phase.
+- Whether `16k` or `32k` active input context provides the best
+  cost-efficient default after deterministic tool planning is implemented.
 - Whether the widget should expose any new public state for “remembered context”
   later. Phase 22 keeps this backend/admin-first unless a safe state clearly
   improves shopper UX.
@@ -696,3 +860,70 @@ Remaining manual QA:
 - Compare `8k` vs `16k` with the same prompt set before changing the staging
   default.
 - Decide whether any remembered-context widget state is useful and public-safe.
+
+### 2026-05-17 Sprint 9 Deterministic Tool Plan Implementation
+
+Implemented:
+
+- Replaced the single planner `needs_tool`/`tool_goal` path with a structured
+  planner `needs_tools`/`tool_plan` contract while retaining legacy parsing for
+  old attempts.
+- Added `ChatbotHubVe.LLM.ToolPlanExecutor` to execute planner-selected
+  read-only tools server-side and return safe summaries, merged candidates, and
+  tool result counts.
+- Changed the normal planned workflow to `planner -> server_tools -> answer`.
+  The final answer always runs with provider tools disabled.
+- Updated merged RAG context so tool results can correct weak initial retrieval
+  and product candidates are deduplicated by stable identity.
+- Updated the final answer schema from transient citation-key selection to
+  `selected_products` by `external_id`/`sku`, with backward compatibility for
+  old `selected_citation_keys`.
+- Simplified admin workflow copy to show `Planned server tools answer` and hide
+  the old `planned_tool_answer` selector value while keeping the contract
+  accepted for existing settings.
+- Removed duplicate planned behavior from the assistant evaluation matrix so
+  default QA compares only direct baseline vs planned server-tools behavior.
+- Hardened planner parsing after staging live smoke exposed recoverable planner
+  defects from Cerebras:
+  - blank `search_products.query` falls back to `normalized_query`;
+  - string `limit` values are normalized;
+  - `needs_tools` is derived from the validated `tool_plan`;
+  - known read-only tool requests missing required arguments are skipped;
+  - unknown/write-like tools still fail the planner contract safely.
+
+Validation:
+
+- Focused local test matrix passed:
+  `mix test test/chatbot_hub_ve/chat_response_test.exs test/chatbot_hub_ve/chat/planner_decision_test.exs test/chatbot_hub_ve/chat/recommendation_presentation_test.exs test/chatbot_hub_ve/llm/tool_plan_executor_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs test/chatbot_hub_ve/llm/providers/open_router/stream_parser_test.exs test/chatbot_hub_ve/llm/providers/cerebras/request_builder_test.exs test/chatbot_hub_ve/llm/providers/cerebras_test.exs test/chatbot_hub_ve/llm/providers/fake_test.exs test/chatbot_hub_ve/llm/runtime_profile_test.exs test/chatbot_hub_ve/widget_test.exs test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  returned `98 tests, 0 failures`.
+- Final local verification passed:
+  - `mix test`: `358 tests, 0 failures` before the first planner hardening,
+    then `mix precommit`: `359 tests, 0 failures` after the second hardening.
+- Staging deploys completed after `kamal app stop -d staging`; final deployed
+  image version suffix was
+  `3575b8373a5aa43ab47014fcb62889b17755759f_uncommitted_268ae0b6fcc8d0a7`.
+- Staging migration check reported `Migrations already up`.
+- Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `.qa/web` Chromium staging widget smoke passed after final deploy:
+  `3 passed`.
+- Staging evaluation dry-run reported `6` planned cases, `18` worst-case
+  provider requests, behavior modes
+  `generic_baseline,niche_planned_server_tools`, prompt budget `8k`, and `62`
+  attempts remaining under the temporary `80` cap.
+- Live Cerebras smoke initially failed twice in the planner phase:
+  attempt `183` with `contract_failure=invalid_planner_contract`, then attempt
+  `184` with `contract_failure=external_id_required`. Those failures drove the
+  parser hardening above.
+- Final bounded live Cerebras smoke passed for one `planned_answer` /
+  `niche_planned_server_tools` turn:
+  - attempts: `185,186`;
+  - provider requests: `2`;
+  - usage: `2679` input tokens and `310` output tokens;
+  - plain-text rubric: `pass`.
+
+Remaining manual QA:
+
+- Run storefront widget manual QA against `Planned server tools answer`.
+- Review the new attempts `185,186` and their chat session in Hub admin.
+- Continue the `8k` vs `16k` vs `32k` comparison before changing the default
+  prompt budget.

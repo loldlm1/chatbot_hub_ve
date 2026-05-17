@@ -32,6 +32,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.LLM.ToolExecutor
   alias ChatbotHubVe.LLM.ToolLoop
+  alias ChatbotHubVe.LLM.ToolPlanExecutor
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -1085,7 +1086,7 @@ defmodule ChatbotHubVe.Chat do
          scope,
          session,
          user_message,
-         final_prompt,
+         _final_prompt,
          attrs,
          grounding_context,
          retrieval_trace,
@@ -1115,21 +1116,22 @@ defmodule ChatbotHubVe.Chat do
              scope,
              session,
              user_message,
-             final_prompt,
              attrs,
              grounding_context,
              retrieval_trace,
              llm_opts,
              workflow_contract,
              planner_state
-           ) do
+           ),
+         answer_grounding_context <- tool_state.grounding_context || grounding_context,
+         {:ok, answer_prompt} <- build_prompt(scope, session, answer_grounding_context, attrs) do
       run_planned_answer_phase(
         scope,
         session,
         user_message,
-        final_prompt,
+        answer_prompt,
         attrs,
-        grounding_context,
+        answer_grounding_context,
         retrieval_trace,
         llm_opts,
         workflow_contract,
@@ -1228,7 +1230,6 @@ defmodule ChatbotHubVe.Chat do
          scope,
          session,
          user_message,
-         final_prompt,
          attrs,
          grounding_context,
          retrieval_trace,
@@ -1238,12 +1239,11 @@ defmodule ChatbotHubVe.Chat do
        ) do
     decision = planner_state.decision
 
-    if Workflow.tool_phase?(workflow_contract) and decision.needs_tool do
+    if Workflow.tool_phase?(workflow_contract) and decision.needs_tools do
       run_planned_tool_phase(
         scope,
         session,
         user_message,
-        final_prompt,
         attrs,
         grounding_context,
         retrieval_trace,
@@ -1262,7 +1262,11 @@ defmodule ChatbotHubVe.Chat do
       {:ok,
        %{
          attempts: planner_state.attempts,
-         tool_messages: []
+         tool_messages: [],
+         grounding_context: grounding_context,
+         tool_results: [],
+         tool_names: [],
+         candidate_count: length((grounding_context && grounding_context.citations) || [])
        }}
     end
   end
@@ -1271,93 +1275,51 @@ defmodule ChatbotHubVe.Chat do
          scope,
          session,
          user_message,
-         final_prompt,
          attrs,
          grounding_context,
-         retrieval_trace,
+         _retrieval_trace,
          llm_opts,
          workflow_contract,
          planner_state
        ) do
     step = start_workflow_step(scope, attrs, "tool", %{"workflow_contract" => workflow_contract})
+    _progress = maybe_notify_tool_progress(llm_opts)
 
-    {:ok, tool_prompt} =
-      final_prompt
-      |> PromptBuilder.append_planner_state(planner_state.decision)
-      |> PromptBuilder.build_tool_phase()
-
-    request =
-      build_phase_request(
-        scope,
-        session,
-        tool_prompt,
-        attrs,
-        grounding_context,
-        "tool",
-        nil,
-        ReasoningPolicy.for(:simple_chat)
-      )
-
-    tool_llm_opts =
-      llm_opts
-      |> Keyword.put(:tools_enabled, true)
-      |> Keyword.put(:max_tool_rounds, 1)
-
-    with {:ok, response, started_attempt, failed_attempts} <-
-           complete_phase_with_fallback(
-             scope,
-             session,
-             user_message,
-             request,
-             tool_llm_opts,
-             grounding_context,
-             retrieval_trace,
-             length(planner_state.attempts) + 1
-           ) do
-      with {:ok, tool_call} <- one_tool_call(response),
-           :ok <- maybe_notify_tool_progress(tool_llm_opts),
-           {:ok, tool_result} <-
-             ToolExecutor.execute(
-               scope,
-               tool_call.name,
-               tool_call.arguments,
-               tool_execution_opts(attrs, tool_llm_opts)
-             ),
-           {:ok, tool_attempt} <-
-             Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
-               "workflow_phase" => "tool",
-               "tool_call_count" => 1,
-               "tool_names" => [tool_call.name]
-             }) do
-        complete_workflow_step(scope, step, "succeeded", tool_attempt, %{
-          "tool_name" => tool_call.name
+    case ToolPlanExecutor.execute(
+           scope,
+           grounding_context,
+           planner_state.decision.tool_plan,
+           tool_execution_opts(attrs, llm_opts)
+         ) do
+      {:ok, tool_result} ->
+        complete_workflow_step(scope, step, "succeeded", nil, %{
+          "tool_names" => tool_result.tool_names,
+          "tool_result_count" => tool_result.tool_result_count,
+          "failed_tool_count" => tool_result.failed_tool_count,
+          "candidate_count" => tool_result.candidate_count,
+          "tool_plan" => PlannerDecision.safe_metadata(planner_state.decision)["tool_plan"]
         })
 
         {:ok,
          %{
-           attempts: planner_state.attempts ++ failed_attempts ++ [tool_attempt],
-           tool_messages: tool_result_messages(response, tool_call, tool_result)
+           attempts: planner_state.attempts,
+           tool_messages: [],
+           grounding_context: tool_result.grounding_context || grounding_context,
+           tool_results: tool_result.tool_results,
+           tool_names: tool_result.tool_names,
+           candidate_count: tool_result.candidate_count
          }}
-      else
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-          fail_workflow_step(scope, step, error, failed_attempt)
 
-          {:error,
-           %{
-             session: session,
-             user_message: user_message,
-             attempts: planner_state.attempts ++ failed_attempts ++ [failed_attempt],
-             reason: error
-           }}
-      end
-    else
-      {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
-        all_attempts = planner_state.attempts ++ attempts
-        fail_workflow_step(scope, step, error, List.last(attempts))
+      {:error, %LLMError{} = error} ->
+        fail_workflow_step(scope, step, error, nil)
 
         {:error,
-         %{session: session, user_message: user_message, attempts: all_attempts, reason: error}}
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: planner_state.attempts,
+           reason: error
+         }}
     end
   end
 
@@ -2112,13 +2074,6 @@ defmodule ChatbotHubVe.Chat do
     })
   end
 
-  defp tool_result_messages(response, tool_call, tool_result) do
-    [
-      LLMMessage.new!(:assistant, response.content, %{tool_calls: response.tool_calls}),
-      LLMMessage.new!(:tool, Jason.encode!(tool_result), %{tool_call_id: tool_call.id})
-    ]
-  end
-
   defp append_prompt_messages(prompt, []), do: prompt
 
   defp append_prompt_messages(prompt, messages) when is_list(messages) do
@@ -2386,13 +2341,6 @@ defmodule ChatbotHubVe.Chat do
   defp maybe_put_response_format(metadata, response_format),
     do: Map.put(metadata, :response_format, response_format)
 
-  defp one_tool_call(%LLM.Response{tool_calls: [raw_tool_call]}) do
-    ToolLoop.normalize_tool_call(raw_tool_call)
-  end
-
-  defp one_tool_call(%LLM.Response{}),
-    do: {:error, LLMError.invalid_request("Exactly one tool call is required")}
-
   defp reasoning_for_planner_decision("medium"),
     do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
 
@@ -2479,7 +2427,13 @@ defmodule ChatbotHubVe.Chat do
       "workflow_contract",
       "answer_kind",
       "needs_tool",
+      "needs_tools",
       "tool_goal",
+      "tool_plan",
+      "tool_names",
+      "tool_result_count",
+      "failed_tool_count",
+      "candidate_count",
       "needs_clarification",
       "recommended_final_effort",
       "normalized_query",

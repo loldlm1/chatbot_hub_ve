@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   @type t :: %{
           required(:mode) => String.t(),
-          required(:selected_citation_keys) => [String.t()]
+          required(:selected_products) => [map()]
         }
 
   def response_format do
@@ -36,15 +36,22 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
               "description" =>
                 "none si no hay producto adecuado, related para alternativas, recommended para recomendaciones exactas."
             },
-            "selected_citation_keys" => %{
+            "selected_products" => %{
               "type" => "array",
               "maxItems" => @max_cards,
-              "items" => %{"type" => "string"},
+              "items" => %{
+                "type" => "object",
+                "additionalProperties" => false,
+                "properties" => %{
+                  "external_id" => %{"type" => "string"},
+                  "sku" => %{"type" => "string"}
+                }
+              },
               "description" =>
-                "Claves internas de los productos realmente presentados, en el mismo orden de la respuesta."
+                "Productos realmente presentados, en el mismo orden de la respuesta. Usa external_id y/o sku del contexto recuperado."
             }
           },
-          "required" => ["answer_text", "card_mode", "selected_citation_keys"]
+          "required" => ["answer_text", "card_mode", "selected_products"]
         }
       }
     }
@@ -87,7 +94,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     |> Map.new()
   end
 
-  def none, do: %{mode: "none", selected_citation_keys: []}
+  def none, do: %{mode: "none", selected_products: [], selected_citation_keys: []}
 
   defp answer_parts(%Response{metadata: metadata, content: content} = response)
        when is_map(metadata) do
@@ -156,6 +163,13 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   defp validate_required_contract_fields(%{
          "answer_text" => _answer_text,
          "card_mode" => _card_mode,
+         "selected_products" => _selected_products
+       }),
+       do: :ok
+
+  defp validate_required_contract_fields(%{
+         "answer_text" => _answer_text,
+         "card_mode" => _card_mode,
          "selected_citation_keys" => _selected_citation_keys
        }),
        do: :ok
@@ -171,37 +185,79 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   defp requested_presentation(source) when is_map(source) do
     %{
       mode: source["card_mode"] || source[:card_mode] || source["mode"] || source[:mode],
+      selected_products: source["selected_products"] || source[:selected_products] || [],
       selected_citation_keys:
         source["selected_citation_keys"] || source[:selected_citation_keys] || []
     }
   end
 
-  defp validate_presentation(%{mode: "none", selected_citation_keys: []}, _context),
-    do: {none(), nil}
+  defp validate_presentation(
+         %{mode: "none", selected_products: [], selected_citation_keys: []},
+         _context
+       ),
+       do: {none(), nil}
 
   defp validate_presentation(%{mode: "none"}, _context),
     do: {none(), "invalid_presentation_keys"}
 
-  defp validate_presentation(%{mode: mode, selected_citation_keys: keys}, %RAGContext{} = context)
-       when mode in ["related", "recommended"] and is_list(keys) do
-    keys =
-      keys
-      |> Enum.filter(&is_binary/1)
-      |> Enum.map(&String.trim/1)
-      |> Enum.reject(&(&1 == ""))
-      |> Enum.uniq()
+  defp validate_presentation(
+         %{mode: mode, selected_products: products, selected_citation_keys: keys},
+         %RAGContext{} = context
+       )
+       when mode in ["related", "recommended"] and is_list(products) and is_list(keys) do
+    cond do
+      products != [] ->
+        validate_selected_products(mode, products, context)
+
+      keys != [] ->
+        validate_legacy_citation_keys(mode, keys, context)
+
+      true ->
+        {none(), "invalid_presentation_keys"}
+    end
+  end
+
+  defp validate_presentation(_presentation, _context), do: {none(), "invalid_presentation_keys"}
+
+  defp validate_selected_products(mode, products, %RAGContext{} = context) do
+    selected =
+      products
+      |> normalize_selected_products()
+      |> Enum.map(&citation_by_identity(context, &1))
+      |> Enum.filter(&match?(%Citation{}, &1))
+      |> uniq_citations()
       |> Enum.take(@max_cards)
 
-    valid_keys = MapSet.new(Enum.map(context.citations, & &1.key))
+    if selected != [] do
+      {presentation_from_citations(mode, selected), nil}
+    else
+      {none(), "invalid_presentation_products"}
+    end
+  end
 
-    if keys != [] and Enum.all?(keys, &MapSet.member?(valid_keys, &1)) do
-      {%{mode: mode, selected_citation_keys: keys}, nil}
+  defp validate_legacy_citation_keys(mode, keys, %RAGContext{} = context) do
+    selected =
+      keys
+      |> normalize_citation_keys()
+      |> Enum.map(&citation_by_key(context, &1))
+      |> Enum.filter(&match?(%Citation{}, &1))
+      |> uniq_citations()
+      |> Enum.take(@max_cards)
+
+    if selected != [] do
+      {presentation_from_citations(mode, selected), nil}
     else
       {none(), "invalid_presentation_keys"}
     end
   end
 
-  defp validate_presentation(_presentation, _context), do: {none(), "invalid_presentation_keys"}
+  defp selected_citations(%RAGContext{} = context, %{selected_products: products})
+       when is_list(products) and products != [] do
+    products
+    |> Enum.map(&citation_by_identity(context, &1))
+    |> Enum.filter(&match?(%Citation{}, &1))
+    |> uniq_citations()
+  end
 
   defp selected_citations(%RAGContext{} = context, %{selected_citation_keys: keys}) do
     citations_by_key = Map.new(context.citations, &{&1.key, &1})
@@ -220,9 +276,85 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   defp internal_map(presentation) do
     %{
       "mode" => presentation.mode,
+      "selected_products" => presentation.selected_products,
       "selected_citation_keys" => presentation.selected_citation_keys
     }
   end
+
+  defp normalize_selected_products(products) do
+    products
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(fn product ->
+      %{
+        "external_id" => string_value(product["external_id"] || product[:external_id]),
+        "sku" => string_value(product["sku"] || product[:sku])
+      }
+      |> Enum.reject(fn {_key, value} -> value == "" end)
+      |> Map.new()
+    end)
+    |> Enum.reject(&(&1 == %{}))
+    |> Enum.uniq()
+    |> Enum.take(@max_cards)
+  end
+
+  defp normalize_citation_keys(keys) do
+    keys
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Enum.take(@max_cards)
+  end
+
+  defp citation_by_identity(%RAGContext{} = context, identity) when is_map(identity) do
+    external_id = identity["external_id"] || identity[:external_id]
+    sku = identity["sku"] || identity[:sku]
+
+    Enum.find(context.citations, fn citation ->
+      (is_binary(external_id) and external_id != "" and citation.external_id == external_id) or
+        (is_binary(sku) and sku != "" and citation.sku == sku)
+    end)
+  end
+
+  defp citation_by_identity(_context, _identity), do: nil
+
+  defp citation_by_key(%RAGContext{} = context, key) when is_binary(key) do
+    Enum.find(context.citations, &(&1.key == key))
+  end
+
+  defp presentation_from_citations(mode, citations) do
+    %{
+      mode: mode,
+      selected_products: Enum.map(citations, &product_identity/1),
+      selected_citation_keys: Enum.map(citations, & &1.key)
+    }
+  end
+
+  defp product_identity(%Citation{} = citation) do
+    %{
+      "external_id" => citation.external_id,
+      "sku" => citation.sku
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Map.new()
+  end
+
+  defp uniq_citations(citations) do
+    citations
+    |> Enum.reduce({[], MapSet.new()}, fn %Citation{} = citation, {kept, seen} ->
+      key = citation.external_id || citation.sku || citation.key
+
+      if MapSet.member?(seen, key) do
+        {kept, seen}
+      else
+        {kept ++ [citation], MapSet.put(seen, key)}
+      end
+    end)
+    |> elem(0)
+  end
+
+  defp string_value(value) when is_binary(value), do: String.trim(value)
+  defp string_value(_value), do: ""
 
   defp invalid_contract_error(message, contract_failure) do
     Error.invalid_response(message, %{"contract_failure" => contract_failure})

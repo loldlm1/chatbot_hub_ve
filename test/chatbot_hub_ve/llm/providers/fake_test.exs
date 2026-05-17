@@ -21,7 +21,7 @@ defmodule ChatbotHubVe.LLM.Providers.FakeTest do
              "deterministic" => true,
              "recommendation_presentation" => %{
                "mode" => "none",
-               "selected_citation_keys" => []
+               "selected_products" => []
              }
            }
 

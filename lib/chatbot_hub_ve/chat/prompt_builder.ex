@@ -23,9 +23,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   No redactes una respuesta para el cliente, no incluyas razonamiento oculto y no inventes datos.
   Interpreta espanol venezolano informal, typos y palabras cercanas sin depender de diccionario perfecto; por ejemplo pocesa/poceta, lavaplato/lavamanos, tomacorriente/toma corriente, tubo/tuberia.
   Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
-  Si la consulta tiene typos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tool=true` con `tool_goal=search_products` cuando el contrato permita una busqueda adicional.
+  Si la consulta tiene typos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tools=true` y agrega `search_products` en `tool_plan` con una busqueda corregida.
+  Puedes pedir varias herramientas de solo lectura en `tool_plan` si cada una aporta evidencia concreta; no repitas la misma herramienta.
   Si no hay evidencia de catalogo suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
-  Usa `needs_tool=true` solo cuando una consulta adicional de solo lectura pueda mejorar de forma concreta la respuesta final.
+  Usa `needs_tools=true` solo cuando una o mas herramientas de solo lectura puedan mejorar de forma concreta la respuesta final.
   """
 
   @tool_prompt """
@@ -154,8 +155,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             """
             Estado interno validado del planificador:
             tipo_respuesta=#{decision.answer_kind}
-            necesita_herramienta=#{decision.needs_tool}
-            objetivo_herramienta=#{decision.tool_goal}
+            necesita_herramientas=#{decision.needs_tools}
+            plan_herramientas=#{tool_plan_json(decision.tool_plan)}
             necesita_aclaracion=#{decision.needs_clarification}
             esfuerzo_final=#{decision.recommended_final_effort}
             busqueda_normalizada=#{decision.normalized_query}
@@ -245,6 +246,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   defp build_grounding_messages(_grounding_context, _character_budget), do: []
+
+  defp tool_plan_json(tool_plan) when is_list(tool_plan) do
+    tool_plan
+    |> Enum.map(fn %{tool: tool, arguments: arguments} ->
+      %{"tool" => tool, "arguments" => arguments}
+    end)
+    |> Jason.encode!()
+  end
+
+  defp tool_plan_json(_tool_plan), do: "[]"
 
   defp planner_grounding_messages(nil), do: []
 

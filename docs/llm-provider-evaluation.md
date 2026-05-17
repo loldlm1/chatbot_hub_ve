@@ -69,13 +69,13 @@ cards the hub may safely expose.
 - Spanish answer quality.
 - Product recommendation usefulness.
 
-## Phase 21 Workflow Contracts
+## Phase 22 Workflow Contracts
 
 | Workflow | Planner | Final reasoning | Tools | Primary use |
 | --- | --- | --- | --- | --- |
 | `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
-| `planned_answer` | low structured planner | bounded `low`/`medium` | off | main quality comparison path |
-| `planned_tool_answer` | low structured planner | bounded `low`/`medium` | one read-only tool phase | fuller agent-turn path |
+| `planned_answer` | low structured planner with `tool_plan` | bounded `low`/`medium` | server-side read-only tools only | normal production-like widget path |
+| `planned_tool_answer` | same as `planned_answer` | same as `planned_answer` | same as `planned_answer` | backwards-compatible alias for old settings/audits |
 
 Tenant expertise belongs between the global system contract and grounding. Good
 profiles describe niche customers, terminology, selection heuristics, useful
@@ -155,11 +155,11 @@ Cerebras currently rejects `maxItems` in the JSON Schema response format, so the
 Cerebras adapter removes that provider-unsupported schema keyword before sending
 the request. The app still validates selected-card limits after parsing, so this
 does not loosen the local presentation contract. Cerebras also rejects requests
-that combine `tools` with `response_format`. Phase 21 avoids that conflict by
-separating the optional tool phase from the strict final-answer phase: the tool
-phase may send one bounded tool call without the final JSON schema, and the
-final answer phase sends the strict schema with tools disabled. The same logical
-workflow is used for OpenRouter and Cerebras.
+that combine `tools` with `response_format`. Phase 22 avoids that conflict by
+removing provider tool calls from the normal widget workflow: the planner emits
+a structured `tool_plan`, the hub executes read-only tools server-side, and the
+final answer phase sends the strict schema with provider tools disabled. The
+same logical workflow is used for OpenRouter and Cerebras.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
@@ -170,18 +170,19 @@ response healing is a possible non-streaming experiment, not a default behavior,
 until a bounded live matrix shows that it reduces malformed envelopes without
 hiding semantic failures or adding unacceptable latency.
 
-## Phase 21 Assistant Evaluation
+## Phase 22 Assistant Evaluation
 
-The default operator harness runs `9` assistant-turn cases:
+The default operator harness runs `6` assistant-turn cases:
 
 - `3` prompt families: discovery, comparison, fallback.
-- `3` workflow contracts: direct, planned, and planned-tool.
+- `2` workflow modes: direct baseline and niche planned server-tools.
 - `1` safe staging route by default: `cerebras/gpt-oss-120b`.
 
-Because `planned_tool_answer` may use planner, tool, and final-answer requests,
-reserve up to `18` provider requests for the default 9-case matrix. Larger
-authorized runs may expand the matrix to at least `30` bounded Cerebras requests
-when staging capacity allows. The command is dry-run by default and refuses to
+Because `planned_answer` now uses one planner request and one final-answer
+request while server-side tools consume no provider request, reserve up to `18`
+provider requests for the default 6-case, two-turn matrix. Larger authorized
+runs may expand the matrix to at least `30` bounded Cerebras requests when
+staging capacity allows. The command is dry-run by default and refuses to
 execute if semantic RAG is unhealthy, tenant expertise is not enabled, an
 unknown route is supplied, or the configured daily attempt budget cannot cover
 the worst-case request ceiling.

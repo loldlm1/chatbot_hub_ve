@@ -7,8 +7,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   test "default matrix compares multi-turn prompts with a bounded worst-case ceiling" do
     matrix = AssistantEvaluation.matrix()
 
-    assert length(matrix) == 9
-    assert AssistantEvaluation.max_provider_requests(matrix) == 36
+    assert length(matrix) == 6
+    assert AssistantEvaluation.max_provider_requests(matrix) == 18
     assert Enum.all?(matrix, &(&1.prompt_count == 2))
 
     assert Enum.uniq(Enum.map(matrix, & &1.prompt_family)) == [
@@ -19,8 +19,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert Enum.uniq(Enum.map(matrix, & &1.behavior_mode)) == [
              "generic_baseline",
-             "niche_planned",
-             "niche_planned_tool"
+             "niche_planned_server_tools"
            ]
   end
 
@@ -34,9 +33,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              )
 
     assert summary.dry_run
-    assert summary.planned_cases == 9
-    assert summary.max_provider_requests == 36
-    assert summary.remaining_daily_attempts_after_max == 14
+    assert summary.planned_cases == 6
+    assert summary.max_provider_requests == 18
+    assert summary.remaining_daily_attempts_after_max == 32
     assert summary.prompt_budget_modes == ["8k"]
     assert summary.token_budget == 420_000
     assert summary.rpm_limit == 5
@@ -51,7 +50,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
             {:daily_attempt_budget_not_ready,
              %{
                current_daily_openrouter_attempts: 0,
-               required_provider_requests: 36,
+               required_provider_requests: 18,
                daily_attempt_limit: 15
              }}} =
              AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",

@@ -10,8 +10,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       content:
         Jason.encode!(%{
           "answer_kind" => "comparison",
-          "needs_tool" => true,
-          "tool_goal" => "search_products",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "zapatos deportivos rojos", "limit" => 5}
+          ],
           "needs_clarification" => false,
           "recommended_final_effort" => "medium",
           "normalized_query" => "zapatos deportivos rojos"
@@ -22,17 +24,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
     assert decision.answer_kind == "comparison"
+    assert [%{tool: "search_products"}] = decision.tool_plan
     assert decision.recommended_final_effort == "medium"
     assert decision.normalized_query == "zapatos deportivos rojos"
   end
 
-  test "rejects malformed or contradictory planner envelopes" do
+  test "normalizes harmless planner flag and argument inconsistencies" do
     response = %Response{
       content:
         Jason.encode!(%{
           "answer_kind" => "grounded",
-          "needs_tool" => false,
-          "tool_goal" => "search_products",
+          "needs_tools" => false,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "", "limit" => "3"}
+          ],
           "needs_clarification" => false,
           "recommended_final_effort" => "low",
           "normalized_query" => "zapatos"
@@ -41,7 +46,54 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:error, %Error{type: :invalid_response}} =
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.needs_tools
+    assert [%{arguments: %{"query" => "zapatos", "limit" => 3}}] = decision.tool_plan
+  end
+
+  test "skips known tool requests with missing required arguments" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "answer_kind" => "grounded",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "get_product_context", "external_id" => ""},
+            %{"tool" => "get_live_facts", "products" => []}
+          ],
+          "needs_clarification" => false,
+          "recommended_final_effort" => "low",
+          "normalized_query" => "limpiador poceta"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    refute decision.needs_tools
+    assert decision.tool_plan == []
+  end
+
+  test "rejects unknown tools without exposing raw planner content" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "answer_kind" => "grounded",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "delete_product", "query" => "zapatos", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "recommended_final_effort" => "low",
+          "normalized_query" => "zapatos"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:error, %Error{type: :invalid_response} = error} =
              PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "unknown_tool"}
   end
 end

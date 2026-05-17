@@ -99,15 +99,17 @@ Use explicit response mode plus workflow contract, not blended runtime profiles:
 
 - `Response mode = Demo response`: deterministic widget smoke with no provider quota.
 - `direct_answer`: one-step baseline.
-- `planned_answer`: low planner plus strict final answer.
-- `planned_tool_answer`: low planner, one bounded read-only tool phase, then
-  strict final answer.
+- `planned_answer`: low planner, deterministic server-side read-only tools when
+  requested by the planner `tool_plan`, then strict final answer.
+- `planned_tool_answer`: backwards-compatible alias for the same planned
+  server-tools workflow.
 
 Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
-enabled assistant expertise profile. The default harness is `9` assistant cases
-but can consume up to `18` provider requests because planned-tool cases may use
-planner, tool, and final-answer phases. Larger authorized runs can expand to
-`30+` bounded Cerebras attempts.
+enabled assistant expertise profile. The default harness is `6` assistant cases
+and can consume up to `18` provider requests because planned cases use one
+planner request plus one final-answer request per turn. Server-side tools do
+not consume provider attempts. Larger authorized runs can expand to `30+`
+bounded Cerebras attempts.
 
 ## Phase 20 Strict Model Admission
 
@@ -150,16 +152,16 @@ Cerebras has a provider-specific JSON Schema subset. The app removes
 provider-unsupported `maxItems` from the Cerebras request schema and keeps the
 selected-card limit enforced by the local presentation validator.
 Cerebras also rejects `tools` and `response_format` in the same request. The
-Phase 21 workflow avoids that incompatibility by separating tool selection from
-the strict final answer: optional tool phase without final schema, then final
-answer with strict JSON and tools disabled.
+Phase 22 workflow avoids that incompatibility by keeping provider tools disabled
+for normal widget turns: the planner returns `tool_plan`, the hub executes
+read-only tools server-side, and the final answer uses strict JSON with tools
+disabled.
 
 For manual QA:
 
 1. Open the tenant in Hub admin.
 2. Set `Response mode` to `Live routes`.
-3. Set `Workflow contract` to `Planned answer` for strict structured answer QA,
-   or `Planned tool answer` for the full bounded workflow.
+3. Set `Workflow contract` to `Planned server tools answer`.
 4. Put `cerebras/gpt-oss-120b` first in `Ordered LLM routes`.
 5. Run a small smoke first, then expand only if the first attempts expose
    actionable failures.
@@ -183,12 +185,11 @@ mix assistant.evaluate \
 For manual storefront QA:
 
 1. Use `direct_answer` first to inspect the one-step baseline.
-2. Switch to `planned_answer` to compare the same questions with planner-guided
-   reasoning.
-3. Use `planned_tool_answer` for the final read-only pass where an extra
-   retrieval phase is useful.
-4. Ask one discovery, one comparison, and one missing-fit prompt per pass.
-5. Record whether the answer is grounded, niche-aware, plain text, read-only,
+2. Switch to `planned_answer` / `Planned server tools answer` to compare the
+   same questions with planner-guided reasoning and deterministic server-side
+   tools.
+3. Ask one discovery, one comparison, and one missing-fit prompt per pass.
+4. Record whether the answer is grounded, niche-aware, plain text, read-only,
    and honest when no suitable catalog evidence exists.
 
 Keep the remaining manual QA budget after the formal run visible before opening

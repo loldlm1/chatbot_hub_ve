@@ -500,7 +500,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                   Jason.encode!(%{
                     "answer_text" => "Respuesta QA con modelo Free.",
                     "card_mode" => "none",
-                    "selected_citation_keys" => []
+                    "selected_products" => []
                   })
               }
             }
@@ -574,7 +574,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                   Jason.encode!(%{
                     "answer_text" => "Respuesta QA con Cerebras.",
                     "card_mode" => "none",
-                    "selected_citation_keys" => []
+                    "selected_products" => []
                   })
               }
             }
