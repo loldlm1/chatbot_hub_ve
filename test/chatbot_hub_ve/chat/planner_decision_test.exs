@@ -51,6 +51,31 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert [%{arguments: %{"query" => "zapatos", "limit" => 3}}] = decision.tool_plan
   end
 
+  test "deduplicates repeated safe planner tools before enforcing the visible tool ceiling" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "answer_kind" => "grounded",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "limpiador poceta", "limit" => 5},
+            %{"tool" => "search_products", "query" => "limpiador poceta", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "recommended_final_effort" => "medium",
+          "normalized_query" => "limpiador poceta"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+
+    assert [
+             %{tool: "search_products", arguments: %{"query" => "limpiador poceta", "limit" => 5}}
+           ] = decision.tool_plan
+  end
+
   test "rejects tools outside the simplified planner-visible discovery contract" do
     response = %Response{
       content:

@@ -172,32 +172,32 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp validate(_envelope), do: {:error, :invalid_shape}
 
   defp normalize_tool_plan(tool_plan, normalized_query) do
-    cond do
-      length(tool_plan) > length(@planner_tools) ->
+    tool_plan
+    |> Enum.reduce_while({:ok, [], MapSet.new()}, fn tool_request, {:ok, acc, seen} ->
+      case normalize_tool_request(tool_request, normalized_query) do
+        {:ok, normalized} ->
+          if MapSet.member?(seen, normalized.tool) do
+            {:cont, {:ok, acc, seen}}
+          else
+            {:cont, {:ok, acc ++ [normalized], MapSet.put(seen, normalized.tool)}}
+          end
+
+        {:skip, _reason} ->
+          {:cont, {:ok, acc, seen}}
+
+        {:error, reason} ->
+          {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, normalized, _seen} when length(normalized) <= length(@planner_tools) ->
+        {:ok, normalized}
+
+      {:ok, _normalized, _seen} ->
         {:error, :too_many_tools}
 
-      true ->
-        tool_plan
-        |> Enum.reduce_while({:ok, [], MapSet.new()}, fn tool_request, {:ok, acc, seen} ->
-          case normalize_tool_request(tool_request, normalized_query) do
-            {:ok, normalized} ->
-              if MapSet.member?(seen, normalized.tool) do
-                {:cont, {:ok, acc, seen}}
-              else
-                {:cont, {:ok, acc ++ [normalized], MapSet.put(seen, normalized.tool)}}
-              end
-
-            {:skip, _reason} ->
-              {:cont, {:ok, acc, seen}}
-
-            {:error, reason} ->
-              {:halt, {:error, reason}}
-          end
-        end)
-        |> case do
-          {:ok, normalized, _seen} -> {:ok, normalized}
-          error -> error
-        end
+      error ->
+        error
     end
   end
 
