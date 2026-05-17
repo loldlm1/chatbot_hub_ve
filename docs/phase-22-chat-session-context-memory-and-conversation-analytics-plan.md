@@ -1171,8 +1171,8 @@ Validation:
   sequence; final deployed image version:
   `e66478c43842a8d4d784dd37b1457662a90d4fca`.
 - Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
-- `.qa/web` Chromium staging widget smoke passed before the planner hardening
-  deploy: `3 passed`.
+- `.qa/web` Chromium staging widget smoke passed on the final deployed planner
+  hardening build: `3 passed`.
 - Dry runs for `8k`, `16k`, and `32k` each reported:
   - `6` cases;
   - `18` worst-case provider requests;
