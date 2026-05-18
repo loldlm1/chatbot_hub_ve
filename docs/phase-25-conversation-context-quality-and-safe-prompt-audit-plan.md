@@ -427,6 +427,47 @@ for the later Phase 26 evaluation corpus.
   - compact browser QA for the affected admin screens
   - bounded staging live smoke respecting provider rate limits
 
+## Sprint 6: Active Context Compaction Reset
+
+**Goal**: Prevent long chats from repeatedly compacting the whole retained
+transcript after a valid current summary already exists.
+
+**Why This Matters**:
+- The previous decision path compared the full retained sanitized transcript
+  against the compaction threshold on every new turn.
+- Once a long chat crossed the threshold, later turns could keep asking the LLM
+  to compact the same old transcript again.
+- That repeated compaction added latency, spent extra provider tokens, and
+  increased the chance of `invalid_response` failures when the provider returned
+  a malformed structured summary.
+
+### Task 6.1: Base post-summary decisions on active context
+- **Location**:
+  `lib/chatbot_hub_ve/chat.ex`,
+  `lib/chatbot_hub_ve/chat/compaction_policy.ex`,
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  focused compaction/runtime/admin tests.
+- **Description**: When the session has a provider-compatible current summary,
+  evaluate compaction using `current summary + messages after
+  source_end_sequence`, not the entire retained transcript. Fall back to the
+  full retained transcript only when no compatible current summary exists.
+- **Dependencies**: Sprint 5.
+- **Acceptance Criteria**:
+  - A successful summary resets the active context budget for later turns.
+  - The next turn reuses the summary plus unsummarized post-summary messages
+    without forcing another compaction while that active window is below the
+    threshold.
+  - No unsummarized messages after `source_end_sequence` are dropped from the
+    prompt.
+  - Admin compaction audit reports the same active-context decision the runtime
+    uses.
+  - Long-context smoke no longer repeatedly invokes compaction immediately after
+    a successful summary.
+- **Validation**:
+  - Focused Mix tests for policy, runtime response, and admin audit behavior.
+  - `mix precommit`.
+  - Staging long-context smoke respecting Cerebras RPM limits.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context
@@ -497,13 +538,20 @@ for the later Phase 26 evaluation corpus.
   evaluation.
 - Added the operator-run context smoke path:
   `mix assistant.evaluate --context-smoke`.
+- Added active-context compaction reset. Runtime and admin now compute
+  post-summary compaction decisions from the current summary plus messages after
+  the summary source range, so a valid summary acts like a new compacted window
+  instead of repeatedly compacting the full retained transcript.
 
 ## Verification Notes
 
 - Local verification passed:
   - focused Mix coverage for context manifests, topic-aware memory, recall,
-    planner prompt assembly, admin audits, and the new smoke harness;
-  - `mix precommit` with `381 tests, 0 failures`;
+    planner prompt assembly, admin audits, active-context compaction reset, and
+    the new smoke harness;
+  - focused active-context reset tests for compaction policy, runtime response,
+    and admin audit behavior;
+  - `mix precommit` with `383 tests, 0 failures`;
   - compact Chromium browser smoke for both `/admin/economics` and the new chat
     audit pages with `2 passed`.
 - Staging verification:

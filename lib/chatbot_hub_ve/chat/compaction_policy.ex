@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.CompactionPolicy do
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.LLM.PromptBudget
 
   defstruct trigger_tokens: 12_000,
@@ -42,6 +43,42 @@ defmodule ChatbotHubVe.Chat.CompactionPolicy do
   def token_count(tokens) when is_integer(tokens), do: max(tokens, 0)
   def token_count(_messages_or_tokens), do: 0
 
+  def active_decision(messages, summary, opts \\ []) do
+    messages
+    |> active_token_count(summary, opts)
+    |> decision(opts)
+  end
+
+  def active_token_count(messages, summary, opts \\ [])
+
+  def active_token_count(messages, summary, opts) when is_list(messages) do
+    token_count(active_messages(messages, summary, opts)) + summary_token_count(summary)
+  end
+
+  def active_token_count(_messages, _summary, _opts), do: 0
+
+  def active_messages(messages, summary, opts \\ [])
+
+  def active_messages(messages, %SessionSummary{source_end_sequence: sequence}, _opts)
+      when is_list(messages) and is_integer(sequence) do
+    messages_after_sequence(messages, sequence)
+  end
+
+  def active_messages(messages, %{source_end_sequence: sequence}, _opts)
+      when is_list(messages) and is_integer(sequence) do
+    messages_after_sequence(messages, sequence)
+  end
+
+  def active_messages(messages, %SessionSummary{}, opts) when is_list(messages) do
+    latest_messages(messages, opts)
+  end
+
+  def active_messages(messages, %{}, opts) when is_list(messages) do
+    latest_messages(messages, opts)
+  end
+
+  def active_messages(messages, _summary, _opts) when is_list(messages), do: messages
+
   def compactable_messages(messages, opts \\ []) when is_list(messages) do
     policy = Keyword.get(opts, :policy, new(opts))
     preserve = min(policy.preserve_latest_messages, length(messages))
@@ -75,6 +112,34 @@ defmodule ChatbotHubVe.Chat.CompactionPolicy do
 
   defp latest_message?(%Message{role: role}), do: role in ["user", "assistant"]
   defp latest_message?(_message), do: false
+
+  defp messages_after_sequence(messages, sequence) do
+    messages
+    |> Enum.filter(&latest_message?/1)
+    |> Enum.filter(fn
+      %Message{sequence: message_sequence} when is_integer(message_sequence) ->
+        message_sequence > sequence
+
+      _message ->
+        true
+    end)
+  end
+
+  defp summary_token_count(%SessionSummary{summary_token_estimate: tokens})
+       when is_integer(tokens) and tokens > 0,
+       do: tokens
+
+  defp summary_token_count(%SessionSummary{summary_text_redacted: text}) when is_binary(text),
+    do: PromptBudget.estimate_tokens(text)
+
+  defp summary_token_count(%{summary_token_estimate: tokens})
+       when is_integer(tokens) and tokens > 0,
+       do: tokens
+
+  defp summary_token_count(%{summary_text_redacted: text}) when is_binary(text),
+    do: PromptBudget.estimate_tokens(text)
+
+  defp summary_token_count(_summary), do: 0
 
   defp normalize(%__MODULE__{} = policy) do
     %{

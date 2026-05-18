@@ -159,9 +159,9 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.analytics.total_turns == 1
     assert audit.analytics.total_messages == 2
     assert audit.analytics.provider_requests == 1
-    assert audit.context_budget.sources["recent_transcript"] > 0
+    assert audit.context_budget.sources["recent_transcript"] == 0
     assert audit.compaction_audit.retained_message_count == 2
-    assert audit.compaction_audit.active_message_count == 2
+    assert audit.compaction_audit.active_message_count == 0
 
     assert audit.compaction_audit.retained_transcript_tokens >=
              audit.compaction_audit.active_transcript_tokens

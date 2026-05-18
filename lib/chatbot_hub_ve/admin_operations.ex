@@ -395,7 +395,7 @@ defmodule ChatbotHubVe.AdminOperations do
 
   defp active_context_messages(messages, summary, %CompactionPolicy{} = policy)
        when is_map(summary),
-       do: CompactionPolicy.latest_messages(messages, policy: policy)
+       do: CompactionPolicy.active_messages(messages, summary, policy: policy)
 
   defp active_context_messages(messages, _summary, _policy), do: messages
 
@@ -405,7 +405,7 @@ defmodule ChatbotHubVe.AdminOperations do
       retained_transcript_tokens: CompactionPolicy.token_count(messages),
       active_message_count: length(active_messages),
       active_transcript_tokens: CompactionPolicy.token_count(active_messages),
-      decision: CompactionPolicy.decision(messages, policy: policy),
+      decision: CompactionPolicy.active_decision(messages, current_summary, policy: policy),
       has_current_summary: is_map(current_summary)
     }
   end

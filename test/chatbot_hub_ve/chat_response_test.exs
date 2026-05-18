@@ -302,6 +302,81 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["compaction", "answer"]
   end
 
+  test "post-summary active context avoids repeated threshold compaction" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    [evaluation_case] = AssistantEvaluation.context_smoke_cases(prompt_budget_mode: "8k")
+
+    for seed_message <- evaluation_case.seed_messages do
+      result =
+        case seed_message.role do
+          "user" -> Chat.append_user_message(scope, session, seed_message.content)
+          "assistant" -> Chat.append_assistant_message(scope, session, seed_message.content)
+        end
+
+      assert {:ok, _result} = result
+    end
+
+    now = DateTime.utc_now(:second)
+
+    assert {:ok, _summary} =
+             %SessionSummary{}
+             |> SessionSummary.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_session_id: session.id,
+               status: "current",
+               reason: "scheduled",
+               summary_text_redacted:
+                 "Resumen compatible del contexto antiguo de reparacion del hogar.",
+               source_message_count: 25,
+               source_token_estimate: 8200,
+               summary_token_estimate: 32,
+               source_start_sequence: 1,
+               source_end_sequence: 25,
+               source_started_at: now,
+               source_ended_at: now,
+               provider: "mock",
+               model: "fake:test",
+               metadata: %{"summary_contract_version" => "structured_compaction_v1"}
+             })
+             |> Repo.insert()
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+
+      assert Enum.any?(
+               request.messages,
+               &(String.contains?(&1.content, "Resumen compatible") and &1.role == "system")
+             )
+
+      assert Enum.any?(
+               request.messages,
+               &(String.contains?(&1.content, "Contexto de proyecto 13") and
+                   &1.role in ["user", "assistant"])
+             )
+
+      {:ok,
+       %Response{
+         content: "Sigo usando el resumen previo sin compactar otra vez.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Volviendo a la poceta del bano, que habiamos descartado?",
+               prompt_budget_mode: "8k",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    attempts = Attempts.list_for_session(scope, result.session)
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
+  end
+
   test "required compaction failure returns retryable error instead of local fallback" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

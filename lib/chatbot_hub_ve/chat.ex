@@ -2599,10 +2599,11 @@ defmodule ChatbotHubVe.Chat do
     budget_mode = prompt_budget_mode(budget, attrs)
     policy = CompactionPolicy.new(prompt_budget: budget)
     current_summary = get_current_summary(scope, session)
+    decision = compaction_decision(messages, current_summary, policy, attrs)
 
-    case CompactionPolicy.decision(messages, policy: policy) do
+    case decision do
       :not_needed ->
-        {:ok, session, messages, current_summary}
+        {:ok, session, messages_for_prompt(messages, current_summary, policy), current_summary}
 
       :schedule ->
         case valid_compaction_summary(current_summary, messages, policy, attrs) ||
@@ -2634,8 +2635,20 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp messages_for_prompt(messages, %SessionSummary{}, policy) do
-    CompactionPolicy.latest_messages(messages, policy: policy)
+  defp compaction_decision(messages, %SessionSummary{} = current_summary, policy, attrs) do
+    if summary_provider_compatible?(current_summary, attrs) do
+      CompactionPolicy.active_decision(messages, current_summary, policy: policy)
+    else
+      CompactionPolicy.decision(messages, policy: policy)
+    end
+  end
+
+  defp compaction_decision(messages, _summary, policy, _attrs) do
+    CompactionPolicy.decision(messages, policy: policy)
+  end
+
+  defp messages_for_prompt(messages, %SessionSummary{} = summary, policy) do
+    CompactionPolicy.active_messages(messages, summary, policy: policy)
   end
 
   defp messages_for_prompt(messages, _summary, _policy), do: messages
