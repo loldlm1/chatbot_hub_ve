@@ -64,6 +64,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     results =
       entries
       |> Scorer.score(opts)
+      |> merge_results()
       |> Enum.take(query.top_k)
       |> preload_product_connections()
 

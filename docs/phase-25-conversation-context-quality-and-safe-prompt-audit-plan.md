@@ -629,17 +629,21 @@ Phase 25 can hand off cleanly to broader answer-quality evaluation.
 ### Task 8.3: Preserve configured store scheme for product card URLs
 - **Location**:
   `lib/chatbot_hub_ve/rag/citation.ex`,
+  `lib/chatbot_hub_ve/rag/retriever.ex`,
   citation/RAG tests.
 - **Description**: Normalize public product URLs to the tenant connection base
   scheme when the stored product URL host and port match that connection. This
   keeps raw-IP staging cards clickable while preserving normal HTTP/HTTPS URL
-  validation.
+  validation. Also dedupe chunk retrieval by product before presenting product
+  cards so multiple high-scoring chunks do not create duplicate cards for the
+  same product.
 - **Dependencies**: existing catalog connection metadata.
 - **Acceptance Criteria**:
   - Staging products synced from `http://82.39.186.26:34159` render product
     cards with `http://82.39.186.26:34159/...`.
   - Production-style HTTPS URLs remain HTTPS.
   - URLs with unrelated hosts are not rewritten.
+  - Recovered product cards contain each product at most once.
 - **Validation**:
   - Focused citation test.
 
