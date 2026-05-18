@@ -78,6 +78,7 @@
   let currentPosition = "bottom_right";
   let currentMode = "compact";
   let currentOpen = false;
+  let currentHidden = false;
   let frameBoxScheduled = false;
   let shouldPostViewport = false;
   let mutationObserver = null;
@@ -491,6 +492,11 @@
     container.style.height = `${box.height}px`;
     container.style.visibility = placement.hidden ? "hidden" : "visible";
     container.style.pointerEvents = placement.hidden ? "none" : "auto";
+
+    if (currentHidden !== placement.hidden) {
+      currentHidden = placement.hidden;
+      postToFrame({ type: "chv:visibility", visible: !currentHidden });
+    }
   };
 
   const postToFrame = (message) => {
@@ -512,7 +518,8 @@
         tenantPublicId,
         widgetToken,
         ...pageContext(),
-        parentViewport: viewport()
+        parentViewport: viewport(),
+        frameVisible: !currentHidden
       });
       postViewport();
     }

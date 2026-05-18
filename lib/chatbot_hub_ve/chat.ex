@@ -269,7 +269,10 @@ defmodule ChatbotHubVe.Chat do
              retrieval_trace
            ) do
         {:ok, result} ->
-          with {:ok, turn} <- mark_turn_completed(scope, turn, result.assistant_message) do
+          with {:ok, turn} <-
+                 mark_turn_completed(scope, turn, result.assistant_message,
+                   runtime_warnings: result.runtime_warnings
+                 ) do
             TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
             {:ok, turn}
           end
@@ -742,7 +745,12 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp mark_turn_completed(%Scope{} = scope, %Turn{} = turn, %Message{} = assistant_message) do
+  defp mark_turn_completed(
+         %Scope{} = scope,
+         %Turn{} = turn,
+         %Message{} = assistant_message,
+         opts
+       ) do
     with :ok <- ensure_turn_tenant(scope, turn) do
       turn
       |> Turn.update_changeset(%{
@@ -751,7 +759,9 @@ defmodule ChatbotHubVe.Chat do
         public_status: "completed",
         completed_at: utc_now(),
         error_type: nil,
-        error_message: nil
+        error_message: nil,
+        metadata:
+          put_runtime_warnings(turn.metadata || %{}, Keyword.get(opts, :runtime_warnings, []))
       })
       |> Repo.update()
       |> case do
@@ -1754,13 +1764,14 @@ defmodule ChatbotHubVe.Chat do
 
       maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
-      maybe_update_session_memory(
-        scope,
-        session,
-        user_message,
-        assistant_message,
-        grounding_context
-      )
+      _runtime_warnings =
+        maybe_update_session_memory(
+          scope,
+          session,
+          user_message,
+          assistant_message,
+          grounding_context
+        )
 
       StreamEvent.completed(response, %{
         "session" => session,
@@ -1811,13 +1822,14 @@ defmodule ChatbotHubVe.Chat do
 
       maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
-      maybe_update_session_memory(
-        scope,
-        session,
-        user_message,
-        assistant_message,
-        grounding_context
-      )
+      runtime_warnings =
+        maybe_update_session_memory(
+          scope,
+          session,
+          user_message,
+          assistant_message,
+          grounding_context
+        )
 
       {:ok,
        %{
@@ -1827,7 +1839,8 @@ defmodule ChatbotHubVe.Chat do
          grounding_context: grounding_context,
          retrieval_trace: retrieval_trace,
          attempt: attempt,
-         attempts: attempts ++ [attempt]
+         attempts: attempts ++ [attempt],
+         runtime_warnings: runtime_warnings
        }}
     else
       {:error, %LLMError{} = error} ->
@@ -3200,9 +3213,49 @@ defmodule ChatbotHubVe.Chat do
     case update_session_memory(scope, session, user_message, assistant_message,
            grounding_context: grounding_context
          ) do
-      {:ok, _memory} -> :ok
-      {:error, _reason} -> :ok
+      {:ok, _memory} -> []
+      {:error, reason} -> [runtime_warning("session_memory_update", reason)]
     end
+  rescue
+    exception -> [runtime_warning("session_memory_update", exception)]
+  catch
+    kind, reason -> [runtime_warning("session_memory_update", {kind, reason})]
+  end
+
+  defp put_runtime_warnings(metadata, []), do: metadata
+
+  defp put_runtime_warnings(metadata, warnings) when is_map(metadata) and is_list(warnings) do
+    Map.put(metadata, "runtime_warnings", warnings)
+  end
+
+  defp runtime_warning(stage, %Ecto.Changeset{} = changeset) do
+    %{
+      "origin" => "hub_runtime",
+      "stage" => stage,
+      "error_type" => "changeset_error",
+      "message" =>
+        changeset.errors
+        |> Enum.map_join(", ", fn {field, {message, _opts}} -> "#{field} #{message}" end)
+        |> LLMError.sanitize_message()
+    }
+  end
+
+  defp runtime_warning(stage, %{__exception__: true} = exception) do
+    %{
+      "origin" => "hub_runtime",
+      "stage" => stage,
+      "error_type" => exception |> Map.fetch!(:__struct__) |> inspect(),
+      "message" => exception |> Exception.message() |> LLMError.sanitize_message()
+    }
+  end
+
+  defp runtime_warning(stage, reason) do
+    %{
+      "origin" => "hub_runtime",
+      "stage" => stage,
+      "error_type" => "runtime_error",
+      "message" => reason |> inspect() |> LLMError.sanitize_message()
+    }
   end
 
   defp chat_reasoning_policy(%RAGContext{citations: citations}) when length(citations) > 1 do

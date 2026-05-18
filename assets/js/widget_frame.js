@@ -45,6 +45,7 @@
     config: null,
     sessionId: null,
     open: false,
+    frameVisible: true,
     launcherExpanded: false,
     layout: "desktop",
     unreadCount: 0,
@@ -55,6 +56,7 @@
     streaming: false,
     abortController: null,
     restorePromise: null,
+    sessionRefreshPromise: null,
     closeRenderTimer: null,
     canHover: false,
     threadPinned: true,
@@ -663,6 +665,18 @@
     return `<div class="chv-status chv-status--${safeText(state.status)}" role="status">${safeText(state.statusText)}</div>`;
   };
 
+  const renderSessionActions = () => {
+    if (state.messages.length === 0 && !state.sessionId) {
+      return "";
+    }
+
+    return `
+      <div class="chv-session-actions">
+        <button class="chv-session-action" type="button" data-action="new-chat">Nuevo chat</button>
+      </div>
+    `;
+  };
+
   const renderPanel = () => {
     const disabled = state.streaming || state.status === "disabled";
 
@@ -675,13 +689,6 @@
             <h1>${safeText(launcherLabel())}</h1>
           </div>
           <span class="chv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
-          ${
-            state.messages.length > 0 || state.sessionId
-              ? `<button class="chv-icon-button chv-icon-button--new-chat" type="button" data-action="new-chat" aria-label="Nuevo chat" title="Nuevo chat">
-                  <span aria-hidden="true">+</span>
-                </button>`
-              : ""
-          }
           <button class="chv-icon-button" type="button" data-action="close" aria-label="Cerrar chat">
             <span aria-hidden="true">x</span>
           </button>
@@ -697,6 +704,7 @@
           }
         </div>
         ${renderStatus()}
+        ${renderSessionActions()}
         <form class="chv-composer" data-role="composer">
           <label class="chv-sr-only" for="chv-message-input">Mensaje</label>
           <textarea id="chv-message-input" rows="1" maxlength="1200" placeholder="${safeText(inputPlaceholder())}" ${disabled ? "disabled" : ""}>${safeText(state.input)}</textarea>
@@ -980,6 +988,9 @@
     }
     state.forceScrollBottom = true;
     render();
+    refreshSessionSnapshot().catch(() => {
+      // Session refresh is recovery-only; opening the panel should still work offline.
+    });
     if (shouldAutoFocusComposer()) {
       window.requestAnimationFrame(() => {
         root.querySelector("#chv-message-input")?.focus();
@@ -1032,6 +1043,7 @@
     state.messages = [];
     state.input = "";
     state.restorePromise = null;
+    state.sessionRefreshPromise = null;
     state.unreadCount = 0;
     state.forceScrollBottom = true;
     setStatus(state.config?.enabled === false ? "disabled" : "ready", "");
@@ -1118,6 +1130,40 @@
     }
   };
 
+  const refreshSessionSnapshot = async () => {
+    if (state.preview || !state.sessionId || !state.widgetToken || state.streaming) {
+      return;
+    }
+
+    if (state.sessionRefreshPromise) {
+      return state.sessionRefreshPromise;
+    }
+
+    state.sessionRefreshPromise = (async () => {
+      const response = await fetch(
+        apiUrl(
+          `/api/v1/widget/sessions/${encodeURIComponent(state.sessionId)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
+        ),
+        { headers: headers() }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw publicError(data);
+      }
+
+      replaceMessagesFromSnapshot(data.messages || []);
+      hydrateTurns(data.turns || []);
+      render();
+    })();
+
+    try {
+      await state.sessionRefreshPromise;
+    } finally {
+      state.sessionRefreshPromise = null;
+    }
+  };
+
   const readStoredText = (key) => {
     try {
       return window.localStorage.getItem(key);
@@ -1136,6 +1182,27 @@
 
   const hydrateMessages = (messages) => {
     if (state.messages.length > 0 || !Array.isArray(messages) || messages.length === 0) {
+      return;
+    }
+
+    state.messages = messages
+      .filter((message) => message && ["user", "assistant"].includes(message.role))
+      .map((message) => ({
+        role: message.role,
+        sequence: message.sequence,
+        content: message.content_redacted || "",
+        citations: message.role === "assistant" ? citationsFromPayload({ assistant_response: message }) : [],
+        presentation:
+          message.role === "assistant"
+            ? presentationFromPayload({ assistant_response: message })
+            : { mode: "none" },
+        inserted_at: message.inserted_at,
+        streaming: false
+      }));
+  };
+
+  const replaceMessagesFromSnapshot = (messages) => {
+    if (!Array.isArray(messages)) {
       return;
     }
 
@@ -1266,7 +1333,7 @@
   const markAssistantReady = (text) => {
     state.streaming = false;
     state.abortController = null;
-    if (!state.open) {
+    if (!state.open || !state.frameVisible) {
       state.unreadCount = Math.min(10, state.unreadCount + 1);
       saveUiState();
     } else if (shouldAutoFocusComposer()) {
@@ -1575,6 +1642,20 @@
       return;
     }
 
+    if (data.type === "chv:visibility") {
+      if (messageFromParent(event)) {
+        const wasVisible = state.frameVisible;
+        state.frameVisible = data.visible !== false;
+
+        if (!wasVisible && state.frameVisible) {
+          await refreshSessionSnapshot().catch(() => {
+            // Durable recovery should not block the widget if the session refresh fails.
+          });
+        }
+      }
+      return;
+    }
+
     if (data.type !== "chv:init") {
       return;
     }
@@ -1585,6 +1666,7 @@
 
     state.parentOrigin = event.origin;
     state.widgetToken = data.widgetToken || null;
+    state.frameVisible = data.frameVisible !== false;
     applyPageContext(data);
     loadUiState();
 

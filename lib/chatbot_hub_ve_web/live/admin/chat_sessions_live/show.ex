@@ -330,6 +330,48 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         </div>
       </section>
 
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Hub runtime diagnostics</h2>
+          <p class="text-xs text-base-content/60">
+            Durable worker failures and non-fatal Hub warnings. Provider request failures remain in Attempts.
+          </p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Origin</th>
+                <th>Turn</th>
+                <th>State</th>
+                <th>Job</th>
+                <th>Attempt</th>
+                <th>Error</th>
+                <th>At</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={diagnostic <- @audit.runtime_diagnostics}>
+                <td>{runtime_origin_label(diagnostic.origin)}</td>
+                <td>{diagnostic.turn_id || "-"}</td>
+                <td><.badge value={diagnostic.state} /></td>
+                <td>{diagnostic.job_id || "-"}</td>
+                <td>
+                  {runtime_attempt_label(diagnostic)}
+                </td>
+                <td class="max-w-xl whitespace-pre-wrap">{diagnostic.latest_error || "-"}</td>
+                <td>{format_datetime(diagnostic.attempted_at || diagnostic.inserted_at)}</td>
+              </tr>
+              <tr :if={@audit.runtime_diagnostics == []}>
+                <td colspan="7" class="text-base-content/60">
+                  No Hub runtime diagnostics for this chat.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <div class="grid gap-4 lg:grid-cols-2">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Attempts</h2>
@@ -449,6 +491,13 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   defp context_source_label("tool_results"), do: "Tool results"
   defp context_source_label("final_answer_contract"), do: "Final contract"
   defp context_source_label(key), do: key
+
+  defp runtime_origin_label("hub_runtime_job"), do: "Hub job"
+  defp runtime_origin_label("hub_runtime_warning"), do: "Hub warning"
+  defp runtime_origin_label(origin), do: origin
+
+  defp runtime_attempt_label(%{attempt: nil}), do: "-"
+  defp runtime_attempt_label(%{attempt: attempt, max_attempts: max}), do: "#{attempt}/#{max}"
 
   defp compaction_decision_label(:not_needed), do: "Not needed"
   defp compaction_decision_label(:schedule), do: "Threshold reached"

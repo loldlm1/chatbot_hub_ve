@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStep
+  alias ChatbotHubVe.Chat.Workers.TurnWorker
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
@@ -286,6 +287,7 @@ defmodule ChatbotHubVe.AdminOperations do
     case turn do
       %Turn{} = turn ->
         attempts = attempts_for_turn(scope, turn)
+        runtime_diagnostics = runtime_diagnostics_for_turn(scope, turn)
 
         {:ok,
          %{
@@ -302,7 +304,8 @@ defmodule ChatbotHubVe.AdminOperations do
              |> Enum.map(&safe_context_manifest/1),
            retrieval_traces: retrieval_traces_for_turn(scope, turn),
            rendered_grounding: rendered_grounding(turn.assistant_message),
-           usage: usage_for_turn(scope, turn)
+           usage: usage_for_turn(scope, turn),
+           runtime_diagnostics: runtime_diagnostics
          }}
 
       nil ->
@@ -343,6 +346,7 @@ defmodule ChatbotHubVe.AdminOperations do
         attempts = attempts_for_session(scope, session)
         traces = retrieval_traces_for_session(scope, session)
         workflow_steps = workflow_steps_for_session(scope, session)
+        runtime_diagnostics = runtime_diagnostics_for_session(scope, session)
         prompt_budget = prompt_budget_for_session(session, attempts)
         compaction_policy = CompactionPolicy.new(prompt_budget: prompt_budget)
 
@@ -383,7 +387,9 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps,
            attempts: attempts,
            retrieval_traces: traces,
-           failure_summary: failure_summary(attempts)
+           failure_summary: failure_summary(attempts),
+           runtime_diagnostics: runtime_diagnostics,
+           runtime_failure_summary: runtime_failure_summary(runtime_diagnostics)
          }}
 
       nil ->
@@ -729,6 +735,91 @@ defmodule ChatbotHubVe.AdminOperations do
       started_at: turn.started_at,
       completed_at: turn.completed_at
     }
+  end
+
+  defp runtime_diagnostics_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    runtime_warning_rows([turn]) ++ runtime_job_rows(scope, [turn])
+  end
+
+  defp runtime_diagnostics_for_session(%Scope{} = scope, %Session{} = session) do
+    turns =
+      Turn
+      |> where([turn], turn.tenant_id == ^scope.tenant_id)
+      |> where([turn], turn.chat_session_id == ^session.id)
+      |> order_by([turn], asc: turn.inserted_at, asc: turn.id)
+      |> Repo.all()
+
+    runtime_warning_rows(turns) ++ runtime_job_rows(scope, turns)
+  end
+
+  defp runtime_warning_rows(turns) do
+    Enum.flat_map(turns, fn turn ->
+      turn.metadata
+      |> Kernel.||(%{})
+      |> Map.get("runtime_warnings", [])
+      |> List.wrap()
+      |> Enum.filter(&is_map/1)
+      |> Enum.map(fn warning ->
+        %{
+          origin: "hub_runtime_warning",
+          turn_id: turn.public_id,
+          worker: inspect(TurnWorker),
+          job_id: nil,
+          state: "completed_with_warning",
+          attempt: nil,
+          max_attempts: nil,
+          inserted_at: turn.completed_at || turn.updated_at || turn.inserted_at,
+          attempted_at: turn.completed_at || turn.updated_at || turn.inserted_at,
+          latest_error: safe_error_text(warning["message"]),
+          error_type: safe_error_text(warning["error_type"]),
+          stage: safe_error_text(warning["stage"])
+        }
+      end)
+    end)
+  end
+
+  defp runtime_job_rows(%Scope{} = scope, turns) do
+    turn_ids = Enum.map(turns, &Integer.to_string(&1.id))
+    turn_ids_by_internal_id = Map.new(turns, &{Integer.to_string(&1.id), &1.public_id})
+
+    if turn_ids == [] do
+      []
+    else
+      Oban.Job
+      |> where([job], job.worker == ^inspect(TurnWorker))
+      |> where([job], job.state in ["retryable", "cancelled", "discarded"])
+      |> where(
+        [job],
+        fragment("?->>?", job.args, ^"tenant_id") == ^Integer.to_string(scope.tenant_id)
+      )
+      |> where([job], fragment("?->>?", job.args, ^"chat_turn_id") in ^turn_ids)
+      |> order_by([job], asc: job.inserted_at, asc: job.id)
+      |> Repo.all()
+      |> Enum.map(fn job ->
+        latest_error = job.errors |> List.wrap() |> List.last() |> safe_job_error()
+
+        %{
+          origin: "hub_runtime_job",
+          turn_id: Map.get(turn_ids_by_internal_id, to_string(job.args["chat_turn_id"])),
+          worker: job.worker,
+          job_id: job.id,
+          state: job.state,
+          attempt: job.attempt,
+          max_attempts: job.max_attempts,
+          inserted_at: job.inserted_at,
+          attempted_at: job.attempted_at,
+          latest_error: latest_error["error"],
+          error_type: nil,
+          stage: nil
+        }
+      end)
+    end
+  end
+
+  defp runtime_failure_summary(runtime_diagnostics) do
+    runtime_diagnostics
+    |> Enum.group_by(& &1.origin)
+    |> Map.new(fn {origin, rows} -> {origin, length(rows)} end)
   end
 
   defp safe_session(%Session{} = session) do

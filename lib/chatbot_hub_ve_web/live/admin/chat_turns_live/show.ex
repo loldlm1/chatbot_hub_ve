@@ -339,6 +339,46 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
           </table>
         </div>
       </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Hub runtime diagnostics</h2>
+          <p class="text-xs text-base-content/60">
+            Worker-level Hub failures and non-fatal Hub warnings. These are separate from provider attempts.
+          </p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Origin</th>
+                <th>State</th>
+                <th>Job</th>
+                <th>Attempt</th>
+                <th>Stage</th>
+                <th>Error</th>
+                <th>At</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={diagnostic <- @audit.runtime_diagnostics}>
+                <td>{runtime_origin_label(diagnostic.origin)}</td>
+                <td><.badge value={diagnostic.state} /></td>
+                <td>{diagnostic.job_id || "-"}</td>
+                <td>{runtime_attempt_label(diagnostic)}</td>
+                <td>{diagnostic.stage || "-"}</td>
+                <td class="max-w-xl whitespace-pre-wrap">{diagnostic.latest_error || "-"}</td>
+                <td>{format_datetime(diagnostic.attempted_at || diagnostic.inserted_at)}</td>
+              </tr>
+              <tr :if={@audit.runtime_diagnostics == []}>
+                <td colspan="7" class="text-base-content/60">
+                  No Hub runtime diagnostics for this turn.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </Layouts.app>
     """
   end
@@ -365,6 +405,13 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   defp planner_steps(workflow_steps) do
     Enum.filter(workflow_steps, &(&1.stage == "planner"))
   end
+
+  defp runtime_origin_label("hub_runtime_job"), do: "Hub job"
+  defp runtime_origin_label("hub_runtime_warning"), do: "Hub warning"
+  defp runtime_origin_label(origin), do: origin
+
+  defp runtime_attempt_label(%{attempt: nil}), do: "-"
+  defp runtime_attempt_label(%{attempt: attempt, max_attempts: max}), do: "#{attempt}/#{max}"
 
   defp manifest_range(%{"start_sequence" => first, "end_sequence" => last}),
     do: "#{first}-#{last}"

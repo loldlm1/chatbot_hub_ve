@@ -695,6 +695,126 @@ Phase 25 can hand off cleanly to broader answer-quality evaluation.
   - Browser smoke creates or restores a session, clicks the new-chat control,
     and confirms the composer is ready with an empty transcript.
 
+## Sprint 9: Runtime Failure Provenance And Widget Recovery
+
+**Goal**: Make post-answer Hub failures visible instead of ambiguous, keep
+auxiliary memory persistence from stranding a successful customer answer, and
+recover widget state safely after host-page visibility changes.
+
+**Why This Matters**:
+- The latest manual QA exposed a real split-brain failure: Cerebras returned a
+  valid answer quickly, the Hub stored that answer, then the turn worker crashed
+  while updating bounded conversation memory because a `320`-character
+  application field still mapped to a `varchar(255)` database column.
+- Provider attempts alone cannot explain that class of failure. Operators need
+  to see whether a customer-facing failure came from the provider transport or
+  from Hub runtime work after the provider already succeeded.
+- The same QA pass showed that a widget hidden by storefront layout changes can
+  miss unread-state and retry recovery even when the backend has enough durable
+  state to recover.
+
+**Demo/Validation**:
+- A `320`-character memory value persists without crashing the turn worker.
+- If a future worker crashes, admin audit shows a sanitized Hub runtime failure
+  separate from provider LLM attempts.
+- A successful answer still completes the turn when auxiliary memory refresh
+  fails.
+- The widget keeps close and new-chat actions visually distinct, increments
+  unread while the host hides it, and recovers failed turns with retry after it
+  becomes visible again.
+
+### Task 9.1: Align bounded memory columns with the runtime contract
+- **Location**:
+  `priv/repo/migrations/`,
+  `lib/chatbot_hub_ve/chat/session_memory.ex`,
+  focused chat/session-memory tests.
+- **Description**: Align all bounded short-memory text columns with the existing
+  `320`-character application contract instead of leaving them on PostgreSQL's
+  implicit `varchar(255)` default.
+- **Dependencies**: Sprint 8.
+- **Acceptance Criteria**:
+  - `normalized_intent`, `active_intent`, and `unresolved_question` can store the
+    full validated `320` characters.
+  - The migration is reversible and does not widen unrelated data.
+  - The regression is covered by a focused persistence test.
+- **Validation**:
+  - DataCase coverage for max-length short-memory fields.
+
+### Task 9.2: Make auxiliary memory refresh non-fatal and auditable
+- **Location**:
+  `lib/chatbot_hub_ve/chat.ex`,
+  focused chat-response tests.
+- **Description**: Treat bounded-memory refresh as post-answer auxiliary work:
+  preserve the customer answer and turn completion when the refresh fails, while
+  keeping provider failures and post-provider Hub failures distinguishable.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - A stored valid assistant answer cannot remain on a `running` turn only
+    because memory refresh failed afterward.
+  - Memory failures are sanitized before operator display.
+  - Provider failures and post-provider Hub failures stay distinguishable.
+- **Validation**:
+  - Focused tests for successful turn completion and non-fatal memory failure
+    handling.
+
+### Task 9.3: Expose Hub runtime failures in admin chat/turn audit
+- **Location**:
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`,
+  admin tests.
+- **Description**: Add a separate sanitized runtime-failure audit sourced from
+  durable turn-worker jobs so operators can inspect real Hub-side errors such as
+  discarded Oban jobs alongside, but not mixed into, provider attempts.
+- **Dependencies**: Task 9.2.
+- **Acceptance Criteria**:
+  - Session and turn audit show runtime origin, worker/job state, attempt count,
+    timestamp, and sanitized latest error text.
+  - Provider attempt failure summaries remain provider-only.
+  - A discarded turn-worker job is clearly auditable even when all LLM attempts
+    succeeded.
+- **Validation**:
+  - DataCase tests for runtime diagnostics plus LiveView rendering coverage.
+
+### Task 9.4: Repair widget recovery and reduce destructive header risk
+- **Location**:
+  `assets/js/widget_loader.js`,
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`,
+  browser smoke coverage.
+- **Description**: Move `Nuevo chat` out of the top-right close zone, notify the
+  frame when the host hides it, count unread answers while hidden, and refresh
+  durable turn state after visibility/open restoration so failed turns regain a
+  retry path.
+- **Dependencies**: Tasks 9.1-9.3.
+- **Acceptance Criteria**:
+  - The close control is the only destructive-looking top-right action.
+  - Hidden-but-open widgets still accumulate unread answers.
+  - A failed turn that becomes visible after host-page hide/unhide renders a
+    retry control from durable backend state.
+  - Existing composer sizing and safe list rendering remain intact.
+- **Validation**:
+  - `node --check`, asset build, and compact Chromium smoke for placement,
+    hidden unread state, restored retry UI, and mobile composer behavior.
+
+### Task 9.5: Deploy and smoke the recovery path
+- **Location**:
+  staging deploy/runbook and this plan's verification notes.
+- **Description**: Deploy the Sprint 9 fixes, migrate staging, and verify the
+  runtime/admin/widget paths before handing the widget back for manual QA.
+- **Dependencies**: Tasks 9.1-9.4.
+- **Acceptance Criteria**:
+  - Staging deploy is healthy after the required pre-deploy Kamal stop.
+  - Admin can distinguish provider timeout from Hub runtime failure.
+  - Widget smoke covers new-chat placement, hidden unread recovery, and failed
+    turn retry restoration.
+- **Validation**:
+  - focused Mix tests;
+  - `mix precommit`;
+  - compact browser smoke;
+  - bounded staging runtime smoke without adding privacy-retention/IP scope to
+    this follow-up.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context

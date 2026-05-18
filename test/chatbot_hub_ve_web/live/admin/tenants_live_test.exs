@@ -348,6 +348,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert audit_html =~ "Linked sanitized context"
     assert audit_html =~ "Exact safe prompt manifests"
     assert audit_html =~ "Planner and workflow steps"
+    assert audit_html =~ "Hub runtime diagnostics"
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"
   end
@@ -386,6 +387,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert session_html =~ "Active transcript"
     assert session_html =~ "Compaction decision"
     assert session_html =~ "Conversation memory"
+    assert session_html =~ "Hub runtime diagnostics"
     assert session_html =~ "Compacts at"
     assert session_html =~ "Compact summary window"
     assert session_html =~ "Source range"

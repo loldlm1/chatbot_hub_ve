@@ -225,4 +225,50 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
     assert manifest.metadata["prompt_kind"] == "final_answer"
   end
+
+  test "chat and turn audits expose Hub runtime failures separately from provider attempts" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito un taladro",
+               client_turn_id: "widget_turn_runtime_123"
+             )
+
+    now = DateTime.utc_now(:second)
+
+    from(job in Oban.Job,
+      where:
+        fragment("?->>?", job.args, ^"chat_turn_id") == ^Integer.to_string(turn.id) and
+          job.worker == ^"ChatbotHubVe.Chat.Workers.TurnWorker"
+    )
+    |> Repo.update_all(
+      set: [
+        state: "discarded",
+        attempt: 1,
+        attempted_at: now,
+        errors: [
+          %{
+            "at" => DateTime.to_iso8601(now),
+            "attempt" => 1,
+            "error" =>
+              "** (Postgrex.Error) ERROR 22001 value too long for type character varying(255)"
+          }
+        ]
+      ]
+    )
+
+    assert {:ok, turn_audit} = AdminOperations.turn_audit(scope, turn.public_id)
+
+    assert [%{origin: "hub_runtime_job", state: "discarded"} = runtime] =
+             turn_audit.runtime_diagnostics
+
+    assert runtime.latest_error =~ "character varying(255)"
+    assert turn_audit.attempts == []
+
+    assert {:ok, session_audit} = AdminOperations.chat_session_audit(scope, session.public_id)
+    assert [%{origin: "hub_runtime_job"}] = session_audit.runtime_diagnostics
+    assert session_audit.failure_summary == %{}
+    assert session_audit.runtime_failure_summary == %{"hub_runtime_job" => 1}
+  end
 end
