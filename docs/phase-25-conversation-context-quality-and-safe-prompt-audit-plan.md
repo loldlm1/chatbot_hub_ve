@@ -707,3 +707,11 @@ read, while rendering safe assistant lists naturally in the widget.
     decision `:not_needed`;
   - total provider usage including the single compaction attempt was `20110`
     input tokens and `1464` output tokens.
+- Sprint 7 staging verification:
+  - deployed commit `817e495` to staging after stopping the existing Kamal app;
+  - `http://82.39.186.26:34160/up` returned healthy;
+  - compact storefront Chromium smoke opened the staging widget at
+    `http://82.39.186.26:34159`, expanded a long composer prompt from `100px`
+    to the `128px` max height, received a live assistant response with `4`
+    rendered safe list items, and confirmed the desktop composer refocused after
+    answer completion.
