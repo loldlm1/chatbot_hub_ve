@@ -1091,3 +1091,19 @@ running turns until they reach a terminal retryable state.
   - storefront Chromium smoke passed with `3 passed`, and a targeted restored
     failed-turn smoke confirmed `Nuevo chat` is no longer in the header close
     zone and the durable retry control is restored (`retryCount=1`).
+- Sprint 10 verification:
+  - focused local verification before commit passed: `node --check
+    assets/js/widget_frame.js`, `node --check assets/js/widget_loader.js`,
+    `mix assets.build`, focused tenant admin LiveView coverage, and
+    `mix precommit` with `390 tests, 0 failures`;
+  - committed runtime changes as `c1665a0` (`Finalize Phase 25 widget recovery`);
+  - deployed commit `c1665a0` to staging after stopping the existing Kamal app
+    to avoid the known raw-port bind collision;
+  - `http://82.39.186.26:34160/up` returned healthy after deploy;
+  - storefront Chromium smoke passed against `http://82.39.186.26:34159` with
+    `3 passed`;
+  - targeted restored-session browser smoke against
+    `chat_sess_0PpAC02FVyfZgrtYuuJ1TjrN` confirmed the direct/footer
+    `Nuevo chat` controls are absent, the header overflow menu exposes
+    `Nuevo chat`, and the restored failed turn shows its retry action
+    immediately.
