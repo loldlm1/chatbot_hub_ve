@@ -344,7 +344,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Hub runtime diagnostics</h2>
           <p class="text-xs text-base-content/60">
-            Worker-level Hub failures and non-fatal Hub warnings. These are separate from provider attempts.
+            Worker-level Hub failures and non-fatal Hub warnings. If this is empty, check LLM
+            attempts for provider-side failures such as receive timeouts.
           </p>
         </div>
         <div class="overflow-x-auto">

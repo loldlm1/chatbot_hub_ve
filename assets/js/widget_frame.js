@@ -45,6 +45,7 @@
     config: null,
     sessionId: null,
     open: false,
+    menuOpen: false,
     frameVisible: true,
     launcherExpanded: false,
     layout: "desktop",
@@ -57,6 +58,8 @@
     abortController: null,
     restorePromise: null,
     sessionRefreshPromise: null,
+    terminalRefreshTimer: null,
+    terminalRefreshAttempts: 0,
     closeRenderTimer: null,
     canHover: false,
     threadPinned: true,
@@ -69,6 +72,8 @@
   const CONFIG_TTL_MS = 5 * 60 * 1000;
   const UI_TTL_MS = 15 * 60 * 1000;
   const CLOSE_RENDER_DELAY_MS = 220;
+  const TERMINAL_REFRESH_INTERVAL_MS = 3000;
+  const TERMINAL_REFRESH_MAX_ATTEMPTS = 50;
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
@@ -665,20 +670,32 @@
     return `<div class="chv-status chv-status--${safeText(state.status)}" role="status">${safeText(state.statusText)}</div>`;
   };
 
-  const renderSessionActions = () => {
-    if (state.messages.length === 0 && !state.sessionId) {
+  const hasSessionMenu = () => state.messages.length > 0 || state.sessionId;
+  const hasRestoredPendingTurn = () => state.messages.some((message) => message.restoredPending === true);
+
+  const renderHeaderMenu = () => {
+    if (!hasSessionMenu()) {
       return "";
     }
 
     return `
-      <div class="chv-session-actions">
-        <button class="chv-session-action" type="button" data-action="new-chat">Nuevo chat</button>
+      <div class="chv-header-menu">
+        <button class="chv-icon-button chv-icon-button--menu" type="button" data-action="toggle-menu" aria-label="Abrir opciones del chat" aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">
+          <span aria-hidden="true">...</span>
+        </button>
+        ${
+          state.menuOpen
+            ? `<div class="chv-header-menu__surface" role="menu" aria-label="Opciones del chat">
+                <button class="chv-header-menu__item" type="button" data-action="new-chat" role="menuitem">Nuevo chat</button>
+              </div>`
+            : ""
+        }
       </div>
     `;
   };
 
   const renderPanel = () => {
-    const disabled = state.streaming || state.status === "disabled";
+    const disabled = state.streaming || hasRestoredPendingTurn() || state.status === "disabled";
 
     return `
       <section class="chv-panel" style="--chv-primary:${safeText(primaryColor())}" aria-label="Chat de soporte">
@@ -689,6 +706,7 @@
             <h1>${safeText(launcherLabel())}</h1>
           </div>
           <span class="chv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
+          ${renderHeaderMenu()}
           <button class="chv-icon-button" type="button" data-action="close" aria-label="Cerrar chat">
             <span aria-hidden="true">x</span>
           </button>
@@ -704,7 +722,6 @@
           }
         </div>
         ${renderStatus()}
-        ${renderSessionActions()}
         <form class="chv-composer" data-role="composer">
           <label class="chv-sr-only" for="chv-message-input">Mensaje</label>
           <textarea id="chv-message-input" rows="1" maxlength="1200" placeholder="${safeText(inputPlaceholder())}" ${disabled ? "disabled" : ""}>${safeText(state.input)}</textarea>
@@ -803,6 +820,11 @@
     });
     launcher?.addEventListener("focus", () => setLauncherExpanded(true));
     launcher?.addEventListener("blur", () => setLauncherExpanded(false));
+    root.querySelector("[data-action='toggle-menu']")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      state.menuOpen = !state.menuOpen;
+      render();
+    });
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
     root.querySelector("[data-action='new-chat']")?.addEventListener("click", resetChatSession);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
@@ -811,6 +833,13 @@
       button.addEventListener("click", () => {
         retryTurn(button.dataset.turnId || "");
       });
+    });
+
+    root.querySelector(".chv-panel")?.addEventListener("click", (event) => {
+      if (state.menuOpen && !event.target.closest(".chv-header-menu")) {
+        state.menuOpen = false;
+        render();
+      }
     });
 
     const thread = root.querySelector("#chv-thread");
@@ -980,6 +1009,7 @@
   const openPanel = () => {
     clearCloseRenderTimer();
     state.open = true;
+    state.menuOpen = false;
     state.launcherExpanded = false;
     state.unreadCount = 0;
     saveUiState();
@@ -1000,6 +1030,7 @@
 
   const closePanel = () => {
     state.open = false;
+    state.menuOpen = false;
     state.launcherExpanded = false;
     saveUiState();
     root.dataset.open = "false";
@@ -1039,11 +1070,13 @@
     }
 
     removeStorage(storageKey());
+    clearTerminalRefresh();
     state.sessionId = null;
     state.messages = [];
     state.input = "";
     state.restorePromise = null;
     state.sessionRefreshPromise = null;
+    state.menuOpen = false;
     state.unreadCount = 0;
     state.forceScrollBottom = true;
     setStatus(state.config?.enabled === false ? "disabled" : "ready", "");
@@ -1120,6 +1153,7 @@
       state.sessionId = data.session.id;
       hydrateMessages(data.messages || []);
       hydrateTurns(data.turns || []);
+      scheduleTerminalRefresh(data.turns || []);
       render();
     })();
 
@@ -1130,8 +1164,10 @@
     }
   };
 
-  const refreshSessionSnapshot = async () => {
-    if (state.preview || !state.sessionId || !state.widgetToken || state.streaming) {
+  const refreshSessionSnapshot = async (opts = {}) => {
+    const force = opts.force === true;
+
+    if (state.preview || !state.sessionId || !state.widgetToken || (state.streaming && !force)) {
       return;
     }
 
@@ -1140,6 +1176,7 @@
     }
 
     state.sessionRefreshPromise = (async () => {
+      const hadRestoredPending = hasRestoredPendingTurn();
       const response = await fetch(
         apiUrl(
           `/api/v1/widget/sessions/${encodeURIComponent(state.sessionId)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
@@ -1154,6 +1191,13 @@
 
       replaceMessagesFromSnapshot(data.messages || []);
       hydrateTurns(data.turns || []);
+      scheduleTerminalRefresh(data.turns || []);
+
+      if (hadRestoredPending && !hasRestoredPendingTurn() && (!state.open || !state.frameVisible)) {
+        state.unreadCount = Math.min(10, state.unreadCount + 1);
+        saveUiState();
+      }
+
       render();
     })();
 
@@ -1222,13 +1266,50 @@
       }));
   };
 
+  const pendingLabelForTurn = (turn) => {
+    if (turn?.public_status === "tool_running") return "Consultando datos relevantes...";
+    if (turn?.public_status === "thinking") return "Pensando...";
+    return "Buscando en el catalogo...";
+  };
+
+  const isNonTerminalTurn = (turn) => turn && ["queued", "running"].includes(turn.status);
+
+  const clearTerminalRefresh = () => {
+    if (state.terminalRefreshTimer) {
+      window.clearTimeout(state.terminalRefreshTimer);
+      state.terminalRefreshTimer = null;
+    }
+    state.terminalRefreshAttempts = 0;
+  };
+
+  const scheduleTerminalRefresh = (turns) => {
+    const hasNonTerminal = Array.isArray(turns) && turns.some(isNonTerminalTurn);
+
+    if (!hasNonTerminal) {
+      clearTerminalRefresh();
+      return;
+    }
+
+    if (state.terminalRefreshTimer || state.terminalRefreshAttempts >= TERMINAL_REFRESH_MAX_ATTEMPTS) {
+      return;
+    }
+
+    state.terminalRefreshTimer = window.setTimeout(async () => {
+      state.terminalRefreshTimer = null;
+      state.terminalRefreshAttempts += 1;
+      await refreshSessionSnapshot({ force: true }).catch(() => {
+        scheduleTerminalRefresh(turns);
+      });
+    }, TERMINAL_REFRESH_INTERVAL_MS);
+  };
+
   const hydrateTurns = (turns) => {
     if (!Array.isArray(turns) || turns.length === 0) {
       return;
     }
 
     turns.forEach((turn) => {
-      if (!turn?.id || turn.status !== "failed" || !turn.user_sequence) {
+      if (!turn?.id || !turn.user_sequence) {
         return;
       }
 
@@ -1244,22 +1325,37 @@
         return;
       }
 
-      state.messages.splice(userIndex + 1, 0, {
-        role: "assistant",
-        content: fallbackText({ code: "assistant_unavailable" }),
-        citations: [],
-        presentation: { mode: "none" },
-        inserted_at: turn.completed_at || turn.inserted_at,
-        streaming: false,
-        turnId: turn.id,
-        retryable: true
-      });
+      if (turn.status === "failed") {
+        state.messages.splice(userIndex + 1, 0, {
+          role: "assistant",
+          content: fallbackText({ code: "assistant_unavailable" }),
+          citations: [],
+          presentation: { mode: "none" },
+          inserted_at: turn.completed_at || turn.inserted_at,
+          streaming: false,
+          turnId: turn.id,
+          retryable: true
+        });
+      } else if (isNonTerminalTurn(turn)) {
+        state.messages.splice(userIndex + 1, 0, {
+          role: "assistant",
+          content: "",
+          citations: [],
+          presentation: { mode: "none" },
+          inserted_at: turn.inserted_at,
+          pendingLabel: pendingLabelForTurn(turn),
+          streaming: true,
+          restoredPending: true,
+          turnId: turn.id,
+          retryable: false
+        });
+      }
     });
   };
 
   const sendMessage = async (rawContent) => {
     const content = (rawContent || "").trim();
-    if (!content || state.streaming) {
+    if (!content || state.streaming || hasRestoredPendingTurn()) {
       return;
     }
 
@@ -1648,7 +1744,7 @@
         state.frameVisible = data.visible !== false;
 
         if (!wasVisible && state.frameVisible) {
-          await refreshSessionSnapshot().catch(() => {
+          await refreshSessionSnapshot({ force: true }).catch(() => {
             // Durable recovery should not block the widget if the session refresh fails.
           });
         }
@@ -1684,6 +1780,12 @@
   });
 
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.menuOpen) {
+      state.menuOpen = false;
+      render();
+      return;
+    }
+
     if (event.key === "Escape" && state.open) {
       closePanel();
     }

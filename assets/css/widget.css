@@ -143,7 +143,6 @@ textarea {
 .chv-launcher:focus-visible,
 .chv-icon-button:focus-visible,
 .chv-send:focus-visible,
-.chv-session-action:focus-visible,
 .chv-prompt:focus-visible,
 .chv-jump-latest:focus-visible,
 .chv-message__retry:focus-visible,
@@ -330,7 +329,7 @@ textarea {
   width: 100%;
   height: 100%;
   min-width: 0;
-  grid-template-rows: auto 1fr auto auto auto;
+  grid-template-rows: auto 1fr auto auto;
   overflow: hidden;
   border: 1px solid var(--chv-border);
   border-radius: var(--chv-radius);
@@ -444,6 +443,49 @@ textarea {
   font-size: 18px;
   font-weight: 760;
   line-height: 1;
+}
+
+.chv-icon-button--menu {
+  position: relative;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+
+.chv-header-menu {
+  position: relative;
+  z-index: 3;
+}
+
+.chv-header-menu__surface {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 4;
+  min-width: 136px;
+  overflow: hidden;
+  border: 1px solid var(--chv-border);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+}
+
+.chv-header-menu__item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--chv-fg);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 760;
+  line-height: 1.2;
+  padding: 11px 12px;
+  text-align: left;
+}
+
+.chv-header-menu__item:hover,
+.chv-header-menu__item:focus-visible {
+  background: color-mix(in srgb, var(--chv-primary) 8%, white);
+  outline: none;
 }
 
 .chv-thread-wrap {
@@ -881,25 +923,6 @@ textarea {
   color: #8A5B16;
 }
 
-.chv-session-actions {
-  display: flex;
-  justify-content: flex-start;
-  border-top: 1px solid var(--chv-border);
-  background: var(--chv-surface);
-  padding: 8px 12px 0;
-}
-
-.chv-session-action {
-  border: 0;
-  background: transparent;
-  color: var(--chv-muted);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 760;
-  line-height: 1;
-  padding: 4px 0;
-}
-
 .chv-composer {
   display: grid;
   min-width: 0;
@@ -1005,7 +1028,7 @@ textarea {
 }
 
 #chv-widget-root[data-layout="phone"] .chv-panel__header {
-  grid-template-columns: 42px minmax(0, 1fr) auto;
+  grid-template-columns: 42px minmax(0, 1fr) auto auto;
   padding-top: calc(13px + env(safe-area-inset-top));
   padding-right: 12px;
   padding-left: 12px;

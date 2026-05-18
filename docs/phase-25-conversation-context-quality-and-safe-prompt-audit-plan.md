@@ -815,6 +815,101 @@ recover widget state safely after host-page visibility changes.
   - bounded staging runtime smoke without adding privacy-retention/IP scope to
     this follow-up.
 
+## Sprint 10: Header Overflow Menu And Restored-Turn Reconciliation
+
+**Goal**: Finish the Phase 25 widget recovery follow-up by moving destructive
+session actions into a safer header overflow menu and reconciling restored
+running turns until they reach a terminal retryable state.
+
+**Why This Matters**:
+- Manual QA showed that the footer-level `Nuevo chat` action is safer than the
+  old top-right `+`, but still visually awkward and too exposed for a destructive
+  session reset.
+- A shopper can send a message, close the widget, navigate into a storefront
+  area that hides the bubble, and later reopen after the backend has marked the
+  turn failed. If the widget restored the session while the turn was still
+  running, the retry card may not appear until a later user action forces a
+  refresh.
+- Provider timeouts and Hub runtime failures are now distinguished correctly in
+  admin; the remaining issue is frontend reconciliation after the live stream is
+  interrupted.
+
+**Demo/Validation**:
+- The open widget header shows `...` overflow and `X` close; `Nuevo chat` lives
+  inside the overflow menu.
+- Restoring a session with a `queued` or `running` turn displays a safe pending
+  assistant placeholder and polls the durable session state until the turn
+  becomes completed or failed.
+- When the restored turn becomes `failed`, the retry card appears without
+  requiring the shopper to send another message.
+- Admin copy explains that an empty Hub runtime diagnostics section means
+  provider attempts should be checked for provider-side failures.
+
+### Task 10.1: Move session reset into a header overflow menu
+- **Location**:
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`.
+- **Description**: Replace the visible footer `Nuevo chat` action with a
+  compact header overflow menu that contains the reset command.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - The close button remains the only top-right direct action.
+  - `Nuevo chat` is reachable from `...` and is not visually confused with
+    close.
+  - The menu is keyboard-focusable, scoped to the widget iframe, and closes
+    after the reset action.
+- **Validation**:
+  - `node --check`, asset build, and browser smoke verifying header/menu
+    placement.
+
+### Task 10.2: Reconcile restored non-terminal turns
+- **Location**:
+  `assets/js/widget_frame.js`,
+  widget browser smoke.
+- **Description**: When session restore or visibility refresh returns a
+  `queued`/`running` turn with no assistant message, render a pending placeholder
+  and poll the session snapshot until the turn reaches `completed` or `failed`.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - A restored running turn blocks duplicate sends while it is pending.
+  - Polling is bounded and stops once no non-terminal turns remain.
+  - A later failed turn hydrates into the existing retry-card UI without another
+    shopper message.
+  - A later completed turn hydrates into the stored assistant response.
+- **Validation**:
+  - Targeted browser smoke with an existing failed staging turn and a synthetic
+    running-turn restore path when practical.
+
+### Task 10.3: Clarify provider-vs-Hub diagnostics in admin copy
+- **Location**:
+  `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`.
+- **Description**: Update the runtime diagnostics help text so an empty Hub
+  section explicitly directs operators to provider attempts for provider-side
+  failures.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - Operators can understand why a provider timeout does not appear in Hub
+    runtime diagnostics.
+  - Copy does not imply raw provider prompts or sensitive payloads are exposed.
+- **Validation**:
+  - Existing LiveView coverage plus visual smoke.
+
+### Task 10.4: Deploy and smoke the final Phase 25 widget recovery
+- **Location**:
+  staging deploy/runbook and this plan's verification notes.
+- **Description**: Commit, deploy, and verify the overflow menu plus durable
+  retry recovery on staging.
+- **Dependencies**: Tasks 10.1-10.3.
+- **Acceptance Criteria**:
+  - Staging deploy is healthy after the required pre-deploy Kamal stop.
+  - Storefront browser smoke passes.
+  - A restored failed turn shows retry immediately.
+- **Validation**:
+  - focused local checks;
+  - `mix precommit`;
+  - compact staging Chromium smoke.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context

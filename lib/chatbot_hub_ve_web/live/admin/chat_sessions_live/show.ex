@@ -334,7 +334,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Hub runtime diagnostics</h2>
           <p class="text-xs text-base-content/60">
-            Durable worker failures and non-fatal Hub warnings. Provider request failures remain in Attempts.
+            Durable worker failures and non-fatal Hub warnings. If this is empty, check Attempts
+            for provider-side failures such as receive timeouts.
           </p>
         </div>
         <div class="overflow-x-auto">
