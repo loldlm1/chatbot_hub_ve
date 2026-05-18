@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-18
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: In Progress
 
 ## Overview
 
@@ -479,3 +479,47 @@ for the later Phase 26 evaluation corpus.
   repair, repeated recommendation avoidance, topic shifts, safe alternatives,
   and long-chat post-compaction quality.
 - Any reasoning-policy escalation beyond the current production behavior.
+
+## Implementation Notes
+
+- Added exact safe planner/final-answer prompt manifests persisted at request
+  build time and rendered in turn audit.
+- Renamed the session transcript surface to `Stored sanitized transcript` and
+  limited the session-level preview to the last `5` client/assistant turns.
+- Added structured topic-aware session memory with active intent, prior topics,
+  durable facts, active constraints, negative findings, and unresolved
+  questions.
+- Added planner context parity through a bounded recent-turn window plus the
+  same structured conversation state used by final-answer prompts.
+- Added an initial tightly bounded older-context recall path using
+  `lexical_overlap_v1`. It is tenant-scoped, measured in manifests, and remains
+  disabled by default outside the explicit QA smoke path pending richer Phase 26
+  evaluation.
+- Added the operator-run context smoke path:
+  `mix assistant.evaluate --context-smoke`.
+
+## Verification Notes
+
+- Local verification passed:
+  - focused Mix coverage for context manifests, topic-aware memory, recall,
+    planner prompt assembly, admin audits, and the new smoke harness;
+  - `mix precommit` with `381 tests, 0 failures`;
+  - compact Chromium browser smoke for both `/admin/economics` and the new chat
+    audit pages with `2 passed`.
+- Staging verification:
+  - stopped the existing raw-port Kamal app before deploy to avoid the known bind
+    collision;
+  - deployed commit `bb9b231` to staging and applied migration
+    `20260518123713_add_phase25_context_quality_tables`;
+  - `http://82.39.186.26:34160/up` returned healthy;
+  - `context_smoke_dry_run/3` planned `1` linked chat, `3` live turns, and at
+    most `6` provider requests;
+  - the long linked-chat smoke reached two successful live turns and persisted
+    structured summaries/manifests, then failed on the third turn after Cerebras
+    returned an invalid structured compaction response (`attempt 361`,
+    `invalid_response`). This is recorded as a real long-context QA finding, not
+    counted as a clean PASS.
+  - a short linked Phase 25 live pass succeeded on `cerebras/gpt-oss-120b`
+    with attempts `362..365`, `plain_text_compliance=pass`, and persisted
+    planner/final manifests showing bounded recent transcript and structured
+    memory layers.
