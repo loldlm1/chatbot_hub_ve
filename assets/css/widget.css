@@ -341,7 +341,7 @@ textarea {
 .chv-panel__header {
   display: grid;
   min-width: 0;
-  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   border-bottom: 1px solid var(--chv-border);
@@ -1028,14 +1028,10 @@ textarea {
 }
 
 #chv-widget-root[data-layout="phone"] .chv-panel__header {
-  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  grid-template-columns: 42px minmax(0, 1fr) auto auto auto;
   padding-top: calc(13px + env(safe-area-inset-top));
   padding-right: 12px;
   padding-left: 12px;
-}
-
-#chv-widget-root[data-layout="phone"] .chv-live-pill {
-  display: none;
 }
 
 #chv-widget-root[data-layout="phone"] .chv-thread {

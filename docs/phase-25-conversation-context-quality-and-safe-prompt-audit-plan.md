@@ -910,6 +910,82 @@ running turns until they reach a terminal retryable state.
   - `mix precommit`;
   - compact staging Chromium smoke.
 
+## Sprint 11: Final Widget Header And Unsupported Product Claim Guard
+
+**Goal**: Close Phase 25 with the two final manual-QA findings that are small
+enough to land without expanding the architecture: keep the widget close button
+in the header corner, and prevent unsupported product/add-to-cart claims when
+the final answer has no selected product citations.
+
+**Why This Matters**:
+- Manual QA showed the header now has the right actions but the CSS grid still
+  has one column too few, so the close button can wrap into a second row on
+  narrow widget widths.
+- Manual QA also showed a real final-answer quality issue: when a vague
+  follow-up produced weak RAG, the assistant claimed it found a product even
+  though the final presentation was `none` and no product card/citation was
+  selected.
+- The broader fix belongs in Phase 26, but Phase 25 can still enforce the
+  immediate safety invariant: no visible product-found/add-to-cart language
+  without an anchored selected product.
+
+**Demo/Validation**:
+- The open widget header keeps `En linea`, `...`, and `X` on the same row, with
+  `X` in the far-right corner on mobile and desktop.
+- A structured final answer with `card_mode=none` cannot visibly say it found a
+  product or ask to add an unanchored article to the purchase.
+- Supported recommendations with valid selected products still render normally.
+
+### Task 11.1: Keep close in the header corner
+- **Location**:
+  `assets/css/widget.css`.
+- **Description**: Update the widget header grid to explicitly allocate columns
+  for avatar, title, live status, overflow menu, and close button in both default
+  and phone layouts.
+- **Dependencies**: Sprint 10.
+- **Acceptance Criteria**:
+  - The close button no longer wraps under the avatar/title area.
+  - The overflow menu stays before close and remains reachable.
+  - Existing launcher, composer, and restored-turn behavior remain unchanged.
+- **Validation**:
+  - `node --check`, asset build, and compact browser smoke on mobile-sized
+    viewport.
+
+### Task 11.2: Guard unsupported product claims without citations
+- **Location**:
+  `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`,
+  `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`.
+- **Description**: When the validated presentation degrades to `none`, replace
+  unsupported positive product/add-to-cart claims with a safe no-match answer
+  and tag the attempt metadata with a presentation issue.
+- **Dependencies**: Sprint 10.
+- **Acceptance Criteria**:
+  - Phrases such as "he encontrado un producto", "producto ideal", or "agregarlo
+    a tu compra" are not stored visibly unless at least one selected product
+    validates against the grounding context.
+  - Honest no-match answers remain untouched.
+  - Valid selected-product recommendations remain untouched.
+- **Validation**:
+  - Focused `RecommendationPresentation` tests.
+
+### Task 11.3: Deploy, smoke, and close Phase 25
+- **Location**:
+  staging deploy/runbook, roadmap, and archive docs.
+- **Description**: Commit the final Phase 25 sprint, deploy it to staging, run
+  compact widget smoke, then mark the plan complete and archive it.
+- **Dependencies**: Tasks 11.1-11.2.
+- **Acceptance Criteria**:
+  - Staging deploy is healthy after the required pre-deploy Kamal stop.
+  - Browser smoke confirms the header action layout.
+  - The Phase 25 plan is marked completed and moved under `docs/archive/`.
+  - `docs/next-integration-roadmap.md` marks Phase 25 complete and points to the
+    archive path.
+- **Validation**:
+  - focused local checks;
+  - `mix precommit`;
+  - compact staging Chromium smoke;
+  - docs-only archive commit after runtime deploy if needed.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context

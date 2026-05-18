@@ -64,10 +64,13 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     with {:ok, answer_text, requested_presentation} <- answer_parts(response) do
       {presentation, presentation_issue} = validate_presentation(requested_presentation, context)
 
+      {answer_text, unsupported_claim_issue} =
+        guard_unsupported_product_claim(answer_text, presentation)
+
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
-        |> maybe_put_contract_issue(presentation_issue)
+        |> maybe_put_contract_issue(contract_issue(presentation_issue, unsupported_claim_issue))
 
       {:ok,
        %{
@@ -374,6 +377,73 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     String.ends_with?(answer_text, ":") and
       not Regex.match?(~r/\n\s*(?:[-*]\s+|\d+[.)]\s+)\S/u, answer_text)
   end
+
+  defp guard_unsupported_product_claim(answer_text, %{mode: "none"}) do
+    if unsupported_product_claim?(answer_text) do
+      {
+        "No encontre un producto adecuado en el catalogo conectado para esa solicitud. Puedo seguir buscando si me das otro nombre, material o uso especifico, o ayudarte con alternativas relacionadas disponibles.",
+        "unsupported_product_claim_without_citations"
+      }
+    else
+      {answer_text, nil}
+    end
+  end
+
+  defp guard_unsupported_product_claim(answer_text, _presentation), do: {answer_text, nil}
+
+  defp unsupported_product_claim?(answer_text) when is_binary(answer_text) do
+    answer_text
+    |> normalize_claim_text()
+    |> claim_sentences()
+    |> Enum.any?(&positive_product_claim_sentence?/1)
+  end
+
+  defp unsupported_product_claim?(_answer_text), do: false
+
+  defp normalize_claim_text(text) do
+    text
+    |> String.normalize(:nfd)
+    |> String.replace(~r/[\p{Mn}]/u, "")
+    |> String.downcase()
+  end
+
+  defp claim_sentences(text) do
+    text
+    |> String.split(~r/(?:[.!?]\s+|\n+)/u, trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp positive_product_claim_sentence?(sentence) do
+    not negative_product_sentence?(sentence) and
+      Enum.any?(positive_product_claim_patterns(), &Regex.match?(&1, sentence))
+  end
+
+  defp negative_product_sentence?(sentence) do
+    Regex.match?(
+      ~r/^(?:no|en nuestro catalogo no|actualmente no|por ahora no|no dispongo|no disponemos|no encontre|no he encontrado)\b/u,
+      sentence
+    )
+  end
+
+  defp positive_product_claim_patterns do
+    [
+      ~r/\bhe encontrado (?:un|una) (?:producto|articulo|opcion|alternativa)\b/u,
+      ~r/\bencontre (?:un|una) (?:producto|articulo|opcion|alternativa)\b/u,
+      ~r/\btenemos (?:varios?|un|una|estos?|estas?) (?:productos?|articulos?|opciones?|materiales?|herramientas?)\b/u,
+      ~r/\b(?:este|esta|ese|esa) (?:producto|articulo|opcion|material|herramienta).{0,120}\b(?:disponible|stock|compra|carrito|pedido)\b/u,
+      ~r/\bproducto ideal\b/u,
+      ~r/\bproducto que puede servir\b/u,
+      ~r/\b(?:agregar|agregarlo|agregarla|incluido|incluyelo|incluyela|incluya|anadir|anadelo|anadela).{0,80}\b(?:compra|carrito|pedido|producto|articulo)\b/u,
+      ~r/\b(?:deseas|quieres|te gustaria).{0,120}\b(?:agregar|incluir|anadir).{0,80}\b(?:compra|carrito|pedido|producto|articulo)\b/u
+    ]
+  end
+
+  defp contract_issue(nil, nil), do: nil
+  defp contract_issue(nil, issue), do: issue
+  defp contract_issue(issue, nil), do: issue
+  defp contract_issue(issue, issue), do: issue
+  defp contract_issue(issue, other_issue), do: "#{issue};#{other_issue}"
 
   defp invalid_contract_error(message, contract_failure) do
     Error.invalid_response(message, %{"contract_failure" => contract_failure})

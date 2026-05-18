@@ -103,6 +103,31 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
            }
   end
 
+  test "replaces unsupported product claims when no selected product validates" do
+    context = context_fixture()
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "He encontrado un producto ideal para aplicar antes de pintar. Deseas agregarlo a tu compra?",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_inexistente"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
+
+    assert normalized.content ==
+             "No encontre un producto adecuado en el catalogo conectado para esa solicitud. Puedo seguir buscando si me das otro nombre, material o uso especifico, o ayudarte con alternativas relacionadas disponibles."
+
+    assert normalized.metadata["recommendation_presentation_issue"] ==
+             "invalid_presentation_products;unsupported_product_claim_without_citations"
+  end
+
   test "keeps no-match answers card-free even when RAG found candidates" do
     context = context_fixture()
 
