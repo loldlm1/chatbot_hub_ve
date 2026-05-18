@@ -571,3 +571,17 @@ transcript after a valid current summary already exists.
     with attempts `362..365`, `plain_text_compliance=pass`, and persisted
     planner/final manifests showing bounded recent transcript and structured
     memory layers.
+- Sprint 6 follow-up verification:
+  - deployed commit `c6f4648` to staging after stopping the existing Kamal app;
+  - `http://82.39.186.26:34160/up` returned healthy;
+  - `context_smoke_dry_run/3` planned `1` linked 8k chat with `30` seed
+    messages, `3` live turns, and `cerebras/gpt-oss-120b`;
+  - live context smoke succeeded for session
+    `chat_sess_rSBcLeQo_duOlR-XlxydEdQe`;
+  - attempt sequence was one compaction (`366`) followed by planner/answer
+    pairs (`367..372`) with no repeated compaction and no `invalid_response`;
+  - final admin compaction audit showed retained transcript `9048` tokens,
+    active post-summary transcript `2455` tokens, `1` current summary, and
+    decision `:not_needed`;
+  - total provider usage including the single compaction attempt was `20110`
+    input tokens and `1464` output tokens.
