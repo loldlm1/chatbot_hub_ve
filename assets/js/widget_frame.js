@@ -675,6 +675,13 @@
             <h1>${safeText(launcherLabel())}</h1>
           </div>
           <span class="chv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
+          ${
+            state.messages.length > 0 || state.sessionId
+              ? `<button class="chv-icon-button chv-icon-button--new-chat" type="button" data-action="new-chat" aria-label="Nuevo chat" title="Nuevo chat">
+                  <span aria-hidden="true">+</span>
+                </button>`
+              : ""
+          }
           <button class="chv-icon-button" type="button" data-action="close" aria-label="Cerrar chat">
             <span aria-hidden="true">x</span>
           </button>
@@ -789,6 +796,7 @@
     launcher?.addEventListener("focus", () => setLauncherExpanded(true));
     launcher?.addEventListener("blur", () => setLauncherExpanded(false));
     root.querySelector("[data-action='close']")?.addEventListener("click", closePanel);
+    root.querySelector("[data-action='new-chat']")?.addEventListener("click", resetChatSession);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
     root.querySelector("[data-action='jump-bottom']")?.addEventListener("click", jumpToBottom);
     root.querySelectorAll("[data-action='retry-turn']").forEach((button) => {
@@ -836,6 +844,9 @@
     });
 
     syncComposerInput(input);
+    if (input) {
+      window.requestAnimationFrame(() => syncComposerInput(input));
+    }
   };
 
   const canUseLauncherExpansion = () => state.layout === "desktop" && state.canHover;
@@ -847,7 +858,13 @@
       return;
     }
 
-    input.style.height = "auto";
+    input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
+
+    if (!input.value) {
+      input.style.overflowY = "hidden";
+      return;
+    }
+
     const nextHeight = Math.min(Math.max(input.scrollHeight, COMPOSER_MIN_HEIGHT), COMPOSER_MAX_HEIGHT);
     input.style.height = `${nextHeight}px`;
     input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
@@ -955,6 +972,22 @@
       }
       setStatus("cancelled", "Respuesta detenida.");
     }
+  };
+
+  const resetChatSession = () => {
+    if (state.streaming) {
+      return;
+    }
+
+    removeStorage(storageKey());
+    state.sessionId = null;
+    state.messages = [];
+    state.input = "";
+    state.restorePromise = null;
+    state.unreadCount = 0;
+    state.forceScrollBottom = true;
+    setStatus(state.config?.enabled === false ? "disabled" : "ready", "");
+    saveUiState();
   };
 
   const ensureSession = async () => {

@@ -576,6 +576,121 @@ read, while rendering safe assistant lists naturally in the widget.
 - **Validation**:
   - Focused tests for dangling and valid list answers.
 
+## Sprint 8: Manual-QA Runtime Cleanup And Mobile Widget Stability
+
+**Goal**: Close the runtime and widget defects found in manual staging QA so
+Phase 25 can hand off cleanly to broader answer-quality evaluation.
+
+**Why This Matters**:
+- Recent manual sessions showed first-turn planner timeouts that succeeded after
+  a client retry. The audit points to the provider receive timeout, not RAG or
+  structured response parsing.
+- Retry streams must not duplicate SSE chunks or make a successful retry look
+  unstable.
+- Staging product card links must preserve the store's actual `http` scheme
+  when the configured store origin is not SSL, without weakening production URL
+  safety.
+- The mobile composer should open at its compact height, grow only from typed
+  content, and stay stable across close/reopen.
+- The grounding prompt wrapper is Markdown-style, but product rows still use a
+  dense pipe-delimited format that is harder to audit.
+
+### Task 8.1: Make Cerebras receive timeout explicit and widget-aligned
+- **Location**:
+  `config/config.exs`,
+  `config/runtime.exs`,
+  `lib/chatbot_hub_ve/llm/providers/cerebras/runtime_config.ex`,
+  provider config tests.
+- **Description**: Increase the default Cerebras receive timeout so normal
+  planner/answer attempts are not aborted before the widget stream timeout, and
+  support an explicit runtime override.
+- **Dependencies**: Sprint 7 staging QA findings.
+- **Acceptance Criteria**:
+  - Default Cerebras timeout is longer than the old `30s` window and remains
+    below the widget turn stream timeout.
+  - `CEREBRAS_TIMEOUT_MS` can override the timeout with a positive integer.
+  - Failed attempts continue to store `configured_timeout_ms`, `elapsed_ms`, and
+    `transport_reason` for audit.
+- **Validation**:
+  - Runtime config tests plus staging smoke attempt.
+
+### Task 8.2: Fix retry stream event duplication
+- **Location**:
+  `assets/js/widget_frame.js`.
+- **Description**: Remove duplicate retry-stream decoder append logic so SSE
+  chunks are processed exactly once.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Retry stream parsing mirrors normal turn stream parsing.
+  - Successful retry does not duplicate deltas or terminal events.
+- **Validation**:
+  - `node --check` and browser smoke with retry path when safe.
+
+### Task 8.3: Preserve configured store scheme for product card URLs
+- **Location**:
+  `lib/chatbot_hub_ve/rag/citation.ex`,
+  citation/RAG tests.
+- **Description**: Normalize public product URLs to the tenant connection base
+  scheme when the stored product URL host and port match that connection. This
+  keeps raw-IP staging cards clickable while preserving normal HTTP/HTTPS URL
+  validation.
+- **Dependencies**: existing catalog connection metadata.
+- **Acceptance Criteria**:
+  - Staging products synced from `http://82.39.186.26:34159` render product
+    cards with `http://82.39.186.26:34159/...`.
+  - Production-style HTTPS URLs remain HTTPS.
+  - URLs with unrelated hosts are not rewritten.
+- **Validation**:
+  - Focused citation test.
+
+### Task 8.4: Stabilize mobile composer autosize
+- **Location**:
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`.
+- **Description**: Prevent first-open/reopen mobile textarea inflation by
+  measuring from a fixed compact baseline and avoiding grid stretch side effects.
+- **Dependencies**: Task 7.4.
+- **Acceptance Criteria**:
+  - Empty composer opens at compact height on mobile.
+  - Long text expands up to the max height.
+  - Reopening the widget does not restore an inflated empty/short composer.
+- **Validation**:
+  - Mobile Playwright smoke against staging storefront.
+
+### Task 8.5: Render grounding product rows as audit-friendly Markdown
+- **Location**:
+  `lib/chatbot_hub_ve/rag/context.ex`,
+  grounding/prompt tests.
+- **Description**: Keep product grounding deterministic and compact, but replace
+  dense pipe rows with Markdown bullet sections for recovered products and usage
+  rules.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - Grounding prompt uses stable Markdown headings and bullets.
+  - Citation keys remain visible only to the model/system, not to the customer.
+  - Token growth is small and product data remains bounded to existing fields.
+- **Validation**:
+  - Focused grounding test and prompt manifest inspection in staging.
+
+### Task 8.6: Add a visible new-chat reset for stale restored sessions
+- **Location**:
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`,
+  this plan and/or deployment runbook.
+- **Description**: Add a small widget header control that clears the locally
+  stored session and starts a fresh chat, then document that older fake-provider
+  sessions can otherwise be restored by browser local storage and confuse live
+  QA.
+- **Dependencies**: manual QA finding.
+- **Acceptance Criteria**:
+  - A shopper/operator can start a new chat from the open widget when a session
+    is loaded.
+  - The Phase 25 notes explain why old fake responses can appear in the widget.
+  - The reset does not call admin/integration APIs and does not expose secrets.
+- **Validation**:
+  - Browser smoke creates or restores a session, clicks the new-chat control,
+    and confirms the composer is ready with an empty transcript.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context

@@ -42,7 +42,8 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
 
     assert enriched.live_facts_status == "succeeded"
     assert [%{facts_source: "live_facts", price: "15.00"}] = enriched.citations
-    assert enriched.prompt_text =~ "Estado de hechos en vivo: succeeded"
+    assert enriched.prompt_text =~ "## Estado De Hechos En Vivo"
+    assert enriched.prompt_text =~ "- estado: succeeded"
   end
 
   test "enrich/5 skips live facts without a runtime token" do

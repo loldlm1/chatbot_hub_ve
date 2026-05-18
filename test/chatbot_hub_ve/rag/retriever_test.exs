@@ -29,10 +29,13 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert {:ok, context} = RAG.retrieve_products(scope, "zapatos rojos", use_embeddings: false)
 
     assert context.retrieval_mode == "lexical"
-    assert [%{product: ^red_document}] = context.results
+    assert [%{product: %{id: id, external_id: "prod_red"}}] = context.results
+    assert id == red_document.id
     assert [%{key: "P1", title: "Zapatos rojos deportivos"}] = context.citations
     assert hd(context.citations).url == red.url
-    assert context.prompt_text =~ "[P1] Zapatos rojos deportivos"
+    assert context.prompt_text =~ "## Productos Recuperados"
+    assert context.prompt_text =~ "- [P1] Zapatos rojos deportivos"
+    assert context.prompt_text =~ "  - external_id: prod_red"
 
     assert {:ok, other_context} =
              RAG.retrieve_products(other_scope, "camisa negra", use_embeddings: false)
@@ -90,6 +93,32 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert chunk.chunk_kind == "description"
     assert context.prompt_text =~ "Fragmento:"
     assert context.prompt_text =~ "Amortiguacion especial"
+  end
+
+  test "retrieve_products/3 uses the configured store scheme for same-endpoint product cards" do
+    scope = scope_fixture()
+
+    setting =
+      connection_setting_fixture(scope,
+        base_url: "http://82.39.186.26:34159"
+      )
+
+    product =
+      ecommerce_product(
+        external_id: "prod_level",
+        name: "Nivel de aluminio",
+        url: "https://82.39.186.26:34159/products/nivel-de-aluminio",
+        image_urls: ["https://82.39.186.26:34159/images/nivel.jpg"]
+      )
+
+    assert {:ok, {:inserted, _document}} = Catalog.upsert_product(scope, setting, product)
+
+    assert {:ok, context} = RAG.retrieve_products(scope, "nivel aluminio", use_embeddings: false)
+
+    assert [%{url: "http://82.39.186.26:34159/products/nivel-de-aluminio"}] =
+             context.citations
+
+    assert [%{image_url: "http://82.39.186.26:34159/images/nivel.jpg"}] = context.citations
   end
 
   test "retrieve_products/3 returns empty context for tiny queries" do

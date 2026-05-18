@@ -65,6 +65,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
       entries
       |> Scorer.score(opts)
       |> Enum.take(query.top_k)
+      |> preload_product_connections()
 
     Context.from_results(query, results,
       retrieval_mode: retrieval_mode(dense_entries, sparse_entries),
@@ -81,6 +82,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
       |> Kernel.++(lexical_results)
       |> merge_results()
       |> Enum.take(query.top_k)
+      |> preload_product_connections()
 
     Context.from_results(query, results,
       retrieval_mode: retrieval_mode(vector_results, lexical_results),
@@ -303,6 +305,20 @@ defmodule ChatbotHubVe.RAG.Retriever do
     end)
     |> Map.values()
     |> Enum.sort_by(fn result -> {-result.score, result.product.name, result.product.id} end)
+  end
+
+  defp preload_product_connections([]), do: []
+
+  defp preload_product_connections(results) do
+    products =
+      results
+      |> Enum.map(& &1.product)
+      |> Repo.preload(:ecommerce_connection_setting)
+      |> Map.new(&{&1.id, &1})
+
+    Enum.map(results, fn %ProductResult{} = result ->
+      %{result | product: Map.get(products, result.product.id, result.product)}
+    end)
   end
 
   defp merge_chunk_entries(entries) do

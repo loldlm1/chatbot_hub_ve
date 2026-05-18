@@ -35,12 +35,14 @@ defmodule ChatbotHubVe.RAG.Citation do
   def from_result(%ProductResult{} = result) do
     product = result.product
     live_fact = result.live_fact
+    connection_base_url = connection_base_url(product)
 
     %__MODULE__{
       key: result.citation_key || "P?",
       title: product.name,
-      url: safe_url(product.url),
-      image_url: product.image_urls |> List.wrap() |> List.first() |> safe_url(),
+      url: safe_url(product.url, connection_base_url),
+      image_url:
+        product.image_urls |> List.wrap() |> List.first() |> safe_url(connection_base_url),
       external_id: product.external_id,
       sku: product.sku,
       facts_source: facts_source(live_fact),
@@ -80,9 +82,57 @@ defmodule ChatbotHubVe.RAG.Citation do
 
   defp fact_price(live_fact, _product), do: live_fact.price
 
-  defp safe_url(value) when is_binary(value) do
-    if String.starts_with?(value, ["https://", "http://"]), do: value, else: nil
+  defp connection_base_url(product) do
+    case Map.get(product, :ecommerce_connection_setting) do
+      %{base_url: base_url} when is_binary(base_url) and base_url != "" -> base_url
+      _other -> nil
+    end
   end
 
-  defp safe_url(_value), do: nil
+  defp safe_url(value, connection_base_url) when is_binary(value) do
+    if String.starts_with?(value, ["https://", "http://"]) do
+      maybe_use_connection_scheme(value, connection_base_url)
+    end
+  end
+
+  defp safe_url(_value, _connection_base_url), do: nil
+
+  defp maybe_use_connection_scheme(value, nil), do: value
+
+  defp maybe_use_connection_scheme(value, connection_base_url) do
+    url_uri = URI.parse(value)
+    base_uri = URI.parse(connection_base_url)
+
+    cond do
+      base_uri.scheme not in ["http", "https"] ->
+        value
+
+      url_uri.scheme not in ["http", "https"] ->
+        nil
+
+      same_store_endpoint?(url_uri, base_uri) ->
+        url_uri
+        |> Map.put(:scheme, base_uri.scheme)
+        |> Map.put(:port, base_uri.port)
+        |> URI.to_string()
+
+      true ->
+        value
+    end
+  rescue
+    URI.Error -> nil
+  end
+
+  defp same_store_endpoint?(%URI{} = url_uri, %URI{} = base_uri) do
+    normalize_host(url_uri.host) == normalize_host(base_uri.host) and
+      same_port_or_default?(url_uri, base_uri)
+  end
+
+  defp normalize_host(host) when is_binary(host), do: String.downcase(host)
+  defp normalize_host(_host), do: nil
+
+  defp same_port_or_default?(url_uri, base_uri) do
+    url_uri.port == base_uri.port or
+      {url_uri.port, base_uri.port} in [{443, 80}, {80, 443}]
+  end
 end

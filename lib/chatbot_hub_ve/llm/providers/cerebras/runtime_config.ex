@@ -12,6 +12,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig do
       |> maybe_put_api_key()
       |> maybe_put_base_url()
       |> maybe_put_models()
+      |> maybe_put_timeout()
     else
       config
     end
@@ -35,6 +36,19 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig do
     case System.get_env("CEREBRAS_MODELS") do
       value when is_binary(value) -> Keyword.put(config, :models, parse_csv(value))
       _other -> config
+    end
+  end
+
+  defp maybe_put_timeout(config) do
+    case System.get_env("CEREBRAS_TIMEOUT_MS") do
+      value when is_binary(value) ->
+        case Integer.parse(value) do
+          {timeout, ""} when timeout > 0 -> Keyword.put(config, :timeout, timeout)
+          _other -> config
+        end
+
+      _other ->
+        config
     end
   end
 

@@ -135,33 +135,41 @@ defmodule ChatbotHubVe.RAG.Context do
       |> Enum.map_join("\n", fn {result, citation} ->
         product = result.product
 
-        [
-          "[#{citation.key}] #{product.name}",
-          optional("external_id", product.external_id),
-          optional("SKU", product.sku),
-          optional("URL", citation.url),
-          optional("Fragmento", result.chunk_content),
-          optional("Descripcion", product.description),
-          optional("Categorias", Enum.join(product.categories || [], ", ")),
-          optional("Precio", citation.price),
-          optional("Moneda", citation.currency),
-          optional("En stock", bool_text(citation.in_stock)),
-          optional("Comprable", bool_text(citation.purchasable)),
-          "Fuente de hechos: #{citation.facts_source || "catalog"}"
-        ]
-        |> Enum.reject(&is_nil/1)
-        |> Enum.join(" | ")
+        fields =
+          [
+            optional("external_id", product.external_id),
+            optional("SKU", product.sku),
+            optional("URL", citation.url),
+            optional("Fragmento", result.chunk_content),
+            optional("Descripcion", product.description),
+            optional("Categorias", Enum.join(product.categories || [], ", ")),
+            optional("Precio", citation.price),
+            optional("Moneda", citation.currency),
+            optional("En stock", bool_text(citation.in_stock)),
+            optional("Comprable", bool_text(citation.purchasable)),
+            "Fuente de hechos: #{citation.facts_source || "catalog"}"
+          ]
+          |> Enum.reject(&is_nil/1)
+          |> Enum.map_join("\n", &"  - #{&1}")
+
+        "- [#{citation.key}] #{one_line(product.name)}\n#{fields}"
       end)
 
     """
-    Contexto de productos recuperados:
+    ## Productos Recuperados
     #{product_lines}
 
-    Estado de hechos en vivo: #{live_facts_status}.
-    Las claves de cita identifican productos para el sistema; no las muestres al cliente.
-    Recomienda solo productos recuperados que sean pertinentes. No inventes valores que no aparezcan aqui.
-    Usa tarjetas recommended solo si recomiendas productos concretos; usa related solo si ofreces alternativas utiles no exactas; usa none si no hay producto adecuado o solo pides aclaracion.
-    Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none.
+    ## Estado De Hechos En Vivo
+    - estado: #{live_facts_status}
+
+    ## Reglas De Uso
+    - Las claves de cita identifican productos para el sistema; no las muestres al cliente.
+    - Recomienda solo productos recuperados que sean pertinentes.
+    - No inventes disponibilidad, precio ni politicas.
+    - Usa tarjetas recommended solo si recomiendas productos concretos.
+    - Usa tarjetas related solo si ofreces alternativas utiles no exactas.
+    - Usa none si no hay producto adecuado o solo pides aclaracion.
+    - Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none.
     """
     |> String.trim()
   end
@@ -204,7 +212,14 @@ defmodule ChatbotHubVe.RAG.Context do
 
   defp optional(_label, nil), do: nil
   defp optional(_label, ""), do: nil
-  defp optional(label, value), do: "#{label}: #{value}"
+  defp optional(label, value), do: "#{label}: #{one_line(value)}"
+
+  defp one_line(value) do
+    value
+    |> to_string()
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+  end
 
   defp bool_text(nil), do: nil
   defp bool_text(true), do: "si"
