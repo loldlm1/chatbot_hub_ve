@@ -864,10 +864,40 @@
       return;
     }
 
-    input.style.height = "0px";
+    const visualLines = estimateComposerVisualLines(input);
+    if (visualLines <= 1) {
+      input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
+      input.style.overflowY = "hidden";
+      return;
+    }
+
+    input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
     const nextHeight = Math.min(Math.max(input.scrollHeight, COMPOSER_MIN_HEIGHT), COMPOSER_MAX_HEIGHT);
     input.style.height = `${nextHeight}px`;
     input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
+  };
+
+  const estimateComposerVisualLines = (input) => {
+    const value = String(input.value || "");
+    if (!value) {
+      return 0;
+    }
+
+    const style = window.getComputedStyle(input);
+    const paddingX = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+    const availableWidth = Math.max(1, input.clientWidth - paddingX);
+    const context = estimateComposerVisualLines.context || document.createElement("canvas").getContext("2d");
+    estimateComposerVisualLines.context = context;
+
+    if (context) {
+      context.font = style.font || `${style.fontSize || "16px"} ${style.fontFamily || "sans-serif"}`;
+    }
+
+    return value.split("\n").reduce((total, line) => {
+      const text = line || " ";
+      const measuredWidth = context ? context.measureText(text).width : text.length * 8;
+      return total + Math.max(1, Math.ceil(measuredWidth / availableWidth));
+    }, 0);
   };
 
   const maybeRefocusComposer = () => {
