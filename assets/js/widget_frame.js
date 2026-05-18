@@ -853,7 +853,7 @@
 
   const shouldAutoFocusComposer = () => state.layout === "desktop" && state.canHover;
 
-  const syncComposerInput = (input) => {
+  const syncComposerInput = (input, allowDeferred = true) => {
     if (!input) {
       return;
     }
@@ -864,7 +864,19 @@
       return;
     }
 
-    const visualLines = estimateComposerVisualLines(input);
+    const contentWidth = composerContentWidth(input);
+    if (contentWidth < 24) {
+      input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
+      input.style.overflowY = "hidden";
+
+      if (allowDeferred) {
+        window.requestAnimationFrame(() => syncComposerInput(input, false));
+      }
+
+      return;
+    }
+
+    const visualLines = estimateComposerVisualLines(input, contentWidth);
     if (visualLines <= 1) {
       input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
       input.style.overflowY = "hidden";
@@ -877,15 +889,21 @@
     input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
   };
 
-  const estimateComposerVisualLines = (input) => {
+  const composerContentWidth = (input) => {
+    const style = window.getComputedStyle(input);
+    const paddingX = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+
+    return input.clientWidth - paddingX;
+  };
+
+  const estimateComposerVisualLines = (input, availableWidth) => {
     const value = String(input.value || "");
     if (!value) {
       return 0;
     }
 
     const style = window.getComputedStyle(input);
-    const paddingX = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
-    const availableWidth = Math.max(1, input.clientWidth - paddingX);
+    availableWidth = Math.max(1, availableWidth);
     const context = estimateComposerVisualLines.context || document.createElement("canvas").getContext("2d");
     estimateComposerVisualLines.context = context;
 
