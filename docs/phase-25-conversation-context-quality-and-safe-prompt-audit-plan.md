@@ -789,10 +789,13 @@ Phase 25 can hand off cleanly to broader answer-quality evaluation.
     and admin audit behavior;
   - focused Sprint 7 tests for prompt formatting, safe list preservation,
     dangling-opener completion, and context recall formatting;
+  - focused Sprint 8 tests for Cerebras runtime config, RAG URL normalization,
+    product dedupe, and grounding prompt formatting;
   - `node --check assets/js/widget_frame.js`;
   - `mix assets.build`;
   - `mix precommit` with `383 tests, 0 failures`;
   - Sprint 7 follow-up `mix precommit` with `387 tests, 0 failures`;
+  - Sprint 8 follow-up `mix precommit` with `388 tests, 0 failures`;
   - compact Chromium browser smoke for both `/admin/economics` and the new chat
     audit pages with `2 passed`.
 - Staging verification:
@@ -834,3 +837,21 @@ Phase 25 can hand off cleanly to broader answer-quality evaluation.
     to the `128px` max height, received a live assistant response with `4`
     rendered safe list items, and confirmed the desktop composer refocused after
     answer completion.
+- Sprint 8 staging verification:
+  - deployed commits `1d34ddb`, `70634a3`, `dc887c9`, `1107bc3`, and final
+    commit `ddbd286` to staging after stopping the existing Kamal app before
+    each deploy;
+  - `http://82.39.186.26:34160/up` returned healthy on the final deploy;
+  - runtime smoke confirmed `cerebras/gpt-oss-120b` with `timeout: 90000` and
+    `stream_timeout: 90000`;
+  - RAG smoke for `nivel aluminio` returned one deduped product
+    `spree_product_104` and preserved the raw staging store URL
+    `http://82.39.186.26:34159/products/demo-ferreteria-herramientas-nivel-aluminio-24-pulgadas`;
+  - grounding prompt smoke starts with `## Productos Recuperados` and stable
+    product field bullets, followed by `## Estado De Hechos En Vivo` and
+    `## Reglas De Uso`;
+  - mobile storefront Chromium smoke passed against
+    `http://82.39.186.26:34159`: empty composer opened at `46px`, long text
+    expanded to the `128px` max, short draft collapsed to `46px`, reopen kept
+    the short draft at `46px`, and the new-chat reset cleared a restored
+    session.
