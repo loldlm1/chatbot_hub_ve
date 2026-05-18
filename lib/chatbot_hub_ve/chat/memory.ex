@@ -12,12 +12,22 @@ defmodule ChatbotHubVe.Chat.Memory do
     cemento bloque lavamanos lavaplatos poceta tuberia aire acondicionado cuadro decoracion
     general profesional domestico
   )
+  @broad_goal_terms ~w(casa hogar vivienda construir construccion reparar reparacion remodelar)
+  @topic_stopwords ~w(
+    a al algo algun alguna algunas algunos con contra de del el ella en entre esa ese eso esta
+    este esto la las le lo los me mi mis no nos o para pero por que se si su sus te tu tus un una
+    unas uno unos y
+  )
 
   def empty_attrs do
     %{
+      active_intent: nil,
       known_constraints: [],
+      prior_topics: [],
+      durable_facts: [],
       products_discussed: [],
       negative_catalog_findings: [],
+      unresolved_questions: [],
       clarification_count: 0,
       metadata: %{}
     }
@@ -36,11 +46,20 @@ defmodule ChatbotHubVe.Chat.Memory do
     grounding = assistant_message.metadata["grounding"] || %{}
     presentation = get_in(grounding, ["presentation", "mode"]) || "none"
     selected_cards = Map.get(grounding, "citations", [])
+    new_intent = normalized_intent(user_text)
+    previous_intent = memory.active_intent || memory.normalized_intent
+    topic_changed? = topic_changed?(previous_intent, new_intent)
+    unresolved_question = unresolved_question(user_text, assistant_text, presentation)
 
     %{
-      normalized_intent: normalized_intent(user_text),
+      normalized_intent: new_intent,
+      active_intent: new_intent,
       known_constraints:
-        merge_constraints(memory.known_constraints, constraint_items(user_text, now)),
+        active_constraints(memory.known_constraints, user_text, now, topic_changed?),
+      prior_topics:
+        prior_topics(memory.prior_topics, previous_intent, new_intent, topic_changed?, now),
+      durable_facts:
+        merge_durable_facts(memory.durable_facts, durable_fact_items(user_text, now)),
       products_discussed:
         merge_products(
           memory.products_discussed,
@@ -51,7 +70,15 @@ defmodule ChatbotHubVe.Chat.Memory do
           memory.negative_catalog_findings,
           negative_finding_items(grounding_context, user_text, assistant_text, presentation, now)
         ),
-      unresolved_question: unresolved_question(user_text, assistant_text, presentation),
+      unresolved_question: unresolved_question,
+      unresolved_questions:
+        unresolved_questions(
+          memory.unresolved_questions,
+          unresolved_question,
+          new_intent,
+          topic_changed?,
+          now
+        ),
       clarification_count: clarification_count(memory, assistant_text, presentation),
       last_recommendation_summary:
         recommendation_summary(assistant_text, presentation, selected_cards) ||
@@ -91,11 +118,15 @@ defmodule ChatbotHubVe.Chat.Memory do
 
     %{
       normalized_intent: if(latest_user, do: normalized_intent(latest_user.content_redacted)),
+      active_intent: if(latest_user, do: normalized_intent(latest_user.content_redacted)),
       known_constraints:
         if(latest_user, do: constraint_items(latest_user.content_redacted, now), else: []),
+      prior_topics: rebuild_prior_topics(messages, now),
+      durable_facts: rebuild_durable_facts(messages, now),
       products_discussed: dedupe_items(products, "title"),
       negative_catalog_findings: dedupe_items(findings, "query"),
       unresolved_question: rebuild_unresolved_question(latest_user, latest_assistant),
+      unresolved_questions: rebuild_unresolved_questions(latest_user, latest_assistant, now),
       clarification_count: Enum.count(assistant_messages, &clarification?/1),
       last_recommendation_summary:
         latest_assistant &&
@@ -113,11 +144,13 @@ defmodule ChatbotHubVe.Chat.Memory do
 
     sections =
       [
-        maybe_line("Intencion normalizada", memory.normalized_intent),
-        item_lines("Restricciones conocidas", memory.known_constraints, "value"),
+        maybe_line("Intencion activa", memory.active_intent || memory.normalized_intent),
+        item_lines("Hechos duraderos", memory.durable_facts, "value"),
+        item_lines("Temas previos", memory.prior_topics, "intent"),
+        item_lines("Restricciones activas", memory.known_constraints, "value"),
         product_lines(memory.products_discussed),
         item_lines("Hallazgos negativos de catalogo", memory.negative_catalog_findings, "query"),
-        maybe_line("Pregunta no resuelta", memory.unresolved_question),
+        item_lines("Preguntas no resueltas", memory.unresolved_questions, "question"),
         maybe_line("Ultima recomendacion", memory.last_recommendation_summary),
         "Aclaraciones pedidas para la intencion actual: #{memory.clarification_count || 0}. Si ya hay una aclaracion y no hay informacion nueva, evita repetirla."
       ]
@@ -130,9 +163,9 @@ defmodule ChatbotHubVe.Chat.Memory do
       nil
     else
       """
-      Memoria compacta validada de esta conversacion:
+      # Estado De Conversacion Validado
       #{sections}
-      Usa esta memoria para mantener continuidad y evitar preguntas repetidas. No la muestres como memoria interna.
+      Usa este estado para mantener continuidad, distinguir la intencion activa de temas previos y evitar preguntas repetidas. No lo muestres como memoria interna.
       """
       |> String.trim()
     end
@@ -153,25 +186,10 @@ defmodule ChatbotHubVe.Chat.Memory do
     |> safe_text(SessionMemory.max_short_text())
     |> to_string()
     |> String.downcase()
-    |> normalize_typos()
     |> String.replace(~r/[^\p{L}\p{N}\s]/u, " ")
     |> String.replace(~r/\s+/u, " ")
     |> String.trim()
     |> String.slice(0, SessionMemory.max_short_text())
-  end
-
-  defp normalize_typos(text) do
-    Enum.reduce(typo_replacements(), text, fn {pattern, replacement}, acc ->
-      String.replace(acc, pattern, replacement)
-    end)
-  end
-
-  defp typo_replacements do
-    [
-      {~r/\bpocesa(s)?\b/u, "poceta"},
-      {~r/\blavaplato(s)?\b/u, "lavaplatos"},
-      {~r/\btoma\s*corriente(s)?\b/u, "tomacorriente"}
-    ]
   end
 
   defp constraint_items(text, now) do
@@ -291,6 +309,22 @@ defmodule ChatbotHubVe.Chat.Memory do
     )
   end
 
+  defp rebuild_unresolved_questions(latest_user, latest_assistant, now) do
+    case rebuild_unresolved_question(latest_user, latest_assistant) do
+      question when is_binary(question) ->
+        [
+          %{
+            "question" => question,
+            "intent" => normalized_intent(question),
+            "at" => DateTime.to_iso8601(now)
+          }
+        ]
+
+      _other ->
+        []
+    end
+  end
+
   defp clarification_count(%SessionMemory{} = memory, assistant_text, presentation) do
     base = memory.clarification_count || 0
 
@@ -321,8 +355,126 @@ defmodule ChatbotHubVe.Chat.Memory do
   defp recommendation_summary(_assistant_text, _presentation, _selected_cards), do: nil
 
   defp merge_constraints(existing, incoming), do: merge_items(existing, incoming, "value")
+  defp merge_prior_topics(existing, incoming), do: merge_items(existing, incoming, "intent")
+  defp merge_durable_facts(existing, incoming), do: merge_items(existing, incoming, "value")
   defp merge_products(existing, incoming), do: merge_items(existing, incoming, "title")
   defp merge_negative_findings(existing, incoming), do: merge_items(existing, incoming, "query")
+
+  defp active_constraints(existing, user_text, now, false),
+    do: merge_constraints(existing, constraint_items(user_text, now))
+
+  defp active_constraints(_existing, user_text, now, true), do: constraint_items(user_text, now)
+
+  defp prior_topics(existing, previous_intent, new_intent, true, now)
+       when is_binary(previous_intent) and previous_intent != "" do
+    merge_prior_topics(existing, [
+      %{
+        "intent" => previous_intent,
+        "relation" => topic_relation(previous_intent, new_intent),
+        "at" => DateTime.to_iso8601(now)
+      }
+    ])
+  end
+
+  defp prior_topics(existing, _previous_intent, _new_intent, _topic_changed?, _now),
+    do: existing || []
+
+  defp durable_fact_items(text, now) do
+    normalized = normalized_intent(text)
+
+    if Enum.any?(@broad_goal_terms, &String.contains?(normalized, &1)) do
+      [
+        %{
+          "value" => "proyecto de hogar o vivienda",
+          "source" => "user_message",
+          "at" => DateTime.to_iso8601(now)
+        }
+      ]
+    else
+      []
+    end
+  end
+
+  defp rebuild_prior_topics(messages, now) do
+    messages
+    |> Enum.filter(&match?(%{role: "user"}, &1))
+    |> Enum.map(&normalized_intent(&1.content_redacted))
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.reduce({nil, []}, fn intent, {previous, topics} ->
+      if topic_changed?(previous, intent) and is_binary(previous) do
+        {intent,
+         merge_prior_topics(topics, [
+           %{
+             "intent" => previous,
+             "relation" => topic_relation(previous, intent),
+             "at" => DateTime.to_iso8601(now)
+           }
+         ])}
+      else
+        {intent, topics}
+      end
+    end)
+    |> elem(1)
+  end
+
+  defp rebuild_durable_facts(messages, now) do
+    messages
+    |> Enum.filter(&match?(%{role: "user"}, &1))
+    |> Enum.flat_map(&durable_fact_items(&1.content_redacted, now))
+    |> dedupe_items("value")
+  end
+
+  defp unresolved_questions(existing, nil, _intent, true, _now), do: existing || []
+  defp unresolved_questions(_existing, nil, _intent, _topic_changed?, _now), do: []
+
+  defp unresolved_questions(existing, question, intent, topic_changed?, now) do
+    base = if topic_changed?, do: [], else: existing || []
+
+    merge_items(
+      base,
+      [%{"question" => question, "intent" => intent, "at" => DateTime.to_iso8601(now)}],
+      "question"
+    )
+  end
+
+  defp topic_changed?(nil, _new_intent), do: false
+  defp topic_changed?("", _new_intent), do: false
+  defp topic_changed?(_previous_intent, nil), do: false
+  defp topic_changed?(_previous_intent, ""), do: false
+
+  defp topic_changed?(previous_intent, new_intent) do
+    similarity(previous_intent, new_intent) < 0.2
+  end
+
+  defp topic_relation(previous_intent, new_intent) do
+    if broad_goal_related?(previous_intent, new_intent), do: "related", else: "shifted"
+  end
+
+  defp broad_goal_related?(left, right) do
+    Enum.any?(@broad_goal_terms, fn term ->
+      String.contains?(left || "", term) or String.contains?(right || "", term)
+    end)
+  end
+
+  defp similarity(left, right) do
+    left_terms = topic_terms(left)
+    right_terms = topic_terms(right)
+    union = MapSet.union(left_terms, right_terms) |> MapSet.size()
+
+    if union == 0 do
+      0.0
+    else
+      MapSet.intersection(left_terms, right_terms) |> MapSet.size() |> Kernel./(union)
+    end
+  end
+
+  defp topic_terms(text) do
+    text
+    |> normalized_intent()
+    |> String.split(~r/\s+/u, trim: true)
+    |> Enum.reject(&(&1 in @topic_stopwords))
+    |> MapSet.new()
+  end
 
   defp merge_items(existing, incoming, key) do
     existing

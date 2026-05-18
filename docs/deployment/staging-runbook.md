@@ -224,6 +224,49 @@ Activity/chat cost fields are historical attempt-time snapshots and should not b
 confused with current calculator scenarios. A customer-facing `Pro` unlimited
 offer still requires internal fair-use and abuse review.
 
+## Phase 25 Conversation Context Smoke QA
+
+Phase 25 keeps provider calls stateless while making application-owned context
+explicit. The session page now shows only the last `5` stored sanitized
+client/assistant turns, and each turn audit shows the exact safe planner/final
+prompt manifests used historically.
+
+For the bounded linked-chat smoke:
+
+1. Confirm the tenant expertise profile is enabled and semantic RAG is healthy.
+2. Dry-run the small one-session smoke before spending provider requests:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --context-smoke
+```
+
+3. Execute only when the remaining provider budget is acceptable:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --context-smoke \
+  --execute
+```
+
+4. Open the generated session in admin and confirm:
+   - the session transcript label is `Stored sanitized transcript`,
+   - only the last `5` turns appear on the session page,
+   - topic-aware memory shows active intent, prior topics, durable facts, and
+     unresolved questions,
+   - turn audit contains exact safe planner/final manifests,
+   - manifest source tokens separate planner recent turns, memory, grounding,
+     summary, and any QA-only recall layer.
+5. Recall is intentionally enabled only inside this smoke path; normal tenant
+   traffic keeps bounded older-context recall disabled until Phase 26 decides
+   whether the measured quality gain justifies enabling it broadly.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

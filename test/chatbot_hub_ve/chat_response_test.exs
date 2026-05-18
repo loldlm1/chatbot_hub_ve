@@ -103,14 +103,15 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert {:ok, memory} = Chat.get_or_create_session_memory(scope, session)
-    assert memory.normalized_intent =~ "poceta negra"
+    assert memory.normalized_intent =~ "pocesa negra"
+    assert memory.active_intent =~ "pocesa negra"
     assert [%{"query" => query}] = memory.negative_catalog_findings
-    assert query =~ "poceta negra"
+    assert query =~ "pocesa negra"
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       system_text = Enum.map_join(request.messages, "\n", & &1.content)
-      assert system_text =~ "Memoria compacta validada"
-      assert system_text =~ "poceta negra"
+      assert system_text =~ "Estado De Conversacion Validado"
+      assert system_text =~ "pocesa negra"
 
       {:ok,
        %Response{

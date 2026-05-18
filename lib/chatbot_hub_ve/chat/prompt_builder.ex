@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
+  alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Memory
+  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
@@ -63,7 +65,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     max_characters = Keyword.get(opts, :max_input_characters, target_character_budget(budget))
 
     system_message =
-      LLMMessage.new!(:system, @system_prompt, %{tenant_public_id: scope.tenant_public_id})
+      tagged_message(:system, @system_prompt, "final_answer_contract", %{
+        tenant_public_id: scope.tenant_public_id
+      })
 
     expertise_messages =
       opts
@@ -80,6 +84,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:memory)
       |> build_memory_messages(memory_character_budget(budget))
 
+    recall_messages =
+      opts
+      |> Keyword.get(:recall_context)
+      |> build_recall_messages()
+
     grounding_messages =
       opts
       |> Keyword.get(:grounding_context)
@@ -87,7 +96,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         max(
           max_characters -
             fixed_character_count([
-              system_message | expertise_messages ++ summary_messages ++ memory_messages
+              system_message
+              | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
             ]),
           0
         )
@@ -104,7 +114,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         max(
           max_characters -
             fixed_character_count([
-              system_message | expertise_messages ++ summary_messages ++ memory_messages
+              system_message
+              | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
             ]) -
             grounding_characters,
           0
@@ -115,17 +126,28 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       [
         system_message
         | expertise_messages ++
-            summary_messages ++ memory_messages ++ grounding_messages ++ context_messages
+            summary_messages ++
+            memory_messages ++ recall_messages ++ grounding_messages ++ context_messages
       ]
 
     messages = trim_to_hard_cap(messages, budget)
+
+    context_manifest =
+      PromptManifest.build(messages,
+        memory: Keyword.get(opts, :memory),
+        current_summary: Keyword.get(opts, :current_summary),
+        transcript_messages: chat_messages,
+        recall_context: Keyword.get(opts, :recall_context),
+        metadata: %{"prompt_kind" => "final_answer"}
+      )
 
     {:ok,
      %{
        messages: messages,
        input_hash: input_hash(messages),
        input_message_count: length(messages),
-       session_public_id: session.public_id
+       session_public_id: session.public_id,
+       context_manifest: context_manifest
      }}
   end
 
@@ -146,8 +168,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           description: "Resumen compacto redactado de la conversacion anterior."
         },
         %{name: "memory", description: "Memoria deterministica y acotada de la sesion."},
+        %{
+          name: "older_context_recall",
+          description: "Recuerdo anterior acotado cuando QA lo habilita y resulta relevante."
+        },
         %{name: "grounding", description: "Productos recuperados y hechos en vivo disponibles."},
         %{name: "recent_transcript", description: "Mensajes recientes redactados retenidos."},
+        %{
+          name: "planner_recent_transcript",
+          description: "Ventana reciente reducida usada por el planificador."
+        },
         %{name: "planner_state", description: "Estado interno validado del planificador."}
       ]
     }
@@ -161,19 +191,34 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       ) do
     messages =
       [
-        LLMMessage.new!(:system, @planner_prompt, %{tenant_public_id: scope.tenant_public_id})
+        tagged_message(:system, @planner_prompt, "planner_contract", %{
+          tenant_public_id: scope.tenant_public_id
+        })
       ] ++
         build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
         planner_memory_messages(Keyword.get(opts, :memory), Keyword.get(opts, :prompt_budget)) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
-        [LLMMessage.new!(:user, user_message.content_redacted)]
+        planner_recent_messages(
+          Keyword.get(opts, :recent_messages, []),
+          user_message,
+          Keyword.get(opts, :prompt_budget)
+        ) ++
+        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
+
+    context_manifest =
+      PromptManifest.build(messages,
+        memory: Keyword.get(opts, :memory),
+        transcript_messages: Keyword.get(opts, :recent_messages, []),
+        metadata: %{"prompt_kind" => "planner"}
+      )
 
     {:ok,
      %{
        messages: messages,
        input_hash: input_hash(messages),
        input_message_count: length(messages),
-       session_public_id: session.public_id
+       session_public_id: session.public_id,
+       context_manifest: context_manifest
      }}
   end
 
@@ -181,7 +226,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     messages =
       prompt.messages ++
         [
-          LLMMessage.new!(
+          tagged_message(
             :system,
             """
             Estado interno validado del planificador:
@@ -193,7 +238,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             busqueda_normalizada=#{decision.normalized_query}
             Usa este estado solo para orientar la respuesta final. No lo muestres al cliente.
             """
-            |> String.trim()
+            |> String.trim(),
+            "planner_state"
           )
         ]
 
@@ -201,21 +247,28 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       prompt
       | messages: messages,
         input_hash: input_hash(messages),
-        input_message_count: length(messages)
+        input_message_count: length(messages),
+        context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)
     }
   end
 
   defp build_expertise_messages(profile) do
     case TenantExpertise.compile(profile) do
-      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
-      _other -> []
+      text when is_binary(text) and text != "" ->
+        [tagged_message(:system, text, "final_answer_tenant_expertise")]
+
+      _other ->
+        []
     end
   end
 
   defp build_planner_expertise_messages(profile) do
     case TenantExpertise.compile_for_planner(profile) do
-      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
-      _other -> []
+      text when is_binary(text) and text != "" ->
+        [tagged_message(:system, text, "planner_tenant_context")]
+
+      _other ->
+        []
     end
   end
 
@@ -255,7 +308,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_memory_messages(memory, character_budget) when character_budget > 0 do
     case Memory.prompt_text(memory, character_budget: character_budget) do
-      text when is_binary(text) and text != "" -> [LLMMessage.new!(:system, text)]
+      text when is_binary(text) and text != "" -> [tagged_message(:system, text, "memory")]
       _other -> []
     end
   end
@@ -273,9 +326,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       []
     else
       [
-        LLMMessage.new!(
+        tagged_message(
           :system,
-          "Resumen compacto de la conversacion anterior:\n#{summary}"
+          "Resumen compacto de la conversacion anterior:\n#{summary}",
+          "summary"
         )
       ]
     end
@@ -290,7 +344,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     if prompt_text == "" do
       []
     else
-      [LLMMessage.new!(:system, prompt_text)]
+      [tagged_message(:system, prompt_text, "grounding")]
     end
   end
 
@@ -306,6 +360,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp tool_plan_json(_tool_plan), do: "[]"
 
+  defp build_recall_messages(recall_context) do
+    case ContextRecall.prompt_text(recall_context) do
+      text when is_binary(text) and text != "" ->
+        [tagged_message(:system, text, "older_context_recall")]
+
+      _other ->
+        []
+    end
+  end
+
   defp planner_grounding_messages(nil), do: []
 
   defp planner_grounding_messages(%{retrieval_mode: retrieval_mode, citations: citations}) do
@@ -318,9 +382,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       end)
 
     [
-      LLMMessage.new!(
+      tagged_message(
         :system,
-        "Estado de recuperacion: modo=#{retrieval_mode || "unknown"} productos_recuperados=#{length(citations || [])}. Productos visibles para planificar: #{citation_summary}."
+        "Estado de recuperacion: modo=#{retrieval_mode || "unknown"} productos_recuperados=#{length(citations || [])}. Productos visibles para planificar: #{citation_summary}.",
+        "planner_grounding"
       )
     ]
   end
@@ -335,11 +400,30 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     build_memory_messages(memory, 1_200)
   end
 
-  defp build_context_messages(chat_messages, character_budget) do
+  defp planner_recent_messages(messages, user_message, %PromptBudget{} = budget) do
+    messages
+    |> Enum.reject(&(&1.id == user_message.id))
+    |> build_context_messages(
+      planner_recent_character_budget(budget),
+      "planner_recent_transcript"
+    )
+  end
+
+  defp planner_recent_messages(messages, user_message, _budget) do
+    messages
+    |> Enum.reject(&(&1.id == user_message.id))
+    |> build_context_messages(2_400, "planner_recent_transcript")
+  end
+
+  defp build_context_messages(chat_messages, character_budget),
+    do: build_context_messages(chat_messages, character_budget, "recent_transcript")
+
+  defp build_context_messages(chat_messages, character_budget, layer) do
     chat_messages
     |> Enum.reverse()
     |> Enum.reduce({[], character_budget}, fn
-      %ChatMessage{role: role, content_redacted: content}, {messages, remaining}
+      %ChatMessage{role: role, content_redacted: content, sequence: sequence},
+      {messages, remaining}
       when role in ["user", "assistant"] and is_binary(content) ->
         content = String.slice(content, 0, max(remaining, 0))
 
@@ -351,7 +435,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             {messages, remaining}
 
           true ->
-            message = LLMMessage.new!(role, content)
+            message = tagged_message(role, content, layer, %{sequence: sequence})
             {[message | messages], remaining - String.length(content)}
         end
 
@@ -409,6 +493,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     do: PromptBudget.token_to_character_budget(400)
 
   defp memory_character_budget(_budget), do: PromptBudget.token_to_character_budget(800)
+
+  defp planner_recent_character_budget(%PromptBudget{target_input_tokens: target})
+       when target <= 8_192,
+       do: PromptBudget.token_to_character_budget(400)
+
+  defp planner_recent_character_budget(_budget), do: PromptBudget.token_to_character_budget(700)
+
+  defp tagged_message(role, content, layer, metadata \\ %{}) do
+    metadata =
+      metadata
+      |> Map.new()
+      |> Map.put(:context_layer, layer)
+
+    LLMMessage.new!(role, content, metadata)
+  end
 
   defp input_hash(messages) do
     messages

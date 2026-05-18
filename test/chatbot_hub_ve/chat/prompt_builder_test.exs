@@ -166,9 +166,39 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.map(preview.dynamic_layers, & &1.name) == [
              "summary",
              "memory",
+             "older_context_recall",
              "grounding",
              "recent_transcript",
+             "planner_recent_transcript",
              "planner_state"
            ]
+  end
+
+  test "planner prompts include bounded recent sanitized context before the latest user message" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, _message} = Chat.append_user_message(scope, session, "Busco sellador para techo")
+
+    assert {:ok, _message} =
+             Chat.append_assistant_message(scope, session, "Que tipo de techo tiene?")
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Es de tejas y ahora quiero un martillo")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_planner(scope, session, user_message,
+               recent_messages: Chat.list_recent_messages(scope, session)
+             )
+
+    assert Enum.map(prompt.messages, & &1.metadata["context_layer"]) == [
+             "planner_contract",
+             "planner_recent_transcript",
+             "planner_recent_transcript",
+             "latest_user_message"
+           ]
+
+    assert List.last(prompt.messages).content == user_message.content_redacted
+    assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
   end
 end

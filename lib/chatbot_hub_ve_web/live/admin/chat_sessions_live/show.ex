@@ -102,7 +102,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dd>{@audit.context_budget.hard_input_cap_tokens}</dd>
           </dl>
           <p class="mt-4 border-t border-base-300 pt-3 text-xs text-base-content/60">
-            Retained transcript is the redacted chat message window. Conversation memory is a
+            Retained transcript is the sanitized chat message window. Conversation memory is a
             separate bounded state source. Active prompt estimate is the next-request total across
             system, expertise, summary, memory, active transcript, and any other listed sources.
           </p>
@@ -126,13 +126,24 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
           </p>
         </div>
         <div :if={@audit.memory} class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.memory_field label="Intent" value={@audit.memory.normalized_intent} />
-          <.memory_field label="Unresolved" value={@audit.memory.unresolved_question} />
+          <.memory_field label="Active intent" value={@audit.memory.active_intent} />
+          <.memory_field label="Last normalized" value={@audit.memory.normalized_intent} />
           <.memory_field
             label="Clarifications"
             value={to_string(@audit.memory.clarification_count)}
           />
-          <.memory_list label="Constraints" items={@audit.memory.known_constraints} field="value" />
+          <.memory_list
+            label="Active constraints"
+            items={@audit.memory.known_constraints}
+            field="value"
+          />
+          <.memory_list label="Prior topics" items={@audit.memory.prior_topics} field="intent" />
+          <.memory_list label="Durable facts" items={@audit.memory.durable_facts} field="value" />
+          <.memory_list
+            label="Unresolved questions"
+            items={@audit.memory.unresolved_questions}
+            field="question"
+          />
           <.memory_list label="Products" items={@audit.memory.products_discussed} field="title" />
           <.memory_list
             label="Negative findings"
@@ -251,9 +262,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
-          <h2 class="font-semibold">Redacted transcript</h2>
+          <h2 class="font-semibold">Stored sanitized transcript</h2>
           <p class="text-xs text-base-content/60">
-            Stored redacted message content only; raw prompts and raw customer text are not available.
+            Last 5 retained client/model turns only. Sensitive patterns are sanitized before storage;
+            raw prompts and raw unsanitized customer text are not available.
           </p>
         </div>
         <div class="space-y-2">

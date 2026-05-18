@@ -1,0 +1,481 @@
+# Plan: Phase 25 Conversation Context Quality And Safe Prompt Audit
+
+**Generated**: 2026-05-18
+**Estimated Complexity**: High
+**Status**: Planned
+
+## Overview
+
+Phase 25 makes conversation continuity explicit, inspectable, and stronger for
+real multi-turn shopping chats without changing the current reasoning policy or
+opening a new commercial/product surface.
+
+The phase is driven by the current quality gap:
+
+- final-answer attempts already receive the main conversation layers;
+- planner attempts currently see a thinner state and can therefore make weaker
+  decisions about normalized intent, tools, and final-answer guidance;
+- session memory is useful but too flat, so old constraints can keep affecting
+  later topics after the shopper has naturally moved on;
+- admin can inspect sanitized transcript text, but it cannot yet show the exact
+  safe context manifest used by each planner/final-answer attempt at that point
+  in time.
+
+The target architecture is:
+
+```text
+latest user message
++ bounded recent-turn window
++ active topic-aware state
++ prior-topic state
++ compact summary when needed
++ bounded relevant older-context recall when useful
++ grounding/tool state
+= explicit application-owned context per attempt
+```
+
+Phase 25 keeps provider requests stateless and portable. It improves the
+application-owned state that is assembled for each attempt instead of relying on
+hidden provider memory.
+
+## Prerequisites
+
+- Phase 24 completed and archived.
+- Existing session memory, structured summaries, prompt-budget modes,
+  deterministic server-side tools, attempt/turn audits, and tenant admin are
+  available.
+- Current message retention remains `7` days.
+- Full raw transcript storage remains out of scope. Stored message content is
+  sanitized before persistence and must stay tenant-scoped.
+- The current reasoning policy remains unchanged in this phase:
+  - planner/default answer paths stay as implemented today;
+  - compaction continues using the existing policy;
+  - normal-path `high` reasoning is not introduced here.
+- Phase 26 is reserved for the full realistic conversation-quality evaluation
+  corpus. Phase 25 only needs a bounded smoke harness that proves the new context
+  machinery works.
+
+## Settled Decisions
+
+- Admin chat-session transcript view shows only the last `5` client/assistant
+  turns and is renamed from `Redacted transcript` to `Stored sanitized
+  transcript`.
+- The stored transcript retention policy remains `7` days.
+- The planner receives both:
+  - a compact structured conversation state; and
+  - a small bounded recent-turn window.
+- Conversation state is split into clearer layers:
+  - `active_intent`
+  - `prior_topics`
+  - `durable_facts`
+  - `negative_findings`
+  - `unresolved_questions`
+  - `recent_turn_window`
+- Topic changes must be handled carefully:
+  - old topics should not dominate the active request;
+  - related topics should still be preserved when they belong to a broader user
+    goal, such as building or repairing a home across bathroom, roof, and
+    electrical needs.
+- Older conversation retrieval is allowed only as a bounded recall layer:
+  - it uses sanitized retained content and/or compact summaries;
+  - it has a fixed token cap and small top-k;
+  - it is injected only when it is relevant enough to beat the no-recall path;
+  - it is measured so any quality gain can be compared against token cost.
+- Bounded older-context recall is implemented in this phase but stays disabled by
+  default outside QA until the later richer quality evaluation proves the gain is
+  worth enabling broadly.
+- Each turn must expose a safe, exact, operator-visible context manifest for the
+  planner and final-answer attempts:
+  - ordered context layers and sanitized rendered content;
+  - summary version/range;
+  - transcript range;
+  - memory snapshot;
+  - recall snippets if any;
+  - planner state;
+  - grounding/tool context;
+  - token estimates, route, reasoning level, and schema/contract identifiers.
+- The manifest must be exact for our application-built request while still
+  excluding secrets, provider credentials, raw provider payloads, and hidden
+  model reasoning.
+- Broader-goal continuity such as `reparacion de vivienda` is deterministic in
+  this phase. Any LLM-derived durable-fact extraction is deferred until later
+  evaluation proves deterministic handling is insufficient.
+- Phase 25 stays focused on context architecture and conversational quality.
+  Broader economics and unrelated widget polish remain out of scope.
+
+## Sprint 1: Transcript Semantics And Safe Audit Contract
+
+**Goal**: Make the admin vocabulary honest and define the exact safe audit object
+that later sprints will populate.
+
+**Demo/Validation**:
+- Open a chat session page and see only the last `5` retained sanitized turns.
+- The page clearly says `Stored sanitized transcript`.
+- Open a turn audit and see a placeholder-safe structure for planner/final
+  context manifests without exposing raw provider payloads or secrets.
+
+### Task 1.1: Rename transcript semantics and limit session preview
+- **Location**:
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`,
+  admin LiveView tests,
+  `docs/security.md`,
+  `docs/architecture.md`.
+- **Description**: Rename the admin concept from redacted transcript to stored
+  sanitized transcript and limit the session-level preview to the last `5`
+  client/assistant turns while preserving drill-down access through turn audits.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Session page no longer implies that normal non-sensitive text was removed.
+  - Session preview renders at most `10` messages / `5` turns.
+  - Existing `7`-day retention remains unchanged.
+  - Security docs describe the actual approved behavior consistently.
+- **Validation**:
+  - DataCase tests for preview limits and tenant scoping.
+  - LiveView tests for renamed labels and empty states.
+
+### Task 1.2: Define a safe attempt-context manifest contract
+- **Location**:
+  new context/audit modules under `lib/chatbot_hub_ve/chat/`,
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  tests under `test/chatbot_hub_ve/chat/` and
+  `test/chatbot_hub_ve/admin_operations_test.exs`.
+- **Description**: Add a canonical internal representation of the exact
+  application-built context sent to planner and final-answer attempts.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Manifest records ordered layers, the exact sanitized rendered text used for
+    each layer, prompt hashes, schema/contract identifiers, route, reasoning
+    level, and token estimates.
+  - Manifest distinguishes application context from provider-owned metadata.
+  - No raw provider payload, provider key, raw secret, token digest, or hidden
+    model reasoning is stored or rendered.
+  - Manifest can be reconstructed for both planner and final-answer phases.
+- **Validation**:
+  - Unit tests for deterministic ordering, hashing, redaction, and omission of
+    forbidden fields.
+
+### Task 1.3: Add per-turn admin audit route for context manifests
+- **Location**:
+  `lib/chatbot_hub_ve/admin_operations.ex`,
+  `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`,
+  router/LiveView tests.
+- **Description**: Add a dedicated per-turn audit section/path that shows the
+  exact safe planner and final-answer manifests used for that historical turn.
+- **Dependencies**: Tasks 1.1-1.2.
+- **Acceptance Criteria**:
+  - Operators can inspect what each attempt actually received without ambiguity.
+  - Historical audit uses the manifest persisted for that turn, not the current
+    mutable session memory.
+  - UI makes planner and final-answer manifests visually distinct.
+- **Validation**:
+  - LiveView tests for success, no-manifest legacy rows, and tenant isolation.
+
+## Sprint 2: Topic-Aware Conversation State
+
+**Goal**: Replace the current flatter memory behavior with bounded structured
+state that knows what is active now, what was discussed before, and what facts
+remain broadly useful.
+
+**Demo/Validation**:
+- Run a linked chat that moves from bathroom repair to roof repair to electrical
+  products.
+- Admin shows one active topic plus preserved prior topics and durable broader
+  goal context.
+- The latest turn no longer treats stale bathroom constraints as the current
+  shopping intent while still preserving the wider home-repair thread.
+
+### Task 2.1: Design the structured session-context schema
+- **Location**:
+  `lib/chatbot_hub_ve/chat/session_memory.ex`,
+  new domain modules under `lib/chatbot_hub_ve/chat/`,
+  migrations if additive persistence is required,
+  tests.
+- **Description**: Extend or reshape bounded session state into explicit topic
+  and continuity layers.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - State includes `active_intent`, `prior_topics`, `durable_facts`,
+    `negative_findings`, `unresolved_questions`, and bounded recent-turn
+    metadata.
+  - Every list has clear size limits and recency behavior.
+  - Existing sessions can be read safely through migration/backfill-compatible
+    defaults.
+- **Validation**:
+  - DataCase tests for schema validation, bounds, defaults, and migration safety.
+
+### Task 2.2: Add deterministic topic-transition logic
+- **Location**:
+  `lib/chatbot_hub_ve/chat/memory.ex`,
+  related context modules and tests.
+- **Description**: Update the deterministic memory builder so it can promote,
+  retire, or relate topics instead of overwriting one flat intent string.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Clear topic changes move old intent into prior topics.
+  - Related-topic continuity can keep a broader durable fact such as `reparacion
+    de vivienda` when evidence supports it.
+  - Repeated stale constraints do not dominate later unrelated answers.
+  - Global memory logic is not hardcoded to one niche-specific typo list.
+- **Validation**:
+  - Focused unit tests for unrelated topic shift, related topic progression,
+    re-entry into an earlier topic, and typo/colloquial input.
+
+### Task 2.3: Render structured conversation state in prompts and admin
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  admin session/turn LiveViews,
+  prompt-builder tests.
+- **Description**: Replace the flatter prompt memory block with clear structured
+  markdown sections and expose the same bounded state to operators.
+- **Dependencies**: Tasks 2.1-2.2.
+- **Acceptance Criteria**:
+  - Prompt text distinguishes active topic from prior topics and durable facts.
+  - Admin audit uses the same vocabulary as the runtime prompt.
+  - Prompt growth remains bounded by existing budget controls.
+- **Validation**:
+  - Prompt snapshot tests and LiveView tests.
+
+## Sprint 3: Planner Context Parity
+
+**Goal**: Give the planner enough safe continuity to make better decisions
+without blindly duplicating the full final-answer prompt.
+
+**Demo/Validation**:
+- Run follow-up turns that depend on earlier context, topic shifts, and repeated
+  product avoidance.
+- Planner manifest shows structured state plus a bounded recent-turn window.
+- Planner decisions improve without materially inflating prompt size.
+
+### Task 3.1: Add bounded recent-turn window to planner prompts
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/chat/prompt_budget.ex`,
+  prompt-builder tests.
+- **Description**: Add a planner-specific recent-turn window that is smaller than
+  the final-answer transcript but large enough to preserve immediate
+  conversational nuance.
+- **Dependencies**: Sprint 2.
+- **Acceptance Criteria**:
+  - Planner sees a bounded recent-turn slice plus structured state.
+  - The latest user message is still explicit and last in the planner request.
+  - The planner window has its own token budget and hard cap.
+- **Validation**:
+  - Prompt-ordering and budget tests.
+
+### Task 3.2: Keep planner context cost measurable
+- **Location**:
+  prompt-budget/context-estimator modules,
+  attempt metadata/audit modules,
+  tests.
+- **Description**: Add exact planner-context token accounting by source so gains
+  can be compared against additional prompt cost.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Audit breaks out planner tokens by system, expertise, memory/state, recent
+    turns, grounding summary, and latest user message.
+  - Legacy attempts remain readable even without the new breakdown.
+- **Validation**:
+  - Unit tests with empty, short, and long planner contexts.
+
+### Task 3.3: Persist planner/final-answer manifests per attempt
+- **Location**:
+  `lib/chatbot_hub_ve/chat.ex`,
+  `lib/chatbot_hub_ve/llm/attempts.ex`,
+  persistence/audit modules,
+  tests.
+- **Description**: Persist the exact safe manifest at request-build time for
+  planner and final-answer attempts so later audits do not depend on mutable
+  current memory.
+- **Dependencies**: Tasks 1.2, 3.1-3.2.
+- **Acceptance Criteria**:
+  - Historical turn audit can show the real state each attempt used.
+  - Manifest persistence is tenant-scoped and bounded.
+  - Stored content remains sanitized and retention-conscious.
+- **Validation**:
+  - DataCase tests for historical stability and tenant isolation.
+
+## Sprint 4: Bounded Older-Context Recall
+
+**Goal**: Recover useful older conversational facts after they fall outside the
+recent-turn window, while keeping cost and privacy bounded.
+
+**Demo/Validation**:
+- Use a long linked chat where an older useful fact is no longer in the recent
+  window.
+- Recall injects only the relevant older sanitized snippet/summary fragment.
+- Compare token totals with recall disabled and confirm the added context stays
+  inside the configured cap.
+
+### Task 4.1: Add sanitized conversation-recall index primitives
+- **Location**:
+  new chat-context retrieval modules under `lib/chatbot_hub_ve/chat/`,
+  possible reuse of existing RAG/vector infrastructure,
+  migrations if needed,
+  tests.
+- **Description**: Create the minimum storage/query path needed to retrieve older
+  sanitized conversation context and/or summary fragments by semantic relevance.
+- **Dependencies**: Sprints 1-3.
+- **Acceptance Criteria**:
+  - No raw transcript is indexed.
+  - Indexed content expires or becomes inaccessible with the same retention
+    rules as the source material unless represented by an approved compact
+    summary.
+  - Retrieval is tenant-scoped and can reuse existing local embedding
+    infrastructure where practical.
+- **Validation**:
+  - DataCase tests for tenant isolation, retention, and retrieval correctness.
+
+### Task 4.2: Inject recall only when useful and bounded
+- **Location**:
+  prompt builder / context selector modules,
+  budget estimator modules,
+  tests.
+- **Description**: Add a gated context-selection step that includes only a small
+  number of relevant older snippets when they improve the current turn.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Recall has explicit configurable `top_k`, token cap, relevance threshold, and
+    empty path.
+  - The initial QA/default profile is intentionally tight, using only the small
+    relevant subset needed to test the feature rather than copying old chat
+    history into every turn.
+  - Unrelated older topics are not injected just because they exist.
+  - Planner/final-answer manifests state whether recall was used and why.
+- **Validation**:
+  - Unit tests for no-hit, low-relevance, exact-reference, and related-topic
+    cases.
+
+### Task 4.3: Measure quality/cost tradeoff for recall
+- **Location**:
+  `lib/chatbot_hub_ve/operations/`,
+  docs/QA notes for this phase.
+- **Description**: Add a bounded comparison path showing recall-disabled versus
+  recall-enabled token cost and continuity result on a small smoke set.
+- **Dependencies**: Task 4.2.
+- **Acceptance Criteria**:
+  - Operators can see recall-added tokens and whether it recovered otherwise
+    missing context.
+  - The feature remains disabled by default outside QA until Phase 26 proves the
+    quality/cost gain is good enough to enable broadly.
+  - QA can compare a tight initial recall profile against no recall, with later
+    `1..n` tuning left explicit instead of hidden in prompt growth.
+- **Validation**:
+  - Focused smoke QA and recorded PASS/FAIL notes in this plan.
+
+## Sprint 5: Context-Aware Smoke QA And Documentation
+
+**Goal**: Prove the new architecture works end to end and leave a clean handoff
+for the later Phase 26 evaluation corpus.
+
+**Demo/Validation**:
+- Run one bounded linked-chat QA sequence through:
+  - typo-heavy regional language
+  - topic shift
+  - related broader goal
+  - repeated recommendation avoidance
+  - older-context recall
+- Review the exact per-turn manifests in admin.
+- Confirm no unexpected cost spike and no loss of tenant/security boundaries.
+
+### Task 5.1: Add a cheap Phase 25 smoke harness
+- **Location**:
+  `lib/chatbot_hub_ve/operations/`,
+  tests/docs.
+- **Description**: Add one or a few low-cost linked-chat scenarios that validate
+  mechanics, not the full future quality rubric.
+- **Dependencies**: Sprints 1-4.
+- **Acceptance Criteria**:
+  - Smoke covers planner context, active/prior topic state, per-turn manifests,
+    and bounded recall.
+  - Harness stays intentionally small and cheap.
+  - Plan explicitly defers full realistic conversation corpus work to Phase 26.
+- **Validation**:
+  - Focused automated run plus staging smoke when live QA is available.
+
+### Task 5.2: Update architecture/security/operator docs
+- **Location**:
+  `docs/architecture.md`,
+  `docs/security.md`,
+  `docs/deployment/staging-runbook.md`,
+  `docs/next-integration-roadmap.md`.
+- **Description**: Document the new context layers, safe manifest semantics,
+  sanitized transcript behavior, planner/final parity, and recall limits.
+- **Dependencies**: Sprints 1-4.
+- **Acceptance Criteria**:
+  - Docs no longer conflict on transcript visibility.
+  - Operator docs explain how to inspect one turn exactly.
+  - Roadmap notes Phase 26 as the next likely quality-evaluation phase.
+- **Validation**:
+  - Documentation review against runtime behavior.
+
+### Task 5.3: Deploy and verify on staging
+- **Location**:
+  deployment runbook,
+  staging Hub admin/widget.
+- **Description**: Deploy the completed Phase 25 work, run the cheap smoke path,
+  and verify the new audit UI against a linked staging chat.
+- **Dependencies**: Tasks 5.1-5.2.
+- **Acceptance Criteria**:
+  - Staging deploy is healthy.
+  - Session page shows only the last `5` sanitized turns.
+  - Turn audit exposes safe planner/final manifests.
+  - Smoke QA confirms planner sees recent turns and topic-aware state.
+- **Validation**:
+  - `mix precommit`
+  - focused Mix tests
+  - compact browser QA for the affected admin screens
+  - bounded staging live smoke respecting provider rate limits
+
+## Testing Strategy
+
+- Unit tests for topic transitions, structured state rendering, planner context
+  assembly, recall gating, and manifest construction.
+- DataCase tests for tenant scoping, bounded persistence, historical stability,
+  transcript preview limits, retention, and recall retrieval isolation.
+- LiveView tests for renamed transcript UI, last-5-turn preview, and per-turn
+  manifest inspection.
+- Prompt-budget tests that compare planner/final source token contributions
+  before and after the phase.
+- One cheap linked-chat smoke harness in Phase 25.
+- Defer the full realistic conversation-quality corpus and broader scoring matrix
+  to Phase 26.
+
+## Potential Risks & Gotchas
+
+- Adding more context to the planner can improve decisions while also increasing
+  prompt cost. The phase must measure source-by-source token deltas instead of
+  treating "more context" as automatically better.
+- Topic shift is not the same as topic replacement. The system must avoid
+  throwing away a broader user goal when multiple subtopics are still part of
+  one real project.
+- A manifest that stores mutable current state instead of the actual historical
+  attempt input would give operators false confidence; snapshots must be written
+  at request-build time.
+- "Sanitized" transcript content can still be sensitive business/customer text
+  even when it contains no emails or tokens. UI visibility, retention, and docs
+  must remain deliberate.
+- Conversation recall can become a hidden second transcript if relevance
+  thresholds and token caps are weak. It must stay sparse, bounded, and
+  measurable.
+- Reusing catalog retrieval infrastructure for conversation recall may be
+  convenient but must not blur product RAG and chat-memory boundaries.
+
+## Rollback Plan
+
+- Disable bounded older-context recall first if it causes poor precision or
+  unwanted token growth.
+- Fall back planner prompt assembly to the previous thinner state while keeping
+  the new safe manifests for audit.
+- Keep additive structured state columns/tables readable even if the runtime
+  stops using them temporarily.
+- Revert the admin last-5-turn preview only if operators cannot complete normal
+  support/debug workflows from turn drill-down plus manifests.
+
+## Deferred To Phase 26
+
+- Full realistic linked-chat evaluation corpus and scoring rubric.
+- Broad answer-quality tuning across regional language, difficult semantic
+  repair, repeated recommendation avoidance, topic shifts, safe alternatives,
+  and long-chat post-compaction quality.
+- Any reasoning-policy escalation beyond the current production behavior.

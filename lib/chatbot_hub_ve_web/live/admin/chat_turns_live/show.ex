@@ -169,9 +169,76 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
-          <h2 class="font-semibold">Linked redacted context</h2>
+          <h2 class="font-semibold">Exact safe prompt manifests</h2>
           <p class="text-xs text-base-content/60">
-            Messages stored for this session up to the user turn. Content is already redacted.
+            Sanitized application-built context captured at request time for historical audit.
+          </p>
+        </div>
+        <div class="space-y-4">
+          <div
+            :for={manifest <- @audit.context_manifests}
+            class="rounded-md border border-base-300 bg-base-200/20 p-3 text-sm"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="font-medium">
+                {manifest.workflow_phase} · attempt {manifest.llm_attempt_id}
+              </p>
+              <p class="text-xs text-base-content/60">
+                {manifest.input_message_count} messages · {manifest.input_token_estimate} estimated tokens
+              </p>
+            </div>
+            <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt class="text-base-content/60">Transcript range</dt>
+                <dd>{manifest_range(manifest.transcript_range)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Summary</dt>
+                <dd>{manifest.summary_snapshot["id"] || "-"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Recall</dt>
+                <dd>{manifest.recall["status"] || "disabled"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Prompt kind</dt>
+                <dd>{manifest.metadata["prompt_kind"] || "-"}</dd>
+              </div>
+            </dl>
+            <details class="mt-3">
+              <summary class="cursor-pointer text-xs font-semibold uppercase text-base-content/60">
+                Layers
+              </summary>
+              <div class="mt-3 space-y-3">
+                <div
+                  :for={layer <- manifest.layers}
+                  class="rounded-md border border-base-300 bg-base-100 p-3"
+                >
+                  <div class="mb-2 flex items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold uppercase text-base-content/60">{layer["name"]}</span>
+                    <span class="font-mono">{layer["token_estimate"] || 0} tokens</span>
+                  </div>
+                  <div class="space-y-2">
+                    <div :for={message <- layer["messages"] || []}>
+                      <p class="text-xs text-base-content/60">{message["role"]}</p>
+                      <pre class="whitespace-pre-wrap rounded-md bg-base-200/40 p-2 text-xs">{message["content"]}</pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+          <p :if={@audit.context_manifests == []} class="text-sm text-base-content/60">
+            No request-time prompt manifest was stored for this turn.
+          </p>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Linked sanitized context</h2>
+          <p class="text-xs text-base-content/60">
+            Messages stored for this session up to the user turn. Sensitive patterns are sanitized.
           </p>
         </div>
         <div class="space-y-2">
@@ -298,4 +365,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   defp planner_steps(workflow_steps) do
     Enum.filter(workflow_steps, &(&1.stage == "planner"))
   end
+
+  defp manifest_range(%{"start_sequence" => first, "end_sequence" => last}),
+    do: "#{first}-#{last}"
+
+  defp manifest_range(_range), do: "-"
 end

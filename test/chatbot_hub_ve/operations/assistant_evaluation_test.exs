@@ -78,6 +78,36 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     refute inspect(summary) =~ "Contexto largo"
   end
 
+  test "context_smoke_dry_run plans one cheap linked chat with bounded recall enabled" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.context_smoke_dry_run(
+               scope.tenant_public_id,
+               "https://store.example.com",
+               daily_attempt_limit: 50
+             )
+
+    assert summary.dry_run
+    assert summary.evaluation_kind == "single_session_context_smoke"
+    assert summary.planned_cases == 1
+    assert summary.planned_chat_sessions == 1
+    assert summary.max_provider_requests == 6
+    assert summary.remaining_daily_attempts_after_max == 44
+    assert summary.prompt_budget_modes == ["8k"]
+
+    assert [%{prompt_budget_mode: "8k"} = smoke] = summary.cases
+    assert smoke.planned_chat_sessions == 1
+    assert smoke.live_turns == 3
+    assert smoke.seed_message_count > 2
+    assert smoke.seed_token_estimate >= smoke.session_compaction_min_tokens
+    assert smoke.context_recall[:enabled]
+
+    refute inspect(summary) =~ "Volviendo a la poceta"
+    refute inspect(summary) =~ "Estoy arreglando mi casa"
+  end
+
   test "dry_run refuses to exceed the configured live QA attempt budget" do
     scope = scope_fixture()
     enable_assistant_profile(scope)

@@ -28,7 +28,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 21 Agent Turn Orchestration, Context State, And Route Fallback Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-21-agent-turn-orchestration-context-state-and-route-fallback-architecture-plan.md`.
 - Phase 22 Chat Session Context Memory And Conversation Analytics: complete. Detailed implementation plan archived at `docs/archive/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
 - Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
-- Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: planned. Detailed implementation plan at `docs/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
+- Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: complete. Detailed implementation plan archived at `docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
+- Phase 25 Conversation Context Quality And Safe Prompt Audit: in progress. Detailed implementation plan at `docs/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 
 ## Planning Principles
 
@@ -795,7 +796,8 @@ local emergency summaries.
 
 ## Phase 24: LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup
 
-**Status:** In progress.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
 
 **Goal:** Add a real operator economics calculator and finish the runtime cleanup
 needed to make long-chat behavior, pricing assumptions, and admin audit surfaces
@@ -842,32 +844,66 @@ explicit and coherent.
 - Admin wording distinguishes historical audit cost from calculator scenario
   cost so operators do not confuse the two.
 
-## Phase 25: Conversation Quality, Retrieval Judgment, And Context Audit Clarity
+## Phase 25: Conversation Context Quality And Safe Prompt Audit
 
-**Status:** Candidate next phase after Phase 24.
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 
-**Goal:** Improve client-facing answer quality without weakening the current
-security, grounding, or cost controls.
+**Goal:** Make application-owned conversation continuity stronger and exactly
+auditable before doing broader answer-quality tuning.
+
+**Scope:**
+
+- Rename the admin transcript surface to `Stored sanitized transcript`, keep the
+  existing `7`-day retention policy, and show only the last `5` client/model
+  turns at the session level.
+- Replace the flatter current session memory shape with explicit context layers
+  for active intent, prior topics, durable facts, negative findings, unresolved
+  questions, and a bounded recent-turn window.
+- Give planner attempts both structured state and a bounded recent-turn window so
+  they can handle colloquial follow-ups and topic changes without blindly paying
+  for the full final-answer transcript.
+- Preserve related broader goals across topic changes while preventing stale old
+  constraints from dominating the active request.
+- Add a safe per-turn planner/final-answer context manifest so operators can see
+  the exact sanitized layers, prompt hashes, transcript ranges, summary version,
+  token estimates, route, and reasoning level used by each historical attempt.
+- Add bounded older-context recall over sanitized retained content and/or compact
+  summaries only when it is relevant and cost-justified.
+- Keep the current reasoning policy unchanged in this phase and use only a cheap
+  linked-chat smoke harness; reserve the richer realistic quality corpus for a
+  later dedicated phase.
+
+**Done when:**
+
+- The planner receives enough bounded context to follow recent multi-turn intent
+  without copying the full final-answer prompt.
+- Admin operators can inspect the exact safe context manifest used by any recent
+  turn rather than inferring from current mutable memory.
+- Topic-aware state preserves a broader project goal while correctly changing
+  the active shopping intent.
+- Older-context recall is measurable, sparse, tenant-scoped, and bounded by a
+  strict token budget.
+- Session audit wording matches the actual sanitized-transcript behavior and no
+  longer conflicts with security documentation.
+
+## Phase 26: Realistic Conversation Quality Evaluation And Tuning
+
+**Status:** Candidate next phase after Phase 25.
+
+**Goal:** Build the larger realistic linked-chat evaluation corpus and use it to
+tune answer quality once the context architecture is trustworthy.
 
 **Likely scope:**
 
-- Strengthen planner language handling for Venezuelan/regional vocabulary,
-  spelling variation, and semantic-near terms without hardcoding one store
-  niche into the global prompt.
-- Improve product-fit judgment so the assistant prefers an honest "we do not
-  have the right item" over weak catalog-nearest recommendations.
-- Penalize repeated recommendations and repeated clarifications when the linked
-  chat already contains enough evidence.
-- Add targeted QA corpora for mixed-niche catalogs, regional wording, rejected
-  products, safe alternatives, and topic changes.
-- Keep context audit explicit:
-  - retained transcript = stored recent redacted chat messages;
-  - conversation memory = bounded deterministic state;
-  - compact summary = older replaced context;
-  - active prompt estimate = the next-request sum of all active context sources.
-- Use the existing prompt-budget and compaction architecture as the control
-  plane; Phase 25 should improve answer judgment, not blur the already explicit
-  runtime contracts.
+- Regional and typo-heavy Spanish.
+- Topic shifts and related broader goals.
+- Repeated recommendation avoidance.
+- Follow-up questions that depend on prior context.
+- Safe alternatives when the exact requested product is unavailable.
+- Long-chat behavior before and after compaction.
+- Cost/quality comparisons for prompt budgets, recall, and any future reasoning
+  escalation.
 
 ## Phase Planning Rule
 

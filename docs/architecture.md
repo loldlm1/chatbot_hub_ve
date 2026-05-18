@@ -102,9 +102,13 @@ External store vectors/searchers, including Spree-specific implementations, are 
 
 The deterministic `LocalHash` embedding provider remains the test fallback. The optional Bumblebee/Nx/EXLA provider is the local semantic path for production-like indexing without Python services or external embedding APIs. Model changes remain behind `ChatbotHubVe.RAG.Embeddings` behaviours and require chunk reindexing when dimensions or model IDs change.
 
-Do not store permanent full transcripts by default. Store bounded redacted recent messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
+Do not store permanent full transcripts by default. Store bounded sanitized recent
+messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
 
-The current `Chat` boundary stores tenant-scoped sessions with opaque `chat_sess_...` public IDs and bounded recent redacted user messages. Raw browser-submitted message text is redacted before persistence, retention timestamps are explicit, and database IDs are not part of the widget contract.
+The current `Chat` boundary stores tenant-scoped sessions with opaque
+`chat_sess_...` public IDs and bounded recent sanitized user/assistant messages.
+Raw browser-submitted message text is sanitized before persistence, retention
+timestamps are explicit, and database IDs are not part of the widget contract.
 
 The current `LLM` boundary uses hub-owned request, message, response, usage,
 error, retry, and attempt structs. Phase 21 replaced blended runtime behavior
@@ -114,12 +118,22 @@ deterministic: `planned_answer` means `planner -> server_tools -> answer`.
 audit readability, but admin selectors should expose the planned server-tools
 workflow as one concept. Multiple provider calls do not share hidden memory;
 each phase rebuilds its request from app-owned state such as the stored
-redacted user message, bounded recent history, current summary, RAG context,
-structured planner output, and server-side tool results. Durable
+sanitized user message, bounded recent history, structured topic-aware memory,
+current summary, optional bounded older-context recall, RAG context, structured
+planner output, and server-side tool results. Durable
 `chat_turn_workflow_steps` store only safe structured step metadata, never
 another raw copy of the shopper question. LangChain-compatible provider work
 remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and
 future RAG modules must not depend on provider SDK structs.
+
+Conversation continuity is application-owned. Phase 25 splits memory into
+bounded explicit layers such as active intent, prior topics, durable facts,
+negative findings, and unresolved questions. Planner attempts receive the same
+structured state plus a smaller recent-turn window so follow-up turns and topic
+changes can be understood without copying the entire final-answer prompt.
+Bounded older-context recall exists as a tenant-scoped sanitized layer with a
+strict token cap and remains disabled by default outside QA until later quality
+evaluation proves its benefit.
 
 Live routing is tenant-configured as an ordered list of explicit provider/model
 route ids such as `openrouter/openai/gpt-oss-120b` and
@@ -140,6 +154,13 @@ message, assistant message, provider, model, status, latency, token estimates,
 attempt-time cost snapshots, error type, and sanitized error text. They do not
 store raw prompts, raw provider requests, raw provider responses, provider keys,
 or raw customer text.
+
+Planner and final-answer attempts also persist an exact safe prompt manifest at
+request-build time. The manifest stores ordered sanitized context layers,
+source-token estimates, summary/transcript ranges, memory snapshots, recall
+status, prompt hashes, route metadata, and reasoning level so historical turn
+audits reflect what the attempt actually received instead of reconstructing from
+mutable current session state.
 
 `Usage` owns append-only tenant usage events and daily rollups. Events are
 emitted from domain contexts after safe local state changes, such as chat

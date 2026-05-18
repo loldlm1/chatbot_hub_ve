@@ -47,7 +47,8 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Owner/admin mutations must write audit events with sanitized metadata.
 - Raw generated API keys may be rendered only in the immediate creation or rotation response. They must not be persisted, flashed, placed in URLs, stored in sessions, logged, audited, or shown again after remount/navigation.
 - Integration/admin token creation in the browser is owner-only and is treated as a one-time operator secret handoff for server-to-server use, not a widget exposure.
-- Admin operational summaries must not render full transcripts, `Chat.Message.content_redacted`, raw prompts, provider payloads, e-commerce credentials, token digests, or raw tokens.
+- Admin operational summaries must not render full long-lived transcripts, raw prompts, provider payloads, e-commerce credentials, token digests, or raw tokens.
+- The chat-session audit may render only the last five stored sanitized client/model turns, and turn audit may render bounded stored sanitized context plus exact safe prompt manifests for debugging. Sanitized content is still retained only by the configured short retention policy and is never raw unsanitized customer text.
 
 ## Widget API Boundary
 

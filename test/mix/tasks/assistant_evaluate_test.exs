@@ -57,6 +57,31 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "pass --execute"
   end
 
+  test "supports a context smoke dry-run with one linked chat" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "50",
+          "--context-smoke"
+        ])
+      end)
+
+    assert output =~ "evaluation_kind=single_session_context_smoke"
+    assert output =~ "planned_chat_sessions=1"
+    assert output =~ "max_provider_requests=6"
+    assert output =~ "context_smoke_case=context_smoke:8k:cerebras/gpt-oss-120b"
+    assert output =~ "recall_enabled=true"
+    assert output =~ "pass --execute"
+  end
+
   defp enable_assistant_profile(scope) do
     {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
 

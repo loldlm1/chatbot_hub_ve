@@ -345,7 +345,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert audit_html =~ "Chat turn audit"
     assert audit_html =~ "Assistant response"
-    assert audit_html =~ "Linked redacted context"
+    assert audit_html =~ "Linked sanitized context"
+    assert audit_html =~ "Exact safe prompt manifests"
     assert audit_html =~ "Planner and workflow steps"
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"

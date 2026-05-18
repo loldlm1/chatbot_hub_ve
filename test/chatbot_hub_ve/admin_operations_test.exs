@@ -182,7 +182,8 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     refute inspect(audit) =~ "ana@example.com"
 
     public_id = session.public_id
-    assert audit.memory.normalized_intent =~ "poceta negra"
+    assert audit.memory.normalized_intent =~ "pocesa negra"
+    assert audit.memory.active_intent =~ "pocesa negra"
 
     assert [%{session: %{id: ^public_id}, analytics: %{total_turns: 1}}] =
              AdminOperations.recent_chat_sessions(scope)
@@ -205,5 +206,23 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert audit.compaction_audit.active_transcript_tokens ==
              CompactionPolicy.token_count(messages)
+  end
+
+  test "turn audit exposes exact safe prompt manifests captured per attempt" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito un martillo",
+               client_turn_id: "widget_turn_manifest_123"
+             )
+
+    assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
+    assert {:ok, audit} = AdminOperations.turn_audit(scope, completed_turn.public_id)
+
+    assert [%{workflow_phase: "answer"} = manifest] = audit.context_manifests
+    assert manifest.input_token_estimate > 0
+    assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
+    assert manifest.metadata["prompt_kind"] == "final_answer"
   end
 end

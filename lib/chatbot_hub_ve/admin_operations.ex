@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.ContextEstimator
+  alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
@@ -284,6 +285,8 @@ defmodule ChatbotHubVe.AdminOperations do
 
     case turn do
       %Turn{} = turn ->
+        attempts = attempts_for_turn(scope, turn)
+
         {:ok,
          %{
            turn: safe_turn(turn),
@@ -292,7 +295,11 @@ defmodule ChatbotHubVe.AdminOperations do
            assistant_message: safe_message(turn.assistant_message),
            current_summary: current_session_summary(scope, turn.session),
            workflow_steps: workflow_steps_for_turn(scope, turn),
-           attempts: attempts_for_turn(scope, turn),
+           attempts: attempts,
+           context_manifests:
+             scope
+             |> ContextManifests.list_for_attempts(Enum.map(attempts, & &1.id))
+             |> Enum.map(&safe_context_manifest/1),
            retrieval_traces: retrieval_traces_for_turn(scope, turn),
            rendered_grounding: rendered_grounding(turn.assistant_message),
            usage: usage_for_turn(scope, turn)
@@ -346,7 +353,10 @@ defmodule ChatbotHubVe.AdminOperations do
          %{
            session: safe_session(session),
            analytics: session_analytics(scope, session, attempts: attempts, messages: messages),
-           transcript: Enum.map(messages, &safe_message/1),
+           transcript:
+             messages
+             |> Enum.take(-10)
+             |> Enum.map(&safe_message/1),
            memory: safe_memory(memory),
            context_budget:
              ContextEstimator.estimate(
@@ -588,14 +598,36 @@ defmodule ChatbotHubVe.AdminOperations do
   defp safe_memory(%SessionMemory{} = memory) do
     %{
       normalized_intent: memory.normalized_intent,
+      active_intent: memory.active_intent || memory.normalized_intent,
       known_constraints: memory.known_constraints || [],
+      prior_topics: memory.prior_topics || [],
+      durable_facts: memory.durable_facts || [],
       products_discussed: memory.products_discussed || [],
       negative_catalog_findings: memory.negative_catalog_findings || [],
       unresolved_question: memory.unresolved_question,
+      unresolved_questions: memory.unresolved_questions || [],
       clarification_count: memory.clarification_count || 0,
       last_recommendation_summary: memory.last_recommendation_summary,
       last_calculated_at: memory.last_calculated_at,
       metadata: memory.metadata || %{}
+    }
+  end
+
+  defp safe_context_manifest(manifest) do
+    %{
+      id: manifest.id,
+      llm_attempt_id: manifest.llm_attempt_id,
+      workflow_phase: manifest.workflow_phase,
+      input_message_count: manifest.input_message_count,
+      input_token_estimate: manifest.input_token_estimate,
+      layers: manifest.layers || [],
+      source_tokens: manifest.source_tokens || %{},
+      memory_snapshot: manifest.memory_snapshot || %{},
+      summary_snapshot: manifest.summary_snapshot || %{},
+      transcript_range: manifest.transcript_range || %{},
+      recall: manifest.recall || %{},
+      metadata: manifest.metadata || %{},
+      inserted_at: manifest.inserted_at
     }
   end
 

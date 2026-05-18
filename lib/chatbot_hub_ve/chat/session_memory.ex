@@ -12,10 +12,14 @@ defmodule ChatbotHubVe.Chat.SessionMemory do
 
   schema "chat_session_memories" do
     field :normalized_intent, :string
+    field :active_intent, :string
     field :known_constraints, {:array, :map}, default: []
+    field :prior_topics, {:array, :map}, default: []
+    field :durable_facts, {:array, :map}, default: []
     field :products_discussed, {:array, :map}, default: []
     field :negative_catalog_findings, {:array, :map}, default: []
     field :unresolved_question, :string
+    field :unresolved_questions, {:array, :map}, default: []
     field :clarification_count, :integer, default: 0
     field :last_recommendation_summary, :string
     field :last_calculated_at, :utc_datetime
@@ -37,10 +41,14 @@ defmodule ChatbotHubVe.Chat.SessionMemory do
       :tenant_id,
       :chat_session_id,
       :normalized_intent,
+      :active_intent,
       :known_constraints,
+      :prior_topics,
+      :durable_facts,
       :products_discussed,
       :negative_catalog_findings,
       :unresolved_question,
+      :unresolved_questions,
       :clarification_count,
       :last_recommendation_summary,
       :last_calculated_at,
@@ -54,10 +62,14 @@ defmodule ChatbotHubVe.Chat.SessionMemory do
     memory
     |> cast(attrs, [
       :normalized_intent,
+      :active_intent,
       :known_constraints,
+      :prior_topics,
+      :durable_facts,
       :products_discussed,
       :negative_catalog_findings,
       :unresolved_question,
+      :unresolved_questions,
       :clarification_count,
       :last_recommendation_summary,
       :last_calculated_at,
@@ -69,12 +81,16 @@ defmodule ChatbotHubVe.Chat.SessionMemory do
   defp validate_common(changeset) do
     changeset
     |> validate_length(:normalized_intent, max: @max_short_text)
+    |> validate_length(:active_intent, max: @max_short_text)
     |> validate_length(:unresolved_question, max: @max_short_text)
     |> validate_length(:last_recommendation_summary, max: @max_summary)
     |> validate_number(:clarification_count, greater_than_or_equal_to: 0)
     |> validate_items(:known_constraints)
+    |> validate_items(:prior_topics)
+    |> validate_items(:durable_facts)
     |> validate_items(:products_discussed)
     |> validate_items(:negative_catalog_findings)
+    |> validate_items(:unresolved_questions)
     |> validate_metadata_map()
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:chat_session_id)

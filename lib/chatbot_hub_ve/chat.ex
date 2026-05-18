@@ -2,10 +2,13 @@ defmodule ChatbotHubVe.Chat do
   import Ecto.Query
 
   alias ChatbotHubVe.Chat.CompactionPolicy
+  alias ChatbotHubVe.Chat.ContextManifests
+  alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
@@ -848,12 +851,22 @@ defmodule ChatbotHubVe.Chat do
           prompt_budget = prompt_budget(attrs)
           memory = get_session_memory(scope, session)
 
+          recall_context =
+            ContextRecall.select(messages, user_message,
+              recent_messages: prompt_messages,
+              enabled: context_recall_enabled?(attrs),
+              top_k: context_recall_top_k(attrs),
+              token_cap: context_recall_token_cap(attrs),
+              threshold: context_recall_threshold(attrs)
+            )
+
           PromptBuilder.build(scope, session, prompt_messages,
             grounding_context: grounding_context,
             prompt_budget: prompt_budget,
             current_summary: current_summary,
             assistant_profile: assistant_profile(scope, attrs),
-            memory: memory
+            memory: memory,
+            recall_context: recall_context
           )
         end
 
@@ -1103,7 +1116,8 @@ defmodule ChatbotHubVe.Chat do
              grounding_context: grounding_context,
              assistant_profile: assistant_profile(scope, attrs),
              memory: get_session_memory(scope, session),
-             prompt_budget: prompt_budget(attrs)
+             prompt_budget: prompt_budget(attrs),
+             recent_messages: planner_recent_messages(scope, session)
            ),
          {:ok, planner_state} <-
            run_planner_phase(
@@ -1682,26 +1696,36 @@ defmodule ChatbotHubVe.Chat do
          grounding_context,
          retrieval_trace
        ) do
-    Attempts.create_started(scope, %{
-      chat_session_id: session.id,
-      user_message_id: user_message.id,
-      provider: route.provider_name,
-      model: route.model,
-      attempt_number: attempt_number,
-      input_hash: route.request.metadata["input_hash"],
-      input_message_count: route.request.metadata["input_message_count"],
-      metadata:
-        %{
-          "session_public_id" => session.public_id,
-          "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
-          "tool_round" => route.request.metadata["tool_round"],
-          "workflow_phase" => route.request.metadata["workflow_phase"],
-          "workflow_contract" => route.request.metadata["workflow_contract"],
-          "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
-          "route_id" => route.request.metadata["route_id"]
-        }
-        |> Map.merge(grounding_attempt_metadata(grounding_context))
-    })
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message.id,
+             provider: route.provider_name,
+             model: route.model,
+             attempt_number: attempt_number,
+             input_hash: route.request.metadata["input_hash"],
+             input_message_count: route.request.metadata["input_message_count"],
+             metadata:
+               %{
+                 "session_public_id" => session.public_id,
+                 "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
+                 "tool_round" => route.request.metadata["tool_round"],
+                 "workflow_phase" => route.request.metadata["workflow_phase"],
+                 "workflow_contract" => route.request.metadata["workflow_contract"],
+                 "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
+                 "route_id" => route.request.metadata["route_id"]
+               }
+               |> Map.merge(grounding_attempt_metadata(grounding_context))
+           }) do
+      _ignored =
+        ContextManifests.create_for_attempt(
+          scope,
+          attempt,
+          route.request.metadata["context_manifest"]
+        )
+
+      {:ok, attempt}
+    end
   end
 
   defp complete_stream_response(
@@ -2056,7 +2080,8 @@ defmodule ChatbotHubVe.Chat do
           reasoning: reasoning,
           reasoning_effort: reasoning.effort,
           workflow_phase: phase,
-          workflow_contract: fetch_attr(attrs, :workflow_contract)
+          workflow_contract: fetch_attr(attrs, :workflow_contract),
+          context_manifest: prompt.context_manifest
         }
         |> maybe_put_response_format(response_format)
     })
@@ -2088,12 +2113,14 @@ defmodule ChatbotHubVe.Chat do
   defp append_prompt_messages(prompt, messages) when is_list(messages) do
     messages = prompt.messages ++ messages
 
-    %{
+    prompt = %{
       prompt
       | messages: messages,
         input_hash: input_hash(messages),
         input_message_count: length(messages)
     }
+
+    %{prompt | context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)}
   end
 
   defp response_from_assistant(result) do
@@ -2979,29 +3006,39 @@ defmodule ChatbotHubVe.Chat do
        ) do
     request = route.request
 
-    Attempts.create_started(scope, %{
-      chat_session_id: session.id,
-      user_message_id: user_message && user_message.id,
-      provider: route.provider_name,
-      model: route.model,
-      attempt_number: attempt_number,
-      input_hash: request.metadata["input_hash"],
-      input_message_count: request.metadata["input_message_count"],
-      metadata: %{
-        "session_public_id" => session.public_id,
-        "workflow_phase" => "compaction",
-        "workflow_contract" => request.metadata["workflow_contract"],
-        "context_budget_mode" => request.metadata["prompt_budget_mode"],
-        "route_id" => request.metadata["route_id"],
-        "summary_contract_version" => SessionSummaryContract.version(),
-        "summary_target_tokens" => policy.summary_target_tokens,
-        "summary_max_tokens" => policy.summary_max_tokens,
-        "source_message_count" => compact_request.source_message_count,
-        "source_token_estimate" => compact_request.source_token_estimate,
-        "source_start_sequence" => compact_request.source_start_sequence,
-        "source_end_sequence" => compact_request.source_end_sequence
-      }
-    })
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message && user_message.id,
+             provider: route.provider_name,
+             model: route.model,
+             attempt_number: attempt_number,
+             input_hash: request.metadata["input_hash"],
+             input_message_count: request.metadata["input_message_count"],
+             metadata: %{
+               "session_public_id" => session.public_id,
+               "workflow_phase" => "compaction",
+               "workflow_contract" => request.metadata["workflow_contract"],
+               "context_budget_mode" => request.metadata["prompt_budget_mode"],
+               "route_id" => request.metadata["route_id"],
+               "summary_contract_version" => SessionSummaryContract.version(),
+               "summary_target_tokens" => policy.summary_target_tokens,
+               "summary_max_tokens" => policy.summary_max_tokens,
+               "source_message_count" => compact_request.source_message_count,
+               "source_token_estimate" => compact_request.source_token_estimate,
+               "source_start_sequence" => compact_request.source_start_sequence,
+               "source_end_sequence" => compact_request.source_end_sequence
+             }
+           }) do
+      _ignored =
+        ContextManifests.create_for_attempt(
+          scope,
+          attempt,
+          route.request.metadata["context_manifest"]
+        )
+
+      {:ok, attempt}
+    end
   end
 
   defp persist_session_summary(
@@ -3332,6 +3369,45 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp safe_assistant_metadata(_metadata), do: %{}
+
+  defp planner_recent_messages(scope, session) do
+    case list_recent_messages(scope, session, limit: 8) do
+      messages when is_list(messages) -> messages
+      _other -> []
+    end
+  end
+
+  defp context_recall_enabled?(attrs) do
+    attrs
+    |> fetch_attr(:context_recall, [])
+    |> context_recall_value(:enabled, false)
+  end
+
+  defp context_recall_top_k(attrs) do
+    attrs
+    |> fetch_attr(:context_recall, [])
+    |> context_recall_value(:top_k, 2)
+  end
+
+  defp context_recall_token_cap(attrs) do
+    attrs
+    |> fetch_attr(:context_recall, [])
+    |> context_recall_value(:token_cap, 220)
+  end
+
+  defp context_recall_threshold(attrs) do
+    attrs
+    |> fetch_attr(:context_recall, [])
+    |> context_recall_value(:threshold, 0.22)
+  end
+
+  defp context_recall_value(opts, key, default) when is_list(opts),
+    do: Keyword.get(opts, key, default)
+
+  defp context_recall_value(opts, key, default) when is_map(opts),
+    do: Map.get(opts, key, Map.get(opts, to_string(key), default))
+
+  defp context_recall_value(_opts, _key, default), do: default
 
   defp fetch_attr(attrs, key, default \\ nil) do
     attrs = Map.new(attrs)

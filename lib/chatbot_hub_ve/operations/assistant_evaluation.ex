@@ -22,6 +22,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     "Ahora resume la mejor alternativa disponible y dime si hay algo que no puedas confirmar con evidencia del catalogo."
   ]
 
+  @default_context_smoke_turns [
+    "Sigo arreglando la casa; ahora necesito algo para una filtracion del techo sin repetir una recomendacion que ya descarte.",
+    "Y para fijar un cuadro en pared de bloque, que opcion del catalogo conviene?",
+    "Volviendo a la poceta del bano, recuerda que el tanque botaba agua por dentro. Que habiamos descartado?"
+  ]
+
   @default_prompt_families [
     %{
       id: "discovery",
@@ -147,6 +153,38 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  def context_smoke_cases(opts \\ []) do
+    models = Keyword.get(opts, :models, @default_models)
+    model = List.first(models) || List.first(@default_models)
+    prompt_budget_mode = Keyword.get(opts, :prompt_budget_mode, "8k")
+    budget = PromptBudget.new(mode: prompt_budget_mode)
+    seed_messages = context_smoke_seed_messages_for_budget(prompt_budget_mode)
+    live_turns = Keyword.get(opts, :context_smoke_turns, @default_context_smoke_turns)
+
+    [
+      %{
+        id: "context_smoke:#{prompt_budget_mode}:#{model}",
+        evaluation_kind: "single_session_context_smoke",
+        behavior_mode: "niche_planned_server_tools",
+        workflow_contract: "planned_answer",
+        assistant_profile: :tenant,
+        model: model,
+        prompt_budget_mode: prompt_budget_mode,
+        turns: live_turns,
+        prompt_count: length(live_turns),
+        max_provider_requests:
+          max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}),
+        planned_chat_sessions: 1,
+        seed_messages: seed_messages,
+        seed_message_count: length(seed_messages),
+        seed_turn_count: div(length(seed_messages), 2),
+        seed_token_estimate: PromptBudget.messages_tokens(seed_messages),
+        session_compaction_min_tokens: budget.session_compaction_min_tokens,
+        context_recall: [enabled: true, top_k: 2, token_cap: 220, threshold: 0.18]
+      }
+    ]
+  end
+
   def dry_run(tenant_public_id, origin, opts \\ []) do
     with {:ok, prepared} <- prepare(tenant_public_id, origin, opts) do
       {:ok, public_summary(prepared)}
@@ -156,6 +194,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   def compaction_dry_run(tenant_public_id, origin, opts \\ []) do
     with {:ok, prepared} <- prepare_compaction(tenant_public_id, origin, opts) do
       {:ok, public_compaction_summary(prepared)}
+    end
+  end
+
+  def context_smoke_dry_run(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_context_smoke(tenant_public_id, origin, opts) do
+      {:ok, public_context_smoke_summary(prepared)}
     end
   end
 
@@ -187,6 +231,24 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
             {:halt,
              {:error,
               %{results: results ++ [result], summary: public_compaction_summary(prepared)}}}
+        end
+      end)
+    end
+  end
+
+  def run_context_smoke(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_context_smoke(tenant_public_id, origin, opts) do
+      prepared.cases
+      |> Enum.with_index(1)
+      |> Enum.reduce_while({:ok, []}, fn {evaluation_case, case_index}, {:ok, results} ->
+        case run_context_smoke_case(prepared, evaluation_case, case_index) do
+          {:ok, result} ->
+            {:cont, {:ok, results ++ [result]}}
+
+          {:error, result} ->
+            {:halt,
+             {:error,
+              %{results: results ++ [result], summary: public_context_smoke_summary(prepared)}}}
         end
       end)
     end
@@ -236,6 +298,33 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
          cases <- compaction_cases(opts),
+         :ok <- check_models(cases),
+         {:ok, assistant_profile} <- assistant_profile(scope, cases),
+         daily_attempt_limit <- daily_attempt_limit(settings, opts),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         token_budget <- Keyword.get(opts, :token_budget, 420_000),
+         rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
+      {:ok,
+       %{
+         scope: scope,
+         tenant_public_id: tenant_public_id,
+         origin: origin,
+         assistant_profile: assistant_profile,
+         cases: cases,
+         daily_attempt_limit: daily_attempt_limit,
+         current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
+         token_budget: token_budget,
+         rpm_limit: rpm_limit,
+         opts: opts
+       }}
+    end
+  end
+
+  defp prepare_context_smoke(tenant_public_id, origin, opts) do
+    with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
+         :ok <- check_semantic_gate(scope),
+         {:ok, settings} <- Widget.get_or_create_settings(scope),
+         cases <- context_smoke_cases(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
@@ -322,7 +411,68 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  defp run_context_smoke_case(prepared, evaluation_case, case_index) do
+    started_at = System.monotonic_time(:millisecond)
+
+    case start_context_smoke_session(prepared, evaluation_case) do
+      {:ok, session} ->
+        case run_seeded_context_smoke_case(prepared, session, evaluation_case, case_index) do
+          {:ok, turn_results, audit} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:ok,
+             safe_context_smoke_success(
+               evaluation_case,
+               session,
+               turn_results,
+               audit,
+               duration_ms
+             )}
+
+          {:error, %{attempts: attempts, reason: reason}} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_context_smoke_failure(
+               evaluation_case,
+               attempts,
+               reason,
+               session.public_id,
+               duration_ms
+             )}
+
+          {:error, reason} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_context_smoke_failure(
+               evaluation_case,
+               [],
+               reason,
+               session.public_id,
+               duration_ms
+             )}
+        end
+
+      {:error, reason} ->
+        duration_ms = System.monotonic_time(:millisecond) - started_at
+        {:error, safe_context_smoke_failure(evaluation_case, [], reason, nil, duration_ms)}
+    end
+  end
+
   defp start_compaction_session(prepared, evaluation_case) do
+    Chat.start_session(prepared.scope,
+      origin: prepared.origin,
+      metadata: %{
+        "assistant_evaluation" => true,
+        "evaluation_kind" => evaluation_case.evaluation_kind,
+        "evaluation_case_id" => evaluation_case.id,
+        "prompt_budget_mode" => evaluation_case.prompt_budget_mode
+      }
+    )
+  end
+
+  defp start_context_smoke_session(prepared, evaluation_case) do
     Chat.start_session(prepared.scope,
       origin: prepared.origin,
       metadata: %{
@@ -337,6 +487,16 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   defp run_seeded_compaction_case(prepared, session, evaluation_case, case_index) do
     with :ok <- seed_compaction_messages(prepared.scope, session, evaluation_case.seed_messages),
          attrs <- chat_attrs(prepared, evaluation_case),
+         {:ok, turn_results} <-
+           run_compaction_turns(prepared, session, evaluation_case, attrs, case_index),
+         {:ok, audit} <- AdminOperations.chat_session_audit(prepared.scope, session.public_id) do
+      {:ok, turn_results, audit}
+    end
+  end
+
+  defp run_seeded_context_smoke_case(prepared, session, evaluation_case, case_index) do
+    with :ok <- seed_compaction_messages(prepared.scope, session, evaluation_case.seed_messages),
+         attrs <- context_smoke_attrs(prepared, evaluation_case),
          {:ok, turn_results} <-
            run_compaction_turns(prepared, session, evaluation_case, attrs, case_index),
          {:ok, audit} <- AdminOperations.chat_session_audit(prepared.scope, session.public_id) do
@@ -390,6 +550,30 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp public_context_smoke_summary(prepared) do
+    max_requests = max_provider_requests(prepared.cases)
+
+    %{
+      dry_run: true,
+      evaluation_kind: "single_session_context_smoke",
+      tenant_public_id: prepared.tenant_public_id,
+      origin: prepared.origin,
+      planned_chat_sessions: length(prepared.cases),
+      planned_cases: length(prepared.cases),
+      max_provider_requests: max_requests,
+      daily_attempt_limit: prepared.daily_attempt_limit,
+      current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
+      remaining_daily_attempts_after_max:
+        prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
+      models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
+      prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
+      token_budget: prepared.token_budget,
+      rpm_limit: prepared.rpm_limit,
+      cases: Enum.map(prepared.cases, &safe_context_smoke_case_plan/1)
+    }
+  end
+
   defp chat_attrs(prepared, evaluation_case) do
     runtime_attrs =
       Workflow.chat_response_attrs(
@@ -409,6 +593,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     |> Keyword.put(:assistant_profile, assistant_profile)
     |> Keyword.put(:prompt_budget_mode, evaluation_case.prompt_budget_mode)
     |> maybe_put_rag_opts(prepared.opts)
+  end
+
+  defp context_smoke_attrs(prepared, evaluation_case) do
+    prepared
+    |> chat_attrs(evaluation_case)
+    |> Keyword.put(:context_recall, evaluation_case.context_recall)
   end
 
   defp maybe_put_rag_opts(attrs, opts) do
@@ -509,6 +699,36 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp safe_context_smoke_success(evaluation_case, session, turn_results, audit, duration_ms) do
+    attempts = Enum.flat_map(turn_results, & &1.attempts)
+    final_answer = turn_results |> List.last() |> Map.fetch!(:assistant_message)
+
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session.public_id,
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      model: evaluation_case.model,
+      status: "succeeded",
+      duration_ms: duration_ms,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      prompt_count: evaluation_case.prompt_count,
+      total_messages: audit.analytics.total_messages,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, & &1.id),
+      usage: aggregate_usage(attempts),
+      current_summary: safe_compaction_summary(audit.current_summary),
+      summary_history_count: length(audit.summaries),
+      context_budget: safe_context_budget(audit.context_budget),
+      failure_summary: audit.failure_summary,
+      rubric_flags: rubric_flags("context_smoke", final_answer.content_redacted)
+    }
+  end
+
   defp safe_failure(evaluation_case, attempts, reason, duration_ms) do
     %{
       case_id: evaluation_case.id,
@@ -528,6 +748,31 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp safe_compaction_failure(evaluation_case, attempts, reason, session_id, duration_ms) do
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session_id,
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      model: evaluation_case.model,
+      status: "failed",
+      duration_ms: duration_ms,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      prompt_count: evaluation_case.prompt_count,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
+      usage: aggregate_usage(attempts),
+      current_summary: nil,
+      context_budget: nil,
+      error_type: safe_error_type(reason),
+      rubric_flags: %{}
+    }
+  end
+
+  defp safe_context_smoke_failure(evaluation_case, attempts, reason, session_id, duration_ms) do
     %{
       case_id: evaluation_case.id,
       evaluation_kind: evaluation_case.evaluation_kind,
@@ -655,6 +900,22 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp safe_context_smoke_case_plan(evaluation_case) do
+    %{
+      case_id: evaluation_case.id,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      model: evaluation_case.model,
+      planned_chat_sessions: evaluation_case.planned_chat_sessions,
+      live_turns: evaluation_case.prompt_count,
+      max_provider_requests: evaluation_case.max_provider_requests * evaluation_case.prompt_count,
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
+      session_compaction_min_tokens: evaluation_case.session_compaction_min_tokens,
+      context_recall: evaluation_case.context_recall
+    }
+  end
+
   defp safe_compaction_summary(nil), do: nil
 
   defp safe_compaction_summary(summary) do
@@ -706,6 +967,36 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end)
   end
 
+  defp context_smoke_seed_messages_for_budget(prompt_budget_mode) do
+    budget = PromptBudget.new(mode: prompt_budget_mode)
+    target_tokens = budget.session_compaction_min_tokens + 512
+
+    initial_messages = [
+      %{
+        role: "user",
+        content:
+          "Estoy arreglando mi casa. La poceta del bano bota agua por dentro y creo que falla el sello del flotador."
+      },
+      %{
+        role: "assistant",
+        content:
+          "Para ese caso no confirmo un sello de flotador disponible sin evidencia del catalogo; evita repetir selladores si ya no aplican."
+      }
+    ]
+
+    1
+    |> Stream.iterate(&(&1 + 1))
+    |> Enum.reduce_while(initial_messages, fn index, messages ->
+      next_messages = messages ++ context_smoke_filler_pair(index)
+
+      if PromptBudget.messages_tokens(next_messages) >= target_tokens do
+        {:halt, next_messages}
+      else
+        {:cont, next_messages}
+      end
+    end)
+  end
+
   defp seed_message_pair(index) do
     [
       %{
@@ -722,6 +1013,27 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
           bounded_seed_text(
             "Resumen parcial #{index}: queda pendiente recomendar solo productos con evidencia del catalogo, no inventar compatibilidad y recordar alternativas ya descartadas.",
             "asistente conserva memoria redactada para evaluar continuidad de la conversacion"
+          )
+      }
+    ]
+  end
+
+  defp context_smoke_filler_pair(index) do
+    [
+      %{
+        role: "user",
+        content:
+          bounded_seed_text(
+            "Contexto de proyecto #{index}: sigo reparando la vivienda y ya descarte una opcion anterior porque no resolvia la necesidad.",
+            "cliente conserva objetivo amplio de reparacion del hogar"
+          )
+      },
+      %{
+        role: "assistant",
+        content:
+          bounded_seed_text(
+            "Seguimos con la reparacion del hogar #{index}: la respuesta debe distinguir la necesidad activa de temas previos y no repetir alternativas descartadas.",
+            "asistente conserva continuidad segura entre temas relacionados"
           )
       }
     ]
