@@ -898,6 +898,13 @@ recover widget state safely after host-page visibility changes.
   composer textarea autosize and desktop refocus after answer completion.
 - Added a conservative deterministic guard for dangling assistant openers that
   end with `:` and contain no actual list or continuation.
+- Aligned bounded session-memory text columns with the existing `320`-character
+  runtime contract, made post-answer memory refresh non-fatal, and added
+  separate Hub runtime diagnostics so discarded turn-worker jobs no longer get
+  confused with provider attempt failures.
+- Moved the widget `Nuevo chat` control out of the close-button corner, added
+  loader/frame visibility signaling, and added durable session refresh on
+  reopen/visibility recovery so failed turns can regain their retry control.
 
 ## Verification Notes
 
@@ -975,3 +982,17 @@ recover widget state safely after host-page visibility changes.
     expanded to the `128px` max, short draft collapsed to `46px`, reopen kept
     the short draft at `46px`, and the new-chat reset cleared a restored
     session.
+- Sprint 9 verification:
+  - focused memory/admin/LiveView tests passed, `node --check` passed for both
+    widget scripts, `mix assets.build` passed, and `mix precommit` passed with
+    `390 tests, 0 failures`;
+  - deployed commit `309b005` to staging after stopping the existing Kamal app,
+    applied migration `20260518195620_align_chat_session_memory_text_columns`,
+    and confirmed `http://82.39.186.26:34160/up` returned healthy;
+  - staging audit for session `chat_sess_9EhM69DL8RNPzmP0T9wtX51x` now shows the
+    old discarded turn-worker job as a separate `hub_runtime_job` with the
+    exact sanitized PostgreSQL `varchar(255)` overflow, while provider
+    `receive_timeout` remains in the provider failure summary;
+  - storefront Chromium smoke passed with `3 passed`, and a targeted restored
+    failed-turn smoke confirmed `Nuevo chat` is no longer in the header close
+    zone and the durable retry control is restored (`retryCount=1`).
