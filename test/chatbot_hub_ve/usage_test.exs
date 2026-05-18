@@ -204,10 +204,13 @@ defmodule ChatbotHubVe.UsageTest do
       Usage.calculator(%{
         "mean_input_tokens" => "2000",
         "mean_output_tokens" => "500",
-        "input_micros_per_million" => "350000",
-        "output_micros_per_million" => "750000",
+        "input_price_per_million" => "0.35000",
+        "output_price_per_million" => "0.75000",
         "total_messages" => "5000",
-        "margin_benefit_percent" => "50"
+        "margin_benefit_percent" => "50",
+        "starter_monthly_price" => "150.00",
+        "growth_monthly_price" => "300.00",
+        "pro_monthly_price" => "500.00"
       })
 
     assert calculator.baseline.completed_message_count >= 1

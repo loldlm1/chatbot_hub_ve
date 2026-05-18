@@ -1,5 +1,11 @@
 defmodule ChatbotHubVe.Usage.EconomicsCalculator do
-  @tier_prices %{
+  @tier_price_fields [
+    {"Starter", "starter_monthly_price"},
+    {"Growth", "growth_monthly_price"},
+    {"Pro", "pro_monthly_price"}
+  ]
+
+  @default_tier_prices %{
     "Starter" => 150_000_000,
     "Growth" => 300_000_000,
     "Pro" => 500_000_000
@@ -9,10 +15,15 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
     %{
       "mean_input_tokens" => integer(averages.mean_input_tokens),
       "mean_output_tokens" => integer(averages.mean_output_tokens),
-      "input_micros_per_million" => integer(pricing["input_micros_per_million"]),
-      "output_micros_per_million" => integer(pricing["output_micros_per_million"]),
+      "input_price_per_million" =>
+        format_micros_decimal(integer(pricing["input_micros_per_million"]), 5),
+      "output_price_per_million" =>
+        format_micros_decimal(integer(pricing["output_micros_per_million"]), 5),
       "total_messages" => 5_000,
-      "margin_benefit_percent" => integer(pricing["margin_benefit_percent"])
+      "margin_benefit_percent" => integer(pricing["margin_benefit_percent"]),
+      "starter_monthly_price" => format_micros_decimal(@default_tier_prices["Starter"], 2),
+      "growth_monthly_price" => format_micros_decimal(@default_tier_prices["Growth"], 2),
+      "pro_monthly_price" => format_micros_decimal(@default_tier_prices["Pro"], 2)
     }
   end
 
@@ -47,14 +58,31 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
       expected_benefit_micros: max(sell_price_micros - expected_provider_cost_micros, 0),
       cost_per_message_micros: cost_per_message_micros,
       sell_price_per_message_micros: sell_price_per_message_micros,
-      tiers: tier_rows(cost_per_message_micros, inputs.margin_benefit_percent)
+      tiers: tier_rows_by_name(inputs.tier_rows),
+      tier_rows: inputs.tier_rows
     }
   end
 
-  defp tier_rows(cost_per_message_micros, margin_benefit_percent) do
+  def input_micros(attrs) when is_map(attrs) do
+    attrs
+    |> fetch_input_price()
+    |> price_micros()
+  end
+
+  def output_micros(attrs) when is_map(attrs) do
+    attrs
+    |> fetch_output_price()
+    |> price_micros()
+  end
+
+  def format_price_per_million(micros), do: format_micros_decimal(integer(micros), 5)
+
+  defp tier_rows(cost_per_message_micros, margin_benefit_percent, tier_prices) do
     sell_price_per_message = apply_benefit(cost_per_message_micros, margin_benefit_percent)
 
-    Map.new(@tier_prices, fn {tier, monthly_price_micros} ->
+    Enum.map(@tier_price_fields, fn {tier, _field} ->
+      monthly_price_micros = Map.fetch!(tier_prices, tier)
+
       total_messages =
         if sell_price_per_message > 0 do
           div(monthly_price_micros, sell_price_per_message)
@@ -65,34 +93,77 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
       provider_cost_at_cap =
         if is_integer(total_messages), do: total_messages * cost_per_message_micros, else: nil
 
-      {tier,
-       %{
-         monthly_price_micros: monthly_price_micros,
-         total_messages: total_messages,
-         provider_cost_at_cap_micros: provider_cost_at_cap,
-         expected_benefit_at_cap_micros:
-           if(is_integer(provider_cost_at_cap),
-             do: max(monthly_price_micros - provider_cost_at_cap, 0),
-             else: nil
-           ),
-         customer_label: if(tier == "Pro", do: "unlimited", else: "metered")
-       }}
+      %{
+        tier: tier,
+        monthly_price_micros: monthly_price_micros,
+        total_messages: total_messages,
+        provider_cost_at_cap_micros: provider_cost_at_cap,
+        expected_benefit_at_cap_micros:
+          if(is_integer(provider_cost_at_cap),
+            do: max(monthly_price_micros - provider_cost_at_cap, 0),
+            else: nil
+          ),
+        customer_label: if(tier == "Pro", do: "unlimited", else: "metered")
+      }
     end)
   end
 
   defp normalize_inputs(attrs) do
+    tier_prices =
+      Map.new(@tier_price_fields, fn {tier, field} ->
+        {tier, price_micros(attrs[field] || attrs[String.to_atom(field)])}
+      end)
+
     %{
       mean_input_tokens: integer(attrs["mean_input_tokens"] || attrs[:mean_input_tokens]),
       mean_output_tokens: integer(attrs["mean_output_tokens"] || attrs[:mean_output_tokens]),
-      input_micros_per_million:
-        integer(attrs["input_micros_per_million"] || attrs[:input_micros_per_million]),
-      output_micros_per_million:
-        integer(attrs["output_micros_per_million"] || attrs[:output_micros_per_million]),
+      input_micros_per_million: attrs |> fetch_input_price() |> price_micros(),
+      output_micros_per_million: attrs |> fetch_output_price() |> price_micros(),
       total_messages: integer(attrs["total_messages"] || attrs[:total_messages]),
       margin_benefit_percent:
-        integer(attrs["margin_benefit_percent"] || attrs[:margin_benefit_percent])
+        integer(attrs["margin_benefit_percent"] || attrs[:margin_benefit_percent]),
+      tier_rows:
+        tier_rows(
+          cost_per_message_micros(attrs),
+          integer(attrs["margin_benefit_percent"] || attrs[:margin_benefit_percent]),
+          tier_prices
+        )
     }
   end
+
+  defp cost_per_message_micros(attrs) do
+    mean_input_tokens = integer(attrs["mean_input_tokens"] || attrs[:mean_input_tokens])
+    mean_output_tokens = integer(attrs["mean_output_tokens"] || attrs[:mean_output_tokens])
+    total_messages = integer(attrs["total_messages"] || attrs[:total_messages])
+
+    expected_provider_cost_micros =
+      cost_micros(
+        mean_input_tokens * total_messages,
+        attrs |> fetch_input_price() |> price_micros()
+      ) +
+        cost_micros(
+          mean_output_tokens * total_messages,
+          attrs |> fetch_output_price() |> price_micros()
+        )
+
+    if total_messages > 0 do
+      ceil_div(expected_provider_cost_micros, total_messages)
+    else
+      0
+    end
+  end
+
+  defp tier_rows_by_name(rows), do: Map.new(rows, &{&1.tier, Map.delete(&1, :tier)})
+
+  defp fetch_input_price(attrs),
+    do:
+      attrs["input_price_per_million"] || attrs[:input_price_per_million] ||
+        attrs["input_micros_per_million"] || attrs[:input_micros_per_million]
+
+  defp fetch_output_price(attrs),
+    do:
+      attrs["output_price_per_million"] || attrs[:output_price_per_million] ||
+        attrs["output_micros_per_million"] || attrs[:output_micros_per_million]
 
   defp apply_benefit(cost_micros, percent) do
     ceil_div(cost_micros * (100 + percent), 100)
@@ -115,4 +186,43 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
   end
 
   defp integer(_value), do: 0
+
+  defp price_micros(value) when is_integer(value) and value >= 0, do: value
+
+  defp price_micros(value) when is_binary(value) do
+    with {decimal, ""} <- Decimal.parse(String.trim(value)),
+         :gt_or_eq <- nonnegative_decimal(decimal) do
+      decimal
+      |> Decimal.mult(Decimal.new(1_000_000))
+      |> Decimal.round(0, :half_up)
+      |> Decimal.to_integer()
+    else
+      _other -> 0
+    end
+  end
+
+  defp price_micros(_value), do: 0
+
+  defp nonnegative_decimal(decimal) do
+    case Decimal.compare(decimal, Decimal.new(0)) do
+      :lt -> :lt
+      _other -> :gt_or_eq
+    end
+  end
+
+  defp format_micros_decimal(micros, scale) do
+    micros
+    |> Decimal.new()
+    |> Decimal.div(Decimal.new(1_000_000))
+    |> Decimal.round(scale)
+    |> Decimal.to_string(:normal)
+    |> ensure_scale(scale)
+  end
+
+  defp ensure_scale(value, scale) do
+    case String.split(value, ".", parts: 2) do
+      [whole] -> whole <> "." <> String.duplicate("0", scale)
+      [whole, fraction] -> whole <> "." <> String.pad_trailing(fraction, scale, "0")
+    end
+  end
 end

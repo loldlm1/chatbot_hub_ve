@@ -795,7 +795,7 @@ local emergency summaries.
 
 ## Phase 24: LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup
 
-**Status:** Planned.
+**Status:** In progress.
 
 **Goal:** Add a real operator economics calculator and finish the runtime cleanup
 needed to make long-chat behavior, pricing assumptions, and admin audit surfaces
@@ -822,6 +822,10 @@ explicit and coherent.
   reruns the same contract after failure.
 - Keep activity/admin displays clear about the difference between historical
   stored cost and current calculator scenarios.
+- Keep calculator money inputs human-readable in decimal dollars while storing
+  exact integer micros internally, allow operator-edited tier prices, and make
+  chat-audit context composition explicit enough to distinguish retained
+  transcript, active transcript, memory, compact summary, and cumulative spend.
 
 **Done when:**
 
@@ -837,6 +841,33 @@ explicit and coherent.
   compaction happens in-turn, and failures rely on explicit client retry.
 - Admin wording distinguishes historical audit cost from calculator scenario
   cost so operators do not confuse the two.
+
+## Phase 25: Conversation Quality, Retrieval Judgment, And Context Audit Clarity
+
+**Status:** Candidate next phase after Phase 24.
+
+**Goal:** Improve client-facing answer quality without weakening the current
+security, grounding, or cost controls.
+
+**Likely scope:**
+
+- Strengthen planner language handling for Venezuelan/regional vocabulary,
+  spelling variation, and semantic-near terms without hardcoding one store
+  niche into the global prompt.
+- Improve product-fit judgment so the assistant prefers an honest "we do not
+  have the right item" over weak catalog-nearest recommendations.
+- Penalize repeated recommendations and repeated clarifications when the linked
+  chat already contains enough evidence.
+- Add targeted QA corpora for mixed-niche catalogs, regional wording, rejected
+  products, safe alternatives, and topic changes.
+- Keep context audit explicit:
+  - retained transcript = stored recent redacted chat messages;
+  - conversation memory = bounded deterministic state;
+  - compact summary = older replaced context;
+  - active prompt estimate = the next-request sum of all active context sources.
+- Use the existing prompt-budget and compaction architecture as the control
+  plane; Phase 25 should improve answer judgment, not blur the already explicit
+  runtime contracts.
 
 ## Phase Planning Rule
 

@@ -396,3 +396,34 @@ clear validation against staging data.
   - executed one live `8k` long-chat compaction QA case on
     `cerebras/gpt-oss-120b` with `4` provider requests, attempt IDs
     `326,327,329,330`, current summary `32`, and `plain_text_compliance=pass`.
+
+## Follow-Up Sprint: Operator Clarity And Calculator Ergonomics
+
+**Goal**: Close the first manual-QA gaps without mixing broader assistant
+quality work into the economics phase.
+
+### Task F.1: Make calculator money inputs human-readable
+- Display provider prices as decimal dollars such as `0.35000` and `0.75000`.
+- Convert decimal inputs back to exact integer micros before persistence or
+  calculation.
+- Keep saved pricing scenarios and historical cost math integer-based.
+
+### Task F.2: Make plan modeling prices editable
+- Add editable Starter, Growth, and Pro monthly prices to the calculator
+  workspace.
+- Keep the tier order deterministic as `Starter`, `Growth`, `Pro`.
+- Recalculate suggested total messages live from the edited tier prices.
+
+### Task F.3: Clarify chat context audit vocabulary
+- Show retained transcript messages/tokens, active transcript messages/tokens,
+  and the current compaction decision beside the active prompt estimate.
+- Make the audit text explicit that conversation memory, compact summaries, and
+  retained transcript are different context sources.
+- Correct the active prompt estimate so an uncompacted chat uses the same full
+  active transcript that runtime would send, rather than only the last 12
+  messages.
+
+### Deferred To Phase 25
+- Regional-language interpretation, product-fit judgment, repeated
+  recommendation avoidance, and broader conversation-quality evaluation remain
+  a dedicated later phase so Phase 24 stays about economics and observability.

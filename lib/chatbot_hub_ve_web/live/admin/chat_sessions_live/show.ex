@@ -80,8 +80,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
           <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
             <dt class="text-base-content/60">Mode</dt>
             <dd>{@audit.context_budget.budget_mode}</dd>
-            <dt class="text-base-content/60">Active estimate</dt>
+            <dt class="text-base-content/60">Active prompt estimate</dt>
             <dd>{@audit.context_budget.total_input_tokens_estimate} tokens</dd>
+            <dt class="text-base-content/60">Retained transcript</dt>
+            <dd>
+              {@audit.compaction_audit.retained_message_count} messages · {@audit.compaction_audit.retained_transcript_tokens} tokens
+            </dd>
+            <dt class="text-base-content/60">Active transcript</dt>
+            <dd>
+              {@audit.compaction_audit.active_message_count} messages · {@audit.compaction_audit.active_transcript_tokens} tokens
+            </dd>
+            <dt class="text-base-content/60">Compaction decision</dt>
+            <dd>{compaction_decision_label(@audit.compaction_audit.decision)}</dd>
             <dt class="text-base-content/60">Target</dt>
             <dd>{@audit.context_budget.target_input_tokens}</dd>
             <dt class="text-base-content/60">Compacts at</dt>
@@ -91,6 +101,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dt class="text-base-content/60">Hard cap</dt>
             <dd>{@audit.context_budget.hard_input_cap_tokens}</dd>
           </dl>
+          <p class="mt-4 border-t border-base-300 pt-3 text-xs text-base-content/60">
+            Retained transcript is the redacted chat message window. Conversation memory is a
+            separate bounded state source. Active prompt estimate is the next-request total across
+            system, expertise, summary, memory, active transcript, and any other listed sources.
+          </p>
           <div class="mt-4 space-y-2 border-t border-base-300 pt-3 text-xs">
             <div
               :for={source <- context_sources(@audit.context_budget.sources)}
@@ -415,13 +430,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   defp context_source_label("system"), do: "System"
   defp context_source_label("expertise"), do: "Expertise"
   defp context_source_label("summary"), do: "Compact summary"
-  defp context_source_label("memory"), do: "Session memory"
-  defp context_source_label("recent_transcript"), do: "Recent transcript"
+  defp context_source_label("memory"), do: "Conversation memory"
+  defp context_source_label("recent_transcript"), do: "Active transcript"
   defp context_source_label("rag_context"), do: "RAG context"
   defp context_source_label("planner_state"), do: "Planner state"
   defp context_source_label("tool_results"), do: "Tool results"
   defp context_source_label("final_answer_contract"), do: "Final contract"
   defp context_source_label(key), do: key
+
+  defp compaction_decision_label(:not_needed), do: "Not needed"
+  defp compaction_decision_label(:schedule), do: "Threshold reached"
+  defp compaction_decision_label(:required_before_provider_call), do: "Required before answer"
+  defp compaction_decision_label(decision), do: to_string(decision)
 
   defp summary_range(%{source_start_sequence: start_sequence, source_end_sequence: end_sequence})
        when is_integer(start_sequence) and is_integer(end_sequence) do

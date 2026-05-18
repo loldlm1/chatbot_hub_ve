@@ -4,6 +4,7 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
   import ChatbotHubVeWeb.AdminComponents
 
   alias ChatbotHubVe.Usage
+  alias ChatbotHubVe.Usage.EconomicsCalculator
   alias ChatbotHubVe.Usage.Pricing
   alias ChatbotHubVe.Usage.PricingScenario
   alias ChatbotHubVeWeb.AdminAudit
@@ -20,7 +21,7 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
 
   @impl true
   def handle_event("calculate", %{"calculator" => attrs}, socket) do
-    {:noreply, assign_workspace(socket, attrs)}
+    {:noreply, assign_workspace(socket, Map.merge(socket.assigns.workspace_attrs, attrs))}
   end
 
   def handle_event("load_scenario", %{"id" => id}, socket) do
@@ -144,16 +145,19 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
   defp scenario_attrs(attrs) do
     attrs
     |> normalize_workspace_attrs()
-    |> Map.take([
-      "name",
-      "provider",
-      "model",
-      "currency",
-      "input_micros_per_million",
-      "output_micros_per_million",
-      "margin_benefit_percent",
-      "active"
-    ])
+    |> then(fn attrs ->
+      attrs
+      |> Map.take([
+        "name",
+        "provider",
+        "model",
+        "currency",
+        "margin_benefit_percent",
+        "active"
+      ])
+      |> Map.put("input_micros_per_million", EconomicsCalculator.input_micros(attrs))
+      |> Map.put("output_micros_per_million", EconomicsCalculator.output_micros(attrs))
+    end)
   end
 
   defp persist_scenario(nil, attrs), do: Usage.create_pricing_scenario(attrs)
@@ -221,16 +225,18 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
                 min="0"
               />
               <.input
-                field={@calculator_form[:input_micros_per_million]}
+                field={@calculator_form[:input_price_per_million]}
                 type="number"
                 label="Input price / 1M tokens"
                 min="0"
+                step="0.00001"
               />
               <.input
-                field={@calculator_form[:output_micros_per_million]}
+                field={@calculator_form[:output_price_per_million]}
                 type="number"
                 label="Output price / 1M tokens"
                 min="0"
+                step="0.00001"
               />
               <.input
                 field={@calculator_form[:margin_benefit_percent]}
@@ -338,6 +344,33 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
               Suggested total messages for each monthly price at the current benefit target.
             </p>
           </div>
+          <.form
+            for={@calculator_form}
+            phx-change="calculate"
+            class="mb-4 grid gap-3 sm:grid-cols-3"
+          >
+            <.input
+              field={@calculator_form[:starter_monthly_price]}
+              type="number"
+              label="Starter price"
+              min="0"
+              step="0.01"
+            />
+            <.input
+              field={@calculator_form[:growth_monthly_price]}
+              type="number"
+              label="Growth price"
+              min="0"
+              step="0.01"
+            />
+            <.input
+              field={@calculator_form[:pro_monthly_price]}
+              type="number"
+              label="Pro price"
+              min="0"
+              step="0.01"
+            />
+          </.form>
           <div class="overflow-x-auto">
             <table class="table table-sm">
               <thead>
@@ -350,8 +383,8 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
                 </tr>
               </thead>
               <tbody>
-                <tr :for={{tier, row} <- @calculator.result.tiers}>
-                  <td class="font-medium">{tier}</td>
+                <tr :for={row <- @calculator.result.tier_rows}>
+                  <td class="font-medium">{row.tier}</td>
                   <td>{format_money_micros(row.monthly_price_micros)}</td>
                   <td>{row.total_messages || "needs data"}</td>
                   <td>{format_money_micros(row.provider_cost_at_cap_micros)}</td>
@@ -380,7 +413,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
                   {scenario.provider}/{scenario.model}
                 </p>
                 <p class="mt-1 text-xs text-base-content/60">
-                  {scenario.input_micros_per_million} in · {scenario.output_micros_per_million} out
+                  {EconomicsCalculator.format_price_per_million(scenario.input_micros_per_million)} in · {EconomicsCalculator.format_price_per_million(
+                    scenario.output_micros_per_million
+                  )} out
                   · {scenario.margin_benefit_percent}% benefit
                 </p>
               </div>

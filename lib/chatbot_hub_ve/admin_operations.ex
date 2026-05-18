@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
+  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.ContextEstimator
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Retention
@@ -336,6 +337,10 @@ defmodule ChatbotHubVe.AdminOperations do
         traces = retrieval_traces_for_session(scope, session)
         workflow_steps = workflow_steps_for_session(scope, session)
         prompt_budget = prompt_budget_for_session(session, attempts)
+        compaction_policy = CompactionPolicy.new(prompt_budget: prompt_budget)
+
+        active_context_messages =
+          active_context_messages(messages, current_summary, compaction_policy)
 
         {:ok,
          %{
@@ -350,10 +355,17 @@ defmodule ChatbotHubVe.AdminOperations do
                  assistant_profile: ChatbotHubVe.Tenants.get_assistant_profile(scope),
                  current_summary: summary_struct(current_summary),
                  memory: memory,
-                 messages: Enum.take(messages, -12),
+                 messages: active_context_messages,
                  grounding_context: nil
                },
                prompt_budget: prompt_budget
+             ),
+           compaction_audit:
+             compaction_audit(
+               messages,
+               active_context_messages,
+               current_summary,
+               compaction_policy
              ),
            current_summary: current_summary,
            summaries: summaries_for_session(scope, session),
@@ -370,6 +382,23 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   def chat_session_audit(%Scope{}, _session_public_id), do: {:error, :not_found}
+
+  defp active_context_messages(messages, summary, %CompactionPolicy{} = policy)
+       when is_map(summary),
+       do: CompactionPolicy.latest_messages(messages, policy: policy)
+
+  defp active_context_messages(messages, _summary, _policy), do: messages
+
+  defp compaction_audit(messages, active_messages, current_summary, policy) do
+    %{
+      retained_message_count: length(messages),
+      retained_transcript_tokens: CompactionPolicy.token_count(messages),
+      active_message_count: length(active_messages),
+      active_transcript_tokens: CompactionPolicy.token_count(active_messages),
+      decision: CompactionPolicy.decision(messages, policy: policy),
+      has_current_summary: is_map(current_summary)
+    }
+  end
 
   defp count_by(schema, field) do
     schema

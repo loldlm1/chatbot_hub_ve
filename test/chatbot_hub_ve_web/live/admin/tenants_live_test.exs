@@ -381,6 +381,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert session_html =~ "Chat session audit"
     assert session_html =~ "Context budget"
+    assert session_html =~ "Retained transcript"
+    assert session_html =~ "Active transcript"
+    assert session_html =~ "Compaction decision"
+    assert session_html =~ "Conversation memory"
     assert session_html =~ "Compacts at"
     assert session_html =~ "Compact summary window"
     assert session_html =~ "Source range"

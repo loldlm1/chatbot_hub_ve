@@ -15,6 +15,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
     assert html =~ "Calculator workspace"
     assert html =~ "Margin benefit %"
     assert html =~ "Total messages"
+    assert html =~ "Starter price"
+    assert html =~ "Growth price"
+    assert html =~ "Pro price"
 
     scenario_name = "Admin QA Scenario #{System.unique_integer([:positive])}"
 
@@ -25,8 +28,8 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
           "provider" => "qa-provider",
           "model" => "qa-model",
           "currency" => "USD",
-          "input_micros_per_million" => "100000",
-          "output_micros_per_million" => "200000",
+          "input_price_per_million" => "0.10000",
+          "output_price_per_million" => "0.20000",
           "margin_benefit_percent" => "50",
           "mean_input_tokens" => "1000",
           "mean_output_tokens" => "500",
@@ -36,7 +39,11 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
       })
 
     assert html =~ "Pricing scenario saved."
-    assert Enum.any?(Usage.list_pricing_scenarios(), &(&1.name == scenario_name))
+
+    assert Enum.any?(Usage.list_pricing_scenarios(), fn scenario ->
+             scenario.name == scenario_name and scenario.input_micros_per_million == 100_000 and
+               scenario.output_micros_per_million == 200_000
+           end)
   end
 
   test "viewer can inspect but cannot save pricing scenarios", %{conn: conn} do
@@ -54,8 +61,8 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
           "provider" => "viewer",
           "model" => "viewer-model",
           "currency" => "USD",
-          "input_micros_per_million" => "1",
-          "output_micros_per_million" => "1",
+          "input_price_per_million" => "0.00001",
+          "output_price_per_million" => "0.00001",
           "margin_benefit_percent" => "50",
           "mean_input_tokens" => "1",
           "mean_output_tokens" => "1",

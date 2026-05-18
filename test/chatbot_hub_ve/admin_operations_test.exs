@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.RAG
 
   test "tenant summaries are scoped and do not return message content" do
@@ -159,6 +160,13 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.analytics.total_messages == 2
     assert audit.analytics.provider_requests == 1
     assert audit.context_budget.sources["recent_transcript"] > 0
+    assert audit.compaction_audit.retained_message_count == 2
+    assert audit.compaction_audit.active_message_count == 2
+
+    assert audit.compaction_audit.retained_transcript_tokens >=
+             audit.compaction_audit.active_transcript_tokens
+
+    assert audit.compaction_audit.decision == :not_needed
     assert audit.context_budget.budget_mode == "8k"
     assert audit.context_budget.session_compaction_min_tokens == 8192
     assert audit.context_budget.sources["summary"] > 0
@@ -178,5 +186,24 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert [%{session: %{id: ^public_id}, analytics: %{total_turns: 1}}] =
              AdminOperations.recent_chat_sessions(scope)
+  end
+
+  test "chat session audit estimates the full active transcript before compaction" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    Enum.each(1..7, fn index ->
+      assert {:ok, _message} = Chat.append_user_message(scope, session, "Pregunta #{index}")
+      assert {:ok, _message} = Chat.append_assistant_message(scope, session, "Respuesta #{index}")
+    end)
+
+    messages = Chat.list_recent_messages(scope, session)
+
+    assert {:ok, audit} = AdminOperations.chat_session_audit(scope, session.public_id)
+    assert audit.compaction_audit.retained_message_count == 14
+    assert audit.compaction_audit.active_message_count == 14
+
+    assert audit.compaction_audit.active_transcript_tokens ==
+             CompactionPolicy.token_count(messages)
   end
 end
