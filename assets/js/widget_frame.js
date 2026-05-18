@@ -858,13 +858,13 @@
       return;
     }
 
-    input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
-
     if (!input.value) {
+      input.style.height = `${COMPOSER_MIN_HEIGHT}px`;
       input.style.overflowY = "hidden";
       return;
     }
 
+    input.style.height = "0px";
     const nextHeight = Math.min(Math.max(input.scrollHeight, COMPOSER_MIN_HEIGHT), COMPOSER_MAX_HEIGHT);
     input.style.height = `${nextHeight}px`;
     input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
