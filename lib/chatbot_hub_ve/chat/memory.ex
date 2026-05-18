@@ -165,7 +165,12 @@ defmodule ChatbotHubVe.Chat.Memory do
       """
       # Estado De Conversacion Validado
       #{sections}
-      Usa este estado para mantener continuidad, distinguir la intencion activa de temas previos y evitar preguntas repetidas. No lo muestres como memoria interna.
+
+      # Uso Permitido
+      - Usa este estado para mantener continuidad.
+      - Distingue la intencion activa de temas previos.
+      - Evita preguntas repetidas si no hay informacion nueva.
+      - No muestres esta memoria interna al cliente.
       """
       |> String.trim()
     end
@@ -580,7 +585,7 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   defp maybe_line(_label, nil), do: nil
   defp maybe_line(_label, ""), do: nil
-  defp maybe_line(label, value), do: "#{label}: #{value}"
+  defp maybe_line(label, value), do: "- #{label}: #{value}"
 
   defp safe_text(value, max_length) when is_binary(value) do
     value

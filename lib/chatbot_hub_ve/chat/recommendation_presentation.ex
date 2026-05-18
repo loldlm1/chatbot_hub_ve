@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Respuesta visible al cliente en espanol, texto plano, sin Markdown ni claves de cita."
+                "Respuesta visible al cliente en espanol. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown ni claves de cita."
             },
             "card_mode" => %{
               "type" => "string",
@@ -136,7 +136,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
         {:error, invalid_contract_error("Assistant answer text is missing", "blank_answer_text")}
 
       answer_text ->
-        {:ok, answer_text}
+        {:ok, complete_dangling_opener(answer_text)}
     end
   end
 
@@ -355,6 +355,25 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   defp string_value(value) when is_binary(value), do: String.trim(value)
   defp string_value(_value), do: ""
+
+  defp complete_dangling_opener(answer_text) do
+    answer_text = String.trim(answer_text)
+
+    if dangling_opener?(answer_text) do
+      answer_text
+      |> String.trim_trailing(":")
+      |> Kernel.<>(
+        ". Puedo seguir con opciones concretas si me indicas que herramienta o tarea quieres priorizar."
+      )
+    else
+      answer_text
+    end
+  end
+
+  defp dangling_opener?(answer_text) do
+    String.ends_with?(answer_text, ":") and
+      not Regex.match?(~r/\n\s*(?:[-*]\s+|\d+[.)]\s+)\S/u, answer_text)
+  end
 
   defp invalid_contract_error(message, contract_failure) do
     Error.invalid_response(message, %{"contract_failure" => contract_failure})

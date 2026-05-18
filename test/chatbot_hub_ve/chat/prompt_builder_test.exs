@@ -29,9 +29,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert system_message.content =~ "precios"
 
     assert system_message.content =~
-             "respuesta visible al cliente debe usar texto plano solamente"
+             "texto plano desde el backend"
 
-    assert system_message.content =~ "No uses Markdown"
+    assert system_message.content =~ "Puedes usar listas cortas"
+    assert system_message.content =~ "No uses HTML"
     assert user_prompt_message.role == "user"
     assert user_prompt_message.content == user_message.content_redacted
     assert user_prompt_message.content =~ "[EMAIL]"
@@ -48,6 +49,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute prompt =~ "answer_text"
     refute prompt =~ "card_mode"
     refute prompt =~ "selected_citation_keys"
+  end
+
+  test "allows only bounded safe visible formatting in the final answer contract" do
+    prompt = PromptBuilder.system_prompt()
+
+    assert prompt =~ "listas cortas con `-`"
+    assert prompt =~ "pasos numerados `1.`"
+    assert prompt =~ "No uses HTML"
+    assert prompt =~ "tablas"
+    assert prompt =~ "claves de cita visibles"
   end
 
   test "bounds recent message context by configured character budget" do
@@ -86,7 +97,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              PromptBuilder.build(scope, session, latest_messages, current_summary: summary)
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
-    assert Enum.at(prompt.messages, 1).content =~ "Resumen compacto"
+    assert Enum.at(prompt.messages, 1).content =~ "# Resumen Compacto"
     assert List.last(prompt.messages).content =~ "Quiere talla 38"
   end
 
@@ -200,5 +211,35 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert List.last(prompt.messages).content == user_message.content_redacted
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
+  end
+
+  test "appends planner state as deterministic markdown sections" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Necesito herramientas para pared exterior")
+
+    assert {:ok, prompt} = PromptBuilder.build_planner(scope, session, user_message)
+
+    prompt =
+      PromptBuilder.append_planner_state(prompt, %{
+        answer_kind: "grounded",
+        needs_tools: true,
+        tool_plan: [%{tool: "search_products", arguments: %{"query" => "nivel aluminio"}}],
+        needs_clarification: false,
+        recommended_final_effort: "low",
+        normalized_query: "herramientas para pared exterior"
+      })
+
+    planner_state = List.last(prompt.messages)
+
+    assert planner_state.metadata["context_layer"] == "planner_state"
+    assert planner_state.content =~ "# Estado Interno Validado Del Planificador"
+    assert planner_state.content =~ "- tipo_respuesta: grounded"
+    assert planner_state.content =~ "# Plan De Herramientas"
+    assert planner_state.content =~ "```json"
+    assert planner_state.content =~ "search_products"
+    assert planner_state.content =~ "# Uso Permitido"
   end
 end

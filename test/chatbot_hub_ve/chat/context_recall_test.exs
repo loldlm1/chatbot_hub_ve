@@ -30,5 +30,9 @@ defmodule ChatbotHubVe.Chat.ContextRecallTest do
     assert [%{"sequence" => sequence, "content_redacted" => content}] = recall.fragments
     assert sequence == old_user.sequence
     assert content =~ "techo de tejas"
+
+    assert ContextRecall.prompt_text(recall) =~ "# Contexto Anterior Relevante Recuperado"
+    assert ContextRecall.prompt_text(recall) =~ "- secuencia #{old_user.sequence} (user):"
+    assert ContextRecall.prompt_text(recall) =~ "# Uso Permitido"
   end
 end

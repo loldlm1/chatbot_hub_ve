@@ -57,13 +57,16 @@ defmodule ChatbotHubVe.Chat.ContextRecall do
     body =
       fragments
       |> Enum.map_join("\n", fn fragment ->
-        "[#{fragment["sequence"]}] #{fragment["role"]}: #{fragment["content_redacted"]}"
+        "- secuencia #{fragment["sequence"]} (#{fragment["role"]}): #{fragment["content_redacted"]}"
       end)
 
     """
-    Contexto anterior relevante recuperado:
+    # Contexto Anterior Relevante Recuperado
     #{body}
-    Usa solo lo que siga siendo relevante para el turno actual.
+
+    # Uso Permitido
+    - Usa solo lo que siga siendo relevante para el turno actual.
+    - No lo muestres como memoria interna.
     """
     |> String.trim()
   end

@@ -83,6 +83,56 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Cinta metrica compacta sirve para medir espacios. Confirma stock."
   end
 
+  test "respond_to_user_message/4 preserves safe list markers from assistant output" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content:
+           "Puedes hacerlo asi:\n1. Mide la pared.\n2. Marca la linea.\n- Verifica el nivel.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 12})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Como uso el nivel?",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert result.assistant_message.content_redacted =~ "1. Mide la pared."
+    assert result.assistant_message.content_redacted =~ "- Verifica el nivel."
+  end
+
+  test "respond_to_user_message/4 completes obvious dangling assistant openers" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      {:ok,
+       %Response{
+         content: "Ademas del nivel, te sera util contar con:",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 12})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Que mas necesito?",
+               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+             )
+
+    assert result.assistant_message.content_redacted =~
+             "Ademas del nivel, te sera util contar con."
+
+    assert result.assistant_message.content_redacted =~
+             "Puedo seguir con opciones concretas"
+  end
+
   test "completed answers update deterministic session memory and feed it to the next prompt" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -697,7 +747,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &String.contains?(&1.content, "busqueda_normalizada=comparar opciones recuperadas")
+               &String.contains?(
+                 &1.content,
+                 "- busqueda_normalizada: comparar opciones recuperadas"
+               )
              )
 
       {:ok,
@@ -889,7 +942,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &String.contains?(&1.content, "busqueda_normalizada=martillo uso general")
+               &String.contains?(&1.content, "- busqueda_normalizada: martillo uso general")
              )
 
       assert Enum.any?(

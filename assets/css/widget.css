@@ -567,11 +567,27 @@ textarea {
   padding: 10px 12px;
 }
 
-.chv-message p {
+.chv-message__body {
+  display: grid;
+  gap: 7px;
+}
+
+.chv-message p,
+.chv-message ul,
+.chv-message ol {
   margin: 0;
   font-size: 14px;
   line-height: 1.48;
   overflow-wrap: anywhere;
+}
+
+.chv-message ul,
+.chv-message ol {
+  padding-left: 18px;
+}
+
+.chv-message li + li {
+  margin-top: 4px;
 }
 
 .chv-message__thinking {
@@ -883,6 +899,7 @@ textarea {
   background: color-mix(in srgb, var(--chv-soft) 24%, white);
   color: var(--chv-fg);
   outline: none;
+  overflow-y: hidden;
   padding: 12px;
 }
 

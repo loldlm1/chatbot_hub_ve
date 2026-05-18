@@ -468,6 +468,114 @@ transcript after a valid current summary already exists.
   - `mix precommit`.
   - Staging long-context smoke respecting Cerebras RPM limits.
 
+## Sprint 7: Deterministic Prompt Formatting And Widget Reading UX
+
+**Goal**: Make server-built prompt layers easier for the LLM and operators to
+read, while rendering safe assistant lists naturally in the widget.
+
+**Why This Matters**:
+- The exact safe prompt manifests are valuable, but some layers still mix
+  paragraph text, `key=value` lines, inline JSON, and long one-line context
+  strings.
+- A consistent Markdown-like server format improves auditability and gives the
+  model clearer context boundaries without relying on hidden provider state.
+- The assistant can already produce useful short steps and bullets, but the
+  current widget escapes everything into one paragraph. That is safe, but it
+  weakens UX for instructional answers.
+- The composer should behave like a normal chat input: grow for longer text and
+  return focus after a desktop answer completes.
+
+### Task 7.1: Normalize dynamic prompt layers into deterministic Markdown
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  `lib/chatbot_hub_ve/chat/memory.ex`,
+  `lib/chatbot_hub_ve/chat/context_recall.ex`,
+  prompt-builder and manifest tests.
+- **Description**: Convert dynamic server-built layers such as planner state,
+  planner grounding, memory, recall, and compact summaries into clear
+  header-and-bullet sections.
+- **Dependencies**: Sprints 1-6.
+- **Acceptance Criteria**:
+  - Planner/final manifests show stable headings and bullet/key sections.
+  - Tool plans remain machine-auditable but are displayed in a readable
+    fenced-style block or compact JSON section.
+  - No raw provider payloads, hidden reasoning, credentials, tokens, or unsafe
+    data are introduced.
+  - Token growth stays small and measurable in prompt manifests.
+- **Validation**:
+  - Focused tests for prompt layer content and manifest snapshots.
+
+### Task 7.2: Allow safe visible list formatting in the final-answer contract
+- **Location**:
+  `lib/chatbot_hub_ve/chat/prompt_builder.ex`,
+  prompt-builder tests,
+  answer-quality smoke.
+- **Description**: Replace the blanket "no lists" rule with a tighter visible
+  formatting contract that permits short bullets and numbered steps while still
+  forbidding HTML, tables, links, headings, raw citation keys, and product-card
+  duplication.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - The model may use short `-` bullets or `1.` numbered steps when that makes
+    the answer clearer.
+  - Product cards remain the source of product-card rendering.
+  - The response remains plain text from the backend perspective; the widget
+    owns safe presentation.
+- **Validation**:
+  - Prompt tests plus live/manual QA for an instructional answer.
+
+### Task 7.3: Add a tiny safe list renderer to the widget
+- **Location**:
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`,
+  widget JS tests/browser smoke.
+- **Description**: Render assistant paragraphs, `-` bullets, and `1.` numbered
+  steps from escaped text without introducing a full Markdown engine or trusting
+  model HTML.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Assistant messages with newline bullets/steps render as `<ul>` or `<ol>`.
+  - Text fragments are escaped before insertion.
+  - HTML, scripts, links, tables, and arbitrary Markdown are not interpreted.
+  - User messages remain safely escaped.
+- **Validation**:
+  - Unit or browser smoke covering bullets, numbered steps, and unsafe-looking
+    text.
+
+### Task 7.4: Improve composer ergonomics
+- **Location**:
+  `assets/js/widget_frame.js`,
+  `assets/css/widget.css`,
+  browser smoke.
+- **Description**: Autosize the composer textarea up to its max height and
+  refocus it after answer completion on desktop/hover-capable environments.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Long text expands the textarea before internal scrolling starts.
+  - After a desktop answer completes, the composer is focused again so the
+    shopper can continue typing.
+  - Mobile does not force-open the keyboard unexpectedly.
+  - The iframe resize behavior remains stable.
+- **Validation**:
+  - Compact browser smoke at desktop and mobile-like widths.
+
+### Task 7.5: Guard against dangling assistant openers
+- **Location**:
+  `lib/chatbot_hub_ve/chat/recommendation_presentation.ex` or response
+  handling near assistant-message persistence,
+  focused response tests.
+- **Description**: Add a conservative post-processing guard for obvious
+  incomplete visible answers such as `Además..., te será útil contar con:` when
+  no list or sentence follows.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Dangling trailing colon/opening phrases are completed with a safe fallback
+    sentence or marked for retry/failure according to the current turn contract.
+  - Good answers with real bullets/steps are not modified.
+  - The guard is deterministic and does not attempt semantic rewriting.
+- **Validation**:
+  - Focused tests for dangling and valid list answers.
+
 ## Testing Strategy
 
 - Unit tests for topic transitions, structured state rendering, planner context
@@ -542,6 +650,15 @@ transcript after a valid current summary already exists.
   post-summary compaction decisions from the current summary plus messages after
   the summary source range, so a valid summary acts like a new compacted window
   instead of repeatedly compacting the full retained transcript.
+- Added deterministic Markdown-style dynamic prompt layers for planner state,
+  planner grounding, conversation memory, recall, and summaries.
+- Updated the final-answer contract to allow safe short bullets and numbered
+  steps while still forbidding HTML, tables, links, headings, visible citation
+  keys, and product-card duplication.
+- Added a tiny widget-side safe list renderer for assistant text only, plus
+  composer textarea autosize and desktop refocus after answer completion.
+- Added a conservative deterministic guard for dangling assistant openers that
+  end with `:` and contain no actual list or continuation.
 
 ## Verification Notes
 
@@ -551,7 +668,12 @@ transcript after a valid current summary already exists.
     the new smoke harness;
   - focused active-context reset tests for compaction policy, runtime response,
     and admin audit behavior;
+  - focused Sprint 7 tests for prompt formatting, safe list preservation,
+    dangling-opener completion, and context recall formatting;
+  - `node --check assets/js/widget_frame.js`;
+  - `mix assets.build`;
   - `mix precommit` with `383 tests, 0 failures`;
+  - Sprint 7 follow-up `mix precommit` with `387 tests, 0 failures`;
   - compact Chromium browser smoke for both `/admin/economics` and the new chat
     audit pages with `2 passed`.
 - Staging verification:

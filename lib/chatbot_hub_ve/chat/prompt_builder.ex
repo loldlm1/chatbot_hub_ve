@@ -23,12 +23,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   # Formato Visible De Respuesta
   - Responde siempre en espanol claro.
-  - La respuesta visible al cliente debe usar texto plano solamente.
-  - No uses Markdown, asteriscos, tablas, listas numeradas ni claves de cita visibles como [P1].
+  - La respuesta visible al cliente debe seguir siendo texto plano desde el backend.
+  - Puedes usar listas cortas con `-` o pasos numerados `1.` cuando mejoren la claridad.
+  - No uses HTML, tablas, enlaces, encabezados Markdown, asteriscos decorativos ni claves de cita visibles como [P1].
 
   # Recomendaciones De Productos
   - Cuando recomiendes productos, nombra solo productos recuperados y escribe frases breves.
   - Las tarjetas de producto se renderizan por separado.
+  - No repitas en texto todos los datos que ya aparecen en las tarjetas.
   - Si el catalogo recuperado no tiene un producto adecuado para la solicitud, dilo claramente y no fuerces recomendaciones.
 
   # Voz Del Asistente
@@ -229,14 +231,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tagged_message(
             :system,
             """
-            Estado interno validado del planificador:
-            tipo_respuesta=#{decision.answer_kind}
-            necesita_herramientas=#{decision.needs_tools}
-            plan_herramientas=#{tool_plan_json(decision.tool_plan)}
-            necesita_aclaracion=#{decision.needs_clarification}
-            esfuerzo_final=#{decision.recommended_final_effort}
-            busqueda_normalizada=#{decision.normalized_query}
-            Usa este estado solo para orientar la respuesta final. No lo muestres al cliente.
+            # Estado Interno Validado Del Planificador
+            - tipo_respuesta: #{decision.answer_kind}
+            - necesita_herramientas: #{decision.needs_tools}
+            - necesita_aclaracion: #{decision.needs_clarification}
+            - esfuerzo_final: #{decision.recommended_final_effort}
+            - busqueda_normalizada: #{decision.normalized_query}
+
+            # Plan De Herramientas
+            ```json
+            #{tool_plan_json(decision.tool_plan)}
+            ```
+
+            # Uso Permitido
+            - Usa este estado solo para orientar la respuesta final.
+            - No muestres este estado al cliente.
             """
             |> String.trim(),
             "planner_state"
@@ -328,7 +337,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       [
         tagged_message(
           :system,
-          "Resumen compacto de la conversacion anterior:\n#{summary}",
+          """
+          # Resumen Compacto De La Conversacion Anterior
+          #{summary}
+
+          # Uso Permitido
+          - Usa este resumen solo para continuidad conversacional.
+          - No lo muestres como memoria interna.
+          """
+          |> String.trim(),
           "summary"
         )
       ]
@@ -344,7 +361,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     if prompt_text == "" do
       []
     else
-      [tagged_message(:system, prompt_text, "grounding")]
+      [
+        tagged_message(
+          :system,
+          """
+          # Contexto De Catalogo Y Hechos Conectados
+          #{prompt_text}
+
+          # Uso Permitido
+          - Usa solo productos y hechos presentes en este contexto.
+          - No inventes disponibilidad, precio ni politicas.
+          """
+          |> String.trim(),
+          "grounding"
+        )
+      ]
     end
   end
 
@@ -373,18 +404,33 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp planner_grounding_messages(nil), do: []
 
   defp planner_grounding_messages(%{retrieval_mode: retrieval_mode, citations: citations}) do
-    citation_summary =
+    citation_lines =
       citations
       |> List.wrap()
       |> Enum.take(5)
-      |> Enum.map_join("; ", fn citation ->
-        "#{citation.key}: #{citation.title}"
+      |> Enum.map_join("\n", fn citation ->
+        "- #{citation.key}: #{citation.title}"
       end)
+
+    citation_lines =
+      if citation_lines == "" do
+        "- ninguno"
+      else
+        citation_lines
+      end
 
     [
       tagged_message(
         :system,
-        "Estado de recuperacion: modo=#{retrieval_mode || "unknown"} productos_recuperados=#{length(citations || [])}. Productos visibles para planificar: #{citation_summary}.",
+        """
+        # Estado De Recuperacion Para Planificar
+        - modo: #{retrieval_mode || "unknown"}
+        - productos_recuperados: #{length(citations || [])}
+
+        # Productos Visibles
+        #{citation_lines}
+        """
+        |> String.trim(),
         "planner_grounding"
       )
     ]

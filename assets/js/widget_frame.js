@@ -15,6 +15,8 @@
   const PREVIEW_PRODUCT_MIN = 1;
   const PREVIEW_PRODUCT_MAX = 5;
   const SCROLL_PIN_THRESHOLD = 48;
+  const COMPOSER_MIN_HEIGHT = 46;
+  const COMPOSER_MAX_HEIGHT = 128;
   const messageTimeFormatter = (() => {
     try {
       return new Intl.DateTimeFormat("es-VE", { hour: "2-digit", minute: "2-digit" });
@@ -57,7 +59,8 @@
     canHover: false,
     threadPinned: true,
     showJumpToBottom: false,
-    forceScrollBottom: false
+    forceScrollBottom: false,
+    refocusComposer: false
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
@@ -171,6 +174,94 @@
     const span = document.createElement("span");
     span.textContent = value == null ? "" : String(value);
     return span.innerHTML;
+  };
+
+  const safeMessageBlocks = (value) => {
+    const blocks = [];
+    let paragraph = [];
+    let list = null;
+
+    const flushParagraph = () => {
+      const text = paragraph.join(" ").replace(/\s+/g, " ").trim();
+      if (text) {
+        blocks.push({ type: "paragraph", text });
+      }
+      paragraph = [];
+    };
+
+    const flushList = () => {
+      if (list?.items?.length) {
+        blocks.push(list);
+      }
+      list = null;
+    };
+
+    String(value || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .forEach((line) => {
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+          flushParagraph();
+          flushList();
+          return;
+        }
+
+        const ordered = trimmed.match(/^\d+[.)]\s+(.+)$/u);
+        const unordered = trimmed.match(/^[-*]\s+(.+)$/u);
+
+        if (ordered || unordered) {
+          flushParagraph();
+
+          const type = ordered ? "ol" : "ul";
+          const text = ordered ? ordered[1] : unordered[1];
+
+          if (!list || list.type !== type) {
+            flushList();
+            list = { type, items: [] };
+          }
+
+          list.items.push(text.trim());
+          return;
+        }
+
+        flushList();
+        paragraph.push(trimmed);
+      });
+
+    flushParagraph();
+    flushList();
+
+    return blocks;
+  };
+
+  const renderAssistantContent = (value, streaming, thinkingClass = "") => {
+    if (thinkingClass) {
+      return `<div class="chv-message__body"><p class="chv-message__thinking">${safeText(value)}${streaming}</p></div>`;
+    }
+
+    const renderedBlocks = safeMessageBlocks(value)
+      .map((block) => {
+        if (block.type === "paragraph") {
+          return `<p>${safeText(block.text)}</p>`;
+        }
+
+        if (block.type === "ol" || block.type === "ul") {
+          const items = block.items.map((item) => `<li>${safeText(item)}</li>`).join("");
+          return `<${block.type}>${items}</${block.type}>`;
+        }
+
+        return "";
+      })
+      .join("");
+
+    return `<div class="chv-message__body">${renderedBlocks || `<p>${safeText(value)}</p>`}${streaming}</div>`;
+  };
+
+  const renderPlainContent = (value, streaming, thinkingClass = "") => {
+    const className = thinkingClass ? ` class="${thinkingClass}"` : "";
+    return `<div class="chv-message__body"><p${className}>${safeText(value)}${streaming}</p></div>`;
   };
 
   const nowIso = () => new Date().toISOString();
@@ -322,8 +413,11 @@
         const streaming = message.streaming ? `<span class="chv-cursor" aria-hidden="true"></span>` : "";
         const pendingText = message.pendingLabel || "Pensando...";
         const visibleContent = message.content || (message.streaming ? pendingText : "Listo.");
-        const thinkingModifier = message.streaming && !message.content ? ` class="chv-message__thinking"` : "";
-        const content = `<p${thinkingModifier}>${safeText(visibleContent)}${streaming}</p>`;
+        const thinkingClass = message.streaming && !message.content ? "chv-message__thinking" : "";
+        const content =
+          message.role === "assistant"
+            ? renderAssistantContent(visibleContent, streaming, thinkingClass)
+            : renderPlainContent(visibleContent, streaming, thinkingClass);
         const citationPresentation =
           message.role === "assistant"
             ? presentCitations(message.citations || [], message.presentation)
@@ -676,6 +770,7 @@
     bindEvents();
     postResize();
     syncThreadScroll(threadSnapshot);
+    maybeRefocusComposer();
   };
 
   const bindEvents = () => {
@@ -724,6 +819,8 @@
 
     input?.addEventListener("input", (event) => {
       state.input = event.target.value;
+      syncComposerInput(event.target);
+      postResize();
     });
 
     input?.addEventListener("keydown", (event) => {
@@ -737,11 +834,40 @@
       event.preventDefault();
       sendMessage(input?.value || "");
     });
+
+    syncComposerInput(input);
   };
 
   const canUseLauncherExpansion = () => state.layout === "desktop" && state.canHover;
 
   const shouldAutoFocusComposer = () => state.layout === "desktop" && state.canHover;
+
+  const syncComposerInput = (input) => {
+    if (!input) {
+      return;
+    }
+
+    input.style.height = "auto";
+    const nextHeight = Math.min(Math.max(input.scrollHeight, COMPOSER_MIN_HEIGHT), COMPOSER_MAX_HEIGHT);
+    input.style.height = `${nextHeight}px`;
+    input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
+  };
+
+  const maybeRefocusComposer = () => {
+    if (!state.refocusComposer) {
+      return;
+    }
+
+    state.refocusComposer = false;
+
+    if (!state.open || state.streaming || !shouldAutoFocusComposer()) {
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      root.querySelector("#chv-message-input")?.focus();
+    });
+  };
 
   const setLauncherExpanded = (expanded) => {
     const next = expanded && canUseLauncherExpansion();
@@ -1062,6 +1188,8 @@
     if (!state.open) {
       state.unreadCount = Math.min(10, state.unreadCount + 1);
       saveUiState();
+    } else if (shouldAutoFocusComposer()) {
+      state.refocusComposer = true;
     }
     setStatus("ready", text || "");
   };
