@@ -427,3 +427,19 @@ quality work into the economics phase.
 - Regional-language interpretation, product-fit judgment, repeated
   recommendation avoidance, and broader conversation-quality evaluation remain
   a dedicated later phase so Phase 24 stays about economics and observability.
+
+### Follow-Up Verification
+- Local verification passed:
+  - focused tests for economics math, usage aggregation, chat-session audit, and
+    admin LiveViews;
+  - `mix precommit` with `375 tests, 0 failures`;
+  - compact Playwright economics smoke with `4 passed` across configured
+    browser profiles.
+- Staging verification passed after deploying `ba4a7bc`:
+  - `/up` returned healthy;
+  - decimal inputs `0.35000` / `0.75000` calculated the expected
+    `5_375_000` micros provider cost for the smoke scenario;
+  - editable tier prices stayed ordered as Starter, Growth, Pro;
+  - the latest manual QA session audit now reports
+    `retained_tokens=1047`, `active_tokens=1047`,
+    `decision=:not_needed`, and `active_prompt_estimate=1796`.
