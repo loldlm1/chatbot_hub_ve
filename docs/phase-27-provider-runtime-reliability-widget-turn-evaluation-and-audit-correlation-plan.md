@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-19
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Completed
 
 ## Overview
 
@@ -457,6 +457,86 @@ retry, and admin audit.
    - no session snapshot `429`,
    - failed-turn retry visibility,
    - widget-turn runner metadata.
+
+## Implementation And Audit Log
+
+**Completed**: 2026-05-19
+
+### Local Validation
+
+- PASS: `mix assets.build`.
+- PASS: Focused provider, widget controller, chat response/turn, admin
+  operations, and assistant evaluation tests.
+- PASS: `mix precommit` with `403` tests and `0` failures after the final
+  provider pacing route-key fix.
+
+### Commits
+
+- `dccfbf3 Implement phase 27 runtime reliability`
+- `e97b064 Fix provider pacing route keys`
+
+### Staging Deployment
+
+- PASS: Staging deployed with `kamal app stop -d staging && kamal deploy -d
+  staging`.
+- PASS: Running staging version:
+  `e97b064f1685a0a6d901ad95e8daf6f67f6eed3f`.
+- PASS: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Runtime config confirmed:
+  - `session_snapshot` rate limit: `60/min`.
+  - `session_create` rate limit: `10/min`.
+  - Cerebras provider pacing: `1100ms`.
+  - OpenRouter provider pacing: `1100ms`.
+
+### Live Widget-Turn Proof
+
+- PASS: Dry-run showed widget-turn runner budget without spending provider
+  tokens.
+- FAIL, then fixed: The first live widget-turn proof failed before any provider
+  request because the provider pacer used `get_in/2` on a
+  `%ChatbotHubVe.LLM.Request{}` route struct. This was a Hub-side bug, not a
+  provider failure. It was fixed in `e97b064`.
+- PASS: Second live Cerebras widget-turn proof succeeded through the real
+  widget-turn path.
+  - Session: `chat_sess_n9QUCVYwA70uXs39vu5lVpAt`.
+  - Turn: `chat_turn_8MFMjpmvfVBxrvASSQfqNGUN`.
+  - Attempts: `455` planner, `456` answer.
+  - Provider requests: `2`.
+  - Token usage: `3119` input, `346` output.
+  - Duration: `2143ms`.
+  - Model route: `cerebras/gpt-oss-120b`.
+
+### Provider Correlation Evidence
+
+- PASS: Attempt `455` captured Cerebras body id
+  `chatcmpl-fd788e41-45f0-47a3-85b2-bc9b6cc2cbf2`, HTTP `200`, Hub elapsed
+  `454ms`, `x-request-id`/`cf-ray` value `9fe55421bed02d00-AMS`, and rate-limit
+  snapshot.
+- PASS: Attempt `456` captured Cerebras body id
+  `chatcmpl-3b681b3c-e39d-4e4d-91d8-59f78a0fcd91`, HTTP `200`, Hub elapsed
+  `386ms`, `x-request-id`/`cf-ray` value `9fe55427ea442d00-AMS`, and rate-limit
+  snapshot.
+- PASS: Provider pacing metadata confirmed:
+  - Attempt `455`: `wait_ms: 0`, key
+    `tenant:2:cerebras:cerebras/gpt-oss-120b`.
+  - Attempt `456`: `wait_ms: 447`, key
+    `tenant:2:cerebras:cerebras/gpt-oss-120b`.
+- PASS: Correlation metadata stayed within the safe metadata allowlist; no raw
+  prompts, provider keys, cookies, authorization headers, or raw payloads were
+  stored.
+
+### Browser QA
+
+- PASS: Compact Chromium staging storefront smoke:
+  `BASE_URL=http://82.39.186.26:34159/ HUB_URL=http://82.39.186.26:34160
+  TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT npx playwright test --project=chromium
+  tests/staging-widget.spec.mjs --reporter=line`
+  - `3 passed`.
+- PARTIAL: Admin audit browser smoke reached the staging login page but could
+  not authenticate with the local QA seed credentials
+  `qa-admin@example.test` / `valid-password-123`. Underlying audit data was
+  verified directly through staging queries. A future browser-only admin smoke
+  should use a staging-supported QA operator or an explicit test-auth fixture.
 
 ## Potential Risks And Gotchas
 

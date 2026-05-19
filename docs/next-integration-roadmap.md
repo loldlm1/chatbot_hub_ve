@@ -31,7 +31,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: complete. Detailed implementation plan archived at `docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 - Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
-- Phase 27 Realistic Conversation Quality Evaluation And Model Tuning: next natural phase.
+- Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan at `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
+- Phase 28 Realistic Conversation Quality Evaluation And Model Tuning: next natural phase.
 
 ## Planning Principles
 
