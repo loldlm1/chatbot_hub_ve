@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-18
 **Estimated Complexity**: High
-**Status**: In Progress
+**Status**: Completed And Archived
 
 ## Overview
 
@@ -1183,3 +1183,20 @@ the final answer has no selected product citations.
     `Nuevo chat` controls are absent, the header overflow menu exposes
     `Nuevo chat`, and the restored failed turn shows its retry action
     immediately.
+- Sprint 11 verification:
+  - added the final Phase 25 sprint for header layout and unsupported product
+    claim guarding;
+  - focused local verification passed: `node --check assets/js/widget_frame.js`,
+    `node --check assets/js/widget_loader.js`,
+    `mix test test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+    with `7 tests, 0 failures`, and `mix assets.build`;
+  - `mix precommit` passed with `391 tests, 0 failures`;
+  - committed runtime changes as `6f0bca3` (`Finalize Phase 25 guardrails`);
+  - deployed commit `6f0bca3` to staging after stopping the existing Kamal app
+    to avoid the known raw-port bind collision;
+  - `http://82.39.186.26:34160/up` returned healthy after deploy;
+  - storefront Chromium smoke passed against `http://82.39.186.26:34159` with
+    `3 passed`;
+  - targeted restored mobile-header smoke confirmed `En linea`, `...`, and `X`
+    stay on one row in the intended order, with `X` kept inside the far-right
+    header edge.

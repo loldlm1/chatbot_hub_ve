@@ -29,7 +29,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 22 Chat Session Context Memory And Conversation Analytics: complete. Detailed implementation plan archived at `docs/archive/phase-22-chat-session-context-memory-and-conversation-analytics-plan.md`.
 - Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
 - Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: complete. Detailed implementation plan archived at `docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
-- Phase 25 Conversation Context Quality And Safe Prompt Audit: in progress. Detailed implementation plan at `docs/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
+- Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
+- Phase 26 Anchored Product Memory, Deterministic Tool Orchestration, And Conversation Quality Evaluation: in progress. Detailed implementation plan at `docs/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 
 ## Planning Principles
 
@@ -66,6 +67,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Keep commercial planning separate from historical usage audit: persist
   attempt-time cost snapshots, but use explicit editable pricing scenarios for
   operator what-if calculations and plan design.
+- Ground product claims in anchored product identity and deterministic server
+  tools before broadening live answer-quality evaluation, so vague follow-ups
+  cannot invent products or drift away from the actual catalog.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -846,8 +850,8 @@ explicit and coherent.
 
 ## Phase 25: Conversation Context Quality And Safe Prompt Audit
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 
 **Goal:** Make application-owned conversation continuity stronger and exactly
 auditable before doing broader answer-quality tuning.
@@ -889,21 +893,41 @@ auditable before doing broader answer-quality tuning.
 
 ## Phase 26: Realistic Conversation Quality Evaluation And Tuning
 
-**Status:** Candidate next phase after Phase 25.
+**Status:** In progress. Detailed implementation plan at
+`docs/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 
-**Goal:** Build the larger realistic linked-chat evaluation corpus and use it to
-tune answer quality once the context architecture is trustworthy.
+**Goal:** Anchor product continuity and deterministic read-only tool
+orchestration before broad quality tuning, so realistic linked-chat evaluation
+can measure product-grounded answers instead of only prompt wording.
 
-**Likely scope:**
+**Scope:**
 
-- Regional and typo-heavy Spanish.
-- Topic shifts and related broader goals.
-- Repeated recommendation avoidance.
-- Follow-up questions that depend on prior context.
-- Safe alternatives when the exact requested product is unavailable.
-- Long-chat behavior before and after compaction.
-- Cost/quality comparisons for prompt budgets, recall, and any future reasoning
-  escalation.
+- Add anchored product memory using `external_id` and `sku`, not invented
+  assistant text.
+- Improve planner follow-up query rewriting for vague, typo-heavy, and
+  context-dependent shopper turns.
+- Expand deterministic server-side tool orchestration across search, product
+  context, and optional live facts while keeping final-answer provider tools
+  disabled.
+- Merge initial RAG and tool candidates into a stable auditable product set for
+  the final structured answer.
+- Tighten final-answer product/card alignment and read-only no-cart language.
+- Build a realistic linked-chat QA corpus covering regional Spanish, topic
+  shifts, broad home-repair goals, safe alternatives, no-match products, and
+  the latest humidity/wall-paint product-grounding regression.
+
+**Done when:**
+
+- Vague follow-ups can reuse prior products only when those products are
+  anchored to validated catalog identities.
+- Weak initial RAG can be corrected by planner-guided deterministic tool search
+  before the final answer.
+- Final answers cannot recommend or imply purchase/cart actions for products
+  outside the merged candidate set.
+- Admin audit explains planner rewrite, tool chain, product memory, selected
+  product identities, live-facts status, and card/text consistency.
+- A bounded Phase 26 evaluation run proves the new workflow improves the known
+  manual-QA failure without uncontrolled token spend.
 
 ## Phase Planning Rule
 
