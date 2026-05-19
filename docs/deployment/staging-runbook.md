@@ -793,6 +793,40 @@ After the run, open the chat session audit and verify:
   context enrichment, and top `1-3` live-facts status when available.
 - Final cards and answer text reference only validated selected product
   identities.
+
+## Phase 27 Provider Reliability And Widget-Turn QA
+
+Phase 27 moves reliability evaluation to the same durable widget-turn path used
+by the storefront. The default runner is now `widget_turn`; pass
+`runner: :direct` only for low-level comparison that intentionally skips widget
+turn rows, restore polling, retry state, and admin parity.
+
+Dry-run before spending provider requests. Confirm the output shows
+`runner: "widget_turn"`, the expected provider-request count, and an acceptable
+minimum runtime for the configured provider pacing:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+Execute only when the tenant is intentionally configured for live QA and
+Cerebras/OpenRouter provider quota is acceptable:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+After the run, open the chat session audit and verify:
+
+- Each evaluated prompt created a `chat_turn_*` row and linked attempts.
+- Attempt rows show provider correlation fields such as provider body id,
+  generation id or safe request-id-like header when the provider returned one.
+- Timeout rows show `received=false`, Hub elapsed time, configured timeout, and
+  the transport failure category.
+- Planner and answer calls for Cerebras/OpenRouter show a non-zero provider
+  pacing gap when calls would otherwise start too close together.
+- Widget restore polling failures use `session_snapshot_rate_limited` copy and
+  do not replace a provider failure with shopper-facing `Demasiados mensajes`.
 - The answer does not imply cart, checkout, reservation, or purchase mutation.
 
 ## Usage, Retention, And Sentry

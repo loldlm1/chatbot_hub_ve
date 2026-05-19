@@ -209,6 +209,53 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   end
 
   describe "GET /api/v1/widget/sessions/:session_id" do
+    test "uses a separate bounded bucket for session snapshots" do
+      original_limits = Application.fetch_env!(:chatbot_hub_ve, :widget_rate_limits)
+
+      Application.put_env(
+        :chatbot_hub_ve,
+        :widget_rate_limits,
+        original_limits
+        |> Keyword.put(:session_create, scale: :timer.minutes(10), limit: 1)
+        |> Keyword.put(:session_snapshot, scale: :timer.minutes(10), limit: 1)
+      )
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :widget_rate_limits, original_limits)
+      end)
+
+      %{tenant: tenant, origin: origin, raw_token: raw_token} = widget_setup()
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"session" => %{"id" => session_id}} = json_response(conn, 201)
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions", %{tenant_public_id: tenant.public_id})
+
+      assert %{"error" => %{"code" => "rate_limited"}} = json_response(conn, 429)
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> get("/api/v1/widget/sessions/#{session_id}?tenant_public_id=#{tenant.public_id}")
+
+      assert %{"session" => %{"id" => ^session_id}} = json_response(conn, 200)
+
+      conn =
+        build_conn()
+        |> widget_headers(raw_token, origin)
+        |> get("/api/v1/widget/sessions/#{session_id}?tenant_public_id=#{tenant.public_id}")
+
+      assert %{"error" => %{"code" => "session_snapshot_rate_limited"}} =
+               json_response(conn, 429)
+    end
+
     test "resumes an existing public session id", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)

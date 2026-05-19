@@ -241,6 +241,8 @@ defmodule ChatbotHubVe.AdminOperations do
           "context_budget_mode"
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       status: attempt.status,
       error_type: attempt.error_type,
       latency_ms: attempt.latency_ms,
@@ -490,6 +492,8 @@ defmodule ChatbotHubVe.AdminOperations do
           "context_budget_mode"
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       status: attempt.status,
       error_type: attempt.error_type,
       failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
@@ -969,6 +973,8 @@ defmodule ChatbotHubVe.AdminOperations do
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       status: attempt.status,
       error_type: attempt.error_type,
       attempt_number: attempt.attempt_number,

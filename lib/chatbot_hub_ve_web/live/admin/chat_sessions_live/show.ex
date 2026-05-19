@@ -395,6 +395,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <th>Route</th>
                   <th>Status</th>
                   <th>Error</th>
+                  <th>Provider ID</th>
+                  <th>Gap</th>
                   <th>Tokens</th>
                   <th>Latency</th>
                 </tr>
@@ -406,11 +408,15 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <td>{attempt.route_id || attempt.provider}</td>
                   <td><.badge value={attempt.status} /></td>
                   <td>{attempt.failure_category || attempt.error_type || "-"}</td>
+                  <td class="max-w-48 truncate" title={provider_correlation_title(attempt)}>
+                    {provider_correlation_id(attempt)}
+                  </td>
+                  <td>{provider_pacing_label(attempt)}</td>
                   <td>{(attempt.input_tokens || 0) + (attempt.output_tokens || 0)}</td>
                   <td>{attempt.latency_ms || "-"} ms</td>
                 </tr>
                 <tr :if={@audit.attempts == []}>
-                  <td colspan="7" class="text-base-content/60">No attempts for this chat.</td>
+                  <td colspan="9" class="text-base-content/60">No attempts for this chat.</td>
                 </tr>
               </tbody>
             </table>
@@ -509,6 +515,43 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
   defp runtime_attempt_label(%{attempt: nil}), do: "-"
   defp runtime_attempt_label(%{attempt: attempt, max_attempts: max}), do: "#{attempt}/#{max}"
+
+  defp provider_correlation_id(%{provider_correlation: %{} = correlation}) do
+    correlation["generation_id"] ||
+      correlation["body_id"] ||
+      first_header_value(correlation["id_headers"]) ||
+      if(correlation["received"] == false, do: "no provider receipt", else: "-")
+  end
+
+  defp provider_correlation_id(_attempt), do: "-"
+
+  defp provider_correlation_title(%{provider_correlation: %{} = correlation}) do
+    [
+      "status=#{correlation["http_status"] || "-"}",
+      "received=#{correlation["received"]}",
+      "elapsed=#{correlation["hub_elapsed_ms"] || "-"}ms"
+    ]
+    |> Enum.join(" · ")
+  end
+
+  defp provider_correlation_title(_attempt), do: "-"
+
+  defp first_header_value(headers) when is_list(headers) do
+    headers
+    |> Enum.find_value(fn
+      %{"value" => value} when is_binary(value) and value != "" -> value
+      _other -> nil
+    end)
+  end
+
+  defp first_header_value(_headers), do: nil
+
+  defp provider_pacing_label(%{provider_pacing: %{"wait_ms" => wait_ms}})
+       when is_integer(wait_ms) do
+    "#{wait_ms} ms"
+  end
+
+  defp provider_pacing_label(_attempt), do: "-"
 
   defp compaction_decision_label(:not_needed), do: "Not needed"
   defp compaction_decision_label(:schedule), do: "Threshold reached"

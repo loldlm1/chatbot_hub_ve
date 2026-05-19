@@ -31,6 +31,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
+  alias ChatbotHubVe.LLM.ProviderPacer
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
   alias ChatbotHubVe.LLM.RouteCatalog
@@ -632,8 +633,12 @@ defmodule ChatbotHubVe.Chat do
       {:ok, {:created, turn, _session, user_message}} ->
         _ignored = Usage.record_message(scope, user_message)
 
-        with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
+        if fetch_attr(attrs, :enqueue?, true) == false do
           {:ok, %{turn: turn, created?: true}}
+        else
+          with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
+            {:ok, %{turn: turn, created?: true}}
+          end
         end
 
       {:error, reason} ->
@@ -842,6 +847,7 @@ defmodule ChatbotHubVe.Chat do
       "assistant_evaluation",
       "evaluation_case_id",
       "evaluation_kind",
+      "evaluation_runner",
       "prompt_budget_mode"
     ])
   end
@@ -2579,7 +2585,9 @@ defmodule ChatbotHubVe.Chat do
   defp complete_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
        when provider in ["openrouter", "cerebras"] do
     ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
-      LLM.complete_prepared(route, llm_opts)
+      ProviderPacer.with_pacing(scope, route, llm_opts, fn ->
+        LLM.complete_prepared(route, llm_opts)
+      end)
     end)
   end
 
@@ -2589,10 +2597,23 @@ defmodule ChatbotHubVe.Chat do
        when provider in ["openrouter", "cerebras"] do
     case ConcurrencyLimiter.acquire(scope, llm_opts) do
       {:ok, ref} ->
-        case LLM.stream_prepared(route, llm_opts) do
-          {:ok, stream} ->
-            {:ok, release_capacity_on_terminal_event(stream, ref, llm_opts)}
+        with {:ok, pacing_metadata, wait_ms} <- ProviderPacer.reserve(scope, route, llm_opts) do
+          if wait_ms > 0, do: Process.sleep(wait_ms)
 
+          case LLM.stream_prepared(route, llm_opts) do
+            {:ok, stream} ->
+              stream =
+                stream
+                |> merge_pacing_on_terminal_event(pacing_metadata)
+                |> release_capacity_on_terminal_event(ref, llm_opts)
+
+              {:ok, stream}
+
+            {:error, error} ->
+              ConcurrencyLimiter.release(ref, llm_opts)
+              ProviderPacer.merge_result_metadata({:error, error}, pacing_metadata)
+          end
+        else
           {:error, error} ->
             ConcurrencyLimiter.release(ref, llm_opts)
             {:error, error}
@@ -2604,6 +2625,21 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp stream_with_capacity(_scope, route, llm_opts), do: LLM.stream_prepared(route, llm_opts)
+
+  defp merge_pacing_on_terminal_event(stream, pacing_metadata) do
+    Stream.map(stream, fn
+      %StreamEvent{type: :completed, response: %ChatbotHubVe.LLM.Response{} = response} = event ->
+        {:ok, response} = ProviderPacer.merge_result_metadata({:ok, response}, pacing_metadata)
+        %{event | response: response}
+
+      %StreamEvent{type: :failed, error: %LLMError{} = error} = event ->
+        {:error, error} = ProviderPacer.merge_result_metadata({:error, error}, pacing_metadata)
+        %{event | error: error}
+
+      event ->
+        event
+    end)
+  end
 
   defp release_capacity_on_terminal_event(stream, ref, llm_opts) do
     Stream.transform(

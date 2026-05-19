@@ -267,9 +267,21 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
         get_in(payload, ["choices", Access.at(0), "finish_reason"])
       )
       |> maybe_put_metadata_value("provider", payload["provider"])
+      |> maybe_put_stream_correlation(payload["id"])
 
     %{parser | metadata: metadata}
   end
+
+  defp maybe_put_stream_correlation(metadata, id) when is_binary(id) and id != "" do
+    Map.put_new(metadata, "provider_correlation", %{
+      "provider" => "openrouter",
+      "body_id" => String.slice(id, 0, 160),
+      "generation_id" => String.slice(id, 0, 160),
+      "received" => true
+    })
+  end
+
+  defp maybe_put_stream_correlation(metadata, _id), do: metadata
 
   defp maybe_put_metadata_value(metadata, _key, nil), do: metadata
   defp maybe_put_metadata_value(metadata, _key, ""), do: metadata

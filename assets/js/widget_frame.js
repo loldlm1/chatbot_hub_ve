@@ -72,8 +72,9 @@
   const CONFIG_TTL_MS = 5 * 60 * 1000;
   const UI_TTL_MS = 15 * 60 * 1000;
   const CLOSE_RENDER_DELAY_MS = 220;
-  const TERMINAL_REFRESH_INTERVAL_MS = 3000;
-  const TERMINAL_REFRESH_MAX_ATTEMPTS = 50;
+  const TERMINAL_REFRESH_BASE_INTERVAL_MS = 3000;
+  const TERMINAL_REFRESH_MAX_INTERVAL_MS = 15000;
+  const TERMINAL_REFRESH_MAX_ATTEMPTS = 20;
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
@@ -1300,7 +1301,12 @@
       await refreshSessionSnapshot({ force: true }).catch(() => {
         scheduleTerminalRefresh(turns);
       });
-    }, TERMINAL_REFRESH_INTERVAL_MS);
+    }, terminalRefreshDelay());
+  };
+
+  const terminalRefreshDelay = () => {
+    const multiplier = Math.max(1, state.terminalRefreshAttempts + 1);
+    return Math.min(TERMINAL_REFRESH_MAX_INTERVAL_MS, TERMINAL_REFRESH_BASE_INTERVAL_MS * multiplier);
   };
 
   const hydrateTurns = (turns) => {
@@ -1615,7 +1621,12 @@
     return error;
   };
 
+  const isRecoverableSnapshotError = (error) => error?.code === "session_snapshot_rate_limited";
+
   const statusText = (error) => {
+    if (error.code === "session_snapshot_rate_limited") {
+      return "Estamos actualizando la conversacion. Intenta de nuevo en unos segundos.";
+    }
     if (error.code === "rate_limited" || error.code === "assistant_rate_limited") {
       return "Demasiados mensajes. Intenta de nuevo en un momento.";
     }
@@ -1626,6 +1637,9 @@
   };
 
   const fallbackText = (error) => {
+    if (error.code === "session_snapshot_rate_limited") {
+      return "Estoy actualizando esta conversacion. Intenta de nuevo en unos segundos.";
+    }
     if (error.code === "rate_limited" || error.code === "assistant_rate_limited") {
       return "Estoy recibiendo muchas solicitudes. Prueba otra vez en un momento.";
     }
@@ -1700,7 +1714,9 @@
       await loadConfig();
       await restoreSession();
     } catch (error) {
-      setStatus("error", statusText(error));
+      if (!isRecoverableSnapshotError(error)) {
+        setStatus("error", statusText(error));
+      }
     }
   };
 
@@ -1775,7 +1791,9 @@
       await loadConfig();
       await restoreSession();
     } catch (error) {
-      setStatus("error", statusText(error));
+      if (!isRecoverableSnapshotError(error)) {
+        setStatus("error", statusText(error));
+      }
     }
   });
 

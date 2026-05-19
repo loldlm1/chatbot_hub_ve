@@ -11,7 +11,8 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   @recent_message_limit 12
   @recent_turn_limit 12
 
-  plug WidgetRateLimit, [mode: :session_create] when action in [:create, :show]
+  plug WidgetRateLimit, [mode: :session_create] when action in [:create]
+  plug WidgetRateLimit, [mode: :session_snapshot] when action in [:show]
 
   def create(conn, params) do
     scope = conn.assigns.tenant_scope

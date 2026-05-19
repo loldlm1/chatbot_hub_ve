@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   @behaviour ChatbotHubVe.LLM.Provider
 
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.ProviderCorrelation
   alias ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder
   alias ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig
   alias ChatbotHubVe.LLM.Request
@@ -19,11 +20,12 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
     with {:ok, config} <- config(opts),
          {:ok, body} <- RequestBuilder.build(request, opts) do
       started_at = System.monotonic_time(:millisecond)
+      wall_started_at = DateTime.utc_now(:millisecond)
 
       config
       |> req()
       |> Req.post(url: @chat_path, json: Map.put(body, "stream", false))
-      |> handle_completion_response(request, config, started_at)
+      |> handle_completion_response(request, config, started_at, wall_started_at)
     end
   end
 
@@ -85,9 +87,12 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
          {:ok, %Req.Response{status: status, body: body} = response},
          %Request{} = request,
          _config,
-         _started_at
+         started_at,
+         wall_started_at
        )
        when status >= 200 and status < 300 do
+    elapsed_ms = elapsed_ms(started_at)
+
     with {:ok, content, tool_calls} <- response_parts_from_body(body),
          {:ok, usage} <- usage_from_body(body, request),
          {:ok, response} <-
@@ -95,8 +100,9 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
              content: content,
              provider: @provider,
              model: selected_model(body, request),
+             latency_ms: elapsed_ms,
              usage: usage,
-             metadata: response_metadata(body, response),
+             metadata: response_metadata(body, response, wall_started_at, elapsed_ms),
              tool_calls: tool_calls
            }) do
       {:ok, response}
@@ -107,45 +113,83 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   end
 
   defp handle_completion_response(
-         {:ok, %Req.Response{status: status, body: body}},
+         {:ok, %Req.Response{status: status, body: body} = response},
          _request,
          config,
-         started_at
+         started_at,
+         wall_started_at
        ) do
-    elapsed_ms = System.monotonic_time(:millisecond) - started_at
+    elapsed_ms = elapsed_ms(started_at)
 
     {:error, error_for_status(status, body)}
-    |> put_error_metadata(%{
-      provider: @provider,
-      status: status,
-      elapsed_ms: elapsed_ms,
-      configured_timeout_ms: config.timeout,
-      request_phase: "http_response"
-    })
+    |> put_error_metadata(
+      %{
+        provider: @provider,
+        status: status,
+        elapsed_ms: elapsed_ms,
+        configured_timeout_ms: config.timeout,
+        request_phase: "http_response"
+      },
+      ProviderCorrelation.http_error(
+        @provider,
+        status,
+        body,
+        response,
+        wall_started_at,
+        elapsed_ms
+      )
+    )
   end
 
   defp handle_completion_response(
          {:error, %Req.TransportError{reason: reason}},
          _request,
          config,
-         started_at
+         started_at,
+         wall_started_at
        ) do
-    elapsed_ms = System.monotonic_time(:millisecond) - started_at
+    elapsed_ms = elapsed_ms(started_at)
     metadata = transport_metadata(reason, config, elapsed_ms)
 
+    correlation =
+      ProviderCorrelation.transport_error(
+        @provider,
+        reason,
+        config.timeout,
+        wall_started_at,
+        elapsed_ms
+      )
+
     if reason in [:timeout, :recv_timeout, :etimedout] do
-      {:error, Error.timeout("Cerebras request timed out", metadata)}
+      {:error, Error.timeout("Cerebras request timed out", Map.merge(metadata, correlation))}
     else
-      {:error, Error.provider_unavailable("Cerebras transport failed", metadata)}
+      {:error,
+       Error.provider_unavailable("Cerebras transport failed", Map.merge(metadata, correlation))}
     end
   end
 
-  defp handle_completion_response({:error, %Jason.DecodeError{}}, _request, _config, _started_at) do
+  defp handle_completion_response(
+         {:error, %Jason.DecodeError{}},
+         _request,
+         _config,
+         _started_at,
+         _wall_started_at
+       ) do
     {:error, Error.invalid_response("Cerebras returned invalid JSON")}
   end
 
-  defp handle_completion_response({:error, error}, _request, _config, _started_at) do
+  defp handle_completion_response({:error, error}, _request, _config, started_at, wall_started_at) do
     {:error, Error.provider_unavailable("Cerebras request failed", %{reason: inspect(error)})}
+    |> put_error_metadata(
+      %{},
+      ProviderCorrelation.transport_error(
+        @provider,
+        :unknown,
+        nil,
+        wall_started_at,
+        elapsed_ms(started_at)
+      )
+    )
   end
 
   defp response_parts_from_body(%{"choices" => [%{"message" => message} | _]})
@@ -212,13 +256,15 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   defp selected_model(_body, %Request{model: model}) when is_binary(model), do: model
   defp selected_model(_body, _request), do: "unknown"
 
-  defp response_metadata(body, %Req.Response{} = response) do
+  defp response_metadata(body, %Req.Response{} = response, wall_started_at, elapsed_ms) do
     %{
       "id" => body["id"],
       "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"]),
-      "request_id" => response |> Req.Response.get_header("x-request-id") |> List.first(),
       "reasoning_present" => reasoning_present?(body)
     }
+    |> Map.merge(
+      ProviderCorrelation.success(@provider, body, response, wall_started_at, elapsed_ms)
+    )
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
   end
@@ -253,8 +299,13 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   defp error_message(%{"message" => message}) when is_binary(message), do: message
   defp error_message(_body), do: "Cerebras request failed"
 
-  defp put_error_metadata({:error, %Error{} = error}, metadata) do
-    {:error, %{error | metadata: Map.merge(error.metadata, stringify_metadata(metadata))}}
+  defp put_error_metadata({:error, %Error{} = error}, metadata, extra_metadata) do
+    metadata =
+      metadata
+      |> stringify_metadata()
+      |> ProviderCorrelation.merge_metadata(extra_metadata)
+
+    {:error, %{error | metadata: ProviderCorrelation.merge_metadata(error.metadata, metadata)}}
   end
 
   defp transport_metadata(reason, config, elapsed_ms) do
@@ -270,4 +321,6 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   defp stringify_metadata(metadata) do
     Map.new(metadata, fn {key, value} -> {to_string(key), value} end)
   end
+
+  defp elapsed_ms(started_at), do: System.monotonic_time(:millisecond) - started_at
 end

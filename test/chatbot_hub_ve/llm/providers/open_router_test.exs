@@ -28,7 +28,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
                "google/gemma-4-26b-a4b-it"
              ]
 
-      json(conn, 200, %{
+      conn
+      |> Plug.Conn.put_resp_header("x-generation-id", "gen_header_123")
+      |> json(200, %{
         "id" => "gen_123",
         "model" => "openai/gpt-oss-120b",
         "choices" => [
@@ -48,6 +50,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert response.usage.output_tokens == 20
     assert response.usage.estimated_cost_micros > 0
     assert response.metadata["id"] == "gen_123"
+    assert response.metadata["generation_id"] == "gen_header_123"
+    assert response.metadata["provider_correlation"]["generation_id"] == "gen_header_123"
   end
 
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do

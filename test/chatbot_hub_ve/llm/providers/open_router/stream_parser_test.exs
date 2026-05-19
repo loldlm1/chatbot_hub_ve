@@ -29,6 +29,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
     assert response.content == "Hola mundo"
     assert response.usage.input_tokens == 10
     assert response.usage.output_tokens == 2
+    assert response.metadata["provider_correlation"]["generation_id"] == "gen_1"
     assert parser.done?
   end
 

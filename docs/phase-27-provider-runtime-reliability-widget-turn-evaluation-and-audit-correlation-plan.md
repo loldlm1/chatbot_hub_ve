@@ -1,0 +1,489 @@
+# Phase 27: Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation
+
+**Generated**: 2026-05-19
+**Estimated Complexity**: High
+**Status**: Planned
+
+## Overview
+
+Phase 27 makes the live chatbot runtime easier to trust before broad prompt and
+model quality tuning. The latest manual QA showed two separate failure classes:
+
+- A provider request can time out on the Hub side even when the provider console
+  later appears to show successful requests. The Hub currently stores the
+  provider response body id for successful Cerebras attempts, but it does not
+  deterministically capture enough provider-correlation metadata, timing, and
+  safe headers to compare Hub attempts with Cerebras or OpenRouter dashboards.
+- After a long-running failed turn, the widget recovery polling can hit the same
+  rate-limit bucket used for session creation. This masks the real provider
+  failure with the public `Demasiados mensajes` state and can make the widget
+  look unavailable even though the shopper did not send too many messages.
+
+This phase therefore prioritizes runtime reliability, audit correlation, and
+widget-turn evaluation parity. A small realistic corpus is included only to prove
+that the reliability work behaves like the real widget. Broad prompt/model
+quality tuning is intentionally deferred to Phase 28 after the audit trail is
+accurate enough to diagnose failures.
+
+## Current Findings
+
+- Latest inspected session: `chat_sess_VO9M_zrnYXnNORq5peaM0gjD`.
+- Turn 1 succeeded, but planner and answer provider requests were both inserted
+  at `2026-05-19 12:53:17Z`, proving the current workflow can send two provider
+  calls in the same second.
+- Turn 2 failed in the planner phase with `timeout`, metadata
+  `configured_timeout_ms: 90000`, `elapsed_ms: 95004`,
+  `transport_reason: "timeout"`, and `failure_category: "receive_timeout"`.
+- No provider token counts were stored for the failed planner attempt, meaning
+  the Hub did not receive a usable provider response.
+- Widget session restore polling continued while the failed turn was unresolved
+  and eventually received Hub-side `429` on `GET /api/v1/widget/sessions/:id`.
+  The widget converted that to `Demasiados mensajes`, obscuring the real
+  `receive_timeout` failure.
+- Existing evaluation harnesses mostly call direct chat paths such as
+  `Chat.respond_to_user_message/4`, so they do not exercise the widget turn,
+  Oban worker, session snapshot, retry, and admin UX path exactly as manual QA.
+
+## Provider Documentation Notes
+
+- Cerebras applies rate limits across request and token windows, and any
+  exhausted metric can trigger limiting. Its docs show free `gpt-oss-120b`
+  request limits and custom rate-limit headers such as
+  `x-ratelimit-remaining-requests-day` and
+  `x-ratelimit-remaining-tokens-minute`.
+- Cerebras chat-completion responses include body `id`, `usage`, and
+  `time_info` with `queue_time`, `prompt_time`, `completion_time`,
+  `total_time`, and `created`. The dashboard request id shown in manual QA is
+  not clearly documented as a response-body field, so this phase must capture
+  safe request-id-like response headers when present and fall back to response
+  body id plus timing when not present.
+- OpenRouter exposes `X-Generation-Id` on responses and a
+  `GET /api/v1/generation?id=...` endpoint for post-run request/cost/timing
+  metadata. OpenRouter also supports request observability metadata on newer
+  endpoints, but this phase should keep the existing chat-completions route
+  unless a later phase explicitly migrates API shapes.
+
+References:
+
+- Cerebras rate limits:
+  `https://inference-docs.cerebras.ai/support/rate-limits`
+- Cerebras chat completions:
+  `https://inference-docs.cerebras.ai/api-reference/chat-completions`
+- OpenRouter generation metadata:
+  `https://openrouter.ai/docs/api/api-reference/generations/get-generation`
+- OpenRouter response caching and `X-Generation-Id`:
+  `https://openrouter.ai/docs/guides/features/response-caching`
+
+## Prerequisites
+
+- Staging tenant remains configured with `cerebras/gpt-oss-120b` as the live
+  route while OpenRouter credits are unavailable.
+- Live Cerebras QA must respect short-interval pacing and the current account
+  limits. Treat `1` request per second as the safe provider-request floor even
+  if the account also advertises higher minute/day limits.
+- Browser-facing changes must preserve widget-token-only browser auth, origin
+  validation, bounded sanitized transcript storage, and read-only e-commerce
+  contract behavior.
+- No provider keys, raw prompts, raw customer messages, hidden reasoning, or
+  sensitive headers may be rendered in browser/admin surfaces.
+
+## Sprint 1: Provider Correlation Manifest
+
+**Goal**: Make every Hub LLM attempt auditable against provider logs as far as
+the provider exposes safe identifiers.
+
+**Demo/Validation**:
+
+- Run focused provider tests with fake successful, timeout, `429`, and `500`
+  responses.
+- Inspect an admin attempt detail and verify the operator can see safe Hub and
+  provider correlation fields without secrets or raw prompts.
+- Run one live Cerebras attempt and verify the attempt stores provider body id,
+  timing, usage, and safe response headers if exposed.
+
+### Task 1.1: Define Provider Correlation Metadata Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/`
+  - `lib/chatbot_hub_ve/llm/providers/`
+  - `test/chatbot_hub_ve/llm/`
+- **Description**: Add a small shared provider-correlation shape used by
+  Cerebras and OpenRouter. Include fields such as provider, model, route id,
+  Hub attempt id, Hub request start/end timestamps, elapsed ms, HTTP status,
+  response body id, request-id-like headers, generation id, time-info fields,
+  rate-limit headers, and failure category.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Correlation metadata is structured and safe by construction.
+  - Header capture is allowlisted; authorization, cookies, keys, and raw
+    request/response payloads are never stored.
+  - The contract supports provider responses and transport failures.
+- **Validation**:
+  - Unit tests for safe metadata normalization and header allowlisting.
+
+### Task 1.2: Capture Cerebras Correlation Fields
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/providers/cerebras.ex`
+  - `test/chatbot_hub_ve/llm/providers/cerebras_test.exs`
+- **Description**: Persist Cerebras body `id`, `time_info`, usage, safe
+  rate-limit headers, and any response headers matching safe request-id names
+  such as `x-request-id`, `request-id`, `x-correlation-id`, or provider-specific
+  equivalents if present.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Successful attempts expose enough metadata to compare against the Cerebras
+    dashboard time, status, tokens, and body id.
+  - Timeout attempts store Hub-side start/end/elapsed metadata and explicitly
+    show that no provider response was received.
+  - The implementation does not assume that the Cerebras dashboard request id is
+    available unless it is actually returned by the API.
+- **Validation**:
+  - Bypass tests for success, timeout, `429`, and server error.
+
+### Task 1.3: Capture OpenRouter Correlation Fields
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/providers/open_router.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/stream_parser.ex`
+  - `test/chatbot_hub_ve/llm/providers/open_router*_test.exs`
+- **Description**: Normalize OpenRouter body id, `X-Generation-Id`,
+  `openrouter_metadata`, safe provider metadata, and error response metadata.
+  Add a small internal helper that can later query `/api/v1/generation` by
+  generation id, but keep automatic post-run querying off by default.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Non-streaming and streaming paths store the same generation id field when
+    available.
+  - Future `/generation` lookup can be enabled without changing attempt schema.
+  - Errors keep exact safe error class/status while redacting sensitive text.
+- **Validation**:
+  - Existing OpenRouter tests updated for `X-Generation-Id`.
+  - New tests for missing generation id and provider error bodies.
+
+### Task 1.4: Add Admin Correlation Display
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+- **Description**: Add compact provider-correlation fields to chat session and
+  turn audit. Show Hub attempt id, workflow phase, route, provider body id,
+  generation id, request-id-like header value if captured, status, elapsed time,
+  provider timing, rate-limit snapshot, and failure category.
+- **Dependencies**: Tasks 1.1-1.3.
+- **Acceptance Criteria**:
+  - Operators can compare Hub attempt rows with Cerebras/OpenRouter dashboards.
+  - Timeout rows clearly say whether the Hub received no provider response.
+  - No raw prompts, reasoning, API keys, or unallowlisted headers are exposed.
+- **Validation**:
+  - LiveView/admin operation tests for safe display and missing-field fallback.
+
+## Sprint 2: Deterministic Provider Pacing
+
+**Goal**: Prevent avoidable provider bursts across Cerebras and OpenRouter while
+keeping latency predictable and auditable.
+
+**Demo/Validation**:
+
+- Run a planned widget turn and verify planner and answer attempts are at least
+  the configured gap apart.
+- Confirm the wait is logged in workflow/attempt metadata.
+- Confirm tests still pass with fake providers and no real sleep in unit tests.
+
+### Task 2.1: Add Provider Pacing Policy
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/provider_pacer.ex`
+  - `lib/chatbot_hub_ve/application.ex`
+  - `config/config.exs`
+  - `test/chatbot_hub_ve/llm/provider_pacer_test.exs`
+- **Description**: Add a supervised provider pacer that enforces a minimum gap
+  between requests by provider, model/route, and tenant. Default the gap to
+  `1100ms` for Cerebras and OpenRouter staging-safe routes, with configuration
+  for future provider-specific overrides.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Pacing serializes short-interval provider calls per tenant/provider route.
+  - Unit tests use injectable clock/sleep or a no-sleep test mode.
+  - Pacing does not replace existing concurrency limiting; it complements it.
+- **Validation**:
+  - Unit tests for single tenant, multiple tenants, multiple providers, and
+    disabled/test mode.
+
+### Task 2.2: Apply Pacing Around Provider Calls
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - `test/chatbot_hub_ve/chat_turn_test.exs`
+- **Description**: Wrap `complete_with_capacity/3` and streaming provider paths
+  with the pacing policy for OpenRouter and Cerebras. Store wait time and pacing
+  key in attempt metadata or workflow-step metadata.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Planned `planner -> answer` calls no longer happen in the same second.
+  - Direct-answer and future streaming paths share the same pacing contract.
+  - Pacing wait is visible in admin audit.
+- **Validation**:
+  - Focused chat workflow tests asserting pacing metadata.
+  - Existing provider fallback and retry tests continue to pass.
+
+### Task 2.3: Classify Provider Timeout Versus Provider Response
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/error.ex`
+  - provider modules
+  - admin diagnostics
+- **Description**: Tighten failure labels so operators can distinguish:
+  Hub transport receive timeout, provider HTTP `408`, provider `429`, provider
+  unavailable, provider returned invalid JSON, and client cancellation.
+- **Dependencies**: Sprint 1, Task 2.2.
+- **Acceptance Criteria**:
+  - A timeout with no provider response is shown as Hub-side receive timeout.
+  - A provider HTTP response keeps provider status/code/request-id fields.
+  - Admin failure summary does not collapse these into ambiguous unavailable
+    labels.
+- **Validation**:
+  - Provider tests plus admin operation tests.
+
+## Sprint 3: Widget Recovery And Rate-Limit Semantics
+
+**Goal**: Keep widget recovery durable without masking real assistant failures
+as shopper message spam.
+
+**Demo/Validation**:
+
+- Simulate a long-running or failed turn, hide/unhide the widget, and verify the
+  failed-turn retry card remains visible.
+- Confirm terminal snapshot polling no longer trips the session-create limit.
+- Confirm public copy distinguishes provider failure from user rate limiting.
+
+### Task 3.1: Split Session Create And Session Snapshot Rate Limits
+
+- **Location**:
+  - `config/config.exs`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/session_controller.ex`
+  - `lib/chatbot_hub_ve_web/plugs/widget_rate_limit.ex`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+- **Description**: Keep strict `session_create` limits for new sessions, but add
+  a separate `session_show` or `session_snapshot` limit for session restore and
+  terminal polling. Use a higher but bounded default such as `60/min` per
+  tenant/session/IP.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Session creation remains protected from abuse.
+  - Snapshot polling for one long turn does not hit the creation bucket.
+  - `429` from snapshot polling uses copy that does not blame the shopper for
+    too many messages.
+- **Validation**:
+  - Controller tests for create and show using separate buckets.
+
+### Task 3.2: Add Backoff To Terminal Refresh
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - widget browser smoke tests
+- **Description**: Replace fixed `3s` polling up to `50` attempts with bounded
+  backoff and status-aware refresh. Keep the transcript visible, keep the
+  restored pending/failed message anchored, and stop polling once a turn reaches
+  terminal state.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Long turns poll frequently enough for UX but do not self-DOS Hub.
+  - Hide/unhide and checkout overlap flows recover to pending, completed, or
+    failed state correctly.
+  - The retry button is visible when a failed turn exists.
+- **Validation**:
+  - JS/browser smoke for hide/unhide while a turn is pending.
+
+### Task 3.3: Refine Public Error Copy
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/turn_stream_controller.ex`
+- **Description**: Preserve safe public states while avoiding misleading copy.
+  User message rate limit should still say `Demasiados mensajes`; session
+  recovery rate limit should say a softer recovery message; provider timeout
+  should keep the retryable assistant failure card.
+- **Dependencies**: Tasks 3.1-3.2.
+- **Acceptance Criteria**:
+  - Provider failures remain retryable and visible.
+  - Session recovery failures do not reset the widget into greeting-only state.
+  - The header status does not stay `No disponible` when only a recoverable
+    snapshot poll failed.
+- **Validation**:
+  - Widget controller tests and browser smoke.
+
+## Sprint 4: Widget-Turn Evaluation Harness
+
+**Goal**: Make automated evaluation exercise the same durable path as the real
+widget: widget turn row, Oban worker, workflow steps, attempts, session snapshot,
+retry, and admin audit.
+
+**Demo/Validation**:
+
+- Run a dry-run plan showing expected widget-turn cases and provider request
+  budget.
+- Run one small live Cerebras widget-turn smoke with pacing enabled.
+- Open admin chat audit and verify turns, attempts, provider correlation, and
+  retrieval traces match manual QA surfaces.
+
+### Task 4.1: Add Widget-Turn Runner Adapter
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+- **Description**: Add a runner mode that uses `Chat.start_widget_turn/4` and
+  `Chat.run_widget_turn/2` for evaluation. Keep direct chat runner available
+  only for legacy comparison or unit-speed checks.
+- **Dependencies**: Sprints 1-3.
+- **Acceptance Criteria**:
+  - Evaluation-created chats have real `chat_turns`, workflow steps, attempts,
+    runtime diagnostics, and session snapshot behavior.
+  - Evaluation metadata still marks tenant, case id, prompt budget, and runner
+    kind.
+  - Failures report the failed turn id and audit URL/path.
+- **Validation**:
+  - Unit tests asserting widget-turn rows exist after evaluation.
+
+### Task 4.2: Update Broad Corpus Defaults To Widget-Turn Path
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Make the main broad corpus and tool-smoke commands default to
+  widget-turn runner mode. Add clear dry-run output for planned provider
+  requests, pacing duration, expected token ceiling, and session count.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Operators cannot accidentally run the broad corpus through the direct chat
+    path unless they intentionally pass an override.
+  - Dry-run output explains estimated minimum runtime from provider pacing.
+  - Staging runbook commands reflect the new path.
+- **Validation**:
+  - Mix task or operation tests for dry-run metadata.
+
+### Task 4.3: Add 1-2 Browser Parity Smokes
+
+- **Location**:
+  - `.qa/web/` or existing compact browser QA scripts
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add a compact browser smoke for true widget parity:
+  send one message, verify pending state, verify final/failed state, verify
+  retry card for a controlled failure, and verify no `Nuevo chat`/close/header
+  regressions.
+- **Dependencies**: Tasks 3.2-4.2.
+- **Acceptance Criteria**:
+  - Browser smoke is bounded and does not dump token-bearing DOM logs.
+  - Screenshots/traces are captured only on failure.
+  - Smoke can run against staging after deploy.
+- **Validation**:
+  - `token-efficient-web-qa` compact Chromium smoke.
+
+## Sprint 5: Small Reliability Proof Corpus
+
+**Goal**: Prove the runtime improvements without doing full prompt/model tuning.
+
+**Demo/Validation**:
+
+- Run a small Cerebras-only live corpus through widget-turn mode.
+- Confirm no self-inflicted snapshot `429`, no same-second provider bursts, and
+  no ambiguous provider-correlation rows.
+- Produce a short PASS/FAIL summary in the Phase 27 plan.
+
+### Task 5.1: Define Minimal Reliability Corpus
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - optional fixture file under `priv/evaluation/`
+- **Description**: Add a small 6-8 turn corpus focused on runtime behaviors:
+  broad query with weak RAG, follow-up correction, vague recommendation, product
+  reference follow-up, no-match request, hide/unhide recovery, and retryable
+  failure path.
+- **Dependencies**: Sprint 4.
+- **Acceptance Criteria**:
+  - Corpus is small enough to run under current Cerebras free limits.
+  - Cases are realistic but not intended to tune prompts yet.
+  - Each case has expected audit properties, not only text quality assertions.
+- **Validation**:
+  - Dry-run validates provider request count and minimum pacing time.
+
+### Task 5.2: Run Fake-Provider And Live Cerebras Proof
+
+- **Location**:
+  - operations module
+  - `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
+- **Description**: Run fake-provider proof first, then one live Cerebras pass
+  if quota is available. Respect the deterministic provider gap and stop on the
+  first provider auth/quota/configuration issue.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Plan records command, timestamp, session ids, attempt ids, provider request
+    count, token usage, latency, failures, and whether provider IDs were
+    captured.
+  - Any live failure has enough audit metadata to decide Hub-side versus
+    provider-side next action.
+- **Validation**:
+  - Fake-provider tests plus one bounded staging command.
+
+## Testing Strategy
+
+- Run focused unit tests while implementing:
+  - `mix test test/chatbot_hub_ve/llm/provider_pacer_test.exs`
+  - `mix test test/chatbot_hub_ve/llm/providers/cerebras_test.exs`
+  - `mix test test/chatbot_hub_ve/llm/providers/open_router*_test.exs`
+  - `mix test test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+- Run `mix precommit` before commit unless blocked by environment limits.
+- Run a compact browser smoke after deploy for widget recovery and header
+  regression checks.
+- Run staging live proof with explicit Cerebras pacing, low request count, and
+  safe stop conditions.
+
+## Deployment And Smoke QA
+
+1. Commit changes locally.
+2. Stop the staging app before deploy if the known port-in-use issue appears.
+3. Deploy staging.
+4. Verify `/up`.
+5. Run fake-provider evaluation proof.
+6. Run one bounded Cerebras widget-turn proof respecting provider pacing.
+7. Open admin chat session audit and verify:
+   - provider correlation rows,
+   - no same-second planner/answer burst,
+   - no session snapshot `429`,
+   - failed-turn retry visibility,
+   - widget-turn runner metadata.
+
+## Potential Risks And Gotchas
+
+- Cerebras may not expose the dashboard request id shown in the console through
+  the API response. The mitigation is to capture all safe request-id-like
+  headers when present and always store body `id`, Hub attempt id, exact
+  timestamps, usage, and `time_info`.
+- A provider timeout can still show as successful in a provider dashboard if the
+  provider completed after the Hub receive timeout or if logs are delayed. The
+  audit must clearly show Hub receive timeout versus provider confirmed response
+  rather than treating one side as authoritative without evidence.
+- Provider pacing adds latency. The expected extra `~1.1s` between planner and
+  answer is acceptable because it reduces avoidable failures and makes live QA
+  more deterministic.
+- Increasing session snapshot limits could invite polling abuse if keyed too
+  broadly. The limit must remain tenant/session/IP scoped and bounded.
+- Widget-turn evaluation is slower than direct chat evaluation because it uses
+  the durable path. This is intentional for admin/UX parity; direct mode remains
+  available only for targeted low-level tests.
+
+## Rollback Plan
+
+- Disable provider pacing through configuration if it causes unexpected runtime
+  regressions.
+- Keep the old direct evaluation runner behind an explicit option for emergency
+  comparison.
+- Revert widget polling/backoff changes independently from provider metadata if
+  browser behavior regresses.
+- Provider-correlation fields are metadata-only and can be ignored by admin
+  screens if a rollback is needed; no secret-bearing data should be persisted.

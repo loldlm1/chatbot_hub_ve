@@ -1,7 +1,11 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   use ChatbotHubVe.DataCase, async: true
 
+  import Ecto.Query
+
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
 
   test "default matrix compares multi-turn prompts with a bounded worst-case ceiling" do
@@ -39,7 +43,41 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.prompt_budget_modes == ["8k"]
     assert summary.token_budget == 420_000
     assert summary.rpm_limit == 5
+    assert summary.runner == "widget_turn"
     refute Map.has_key?(summary, :prompts)
+  end
+
+  test "run uses the widget-turn path by default" do
+    scope = scope_fixture()
+
+    prompt_family = %{
+      id: "widget_path_smoke",
+      prompt: "Hola",
+      turns: ["Hola"]
+    }
+
+    behavior_mode = %{
+      id: "widget_direct",
+      workflow_contract: "direct_answer",
+      assistant_profile: :none
+    }
+
+    assert {:ok, [result]} =
+             AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 10,
+               prompt_families: [prompt_family],
+               behavior_modes: [behavior_mode],
+               models: ["cerebras/gpt-oss-120b"]
+             )
+
+    assert result.status == "succeeded"
+    assert result.provider_requests == 1
+
+    assert 1 ==
+             Repo.aggregate(
+               from(turn in Turn, where: turn.tenant_id == ^scope.tenant_id),
+               :count
+             )
   end
 
   test "compaction_dry_run plans one long linked chat per budget mode" do

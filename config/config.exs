@@ -69,6 +69,14 @@ config :chatbot_hub_ve, :llm,
     global_limit: 50,
     per_tenant_limit: 5
   ],
+  provider_pacing: [
+    enabled: true,
+    default_min_gap_ms: 0,
+    providers: [
+      cerebras: [min_gap_ms: 1_100],
+      openrouter: [min_gap_ms: 1_100]
+    ]
+  ],
   openrouter: [
     base_url: "https://openrouter.ai/api/v1",
     api_key: nil,
@@ -157,6 +165,7 @@ config :chatbot_hub_ve, :rate_limit,
 
 config :chatbot_hub_ve, :widget_rate_limits,
   session_create: [scale: :timer.minutes(1), limit: 10],
+  session_snapshot: [scale: :timer.minutes(1), limit: 60],
   message_create: [scale: :timer.minutes(1), limit: 30],
   message_stream: [scale: :timer.minutes(1), limit: 30],
   auth_failure: [scale: :timer.minutes(1), limit: 5]

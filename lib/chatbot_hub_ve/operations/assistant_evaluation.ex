@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Chat.Workflow
@@ -352,6 +353,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runner: Keyword.get(opts, :runner, :widget_turn),
          opts: opts
        }}
     end
@@ -379,6 +381,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runner: Keyword.get(opts, :runner, :widget_turn),
          opts: opts
        }}
     end
@@ -406,6 +409,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runner: Keyword.get(opts, :runner, :widget_turn),
          opts: opts
        }}
     end
@@ -433,6 +437,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runner: Keyword.get(opts, :runner, :widget_turn),
          opts: opts
        }}
     end
@@ -446,7 +451,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
              origin: prepared.origin,
              metadata: %{
                "assistant_evaluation" => true,
-               "evaluation_case_id" => evaluation_case.id
+               "evaluation_case_id" => evaluation_case.id,
+               "evaluation_runner" => runner_label(prepared.runner)
              }
            ),
          attrs <- chat_attrs(prepared, evaluation_case),
@@ -670,6 +676,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       tenant_public_id: prepared.tenant_public_id,
       origin: prepared.origin,
       planned_cases: length(prepared.cases),
+      runner: runner_label(prepared.runner),
       max_provider_requests: max_requests,
       daily_attempt_limit: prepared.daily_attempt_limit,
       current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
@@ -694,6 +701,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       origin: prepared.origin,
       planned_chat_sessions: length(prepared.cases),
       planned_cases: length(prepared.cases),
+      runner: runner_label(prepared.runner),
       max_provider_requests: max_requests,
       daily_attempt_limit: prepared.daily_attempt_limit,
       current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
@@ -719,6 +727,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       origin: prepared.origin,
       planned_chat_sessions: length(prepared.cases),
       planned_cases: length(prepared.cases),
+      runner: runner_label(prepared.runner),
       max_provider_requests: max_requests,
       daily_attempt_limit: prepared.daily_attempt_limit,
       current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
@@ -767,13 +776,18 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  defp runner_label(:direct), do: "direct"
+  defp runner_label(:widget_turn), do: "widget_turn"
+  defp runner_label(value) when is_binary(value), do: value
+  defp runner_label(_value), do: "widget_turn"
+
   defp run_case_turns(prepared, session, evaluation_case, attrs) do
     evaluation_case.turns
     |> Enum.with_index(1)
     |> Enum.reduce_while({:ok, []}, fn {prompt, index}, {:ok, results} ->
       maybe_throttle(prepared, index)
 
-      case Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs) do
+      case run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, index) do
         {:ok, result} -> {:cont, {:ok, results ++ [result]}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
@@ -786,11 +800,129 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     |> Enum.reduce_while({:ok, []}, fn {prompt, turn_index}, {:ok, results} ->
       maybe_throttle_compaction(prepared, evaluation_case, case_index, turn_index)
 
-      case Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs) do
+      case run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
         {:ok, result} -> {:cont, {:ok, results ++ [result]}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
+  end
+
+  defp run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
+    case prepared.runner do
+      :direct ->
+        run_direct_evaluation_turn(prepared, session, prompt, attrs)
+
+      "direct" ->
+        run_direct_evaluation_turn(prepared, session, prompt, attrs)
+
+      _runner ->
+        run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index)
+    end
+  end
+
+  defp run_direct_evaluation_turn(prepared, session, prompt, attrs) do
+    Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs)
+  end
+
+  defp run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
+    metadata =
+      attrs
+      |> Keyword.get(:metadata, %{})
+      |> Map.new()
+      |> Map.merge(%{
+        "assistant_evaluation" => true,
+        "evaluation_case_id" => evaluation_case.id,
+        "evaluation_kind" => evaluation_case[:evaluation_kind] || "matrix",
+        "evaluation_runner" => "widget_turn",
+        "prompt_budget_mode" => evaluation_case.prompt_budget_mode
+      })
+
+    turn_attrs =
+      attrs
+      |> Keyword.put(:client_turn_id, evaluation_client_turn_id(evaluation_case, turn_index))
+      |> Keyword.put(:enqueue?, false)
+      |> Keyword.put(:metadata, metadata)
+
+    with {:ok, %{turn: turn}} <-
+           Chat.start_widget_turn(prepared.scope, session.public_id, prompt, turn_attrs),
+         {:ok, completed_turn} <- Chat.run_widget_turn(prepared.scope, turn) do
+      completed_turn = Chat.get_turn(prepared.scope, completed_turn.id) || completed_turn
+      attempts = attempts_for_widget_turn(prepared, session, completed_turn)
+
+      {:ok,
+       %{
+         session: completed_turn.session,
+         user_message: completed_turn.user_message,
+         assistant_message: completed_turn.assistant_message,
+         attempts: attempts,
+         grounding_context: grounding_context_from_attempts(attempts)
+       }}
+    else
+      {:error, %{turn: turn, reason: reason}} ->
+        attempts = attempts_for_widget_turn(prepared, session, turn)
+        {:error, %{attempts: attempts, reason: reason}}
+
+      {:error, reason} ->
+        {:error, %{attempts: [], reason: reason}}
+    end
+  end
+
+  defp evaluation_client_turn_id(evaluation_case, turn_index) do
+    suffix = System.unique_integer([:positive])
+    "eval_#{safe_client_id(evaluation_case.id)}_#{turn_index}_#{suffix}"
+  end
+
+  defp safe_client_id(value) do
+    value
+    |> to_string()
+    |> String.replace(~r/[^A-Za-z0-9_-]/, "_")
+    |> String.slice(0, 120)
+  end
+
+  defp attempts_for_widget_turn(prepared, session, turn) do
+    user_message_id =
+      cond do
+        is_integer(turn.user_message_id) -> turn.user_message_id
+        match?(%{user_message: %{id: id}} when is_integer(id), turn) -> turn.user_message.id
+        true -> nil
+      end
+
+    if is_integer(user_message_id) do
+      prepared.scope
+      |> Attempts.list_for_session(session)
+      |> Enum.filter(&(&1.user_message_id == user_message_id))
+    else
+      []
+    end
+  end
+
+  defp grounding_context_from_attempts(attempts) do
+    metadata =
+      attempts
+      |> Enum.reverse()
+      |> Enum.find_value(%{}, fn
+        %Attempt{metadata: metadata} when is_map(metadata) ->
+          tool_names = metadata["server_tool_names"] || []
+
+          if tool_names != [] or metadata["server_tool_result_count"] do
+            metadata
+          else
+            nil
+          end
+
+        _attempt ->
+          nil
+      end)
+
+    %{
+      metadata:
+        Map.take(metadata, [
+          "server_tool_names",
+          "server_tool_result_count",
+          "server_tool_failed_count"
+        ]),
+      live_facts_status: metadata["live_facts_status"]
+    }
   end
 
   defp seed_compaction_messages(scope, session, seed_messages) do

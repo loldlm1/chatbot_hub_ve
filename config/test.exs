@@ -48,6 +48,11 @@ config :chatbot_hub_ve,
 
 config :chatbot_hub_ve, :provider_system_env_enabled, false
 
+config :chatbot_hub_ve, :llm,
+  provider_pacing: [
+    enabled: false
+  ]
+
 config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.MockProvider

@@ -930,12 +930,55 @@ live-fact statement is backed by validated catalog identity.
 - A bounded Phase 26 evaluation run proves the new workflow improves the known
   manual-QA failure without uncontrolled token spend.
 
-## Phase 27: Realistic Conversation Quality Evaluation And Model Tuning
+## Phase 27: Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation
 
-**Status:** Next natural phase.
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
+
+**Goal:** Make provider failures, widget recovery, and evaluation output
+trustworthy before broad prompt/model quality tuning.
+
+**Scope:**
+
+- Persist safe provider-correlation metadata for Cerebras and OpenRouter:
+  provider body id, generation id where available, request-id-like response
+  headers, timing, usage, rate-limit snapshots, Hub start/end timestamps,
+  failure category, and route/workflow phase.
+- Add deterministic provider pacing for Cerebras and OpenRouter so planned
+  `planner -> answer` turns do not send back-to-back provider requests inside
+  the same second.
+- Separate widget session creation rate limits from session snapshot/restore
+  polling so long-running turns do not mask provider failures as shopper
+  `Demasiados mensajes` errors.
+- Add safer widget terminal-refresh backoff and recovery so failed-turn retry
+  cards remain visible after hide/unhide or route changes.
+- Move the main evaluation harness to the real widget-turn path
+  (`start_widget_turn`/`run_widget_turn`) for admin UX parity while keeping a
+  direct runner only for explicit low-level comparisons.
+- Run a small reliability proof corpus through fake-provider and bounded
+  Cerebras live paths. Leave broad prompt/model quality tuning to Phase 28.
+
+**Done when:**
+
+- Admin audit can compare a Hub attempt with Cerebras/OpenRouter logs as far as
+  provider APIs expose safe identifiers.
+- Provider receive timeouts, HTTP `408`, HTTP `429`, unavailable responses, and
+  invalid responses are distinguishable in attempt/admin metadata.
+- Planned live turns are provider-paced and auditable, with no same-second
+  planner/answer burst for Cerebras/OpenRouter routes.
+- Widget recovery polling no longer consumes the session-create rate-limit
+  bucket and does not replace provider failure UX with misleading rate-limit
+  copy.
+- Broad-corpus infrastructure runs through widget-turn flow, creating the same
+  turns, workflow steps, attempts, retrieval traces, and runtime diagnostics as
+  manual QA.
+
+## Phase 28: Realistic Conversation Quality Evaluation And Model Tuning
+
+**Status:** Future.
 
 **Goal:** Build the broad realistic conversation corpus and model-tuning loop
-after product memory and deterministic tool orchestration are stable.
+after Phase 27 makes runtime and audit data trustworthy.
 
 **Scope:**
 

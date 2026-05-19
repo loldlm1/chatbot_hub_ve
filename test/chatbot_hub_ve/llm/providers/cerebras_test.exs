@@ -28,7 +28,9 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
       refute Map.has_key?(payload, "provider")
       refute Map.has_key?(payload, "models")
 
-      json(conn, 200, %{
+      conn
+      |> Plug.Conn.put_resp_header("x-request-id", "req_cerebras_123")
+      |> json(200, %{
         "id" => "chatcmpl_cerebras_123",
         "model" => "gpt-oss-120b",
         "choices" => [
@@ -45,7 +47,8 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
             }
           }
         ],
-        "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 20, "total_tokens" => 120}
+        "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 20, "total_tokens" => 120},
+        "time_info" => %{"total_time" => 0.25}
       })
     end)
 
@@ -59,6 +62,10 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
     assert response.usage.output_tokens == 20
     assert response.usage.estimated_cost_micros > 0
     assert response.metadata["id"] == "chatcmpl_cerebras_123"
+    assert response.metadata["provider_correlation"]["body_id"] == "chatcmpl_cerebras_123"
+
+    assert [%{"name" => "x-request-id", "value" => "req_cerebras_123"}] =
+             response.metadata["provider_correlation"]["id_headers"]
   end
 
   test "normalizes tool-call-only responses", %{bypass: bypass} do

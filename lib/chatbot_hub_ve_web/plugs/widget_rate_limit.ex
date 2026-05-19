@@ -18,7 +18,7 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetRateLimit do
       {:deny, retry_after} ->
         conn
         |> put_resp_header("retry-after", retry_after_seconds(retry_after))
-        |> ErrorHelpers.send_error(429, "rate_limited", "Too many requests")
+        |> ErrorHelpers.send_error(429, error_code(mode), "Too many requests")
     end
   end
 
@@ -38,6 +38,10 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetRateLimit do
     "widget:session:create:#{tenant_public_id(conn)}:#{origin(conn)}:#{remote_ip(conn)}"
   end
 
+  defp key_for(conn, :session_snapshot) do
+    "widget:session:snapshot:#{tenant_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
+  end
+
   defp key_for(conn, :message_create) do
     "widget:message:create:#{tenant_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
   end
@@ -54,6 +58,9 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetRateLimit do
 
     {Keyword.fetch!(config, :scale), Keyword.fetch!(config, :limit)}
   end
+
+  defp error_code(:session_snapshot), do: "session_snapshot_rate_limited"
+  defp error_code(_mode), do: "rate_limited"
 
   defp tenant_public_id(conn) do
     conn.assigns[:tenant_public_id] ||

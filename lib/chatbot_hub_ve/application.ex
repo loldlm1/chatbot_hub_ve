@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.Application do
         {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
         {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},
         ChatbotHubVe.LLM.ConcurrencyLimiter,
+        ChatbotHubVe.LLM.ProviderPacer,
         {ChatbotHubVe.RAG.Cache,
          Application.fetch_env!(:chatbot_hub_ve, :rag)[:retrieval_cache] || []}
       ]
