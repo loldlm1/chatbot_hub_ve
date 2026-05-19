@@ -527,7 +527,12 @@
       .slice(0, 5)
       .map((citation) => {
         const currency = citation.currency ? `${citation.currency} ` : "";
-        const price = citation.price ? `${currency}${citation.price}` : null;
+        const localPrice = citation.price ? `${currency}${citation.price}` : null;
+        const referenceCurrency = citation.reference_currency ? `${citation.reference_currency} ` : "";
+        const referencePrice = citation.reference_price
+          ? `Ref. ${referenceCurrency}${citation.reference_price}`
+          : null;
+        const price = [localPrice, referencePrice].filter(Boolean).join(" / ") || null;
         let stock = null;
 
         if (citation.purchasable === false || citation.available === false) {

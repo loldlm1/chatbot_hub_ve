@@ -17,7 +17,12 @@ defmodule ChatbotHubVe.Ecommerce.NormalizerTest do
     assert product.contract_version == "2026-05-07"
     assert product.external_id == "prod_123"
     assert product.name == "Franela de algodon negra"
-    assert product.price_min == "12.00"
+    assert product.currency == "VES"
+    assert product.price_min == "1310.40"
+    assert product.reference_currency == "USD"
+    assert product.reference_price_min == "12.00"
+    assert product.exchange_rate == "109.20"
+    assert product.exchange_rate_updated_at == ~U[2026-05-07 00:00:00Z]
     assert product.updated_at == ~U[2026-05-07 00:00:00Z]
   end
 
@@ -76,7 +81,12 @@ defmodule ChatbotHubVe.Ecommerce.NormalizerTest do
 
     assert live_fact.external_id == "prod_123"
     assert live_fact.sku == "FRAN-NEG-M"
-    assert live_fact.price == "12.00"
+    assert live_fact.currency == "VES"
+    assert live_fact.price == "1310.40"
+    assert live_fact.reference_currency == "USD"
+    assert live_fact.reference_price == "12.00"
+    assert live_fact.exchange_rate == "109.20"
+    assert live_fact.exchange_rate_updated_at == ~U[2026-05-07 00:00:00Z]
     assert live_fact.available_quantity == 8
   end
 

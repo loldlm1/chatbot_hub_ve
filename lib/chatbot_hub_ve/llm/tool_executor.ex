@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context
@@ -98,11 +99,16 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
       "url" => citation.url,
       "price" => citation.price,
       "currency" => citation.currency,
+      "reference_currency" => citation.reference_currency,
+      "reference_price" => citation.reference_price,
+      "exchange_rate" => citation.exchange_rate,
+      "exchange_rate_updated_at" => citation.exchange_rate_updated_at,
+      "price_updated_at" => citation.price_updated_at,
       "in_stock" => citation.in_stock,
       "purchasable" => citation.purchasable,
       "facts_source" => citation.facts_source
     }
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Enum.reject(fn {_key, value} -> blank_public_value?(value) end)
     |> Map.new()
   end
 
@@ -117,10 +123,12 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
       "currency" => product.currency,
       "price_min" => decimal_to_string(product.price_min),
       "price_max" => decimal_to_string(product.price_max),
+      "price_reference" =>
+        PriceReference.public_map(PriceReference.from_product_document(product)),
       "in_stock" => product.in_stock,
       "purchasable" => product.purchasable
     }
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Enum.reject(fn {_key, value} -> blank_public_value?(value) end)
     |> Map.new()
   end
 
@@ -159,13 +167,20 @@ defmodule ChatbotHubVe.LLM.ToolExecutor do
       "available" => live_fact.available,
       "currency" => live_fact.currency,
       "price" => live_fact.price,
+      "price_reference" => PriceReference.public_map(PriceReference.from_live_fact(live_fact)),
       "updated_at" => live_fact.updated_at && DateTime.to_iso8601(live_fact.updated_at)
     }
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+    |> Enum.reject(fn {_key, value} -> blank_public_value?(value) end)
     |> Map.new()
   end
 
   defp decimal_to_string(%Decimal{} = decimal), do: Decimal.to_string(decimal, :normal)
   defp decimal_to_string(nil), do: nil
   defp decimal_to_string(value), do: to_string(value)
+
+  defp blank_public_value?(nil), do: true
+  defp blank_public_value?(""), do: true
+  defp blank_public_value?(value) when is_map(value), do: map_size(value) == 0
+  defp blank_public_value?([]), do: true
+  defp blank_public_value?(_value), do: false
 end

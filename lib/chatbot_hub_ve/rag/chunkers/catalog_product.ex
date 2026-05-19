@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.RAG.Chunkers.CatalogProduct do
   alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.RAG.ChunkText
 
   @source_type "catalog_product"
@@ -65,6 +66,8 @@ defmodule ChatbotHubVe.RAG.Chunkers.CatalogProduct do
       field("En stock", bool_text(product.in_stock)),
       field("Precio", price_text(product)),
       field("Moneda", product.currency),
+      field("Precio referencia", reference_price_text(product)),
+      field("Tasa referencia", exchange_rate_text(product)),
       field("URL", product.url)
     ]
     |> compact_join()
@@ -112,6 +115,28 @@ defmodule ChatbotHubVe.RAG.Chunkers.CatalogProduct do
 
   defp price_text(%ProductDocument{price_max: max}) when not is_nil(max),
     do: Decimal.to_string(max)
+
+  defp reference_price_text(%ProductDocument{} = product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {ref["reference_currency"], PriceReference.reference_price_text(ref)} do
+      {currency, price} when is_binary(currency) and is_binary(price) -> "#{currency} #{price}"
+      _other -> nil
+    end
+  end
+
+  defp exchange_rate_text(%ProductDocument{} = product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {product.currency, ref["reference_currency"], ref["exchange_rate"]} do
+      {currency, reference_currency, rate}
+      when is_binary(currency) and is_binary(reference_currency) and is_binary(rate) ->
+        "#{currency} #{rate} por #{reference_currency} 1"
+
+      _other ->
+        nil
+    end
+  end
 
   defp field(_label, nil), do: nil
   defp field(_label, ""), do: nil

@@ -147,7 +147,16 @@ defmodule ChatbotHubVe.Ecommerce.HttpClientTest do
       json(conn, 200, response)
     end)
 
-    assert {:ok, [%LiveFact{external_id: "prod_123", price: "12.00"}]} =
+    assert {:ok,
+            [
+              %LiveFact{
+                external_id: "prod_123",
+                currency: "VES",
+                price: "1310.40",
+                reference_currency: "USD",
+                reference_price: "12.00"
+              }
+            ]} =
              HttpClient.live_facts(connection, [
                %{external_id: "prod_123"},
                %{sku: "FRAN-NEG-M"}

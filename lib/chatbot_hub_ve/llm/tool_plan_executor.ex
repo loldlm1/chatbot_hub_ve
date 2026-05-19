@@ -208,6 +208,20 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       available: fact["available"],
       currency: fact["currency"],
       price: fact["price"],
+      reference_currency:
+        get_in(fact, ["price_reference", "reference_currency"]) || fact["reference_currency"],
+      reference_price:
+        get_in(fact, ["price_reference", "reference_price"]) || fact["reference_price"],
+      exchange_rate: get_in(fact, ["price_reference", "exchange_rate"]) || fact["exchange_rate"],
+      exchange_rate_updated_at:
+        parse_datetime(
+          get_in(fact, ["price_reference", "exchange_rate_updated_at"]) ||
+            fact["exchange_rate_updated_at"]
+        ),
+      price_updated_at:
+        parse_datetime(
+          get_in(fact, ["price_reference", "price_updated_at"]) || fact["price_updated_at"]
+        ),
       updated_at: parse_datetime(fact["updated_at"]) || DateTime.utc_now()
     }
   end

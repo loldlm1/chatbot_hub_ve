@@ -8,7 +8,21 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   @max_cards 5
   @contract_metadata_key "recommendation_presentation"
   @contract_issue_metadata_key "recommendation_presentation_issue"
-  @public_card_fields ~w(title url image_url currency price in_stock available purchasable)
+  @public_card_fields ~w(
+    title
+    url
+    image_url
+    currency
+    price
+    reference_currency
+    reference_price
+    exchange_rate
+    exchange_rate_updated_at
+    price_updated_at
+    in_stock
+    available
+    purchasable
+  )
 
   @type t :: %{
           required(:mode) => String.t(),

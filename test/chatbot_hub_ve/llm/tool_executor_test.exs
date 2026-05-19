@@ -54,8 +54,13 @@ defmodule ChatbotHubVe.LLM.ToolExecutorTest do
            in_stock: true,
            purchasable: true,
            available: true,
-           currency: "USD",
-           price: "10.00",
+           currency: "VES",
+           price: "1092.00",
+           reference_currency: "USD",
+           reference_price: "10.00",
+           exchange_rate: "109.20",
+           exchange_rate_updated_at: ~U[2026-05-15 00:00:00Z],
+           price_updated_at: ~U[2026-05-15 00:00:00Z],
            updated_at: ~U[2026-05-15 00:00:00Z]
          }
        ]}
@@ -70,7 +75,16 @@ defmodule ChatbotHubVe.LLM.ToolExecutorTest do
              )
 
     assert fact["external_id"] == "prod_red"
-    assert fact["price"] == "10.00"
+    assert fact["price"] == "1092.00"
+
+    assert fact["price_reference"] == %{
+             "reference_currency" => "USD",
+             "reference_price" => "10.00",
+             "exchange_rate" => "109.20",
+             "exchange_rate_updated_at" => "2026-05-15T00:00:00Z",
+             "price_updated_at" => "2026-05-15T00:00:00Z"
+           }
+
     refute inspect(fact) =~ "test-live-facts-token-1234"
   end
 

@@ -60,6 +60,12 @@ defmodule ChatbotHubVe.Ecommerce.Normalizer do
          {:ok, metadata} <- optional_map(payload, "metadata"),
          {:ok, price_min} <- optional_decimal_string(payload, "price_min"),
          {:ok, price_max} <- optional_decimal_string(payload, "price_max"),
+         {:ok, reference_price_min} <- optional_decimal_string(payload, "reference_price_min"),
+         {:ok, reference_price_max} <- optional_decimal_string(payload, "reference_price_max"),
+         {:ok, exchange_rate} <- optional_decimal_string(payload, "exchange_rate"),
+         {:ok, exchange_rate_updated_at} <-
+           optional_datetime(payload, "exchange_rate_updated_at"),
+         {:ok, price_updated_at} <- optional_datetime(payload, "price_updated_at"),
          {:ok, popularity_score} <- optional_decimal_string(payload, "popularity_score") do
       {:ok,
        %Product{
@@ -80,6 +86,12 @@ defmodule ChatbotHubVe.Ecommerce.Normalizer do
          currency: optional_string(payload, "currency"),
          price_min: price_min,
          price_max: price_max,
+         reference_currency: optional_string(payload, "reference_currency"),
+         reference_price_min: reference_price_min,
+         reference_price_max: reference_price_max,
+         exchange_rate: exchange_rate,
+         exchange_rate_updated_at: exchange_rate_updated_at,
+         price_updated_at: price_updated_at,
          popularity_score: popularity_score,
          updated_at: updated_at,
          checksum: checksum,
@@ -220,6 +232,11 @@ defmodule ChatbotHubVe.Ecommerce.Normalizer do
     with {:ok, external_id} <- required_string(payload, "external_id"),
          {:ok, updated_at} <- required_datetime(payload, "updated_at"),
          {:ok, price} <- optional_decimal_string(payload, "price"),
+         {:ok, reference_price} <- optional_decimal_string(payload, "reference_price"),
+         {:ok, exchange_rate} <- optional_decimal_string(payload, "exchange_rate"),
+         {:ok, exchange_rate_updated_at} <-
+           optional_datetime(payload, "exchange_rate_updated_at"),
+         {:ok, price_updated_at} <- optional_datetime(payload, "price_updated_at"),
          {:ok, metadata} <- optional_map(payload, "metadata"),
          {:ok, available_quantity} <- optional_integer(payload, "available_quantity") do
       {:ok,
@@ -232,6 +249,11 @@ defmodule ChatbotHubVe.Ecommerce.Normalizer do
          available: optional_boolean(payload, "available"),
          currency: optional_string(payload, "currency"),
          price: price,
+         reference_currency: optional_string(payload, "reference_currency"),
+         reference_price: reference_price,
+         exchange_rate: exchange_rate,
+         exchange_rate_updated_at: exchange_rate_updated_at,
+         price_updated_at: price_updated_at,
          updated_at: updated_at,
          metadata: metadata
        }}

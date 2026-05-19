@@ -145,6 +145,10 @@ defmodule ChatbotHubVe.RAG.Context do
             optional("Categorias", Enum.join(product.categories || [], ", ")),
             optional("Precio", citation.price),
             optional("Moneda", citation.currency),
+            optional("Precio referencia", reference_price_text(citation)),
+            optional("Tasa referencia", exchange_rate_text(citation)),
+            optional("Actualizacion tasa", citation.exchange_rate_updated_at),
+            optional("Actualizacion precio", citation.price_updated_at),
             optional("En stock", bool_text(citation.in_stock)),
             optional("Comprable", bool_text(citation.purchasable)),
             "Fuente de hechos: #{citation.facts_source || "catalog"}"
@@ -213,6 +217,26 @@ defmodule ChatbotHubVe.RAG.Context do
   defp optional(_label, nil), do: nil
   defp optional(_label, ""), do: nil
   defp optional(label, value), do: "#{label}: #{one_line(value)}"
+
+  defp reference_price_text(%{reference_currency: currency, reference_price: price})
+       when is_binary(currency) and is_binary(price),
+       do: "#{currency} #{price}"
+
+  defp reference_price_text(_citation), do: nil
+
+  defp exchange_rate_text(%{
+         currency: currency,
+         reference_currency: reference_currency,
+         exchange_rate: rate
+       })
+       when is_binary(currency) and is_binary(reference_currency) and is_binary(rate),
+       do: "#{currency} #{rate} por #{reference_currency} 1"
+
+  defp exchange_rate_text(%{reference_currency: reference_currency, exchange_rate: rate})
+       when is_binary(reference_currency) and is_binary(rate),
+       do: "#{rate} por #{reference_currency} 1"
+
+  defp exchange_rate_text(_citation), do: nil
 
   defp one_line(value) do
     value

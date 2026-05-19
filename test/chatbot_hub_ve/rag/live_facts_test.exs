@@ -31,8 +31,12 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
            in_stock: true,
            purchasable: true,
            available: true,
-           currency: "USD",
-           price: "15.00",
+           currency: "VES",
+           price: "1638.00",
+           reference_currency: "USD",
+           reference_price: "15.00",
+           exchange_rate: "109.20",
+           exchange_rate_updated_at: ~U[2026-05-08 00:00:00Z],
            updated_at: ~U[2026-05-08 00:00:00Z]
          }
        ]}
@@ -41,7 +45,19 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
     assert {:ok, enriched} = LiveFacts.enrich(scope, context, setting, token)
 
     assert enriched.live_facts_status == "succeeded"
-    assert [%{facts_source: "live_facts", price: "15.00"}] = enriched.citations
+
+    assert [
+             %{
+               facts_source: "live_facts",
+               price: "1638.00",
+               reference_currency: "USD",
+               reference_price: "15.00",
+               exchange_rate: "109.20"
+             }
+           ] = enriched.citations
+
+    assert enriched.prompt_text =~ "Precio referencia: USD 15.00"
+    assert enriched.prompt_text =~ "Tasa referencia: VES 109.20 por USD 1"
     assert enriched.prompt_text =~ "## Estado De Hechos En Vivo"
     assert enriched.prompt_text =~ "- estado: succeeded"
   end

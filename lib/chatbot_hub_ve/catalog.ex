@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Catalog do
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.Ecommerce.Error, as: EcommerceError
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.Ecommerce.Product
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Workers.ProductChunkIndexWorker
@@ -216,7 +217,7 @@ defmodule ChatbotHubVe.Catalog do
       source_checksum: product.checksum,
       searchable_text: SearchText.build(product),
       image_urls: product.image_urls,
-      metadata: product.metadata,
+      metadata: PriceReference.merge_product_metadata(product.metadata, product),
       last_seen_at: now,
       synced_at: now,
       embedding_status: "deferred"

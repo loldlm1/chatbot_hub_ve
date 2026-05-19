@@ -129,6 +129,41 @@ Live facts are volatile commerce facts that should be queried near answer time i
 
 The hub should keep live-facts requests bounded. Phase 7 enriches at most 5 retrieved products and requires the hub caller to provide a server-side runtime integration token explicitly. Browser widget clients never call this endpoint directly and never receive the integration token.
 
+### Optional Price Reference Fields
+
+Stores that price products in local currency may include a safe read-only
+reference price so the assistant can answer budget questions such as "menos de
+20 USD" without guessing an exchange rate.
+
+These fields are optional and backward-compatible. If omitted, the hub treats
+`currency`/`price` or `currency`/`price_min`/`price_max` as the only connected
+price facts.
+
+- `reference_currency`: reference currency code, for example `USD`.
+- `reference_price`: live-facts reference price for the current product price.
+- `reference_price_min`: catalog reference price matching `price_min`.
+- `reference_price_max`: catalog reference price matching `price_max`.
+- `exchange_rate`: local `currency` units per one `reference_currency` unit.
+  For example, with `currency: "VES"` and `reference_currency: "USD"`, the
+  value is VES per 1 USD.
+- `exchange_rate_updated_at`: ISO-8601 timestamp for the exchange-rate value.
+- `price_updated_at`: ISO-8601 timestamp for the product price itself when the
+  source can provide it.
+
+These fields must remain informational. They must not create carts, orders,
+checkouts, product mutations, reservations, payment quotes, or any other
+commerce mutation.
+
+For catalog product payloads, use `reference_price_min` and
+`reference_price_max` so they line up with `price_min` and `price_max`. For
+`POST /live-facts` responses, use `reference_price` because each live fact
+represents one current product price.
+
+If a source includes reference-pricing fields in catalog product payloads, its
+`checksum` should change when those catalog fields change. Fresh storefront
+answering should still prefer `POST /live-facts` because exchange rates and
+local prices are volatile.
+
 ## Response Examples
 
 Example files live under `priv/examples/ecommerce_contract/`.
@@ -196,6 +231,12 @@ Those actions require a later contract version and a separate security review.
 - `currency`
 - `price_min`
 - `price_max`
+- `reference_currency` (optional)
+- `reference_price_min` (optional)
+- `reference_price_max` (optional)
+- `exchange_rate` (optional)
+- `exchange_rate_updated_at` (optional)
+- `price_updated_at` (optional)
 - `popularity_score`
 - `updated_at`
 - `checksum`

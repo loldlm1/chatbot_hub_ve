@@ -189,6 +189,11 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
           "image_url",
           "price",
           "currency",
+          "reference_price",
+          "reference_currency",
+          "exchange_rate",
+          "exchange_rate_updated_at",
+          "price_updated_at",
           "available",
           "in_stock",
           "purchasable"

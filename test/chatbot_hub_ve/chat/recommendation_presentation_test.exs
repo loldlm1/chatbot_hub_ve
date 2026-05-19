@@ -46,6 +46,9 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              "Compresor aire portatil"
            ]
 
+    assert hd(public_grounding["citations"])["reference_currency"] == "USD"
+    assert hd(public_grounding["citations"])["reference_price"] == "12.00"
+
     refute inspect(public_grounding) =~ "\"P3\""
     refute inspect(public_grounding) =~ "\"P1\""
   end
@@ -238,7 +241,16 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         external_id: external_id,
         name: name,
         url: "https://store.example.com/products/#{external_id}",
-        categories: []
+        categories: [],
+        metadata: %{
+          "price_reference" => %{
+            "reference_currency" => "USD",
+            "reference_price_min" => "12.00",
+            "reference_price_max" => "12.00",
+            "exchange_rate" => "109.20",
+            "exchange_rate_updated_at" => "2026-05-07T00:00:00Z"
+          }
+        }
       )
 
     ProductResult.new(product, 1.0, "lexical")

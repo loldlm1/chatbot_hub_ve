@@ -9,6 +9,11 @@ defmodule ChatbotHubVe.Ecommerce.LiveFact do
     :available,
     :currency,
     :price,
+    :reference_currency,
+    :reference_price,
+    :exchange_rate,
+    :exchange_rate_updated_at,
+    :price_updated_at,
     :updated_at,
     metadata: %{}
   ]
@@ -22,6 +27,11 @@ defmodule ChatbotHubVe.Ecommerce.LiveFact do
           available: boolean() | nil,
           currency: String.t() | nil,
           price: String.t() | nil,
+          reference_currency: String.t() | nil,
+          reference_price: String.t() | nil,
+          exchange_rate: String.t() | nil,
+          exchange_rate_updated_at: DateTime.t() | nil,
+          price_updated_at: DateTime.t() | nil,
           updated_at: DateTime.t(),
           metadata: map()
         }

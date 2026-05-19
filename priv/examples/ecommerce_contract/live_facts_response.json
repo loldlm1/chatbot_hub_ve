@@ -6,8 +6,13 @@
       "sku": "FRAN-NEG-M",
       "in_stock": true,
       "available_quantity": 8,
-      "currency": "USD",
-      "price": "12.00",
+      "currency": "VES",
+      "price": "1310.40",
+      "reference_currency": "USD",
+      "reference_price": "12.00",
+      "exchange_rate": "109.20",
+      "exchange_rate_updated_at": "2026-05-07T00:00:00Z",
+      "price_updated_at": "2026-05-07T00:00:00Z",
       "updated_at": "2026-05-07T00:00:00Z"
     }
   ]

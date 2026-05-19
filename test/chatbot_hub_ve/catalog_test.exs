@@ -53,6 +53,37 @@ defmodule ChatbotHubVe.CatalogTest do
                Catalog.get_product_by_external_id(other_scope, setting, "prod_123")
     end
 
+    test "upsert_product/4 preserves optional reference pricing metadata" do
+      scope = scope_fixture()
+      setting = connection_setting_fixture(scope)
+
+      product =
+        ecommerce_product(
+          external_id: "prod_priced",
+          currency: "VES",
+          price_min: "1310.40",
+          price_max: "1310.40",
+          reference_currency: "USD",
+          reference_price_min: "12.00",
+          reference_price_max: "12.00",
+          exchange_rate: "109.20",
+          exchange_rate_updated_at: ~U[2026-05-07 00:00:00Z],
+          price_updated_at: ~U[2026-05-07 00:00:00Z]
+        )
+
+      assert {:ok, {:inserted, %ProductDocument{} = document}} =
+               Catalog.upsert_product(scope, setting, product)
+
+      assert document.metadata["price_reference"] == %{
+               "reference_currency" => "USD",
+               "reference_price_min" => "12.00",
+               "reference_price_max" => "12.00",
+               "exchange_rate" => "109.20",
+               "exchange_rate_updated_at" => "2026-05-07T00:00:00Z",
+               "price_updated_at" => "2026-05-07T00:00:00Z"
+             }
+    end
+
     test "upsert_product/4 is checksum-aware and can reactivate soft-deleted products" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)

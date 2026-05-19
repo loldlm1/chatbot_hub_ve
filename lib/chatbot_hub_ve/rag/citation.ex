@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.RAG.Citation do
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.RAG.ProductResult
 
   @enforce_keys [:key, :title]
@@ -12,6 +13,11 @@ defmodule ChatbotHubVe.RAG.Citation do
     :facts_source,
     :currency,
     :price,
+    :reference_currency,
+    :reference_price,
+    :exchange_rate,
+    :exchange_rate_updated_at,
+    :price_updated_at,
     :in_stock,
     :available,
     :purchasable
@@ -27,6 +33,11 @@ defmodule ChatbotHubVe.RAG.Citation do
           facts_source: String.t() | nil,
           currency: String.t() | nil,
           price: String.t() | nil,
+          reference_currency: String.t() | nil,
+          reference_price: String.t() | nil,
+          exchange_rate: String.t() | nil,
+          exchange_rate_updated_at: String.t() | nil,
+          price_updated_at: String.t() | nil,
           in_stock: boolean() | nil,
           available: boolean() | nil,
           purchasable: boolean() | nil
@@ -36,6 +47,7 @@ defmodule ChatbotHubVe.RAG.Citation do
     product = result.product
     live_fact = result.live_fact
     connection_base_url = connection_base_url(product)
+    price_reference = PriceReference.for_citation(live_fact, product)
 
     %__MODULE__{
       key: result.citation_key || "P?",
@@ -48,6 +60,11 @@ defmodule ChatbotHubVe.RAG.Citation do
       facts_source: facts_source(live_fact),
       currency: fact_value(live_fact, :currency, product.currency),
       price: fact_price(live_fact, product),
+      reference_currency: price_reference["reference_currency"],
+      reference_price: PriceReference.reference_price_text(price_reference),
+      exchange_rate: price_reference["exchange_rate"],
+      exchange_rate_updated_at: price_reference["exchange_rate_updated_at"],
+      price_updated_at: price_reference["price_updated_at"],
       in_stock: fact_value(live_fact, :in_stock, product.in_stock),
       available: fact_value(live_fact, :available, nil),
       purchasable: fact_value(live_fact, :purchasable, product.purchasable)

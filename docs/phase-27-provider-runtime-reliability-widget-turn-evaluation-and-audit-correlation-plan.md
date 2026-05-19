@@ -504,6 +504,97 @@ widget-turn smoke path.
   - One bounded staging live command, stopped on auth/quota/configuration
     issues.
 
+## Sprint 7: Price Reference Contract And Live-Facts Context
+
+**Goal**: Extend the read-only e-commerce contract and Hub runtime surfaces so
+VES storefront prices can carry an optional USD/reference-price context, the
+latest exchange-rate value, and the exchange-rate update time without breaking
+older stores that only return `currency` and `price`.
+
+**Demo/Validation**:
+
+- Normalize catalog product and live-facts payloads that include optional
+  reference pricing fields.
+- Confirm RAG grounding, server-side tool outputs, public widget grounding, and
+  product cards expose only safe pricing context.
+- Deploy the Hub changes first; perform full end-to-end QA after the Spree
+  Store VE contract API sends the optional reference fields.
+
+### Task 7.1: Document The Optional Price Reference Contract
+
+- **Location**:
+  - `docs/ecommerce-integration-contract.md`
+  - `priv/examples/ecommerce_contract/product.json`
+  - `priv/examples/ecommerce_contract/live_facts_response.json`
+- **Description**: Add optional, read-only fields for reference currency,
+  reference price, local/reference exchange rate, exchange-rate update time, and
+  price update time. Specify that `exchange_rate` means local `currency` units
+  per one `reference_currency` unit, for example VES per USD.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Existing contract consumers remain valid when these fields are absent.
+  - The contract explains that these fields are informational only and must not
+    enable cart, checkout, or product mutation behavior.
+- **Validation**:
+  - Review example payloads and focused normalizer tests.
+
+### Task 7.2: Normalize And Preserve Reference Pricing In Hub Runtime Data
+
+- **Location**:
+  - `lib/chatbot_hub_ve/ecommerce/product.ex`
+  - `lib/chatbot_hub_ve/ecommerce/live_fact.ex`
+  - `lib/chatbot_hub_ve/ecommerce/normalizer.ex`
+  - `lib/chatbot_hub_ve/catalog.ex`
+- **Description**: Parse the optional product/live-fact price-reference fields
+  and preserve them in product metadata or live-fact structs so no database
+  migration is required for the backward-compatible contract addition.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - Product sync stores safe reference-pricing metadata when the source sends
+    it.
+  - Live facts retain fresh price-reference fields near answer time.
+  - Missing fields preserve current VES-only behavior.
+- **Validation**:
+  - Focused e-commerce normalizer and catalog tests.
+
+### Task 7.3: Surface Reference Pricing To RAG, Tools, Widget, And Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/rag/citation.ex`
+  - `lib/chatbot_hub_ve/rag/context.ex`
+  - `lib/chatbot_hub_ve/llm/tool_executor.ex`
+  - `lib/chatbot_hub_ve/llm/tool_plan_executor.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/*`
+  - `assets/js/widget_frame.js`
+- **Description**: Include safe reference pricing in final grounding and cards
+  so the model can answer USD-budget questions using connected facts, while the
+  widget can show a compact reference line when available.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Prompt grounding includes local price, reference price, exchange rate, and
+    exchange-rate update time when available.
+  - Public widget JSON includes only safe product price fields.
+  - Product cards remain unchanged when reference fields are absent.
+- **Validation**:
+  - Focused RAG, tool, widget controller, and widget JS checks.
+
+### Task 7.4: Deploy Hub Readiness And Record The Spree-Side QA Dependency
+
+- **Location**:
+  - `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
+- **Description**: Commit and deploy the Hub-side readiness work, then record
+  that end-to-end QA requires the Spree Store VE API to emit the optional fields
+  through catalog products and live facts.
+- **Dependencies**: Tasks 7.1-7.3.
+- **Acceptance Criteria**:
+  - Hub deploy passes `/up`.
+  - Local tests prove backward compatibility.
+  - Plan log explicitly says full runtime QA is pending Spree API update.
+- **Validation**:
+  - `mix precommit`.
+  - Staging `/up` check.
+
 ## Testing Strategy
 
 - Run focused unit tests while implementing:
@@ -662,6 +753,46 @@ widget-turn smoke path.
   - `1 passed`.
 - PASS: Storefront Chromium widget smoke after deploy:
   - `3 passed`.
+
+### Sprint 7 Follow-Up Evidence
+
+- FIXED: The Hub read-only contract now accepts optional price-reference fields
+  for catalog products and live facts:
+  - `reference_currency`
+  - `reference_price` for live facts
+  - `reference_price_min` / `reference_price_max` for catalog products
+  - `exchange_rate`
+  - `exchange_rate_updated_at`
+  - `price_updated_at`
+- FIXED: Product sync preserves reference-pricing context in safe catalog
+  metadata without a database migration, so stores that omit the new optional
+  fields continue to work unchanged.
+- FIXED: RAG grounding, catalog chunks, server-side tool results, public widget
+  grounding, and product cards can surface safe reference-pricing context when
+  available.
+- PASS: Focused local contract/runtime tests:
+  `mix test test/chatbot_hub_ve/ecommerce/normalizer_test.exs
+  test/chatbot_hub_ve/ecommerce/http_client_test.exs
+  test/chatbot_hub_ve/catalog_test.exs
+  test/chatbot_hub_ve/rag/live_facts_test.exs
+  test/chatbot_hub_ve/llm/tool_executor_test.exs
+  test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+  - `41 tests`, `0 failures`.
+- PASS: Widget/chat focused regressions:
+  `mix assets.build && mix test
+  test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs
+  test/chatbot_hub_ve/chat_response_test.exs
+  test/chatbot_hub_ve/llm/tool_plan_executor_test.exs`
+  - `45 tests`, `0 failures`.
+- PASS: Full local gate:
+  - `mix precommit`
+  - `406 tests`, `0 failures`.
+- PENDING SPREE API: Full end-to-end USD/reference-price QA is intentionally
+  blocked until the Spree Store VE contract API emits the optional fields in
+  catalog products and `POST /chatbot-hub/v1/live-facts` responses.
+- NOTE: If Spree emits reference-pricing fields on catalog product payloads,
+  its product checksum must change when those fields change. Live answers should
+  still prefer live facts because local prices and exchange rates are volatile.
 
 ## Potential Risks And Gotchas
 
