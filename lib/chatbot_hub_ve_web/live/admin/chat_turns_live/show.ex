@@ -41,7 +41,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         <.stat label="Estimated cost" value={format_money_micros(@audit.usage.estimated_cost_micros)} />
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-2">
+      <div class="grid gap-4 lg:grid-cols-3">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Turn</h2>
           <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -73,6 +73,22 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
             <dd>{format_datetime(@audit.session.last_seen_at)}</dd>
           </dl>
         </section>
+
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Runtime</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <dt class="text-base-content/60">Response mode</dt>
+            <dd>{runtime_response_mode(@audit)}</dd>
+            <dt class="text-base-content/60">Workflow contract</dt>
+            <dd>{runtime_workflow_contract(@audit)}</dd>
+            <dt class="text-base-content/60">Context budget</dt>
+            <dd>{runtime_context_budget(@audit)}</dd>
+            <dt class="text-base-content/60">Daily cap</dt>
+            <dd>{runtime_daily_cap(@audit)}</dd>
+            <dt class="text-base-content/60">Evaluation runner</dt>
+            <dd>{runtime_evaluation_runner(@audit)}</dd>
+          </dl>
+        </section>
       </div>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
@@ -101,7 +117,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Planner and workflow steps</h2>
           <p class="text-xs text-base-content/60">
-            Bounded structured state only. No raw provider prompt, hidden reasoning, or tool arguments.
+            Bounded structured state only. No raw provider prompt, hidden reasoning, or credentials.
           </p>
         </div>
         <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -121,7 +137,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
               </dd>
               <dt class="text-base-content/60">Tool plan</dt>
               <dd class="break-words">
-                {step.metadata["tool_plan"] || step.metadata["tool_goal"] || "-"}
+                {tool_plan_summary(step.metadata["tool_plan"] || step.metadata["tool_goal"])}
               </dd>
               <dt class="text-base-content/60">Clarify</dt>
               <dd>{to_string(step.metadata["needs_clarification"] || false)}</dd>
@@ -130,6 +146,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
               <dt class="text-base-content/60">Normalized query</dt>
               <dd class="break-words">{step.metadata["normalized_query"] || "-"}</dd>
             </dl>
+            <details :if={structured_value?(step.metadata["tool_plan"])} class="mt-3">
+              <summary class="cursor-pointer text-xs font-semibold uppercase text-base-content/60">
+                Sanitized tool plan
+              </summary>
+              <pre class="mt-2 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(step.metadata["tool_plan"])}</pre>
+            </details>
           </div>
         </div>
         <div class="overflow-x-auto">
@@ -410,7 +432,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
     [
       metadata["answer_kind"],
       metadata["normalized_query"],
-      metadata["tool_plan"] || metadata["tool_goal"],
+      tool_plan_summary(metadata["tool_plan"] || metadata["tool_goal"]),
       metadata["final_effort"],
       metadata["error_type"]
     ]
@@ -424,6 +446,114 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   end
 
   defp step_label(_metadata), do: "-"
+
+  defp tool_plan_summary(nil), do: "-"
+  defp tool_plan_summary(""), do: "-"
+
+  defp tool_plan_summary(tool_plan) when is_binary(tool_plan), do: tool_plan
+
+  defp tool_plan_summary(tool_plan) when is_list(tool_plan) do
+    tool_names =
+      tool_plan
+      |> Enum.map(&tool_plan_item_name/1)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+
+    count = length(tool_plan)
+    count_label = "#{count} planned #{pluralize(count, "tool", "tools")}"
+
+    case tool_names do
+      [] -> count_label
+      names -> "#{Enum.join(names, ", ")} · #{count_label}"
+    end
+  end
+
+  defp tool_plan_summary(tool_plan) when is_map(tool_plan) do
+    tool_plan
+    |> tool_plan_item_name()
+    |> case do
+      nil -> "1 planned tool"
+      "" -> "1 planned tool"
+      name -> "#{name} · 1 planned tool"
+    end
+  end
+
+  defp tool_plan_summary(value), do: value |> inspect() |> String.slice(0, 160)
+
+  defp tool_plan_item_name(%{"tool" => name}) when is_binary(name), do: name
+  defp tool_plan_item_name(%{tool: name}) when is_binary(name), do: name
+  defp tool_plan_item_name(%{"name" => name}) when is_binary(name), do: name
+  defp tool_plan_item_name(%{name: name}) when is_binary(name), do: name
+  defp tool_plan_item_name(_item), do: nil
+
+  defp structured_value?(value), do: is_map(value) or is_list(value)
+
+  defp pluralize(1, singular, _plural), do: singular
+  defp pluralize(_count, _singular, plural), do: plural
+
+  defp runtime_response_mode(audit) do
+    if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"
+  end
+
+  defp live_attempt?(%{route_id: route_id}) when is_binary(route_id) and route_id != "", do: true
+  defp live_attempt?(%{provider: provider}) when provider not in [nil, "fake"], do: true
+  defp live_attempt?(_attempt), do: false
+
+  defp runtime_workflow_contract(audit) do
+    first_present([
+      audit.turn.metadata["workflow_contract"],
+      first_step_metadata(audit.workflow_steps, "workflow_contract"),
+      first_attempt_value(audit.attempts, :workflow_contract)
+    ])
+  end
+
+  defp runtime_context_budget(audit) do
+    first_present([
+      audit.turn.metadata["prompt_budget_mode"],
+      audit.session.metadata["prompt_budget_mode"],
+      first_attempt_value(audit.attempts, :prompt_budget_mode),
+      first_manifest_value(audit.context_manifests, ["metadata", "prompt_budget_mode"])
+    ])
+  end
+
+  defp runtime_daily_cap(audit) do
+    first_present([
+      audit.turn.metadata["daily_attempt_limit"],
+      audit.session.metadata["daily_attempt_limit"]
+    ])
+  end
+
+  defp runtime_evaluation_runner(audit) do
+    first_present([
+      audit.turn.metadata["evaluation_runner"],
+      audit.session.metadata["evaluation_runner"]
+    ])
+  end
+
+  defp first_step_metadata(workflow_steps, key) do
+    Enum.find_value(workflow_steps, fn step ->
+      case step.metadata do
+        %{} = metadata -> metadata[key]
+        _other -> nil
+      end
+    end)
+  end
+
+  defp first_attempt_value(attempts, key) do
+    Enum.find_value(attempts, &Map.get(&1, key))
+  end
+
+  defp first_manifest_value(manifests, path) do
+    Enum.find_value(manifests, &get_in(&1, path))
+  end
+
+  defp first_present(values) do
+    Enum.find_value(values, fn
+      value when is_binary(value) and value != "" -> value
+      value when is_integer(value) -> value
+      _other -> nil
+    end) || "-"
+  end
 
   defp planner_steps(workflow_steps) do
     Enum.filter(workflow_steps, &(&1.stage == "planner"))

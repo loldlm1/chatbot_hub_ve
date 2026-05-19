@@ -749,7 +749,8 @@ defmodule ChatbotHubVe.AdminOperations do
       error_type: turn.error_type,
       inserted_at: turn.inserted_at,
       started_at: turn.started_at,
-      completed_at: turn.completed_at
+      completed_at: turn.completed_at,
+      metadata: safe_audit_metadata(turn.metadata)
     }
   end
 
@@ -844,9 +845,23 @@ defmodule ChatbotHubVe.AdminOperations do
       origin: session.origin,
       status: session.status,
       last_seen_at: session.last_seen_at,
-      inserted_at: session.inserted_at
+      inserted_at: session.inserted_at,
+      metadata: safe_audit_metadata(session.metadata)
     }
   end
+
+  defp safe_audit_metadata(metadata) when is_map(metadata) do
+    Map.take(metadata, [
+      "assistant_evaluation",
+      "evaluation_case_id",
+      "evaluation_kind",
+      "evaluation_runner",
+      "daily_attempt_limit",
+      "prompt_budget_mode"
+    ])
+  end
+
+  defp safe_audit_metadata(_metadata), do: %{}
 
   defp safe_message(nil), do: nil
 
@@ -972,6 +987,15 @@ defmodule ChatbotHubVe.AdminOperations do
       provider: attempt.provider,
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
+      workflow_contract: fragment("?->>?", attempt.metadata, "workflow_contract"),
+      prompt_budget_mode:
+        fragment(
+          "coalesce(?->>?, ?->>?)",
+          attempt.metadata,
+          "prompt_budget_mode",
+          attempt.metadata,
+          "context_budget_mode"
+        ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),

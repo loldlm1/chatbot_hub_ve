@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-19
 **Estimated Complexity**: High
-**Status**: Completed
+**Status**: In Progress (Sprint 6 follow-up)
 
 ## Overview
 
@@ -427,7 +427,82 @@ retry, and admin audit.
   - Any live failure has enough audit metadata to decide Hub-side versus
     provider-side next action.
 - **Validation**:
-  - Fake-provider tests plus one bounded staging command.
+- Fake-provider tests plus one bounded staging command.
+
+## Sprint 6: Audit Parity And Turn Path Hardening
+
+**Goal**: Close the remaining Phase 27 operator-audit gap by making chat turn
+audit pages safe for structured workflow metadata and by proving a two-turn
+widget-turn smoke path.
+
+**Demo/Validation**:
+
+- Open the latest staging turn audit created by the Phase 27 live proof and
+  verify the page renders without a server internal error.
+- Verify structured planner metadata such as `tool_plan` renders as a compact
+  readable summary plus safe JSON details, not as a raw map/list in HEEx.
+- Run one two-turn widget-turn smoke so audit rows clearly prove linked chat
+  continuity, not only a one-turn provider-runtime proof.
+
+### Task 6.1: Fix Structured Metadata Rendering In Turn Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - tests under `test/chatbot_hub_ve_web/live/admin/`
+- **Description**: Render `tool_plan`, `tool_results`, provider correlation,
+  pacing, and manifest fields through safe string/JSON helpers instead of
+  directly rendering maps or lists.
+- **Dependencies**: Sprint 1 and Sprint 4.
+- **Acceptance Criteria**:
+  - Turn audit does not crash when planner metadata contains a list of tool
+    calls.
+  - Operators see a concise tool summary such as
+    `search_products · 1 planned tool`.
+  - Full structured details remain available as safe JSON without raw prompts,
+    keys, hidden reasoning, or unallowlisted headers.
+- **Validation**:
+  - Regression test with a planner workflow step whose `tool_plan` is a list of
+    maps.
+  - Staging audit page opens for the latest Phase 27 smoke turn.
+
+### Task 6.2: Show Effective Runtime Settings On Audit Pages
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+- **Description**: Make session and turn audit pages show the effective runtime
+  contract used by evaluation/manual turns: response mode, workflow contract,
+  context budget, daily cap when available, and evaluation runner when present.
+- **Dependencies**: Task 6.1.
+- **Acceptance Criteria**:
+  - Session metadata preserves `evaluation_runner` for evaluation-created chats.
+  - Turn audit uses turn metadata and attempt/workflow metadata to show the
+    actual runtime path.
+  - Operators can distinguish tenant settings from one-turn smoke overrides.
+- **Validation**:
+  - Admin operation or LiveView tests assert the runtime metadata is visible.
+
+### Task 6.3: Add Two-Turn Widget-Turn Smoke Proof
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `docs/deployment/staging-runbook.md`
+  - this plan audit log
+- **Description**: Keep the one-turn proof as a provider-runtime smoke, but add
+  a bounded two-turn smoke command that exercises linked context through the
+  widget-turn runner.
+- **Dependencies**: Tasks 6.1-6.2.
+- **Acceptance Criteria**:
+  - The Phase 27 audit log clearly names which smoke proves provider
+    correlation and which smoke proves two-turn continuity.
+  - The two-turn smoke respects provider pacing and Cerebras RPM constraints.
+  - The resulting session has exactly two completed turns and auditable planner
+    and answer attempts.
+- **Validation**:
+  - One bounded staging live command, stopped on auth/quota/configuration
+    issues.
 
 ## Testing Strategy
 

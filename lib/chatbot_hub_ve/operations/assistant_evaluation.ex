@@ -452,7 +452,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
              metadata: %{
                "assistant_evaluation" => true,
                "evaluation_case_id" => evaluation_case.id,
-               "evaluation_runner" => runner_label(prepared.runner)
+               "evaluation_runner" => runner_label(prepared.runner),
+               "daily_attempt_limit" => prepared.daily_attempt_limit,
+               "prompt_budget_mode" => evaluation_case.prompt_budget_mode
              }
            ),
          attrs <- chat_attrs(prepared, evaluation_case),
@@ -834,6 +836,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         "evaluation_case_id" => evaluation_case.id,
         "evaluation_kind" => evaluation_case[:evaluation_kind] || "matrix",
         "evaluation_runner" => "widget_turn",
+        "daily_attempt_limit" => prepared.daily_attempt_limit,
         "prompt_budget_mode" => evaluation_case.prompt_budget_mode
       })
 

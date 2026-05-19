@@ -47,7 +47,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         />
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-3">
+      <div class="grid gap-4 lg:grid-cols-4">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Session</h2>
           <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -73,6 +73,22 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               No failed provider attempts recorded for this chat.
             </p>
           </div>
+        </section>
+
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <h2 class="font-semibold">Runtime</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <dt class="text-base-content/60">Response mode</dt>
+            <dd>{runtime_response_mode(@audit)}</dd>
+            <dt class="text-base-content/60">Workflow contract</dt>
+            <dd>{runtime_workflow_contract(@audit)}</dd>
+            <dt class="text-base-content/60">Context budget</dt>
+            <dd>{runtime_context_budget(@audit)}</dd>
+            <dt class="text-base-content/60">Daily cap</dt>
+            <dd>{runtime_daily_cap(@audit)}</dd>
+            <dt class="text-base-content/60">Evaluation runner</dt>
+            <dd>{runtime_evaluation_runner(@audit)}</dd>
+          </dl>
         </section>
 
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
@@ -552,6 +568,62 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   end
 
   defp provider_pacing_label(_attempt), do: "-"
+
+  defp runtime_response_mode(audit) do
+    if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"
+  end
+
+  defp live_attempt?(%{route_id: route_id}) when is_binary(route_id) and route_id != "", do: true
+  defp live_attempt?(%{provider: provider}) when provider not in [nil, "fake"], do: true
+  defp live_attempt?(_attempt), do: false
+
+  defp runtime_workflow_contract(audit) do
+    first_present([
+      first_step_metadata(audit.workflow_steps, "workflow_contract"),
+      first_attempt_value(audit.attempts, :workflow_contract)
+    ])
+  end
+
+  defp runtime_context_budget(audit) do
+    first_present([
+      audit.session.metadata["prompt_budget_mode"],
+      audit.context_budget.budget_mode,
+      first_attempt_value(audit.attempts, :prompt_budget_mode)
+    ])
+  end
+
+  defp runtime_daily_cap(audit) do
+    first_present([
+      audit.session.metadata["daily_attempt_limit"]
+    ])
+  end
+
+  defp runtime_evaluation_runner(audit) do
+    first_present([
+      audit.session.metadata["evaluation_runner"]
+    ])
+  end
+
+  defp first_step_metadata(workflow_steps, key) do
+    Enum.find_value(workflow_steps, fn step ->
+      case Map.get(step, :metadata) do
+        %{} = metadata -> metadata[key]
+        _other -> nil
+      end
+    end)
+  end
+
+  defp first_attempt_value(attempts, key) do
+    Enum.find_value(attempts, &Map.get(&1, key))
+  end
+
+  defp first_present(values) do
+    Enum.find_value(values, fn
+      value when is_binary(value) and value != "" -> value
+      value when is_integer(value) -> value
+      _other -> nil
+    end) || "-"
+  end
 
   defp compaction_decision_label(:not_needed), do: "Not needed"
   defp compaction_decision_label(:schedule), do: "Threshold reached"

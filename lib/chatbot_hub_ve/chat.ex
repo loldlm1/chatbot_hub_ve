@@ -848,6 +848,7 @@ defmodule ChatbotHubVe.Chat do
       "evaluation_case_id",
       "evaluation_kind",
       "evaluation_runner",
+      "daily_attempt_limit",
       "prompt_budget_mode"
     ])
   end
@@ -3477,6 +3478,8 @@ defmodule ChatbotHubVe.Chat do
       "assistant_evaluation",
       "evaluation_case_id",
       "evaluation_kind",
+      "evaluation_runner",
+      "daily_attempt_limit",
       "prompt_budget_mode"
     ])
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
