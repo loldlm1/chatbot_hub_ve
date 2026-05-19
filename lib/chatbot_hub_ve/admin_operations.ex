@@ -608,6 +608,8 @@ defmodule ChatbotHubVe.AdminOperations do
       known_constraints: memory.known_constraints || [],
       prior_topics: memory.prior_topics || [],
       durable_facts: memory.durable_facts || [],
+      active_product_context: product_memory(memory, "active_product_context"),
+      prior_product_context: product_memory(memory, "prior_product_context"),
       products_discussed: memory.products_discussed || [],
       negative_catalog_findings: memory.negative_catalog_findings || [],
       unresolved_question: memory.unresolved_question,
@@ -618,6 +620,16 @@ defmodule ChatbotHubVe.AdminOperations do
       metadata: memory.metadata || %{}
     }
   end
+
+  defp product_memory(%SessionMemory{metadata: metadata}, key) when is_map(metadata) do
+    metadata
+    |> Map.get(key, [])
+    |> List.wrap()
+    |> Enum.filter(&is_map/1)
+    |> Enum.take(6)
+  end
+
+  defp product_memory(_memory, _key), do: []
 
   defp safe_context_manifest(manifest) do
     %{

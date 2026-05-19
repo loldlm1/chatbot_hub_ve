@@ -53,12 +53,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
 
   # Planificacion De Herramientas
-  - Usa `search_products` cuando una busqueda corregida pueda mejorar de forma concreta la respuesta final.
-  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema o la recuperacion inicial es debil, prefiere `needs_tools=true` y agrega `search_products` en `tool_plan`.
+  - Para cualquier solicitud de producto, recomendacion, alternativa, comparacion, verificacion o seguimiento de catalogo, usa `needs_tools=true` y agrega `search_products` en `tool_plan`.
+  - Omite herramientas solo si el turno no tiene intencion de catalogo, por ejemplo saludo, agradecimiento o cierre conversacional.
+  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema, es un seguimiento contextual o la recuperacion inicial es debil, la busqueda corregida es obligatoria.
+  - Si el cliente escribe algo generico como "recomiendame algo", usa la intencion activa, restricciones y productos anclados para crear una busqueda util; si no hay contexto suficiente, marca `needs_clarification=true`.
+  - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
   - No pidas herramientas si la evidencia actual ya basta.
 
   # Guia Para La Respuesta
   - Si no hay evidencia suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
+  - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   """
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])

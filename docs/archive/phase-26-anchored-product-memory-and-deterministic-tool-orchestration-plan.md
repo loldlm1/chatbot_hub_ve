@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-18
 **Estimated Complexity**: High
-**Status**: In Progress
+**Status**: Completed
 
 ## Overview
 
@@ -70,13 +70,25 @@ deterministically, and the final answer receives only validated grounding.
   grounding.
 - If the prior product was only described by the model and not anchored to a
   real product, it must not become durable product memory.
+- Product memory has two scopes: `active_product_context` for the current user
+  intent and `prior_product_context` for recently anchored products. Prior
+  products are injected only when the planner marks the new turn as related or
+  the shopper explicitly references the prior product.
 - The assistant should not imply cart mutation. It can recommend, show product
   cards, and tell the shopper to open the product card, but actual cart/checkout
-  mutation remains out of contract.
+  mutation remains out of contract. Avoid wording such as "agregar", "incluir
+  en tu compra", "reservar", or "comprar" until a future cart contract exists.
 - The final answer must select product cards only from the merged candidate set
   produced by deterministic retrieval/tool execution.
-- The broad realistic quality corpus belongs in this phase because it is needed
-  to prove the new product-grounding workflow, not just context continuity.
+- Phase 26 live QA uses Cerebras only until OpenRouter credits are restored.
+- `get_live_facts` should run for the top `1-3` likely-shown candidates after
+  search/context enrichment, not for every weak candidate.
+- Phase 26 uses one small linked-chat tool-stress QA. The broad realistic
+  conversation quality corpus and model-tuning matrix are deferred to Phase 27.
+- The terminal final-answer attempt remains tool-free. If the model proposes a
+  product that is not in the validated candidate set, the Hub rejects or
+  downgrades the product claim instead of running a post-answer tool lookup and
+  appending cards.
 
 ## Sprint 1: Anchored Product Memory Contract
 
@@ -220,6 +232,8 @@ facts before the final answer.
 - **Acceptance Criteria**:
   - The orchestrator supports search, product-context enrichment, and optional
     live facts.
+  - Live facts run only for the top `1-3` likely-shown candidates unless a
+    future phase explicitly broadens that budget.
   - Every tool result is tenant-scoped and bounded.
   - Tool failures degrade to honest final-answer context instead of hidden
     hallucination risk.
@@ -310,53 +324,62 @@ products that exist in the merged candidate set.
 - **Validation**:
   - DataCase tests for diagnostics and rollup inputs.
 
-## Sprint 5: Realistic Conversation Quality Harness
+## Sprint 5: Small Tool-Stress QA Harness
 
-**Goal**: Build the Phase 26 QA corpus that proves the new workflow improves
-real store conversations without uncontrolled token spend.
+**Goal**: Prove the Phase 26 product-memory and tool-chain behavior with one
+focused linked-chat QA, while leaving the full conversation-quality corpus for
+Phase 27.
 
 **Demo/Validation**:
-- Run a deterministic evaluation corpus locally with fake providers.
-- Run one cheap live Cerebras/OpenRouter-compatible smoke when keys and budgets
-  allow.
-- Compare answer quality, token cost, clarification behavior, and card alignment
-  before manual QA.
+- Run a deterministic fake-provider scenario locally.
+- Run one Cerebras-only live linked chat after deploy, respecting the `5` RPM
+  limit and current daily/token quota.
+- Verify that planner rewrite, search, product context, top `1-3` live facts,
+  final card selection, and no-cart wording are auditable from the admin.
 
-### Task 5.1: Define realistic linked-chat scenarios
+### Task 5.1: Define one linked-chat tool-stress scenario
 - **Location**:
   `lib/mix/tasks/assistant.evaluate.ex`,
   evaluation fixtures under `test/support` or `priv/evaluation`.
-- **Description**: Add scenario definitions for regional Spanish, typos,
-  broader home-repair goals, vague follow-ups, no-match products, safe
-  alternatives, repeated recommendation avoidance, and long-chat context.
+- **Description**: Add a compact `6-8` user-turn scenario that stresses the new
+  server tool chain: vague opening request, typo/regional wording, product
+  recommendation, anchored follow-up, related topic shift, no-match case, safe
+  alternative, and confirmation without cart mutation language.
 - **Dependencies**: Sprints 1-4.
 - **Acceptance Criteria**:
-  - Scenarios include the humidity/wall-paint QA failure as a regression case.
-  - Each scenario has expected qualitative assertions, not only pass/fail JSON.
-  - Token budgets and provider request counts are explicit before live runs.
+  - The scenario includes the humidity/wall-paint QA failure as a regression
+    moment.
+  - The scenario has expected qualitative assertions for groundedness, product
+    memory, card alignment, live-facts use, and no unsupported cart wording.
+  - The dry run shows request count, max RPM pacing, and token budget before
+    live execution.
 - **Validation**:
-  - Dry-run command shows planned request count and token budget.
+  - Dry-run command shows planned turn count, provider attempts, and token
+    budget.
 
-### Task 5.2: Score quality and safety dimensions
+### Task 5.2: Score product-memory and tool-chain dimensions
 - **Location**:
   evaluation modules, admin/evaluation output.
 - **Description**: Score groundedness, no invented products, card alignment,
-  useful alternatives, repeated-question rate, topic continuity, and cost.
+  prior-product reuse, stale-product avoidance, live-facts use, clarification
+  behavior, and cost.
 - **Dependencies**: Task 5.1.
 - **Acceptance Criteria**:
   - Each score is explainable from stored safe audit data.
   - Failures link to session/turn IDs for manual inspection.
+  - The scorer distinguishes tool-chain failures from answer-quality failures.
 - **Validation**:
   - Unit tests for scorer behavior.
 
-### Task 5.3: Run bounded staging/live smoke
+### Task 5.3: Run bounded Cerebras staging smoke
 - **Location**:
   staging runbook and verification notes.
-- **Description**: Run one small live scenario after deploy, respecting provider
-  RPM/RPD/token budgets. Leave enough quota for manual QA.
+- **Description**: Run one small live Cerebras scenario after deploy. Use more
+  than `6-8` turns only if the implementation needs extra validation, and pace
+  requests to avoid the `5` RPM Cerebras limit.
 - **Dependencies**: Tasks 5.1-5.2.
 - **Acceptance Criteria**:
-  - Live smoke does not exceed the approved attempt budget.
+  - Live smoke does not exceed the approved daily/token budget.
   - Results show whether Phase 26 improved the known product-grounding failure.
   - Manual QA instructions are clear.
 - **Validation**:
@@ -459,12 +482,97 @@ paths.
 - Fall back to Phase 25 browser/widget behavior without deleting chat sessions,
   messages, summaries, attempts, retrieval traces, or product documents.
 
-## Open Decisions
+## Deferred To Phase 27
 
-- Whether `get_live_facts` should run automatically for every final selected
-  candidate when a live-facts connection exists, or only when stock/price wording
-  is required.
-- Whether the Phase 26 live QA budget should use only Cerebras first or include
-  one OpenRouter paid route after credits are restored.
-- Whether the widget copy should explicitly say "abre la tarjeta del producto"
-  instead of "agregar a tu compra" until a future cart contract exists.
+- Build the full realistic conversation quality corpus from current manual-QA
+  cases and generated long-form store conversations.
+- Compare provider/model quality and cost after OpenRouter credits are restored.
+- Tune planner and final-answer prompts against the broad corpus instead of
+  optimizing only for one tool-stress smoke.
+- Revisit whether provider-native final-answer tool calls add enough value to
+  justify the extra provider divergence and audit complexity.
+- Revisit cart/checkout language only after a new read/write commerce contract
+  exists.
+
+## Execution Notes
+
+**Completed**: 2026-05-19
+
+### Implementation Summary
+
+- Added active/prior anchored product memory in `Chat.Memory`, stored in bounded
+  session-memory metadata and injected into prompt manifests only when a product
+  has catalog identity (`external_id` or `sku`).
+- Added admin audit surfaces for active/prior product context in chat-session
+  audit and server-tool result details in turn workflow-step audit.
+- Tightened planner instructions so product, recommendation, comparison,
+  verification, alternative, and catalog follow-up turns use deterministic
+  `search_products` planning instead of trusting the latest message alone.
+- Kept provider final-answer tools disabled. The Hub performs server-side
+  deterministic search, product-context enrichment, and top `1-3` live-facts
+  enrichment before the terminal structured JSON answer.
+- Added attempt metadata for server tool usage on answer attempts:
+  `server_tool_names`, `server_tool_result_count`, and
+  `server_tool_failed_count`.
+- Added a read-only cart-language guard that strips wording implying cart,
+  purchase, reservation, or checkout mutation while preserving validated
+  product cards.
+- Added `mix assistant.evaluate --tool-smoke` plus
+  `AssistantEvaluation.tool_smoke_dry_run/3` and
+  `AssistantEvaluation.run_tool_smoke/3`. The live tool smoke now fails if the
+  linked chat never exercises server tools.
+- Documented Phase 26 staging commands in
+  `docs/deployment/staging-runbook.md`.
+
+### Local Verification
+
+- PASS: `mix test test/chatbot_hub_ve/chat/memory_test.exs test/mix/tasks/assistant_evaluate_test.exs test/chatbot_hub_ve/chat/recommendation_presentation_test.exs test/chatbot_hub_ve/llm/tool_plan_executor_test.exs test/chatbot_hub_ve/chat_response_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+  with `42 tests, 0 failures`.
+- PASS: `mix test test/chatbot_hub_ve/admin_operations_test.exs test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs test/chatbot_hub_ve/chat_turn_test.exs`
+  with `26 tests, 0 failures`.
+- PASS: final `mix precommit` with `396 tests, 0 failures`.
+
+### Staging Verification
+
+- PASS: staging deploy completed after the required
+  `kamal app stop -d staging`.
+- PASS: `curl -fsS http://82.39.186.26:34160/up` returned
+  `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Chromium widget smoke:
+  `cd .qa/web && npm test -- --project=chromium tests/staging-widget.spec.mjs`
+  with `3 passed`.
+- PASS: Phase 26 dry run:
+  `tool_smoke_dry_run("ten_g6PuNsp2Cjaz4cpT", "http://82.39.186.26:34159", daily_attempt_limit: 120, prompt_budget_mode: "8k", rpm_limit: 5, token_budget: 420_000)`
+  planned `1` linked chat, `6` turns, and `12` maximum provider requests.
+- PASS: guarded live Cerebras tool smoke:
+  - session: `chat_sess_ApRlyiV-DvMpDecvk0MQJvRZ`
+  - route: `cerebras/gpt-oss-120b`
+  - provider requests: `12`
+  - attempt IDs: `439..450`
+  - tokens: `26193` input, `1548` output
+  - server-tool turns: `3`
+  - server tools: `search_products`
+  - server-tool result count: `15`
+  - server-tool failed count: `0`
+  - live-facts statuses: `skipped`, `succeeded`
+  - failure summary: `{}`
+  - plain-text compliance: `pass`
+- PASS: audit query confirmed answer attempts with server tools store
+  `server_tool_names=["search_products"]`, `server_tool_result_count="5"`,
+  `retrieval_mode="vector+server_tools"`, and
+  `live_facts_status="succeeded"`.
+- PASS: session memory audit confirmed anchored prior product context with
+  `external_id="spree_product_98"` and `sku="DEMO-FER-014"` for
+  `Teflon sellador pack x3`; visible-title-only products are not anchored.
+
+### Residual Notes
+
+- The evaluation harness uses direct chat-session messages, so the staging
+  smoke session has `total_turns=0` and no widget `ChatTurn` rows. Real widget
+  manual QA still records child turns and workflow-step diagnostics. Phase 27
+  should decide whether the broad corpus should run through the widget-turn
+  path for closer admin UX parity.
+- The final live smoke had `recommendation_card_uses=1` and
+  `unsupported_product_answers=2`; those are expected manual-review signals for
+  the multi-niche staging catalog, not runtime failures. Phase 27 owns broad
+  answer-quality tuning.

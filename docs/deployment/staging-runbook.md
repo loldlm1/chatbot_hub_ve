@@ -767,6 +767,34 @@ Execute only when Cerebras quota, RPM, and daily token budget are acceptable:
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
+## Phase 26 Product Memory And Tool-Chain QA
+
+Phase 26 adds active/prior anchored product memory and deterministic
+`planner -> server tools -> answer` diagnostics. The terminal answer attempt
+still uses structured JSON and provider tools remain disabled.
+
+Dry-run the bounded tool-stress smoke before spending provider requests:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+Execute only when Cerebras quota and the `5` RPM pacing window are acceptable:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+After the run, open the chat session audit and verify:
+
+- Conversation memory shows active and prior anchored product context using
+  catalog identity, not invented visible titles.
+- The tool workflow step exposes `search_products`, deterministic product
+  context enrichment, and top `1-3` live-facts status when available.
+- Final cards and answer text reference only validated selected product
+  identities.
+- The answer does not imply cart, checkout, reservation, or purchase mutation.
+
 ## Usage, Retention, And Sentry
 
 Usage rollups and retention jobs run through Oban cron. Operator repair commands

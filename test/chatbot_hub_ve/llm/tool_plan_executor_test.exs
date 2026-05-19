@@ -53,10 +53,16 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
                live_facts: %{setting: setting}
              )
 
-    assert result.tool_names == ["search_products"]
+    assert result.tool_names == ["search_products", "get_product_context", "get_live_facts"]
     assert result.failed_tool_count == 0
     assert result.tool_result_count == 1
     assert result.grounding_context.live_facts_status == "succeeded"
+
+    assert Enum.map(result.tool_results, & &1["tool"]) == [
+             "search_products",
+             "get_product_context",
+             "get_live_facts"
+           ]
 
     assert [%{external_id: "prod_martillo_phase22", price: "22.00"}] =
              result.grounding_context.citations

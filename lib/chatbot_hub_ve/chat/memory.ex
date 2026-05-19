@@ -51,6 +51,11 @@ defmodule ChatbotHubVe.Chat.Memory do
     topic_changed? = topic_changed?(previous_intent, new_intent)
     unresolved_question = unresolved_question(user_text, assistant_text, presentation)
 
+    selected_products = selected_product_items(grounding_context, selected_cards, now)
+
+    {active_product_context, prior_product_context} =
+      product_context_memory(memory, selected_products, topic_changed?)
+
     %{
       normalized_intent: new_intent,
       active_intent: new_intent,
@@ -63,7 +68,7 @@ defmodule ChatbotHubVe.Chat.Memory do
       products_discussed:
         merge_products(
           memory.products_discussed,
-          selected_product_items(grounding_context, selected_cards, now)
+          selected_products
         ),
       negative_catalog_findings:
         merge_negative_findings(
@@ -84,7 +89,14 @@ defmodule ChatbotHubVe.Chat.Memory do
         recommendation_summary(assistant_text, presentation, selected_cards) ||
           memory.last_recommendation_summary,
       last_calculated_at: now,
-      metadata: safe_metadata(memory.metadata, grounding_context, presentation)
+      metadata:
+        safe_metadata(memory.metadata, grounding_context, presentation)
+        |> Map.put("active_product_context", active_product_context)
+        |> Map.put("prior_product_context", prior_product_context)
+        |> Map.put("product_memory_policy", %{
+          "active_scope" => "current_intent",
+          "prior_scope" => "planner_related_or_explicit_reference_only"
+        })
     }
   end
 
@@ -116,6 +128,8 @@ defmodule ChatbotHubVe.Chat.Memory do
         }
       end)
 
+    products = dedupe_items(products, "title")
+
     %{
       normalized_intent: if(latest_user, do: normalized_intent(latest_user.content_redacted)),
       active_intent: if(latest_user, do: normalized_intent(latest_user.content_redacted)),
@@ -123,7 +137,7 @@ defmodule ChatbotHubVe.Chat.Memory do
         if(latest_user, do: constraint_items(latest_user.content_redacted, now), else: []),
       prior_topics: rebuild_prior_topics(messages, now),
       durable_facts: rebuild_durable_facts(messages, now),
-      products_discussed: dedupe_items(products, "title"),
+      products_discussed: products,
       negative_catalog_findings: dedupe_items(findings, "query"),
       unresolved_question: rebuild_unresolved_question(latest_user, latest_assistant),
       unresolved_questions: rebuild_unresolved_questions(latest_user, latest_assistant, now),
@@ -132,7 +146,12 @@ defmodule ChatbotHubVe.Chat.Memory do
         latest_assistant &&
           safe_text(latest_assistant.content_redacted, SessionMemory.max_summary()),
       last_calculated_at: now,
-      metadata: %{"source" => "repair", "trace_count" => length(traces)}
+      metadata: %{
+        "source" => "repair",
+        "trace_count" => length(traces),
+        "active_product_context" => Enum.take(products, 3),
+        "prior_product_context" => []
+      }
     }
   end
 
@@ -148,6 +167,14 @@ defmodule ChatbotHubVe.Chat.Memory do
         item_lines("Hechos duraderos", memory.durable_facts, "value"),
         item_lines("Temas previos", memory.prior_topics, "intent"),
         item_lines("Restricciones activas", memory.known_constraints, "value"),
+        product_memory_lines(
+          "Productos activos anclados",
+          memory_product_context(memory, "active_product_context")
+        ),
+        product_memory_lines(
+          "Productos previos anclados",
+          memory_product_context(memory, "prior_product_context")
+        ),
         product_lines(memory.products_discussed),
         item_lines("Hallazgos negativos de catalogo", memory.negative_catalog_findings, "query"),
         item_lines("Preguntas no resueltas", memory.unresolved_questions, "question"),
@@ -169,6 +196,8 @@ defmodule ChatbotHubVe.Chat.Memory do
       # Uso Permitido
       - Usa este estado para mantener continuidad.
       - Distingue la intencion activa de temas previos.
+      - Reutiliza productos activos solo si el turno actual sigue relacionado.
+      - Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
       - Evita preguntas repetidas si no hay informacion nueva.
       - No muestres esta memoria interna al cliente.
       """
@@ -250,11 +279,15 @@ defmodule ChatbotHubVe.Chat.Memory do
   end
 
   defp product_from_public_card(%{} = card, now) do
+    external_id = safe_text(Map.get(card, "external_id"), 120)
+    sku = safe_text(Map.get(card, "sku"), 120)
     title = Map.get(card, "title")
 
-    if is_binary(title) and String.trim(title) != "" do
+    if has_text?(external_id) or has_text?(sku) do
       %{
         "title" => safe_text(title, 120),
+        "external_id" => external_id,
+        "sku" => sku,
         "url" => safe_text(Map.get(card, "url"), 500),
         "last_seen_at" => DateTime.to_iso8601(now)
       }
@@ -399,6 +432,40 @@ defmodule ChatbotHubVe.Chat.Memory do
       []
     end
   end
+
+  defp product_context_memory(%SessionMemory{} = memory, selected_products, topic_changed?) do
+    previous_active = memory_product_context(memory, "active_product_context")
+    previous_prior = memory_product_context(memory, "prior_product_context")
+
+    cond do
+      selected_products != [] ->
+        active = Enum.take(selected_products, 3)
+        prior = merge_products(previous_prior, previous_active) |> Enum.take(-6)
+        {active, prior}
+
+      topic_changed? ->
+        {[], merge_products(previous_prior, previous_active) |> Enum.take(-6)}
+
+      true ->
+        {previous_active, previous_prior}
+    end
+  end
+
+  defp memory_product_context(%SessionMemory{metadata: metadata}, key) when is_map(metadata) do
+    metadata
+    |> Map.get(key, [])
+    |> List.wrap()
+    |> Enum.filter(&anchored_product?/1)
+    |> Enum.take(6)
+  end
+
+  defp memory_product_context(_memory, _key), do: []
+
+  defp anchored_product?(%{} = product) do
+    has_text?(product["external_id"]) or has_text?(product["sku"])
+  end
+
+  defp anchored_product?(_product), do: false
 
   defp rebuild_prior_topics(messages, now) do
     messages
@@ -583,6 +650,32 @@ defmodule ChatbotHubVe.Chat.Memory do
     maybe_line("Productos ya discutidos", values)
   end
 
+  defp product_memory_lines(_label, []), do: nil
+
+  defp product_memory_lines(label, products) do
+    values =
+      products
+      |> List.wrap()
+      |> Enum.map(&product_identity_line/1)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.take(4)
+      |> Enum.join("; ")
+
+    maybe_line(label, values)
+  end
+
+  defp product_identity_line(%{} = product) do
+    [
+      product["title"],
+      product["external_id"] && "external_id=#{product["external_id"]}",
+      product["sku"] && "sku=#{product["sku"]}"
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" | ")
+  end
+
+  defp product_identity_line(_product), do: nil
+
   defp maybe_line(_label, nil), do: nil
   defp maybe_line(_label, ""), do: nil
   defp maybe_line(label, value), do: "- #{label}: #{value}"
@@ -595,6 +688,9 @@ defmodule ChatbotHubVe.Chat.Memory do
   end
 
   defp safe_text(_value, _max_length), do: nil
+
+  defp has_text?(value) when is_binary(value), do: String.trim(value) != ""
+  defp has_text?(_value), do: false
 
   defp safe_value(value) when is_binary(value), do: safe_text(value, 500)
   defp safe_value(value) when is_boolean(value) or is_integer(value) or is_nil(value), do: value

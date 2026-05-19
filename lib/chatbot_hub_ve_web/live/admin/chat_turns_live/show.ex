@@ -165,6 +165,22 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
             </tbody>
           </table>
         </div>
+        <div :if={tool_steps(@audit.workflow_steps) != []} class="mt-4 space-y-3">
+          <div
+            :for={step <- tool_steps(@audit.workflow_steps)}
+            class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="font-medium">Tool step {step.step_index}</p>
+              <p class="text-xs text-base-content/60">
+                {step.metadata["candidate_count"] || 0} candidates · {step.metadata[
+                  "failed_tool_count"
+                ] || 0} failed
+              </p>
+            </div>
+            <pre class="mt-3 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(step.metadata["tool_results"] || [])}</pre>
+          </div>
+        </div>
       </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
@@ -405,6 +421,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
   defp planner_steps(workflow_steps) do
     Enum.filter(workflow_steps, &(&1.stage == "planner"))
+  end
+
+  defp tool_steps(workflow_steps) do
+    workflow_steps
+    |> Enum.filter(&(&1.stage == "tool"))
+    |> Enum.filter(&(Map.get(&1.metadata || %{}, "tool_results") not in [nil, []]))
   end
 
   defp runtime_origin_label("hub_runtime_job"), do: "Hub job"

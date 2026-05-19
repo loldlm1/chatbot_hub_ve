@@ -47,7 +47,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "normalized_query" => %{
               "type" => "string",
               "description" =>
-                "Consulta corta normalizada en espanol venezolano, corrigiendo typos probables sin inventar productos."
+                "Consulta corta normalizada en espanol venezolano, corrigiendo errores ortograficos probables sin inventar productos."
             }
           },
           "required" => [

@@ -71,6 +71,8 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
       "negative_findings" => memory.negative_catalog_findings || [],
       "unresolved_questions" => memory.unresolved_questions || [],
       "products_discussed" => memory.products_discussed || [],
+      "active_product_context" => product_memory(memory, "active_product_context"),
+      "prior_product_context" => product_memory(memory, "prior_product_context"),
       "clarification_count" => memory.clarification_count || 0
     }
     |> reject_empty()
@@ -123,6 +125,16 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   end
 
   defp safe_metadata(_metadata), do: %{}
+
+  defp product_memory(%SessionMemory{metadata: metadata}, key) when is_map(metadata) do
+    metadata
+    |> Map.get(key, [])
+    |> List.wrap()
+    |> Enum.filter(&is_map/1)
+    |> Enum.take(6)
+  end
+
+  defp product_memory(_memory, _key), do: []
 
   defp reject_empty(map) do
     map

@@ -915,6 +915,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
                )
              )
 
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
+      assert connection.token
+      assert [%{external_id: "prod_hammer_phase21"}] = products
+      {:ok, []}
+    end)
+
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
 
@@ -983,5 +989,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     grounding = result.assistant_message.metadata["grounding"]
     assert [%{"title" => "Martillo fase 21"}] = grounding["citations"]
+
+    memory = Chat.get_session_memory(scope, result.session)
+
+    assert [%{"external_id" => "prod_hammer_phase21", "title" => "Martillo fase 21"}] =
+             get_in(memory.metadata, ["active_product_context"])
   end
 end

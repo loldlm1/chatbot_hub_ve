@@ -22,6 +22,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
+  alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
@@ -1044,7 +1045,7 @@ defmodule ChatbotHubVe.Chat do
          llm_opts
        ) do
     request = build_llm_request(scope, session, prompt, attrs, grounding_context)
-    tool_opts = tool_execution_opts(attrs, llm_opts)
+    tool_opts = tool_execution_opts(scope, attrs, llm_opts)
 
     case LLM.prepare(request, llm_opts) do
       {:ok, route} ->
@@ -1320,7 +1321,7 @@ defmodule ChatbotHubVe.Chat do
            scope,
            grounding_context,
            planner_state.decision.tool_plan,
-           tool_execution_opts(attrs, llm_opts)
+           tool_execution_opts(scope, attrs, llm_opts)
          ) do
       {:ok, tool_result} ->
         complete_workflow_step(scope, step, "succeeded", nil, %{
@@ -1328,7 +1329,8 @@ defmodule ChatbotHubVe.Chat do
           "tool_result_count" => tool_result.tool_result_count,
           "failed_tool_count" => tool_result.failed_tool_count,
           "candidate_count" => tool_result.candidate_count,
-          "tool_plan" => PlannerDecision.safe_metadata(planner_state.decision)["tool_plan"]
+          "tool_plan" => PlannerDecision.safe_metadata(planner_state.decision)["tool_plan"],
+          "tool_results" => tool_result.tool_results
         })
 
         {:ok,
@@ -2172,9 +2174,19 @@ defmodule ChatbotHubVe.Chat do
       "live_facts_status" => context.live_facts_status,
       "retrieval_trace_public_id" => context.trace_public_id
     }
+    |> Map.merge(server_tool_attempt_metadata(context.metadata))
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
   end
+
+  defp server_tool_attempt_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Map.take(["server_tool_names", "server_tool_result_count", "server_tool_failed_count"])
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == [] end)
+    |> Map.new()
+  end
+
+  defp server_tool_attempt_metadata(_metadata), do: %{}
 
   defp internal_grounding_metadata(nil), do: %{}
 
@@ -2483,6 +2495,7 @@ defmodule ChatbotHubVe.Chat do
       "tool_result_count",
       "failed_tool_count",
       "candidate_count",
+      "tool_results",
       "needs_clarification",
       "recommended_final_effort",
       "normalized_query",
@@ -2505,18 +2518,36 @@ defmodule ChatbotHubVe.Chat do
 
   defp workflow_step_value(value) when is_binary(value), do: String.slice(value, 0, 160)
   defp workflow_step_value(value) when is_boolean(value), do: value
+  defp workflow_step_value(value) when is_integer(value), do: value
+  defp workflow_step_value(value) when is_list(value), do: Enum.map(value, &workflow_step_value/1)
+
+  defp workflow_step_value(value) when is_map(value) do
+    value
+    |> Enum.map(fn {key, value} ->
+      {to_string(key), workflow_step_value(value)}
+    end)
+    |> Map.new()
+  end
+
   defp workflow_step_value(value), do: value |> inspect() |> String.slice(0, 160)
 
   defp ensure_workflow_step_tenant(%Scope{} = scope, %WorkflowStep{} = step) do
     if step.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
-  defp tool_execution_opts(attrs, llm_opts) do
+  defp tool_execution_opts(%Scope{} = scope, attrs, llm_opts) do
     rag_opts = fetch_attr(attrs, :rag_opts, [])
 
     case Keyword.fetch(rag_opts, :live_facts) do
       {:ok, live_facts} -> Keyword.put(llm_opts, :live_facts, live_facts)
-      :error -> llm_opts
+      :error -> maybe_put_default_live_facts(scope, llm_opts)
+    end
+  end
+
+  defp maybe_put_default_live_facts(%Scope{} = scope, llm_opts) do
+    case Ecommerce.list_connection_settings(scope, status: "active") do
+      [setting | _rest] -> Keyword.put(llm_opts, :live_facts, %{setting: setting})
+      [] -> llm_opts
     end
   end
 

@@ -152,6 +152,29 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
            )
   end
 
+  test "removes cart mutation wording while keeping validated product cards" do
+    context = context_fixture()
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "La manguera flexible lavamanos es la opcion mas adecuada. Deseas agregarla a tu compra?",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation.mode == "recommended"
+    assert normalized.content == "La manguera flexible lavamanos es la opcion mas adecuada."
+
+    assert normalized.metadata["recommendation_presentation_issue"] ==
+             "read_only_cart_language_removed"
+  end
+
   test "classifies malformed OpenRouter answers without storing raw content" do
     context = context_fixture()
 

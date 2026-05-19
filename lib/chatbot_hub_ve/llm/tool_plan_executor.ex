@@ -12,6 +12,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   alias ChatbotHubVe.Tenants.Scope
 
   @max_candidates 5
+  @live_fact_candidate_limit 3
 
   def execute(scope, base_context, tool_plan, opts \\ [])
 
@@ -123,11 +124,12 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       end
 
     grounding_context = maybe_enrich_live_facts(scope, grounding_context, opts)
+    tool_results = tool_summaries(state.summaries, results, grounding_context)
 
     %{
       grounding_context: grounding_context,
-      tool_results: state.summaries,
-      tool_names: Enum.map(tool_plan, & &1.tool),
+      tool_results: tool_results,
+      tool_names: tool_names(tool_results),
       tool_result_count: length(results),
       failed_tool_count: state.failed_count,
       candidate_count: candidate_count(grounding_context)
@@ -236,17 +238,70 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   end
 
   defp enrich_live_facts(scope, context, setting, token, opts) do
-    case LiveFacts.enrich(scope, context, setting, token, opts) do
+    case LiveFacts.enrich(scope, context, setting, token, live_facts_opts(opts)) do
       {:ok, enriched} -> enriched
       {:error, _reason} -> context
     end
   end
 
   defp enrich_live_facts(scope, context, setting, opts) do
-    case LiveFacts.enrich(scope, context, setting, opts) do
+    case LiveFacts.enrich(scope, context, setting, live_facts_opts(opts)) do
       {:ok, enriched} -> enriched
       {:error, _reason} -> context
     end
+  end
+
+  defp live_facts_opts(opts) do
+    Keyword.put_new(opts, :live_facts_limit, @live_fact_candidate_limit)
+  end
+
+  defp tool_summaries(summaries, results, grounding_context) do
+    summaries
+    |> append_product_context_summary(results)
+    |> append_live_facts_summary(grounding_context)
+  end
+
+  defp append_product_context_summary(summaries, []), do: summaries
+
+  defp append_product_context_summary(summaries, results) do
+    summaries ++
+      [
+        %{
+          "tool" => "get_product_context",
+          "status" => "succeeded",
+          "result_count" => min(length(results), @max_candidates),
+          "products" => safe_products(results)
+        }
+      ]
+  end
+
+  defp append_live_facts_summary(summaries, %RAGContext{} = context)
+       when context.live_facts_status in ["succeeded", "partial", "failed", "unavailable"] do
+    facted_products =
+      context.results
+      |> Enum.filter(& &1.live_fact)
+      |> Enum.take(@live_fact_candidate_limit)
+      |> safe_products()
+
+    summaries ++
+      [
+        %{
+          "tool" => "get_live_facts",
+          "status" => context.live_facts_status,
+          "candidate_limit" => @live_fact_candidate_limit,
+          "fact_count" => length(facted_products),
+          "products" => facted_products
+        }
+      ]
+  end
+
+  defp append_live_facts_summary(summaries, _context), do: summaries
+
+  defp tool_names(tool_results) do
+    tool_results
+    |> Enum.map(& &1["tool"])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
   end
 
   defp candidate_count(%RAGContext{} = context), do: length(context.citations)

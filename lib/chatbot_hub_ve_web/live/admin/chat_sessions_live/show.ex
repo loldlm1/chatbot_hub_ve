@@ -144,6 +144,16 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             items={@audit.memory.unresolved_questions}
             field="question"
           />
+          <.memory_list
+            label="Active product context"
+            items={@audit.memory.active_product_context}
+            field="title"
+          />
+          <.memory_list
+            label="Prior product context"
+            items={@audit.memory.prior_product_context}
+            field="title"
+          />
           <.memory_list label="Products" items={@audit.memory.products_discussed} field="title" />
           <.memory_list
             label="Negative findings"

@@ -30,7 +30,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 23 Structured Context Compaction And Long Conversation Budget Architecture: complete. Detailed implementation plan archived at `docs/archive/phase-23-structured-context-compaction-and-long-conversation-budget-architecture-plan.md`.
 - Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: complete. Detailed implementation plan archived at `docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
-- Phase 26 Anchored Product Memory, Deterministic Tool Orchestration, And Conversation Quality Evaluation: in progress. Detailed implementation plan at `docs/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
+- Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
+- Phase 27 Realistic Conversation Quality Evaluation And Model Tuning: next natural phase.
 
 ## Planning Principles
 
@@ -891,14 +892,14 @@ auditable before doing broader answer-quality tuning.
 - Session audit wording matches the actual sanitized-transcript behavior and no
   longer conflicts with security documentation.
 
-## Phase 26: Realistic Conversation Quality Evaluation And Tuning
+## Phase 26: Anchored Product Memory And Deterministic Tool Orchestration
 
-**Status:** In progress. Detailed implementation plan at
-`docs/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 
 **Goal:** Anchor product continuity and deterministic read-only tool
-orchestration before broad quality tuning, so realistic linked-chat evaluation
-can measure product-grounded answers instead of only prompt wording.
+orchestration before broad quality tuning, so every product claim, card, and
+live-fact statement is backed by validated catalog identity.
 
 **Scope:**
 
@@ -912,9 +913,9 @@ can measure product-grounded answers instead of only prompt wording.
 - Merge initial RAG and tool candidates into a stable auditable product set for
   the final structured answer.
 - Tighten final-answer product/card alignment and read-only no-cart language.
-- Build a realistic linked-chat QA corpus covering regional Spanish, topic
-  shifts, broad home-repair goals, safe alternatives, no-match products, and
-  the latest humidity/wall-paint product-grounding regression.
+- Run one small Cerebras-only linked-chat tool-stress smoke covering regional
+  Spanish, vague follow-ups, safe alternatives, no-match products, live facts,
+  and the latest humidity/wall-paint product-grounding regression.
 
 **Done when:**
 
@@ -928,6 +929,36 @@ can measure product-grounded answers instead of only prompt wording.
   product identities, live-facts status, and card/text consistency.
 - A bounded Phase 26 evaluation run proves the new workflow improves the known
   manual-QA failure without uncontrolled token spend.
+
+## Phase 27: Realistic Conversation Quality Evaluation And Model Tuning
+
+**Status:** Next natural phase.
+
+**Goal:** Build the broad realistic conversation corpus and model-tuning loop
+after product memory and deterministic tool orchestration are stable.
+
+**Scope:**
+
+- Generate and curate realistic linked-chat scenarios from manual QA failures,
+  multi-niche store conversations, regional Spanish, typos, topic shifts,
+  broad home-repair goals, safe alternatives, no-match cases, repeated
+  recommendation avoidance, and long-chat context.
+- Compare Cerebras and OpenRouter routes when credits/budgets allow.
+- Score groundedness, useful alternatives, clarification quality, answer tone,
+  card alignment, repeated-question rate, context continuity, latency, and cost.
+- Tune planner/final-answer prompts, context budgets, and model selection from
+  measured corpus results instead of isolated manual examples.
+- Keep read-only product behavior unless a later phase adds a new commerce
+  mutation contract.
+
+**Done when:**
+
+- A repeatable corpus can be run cheaply in fake-provider mode and selectively
+  with live providers.
+- Evaluation output links every quality failure to safe prompt manifests,
+  workflow steps, tool results, selected cards, and token/cost usage.
+- The team has a measured recommendation for default model route, reasoning
+  level, prompt wording, and context budget.
 
 ## Phase Planning Rule
 

@@ -21,6 +21,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           prompt_budget_modes: :string,
           compaction: :boolean,
           context_smoke: :boolean,
+          tool_smoke: :boolean,
           execute: :boolean
         ],
         aliases: [t: :tenant_public_id, o: :origin, m: :models]
@@ -42,6 +43,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   defp dry_run(tenant_public_id, origin, eval_opts, task_opts) do
     result =
       case evaluation_kind(task_opts) do
+        :tool_smoke ->
+          AssistantEvaluation.tool_smoke_dry_run(tenant_public_id, origin, eval_opts)
+
         :context_smoke ->
           AssistantEvaluation.context_smoke_dry_run(tenant_public_id, origin, eval_opts)
 
@@ -64,6 +68,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   defp run_live(tenant_public_id, origin, eval_opts, task_opts) do
     result =
       case evaluation_kind(task_opts) do
+        :tool_smoke ->
+          AssistantEvaluation.run_tool_smoke(tenant_public_id, origin, eval_opts)
+
         :context_smoke ->
           AssistantEvaluation.run_context_smoke(tenant_public_id, origin, eval_opts)
 
@@ -125,10 +132,13 @@ defmodule Mix.Tasks.Assistant.Evaluate do
 
     if Map.get(result, :evaluation_kind) in [
          "single_session_compaction",
-         "single_session_context_smoke"
+         "single_session_context_smoke",
+         "single_session_tool_smoke"
        ] do
+      tool_usage = Map.get(result, :tool_usage, %{})
+
       Mix.shell().info(
-        "case=#{result.case_id} status=#{result.status} budget=#{result.prompt_budget_mode} session=#{result.session_id || "n/a"} workflow=#{result.workflow_contract} route=#{result.model} seed_messages=#{result.seed_message_count} seed_tokens=#{result.seed_token_estimate} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} summary_id=#{summary_id(result.current_summary)} active_context_tokens=#{active_context_tokens(result.context_budget)} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+        "case=#{result.case_id} status=#{result.status} budget=#{result.prompt_budget_mode} session=#{result.session_id || "n/a"} workflow=#{result.workflow_contract} route=#{result.model} seed_messages=#{result.seed_message_count} seed_tokens=#{result.seed_token_estimate} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} summary_id=#{summary_id(result.current_summary)} active_context_tokens=#{active_context_tokens(result.context_budget)} server_tool_turns=#{Map.get(tool_usage, :server_tool_turns, "n/a")} server_tool_names=#{Enum.join(Map.get(tool_usage, :server_tool_names, []), ",")} live_facts=#{Enum.join(Map.get(tool_usage, :live_facts_statuses, []), ",")} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
       )
     else
       Mix.shell().info(
@@ -172,6 +182,12 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     )
   end
 
+  defp print_case_plan(%{evaluation_kind: "single_session_tool_smoke"}, plan) do
+    Mix.shell().info(
+      "tool_smoke_case=#{plan.case_id} budget=#{plan.prompt_budget_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate} compacts_at=#{plan.session_compaction_min_tokens}"
+    )
+  end
+
   defp print_case_plan(_summary, plan) do
     Mix.shell().info(
       "compaction_case=#{plan.case_id} budget=#{plan.prompt_budget_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate} compacts_at=#{plan.session_compaction_min_tokens} forces_at=#{plan.session_compaction_max_tokens} hard_cap=#{plan.hard_input_cap_tokens}"
@@ -186,6 +202,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
 
   defp evaluation_kind(opts) do
     cond do
+      Keyword.get(opts, :tool_smoke, false) -> :tool_smoke
       Keyword.get(opts, :context_smoke, false) -> :context_smoke
       Keyword.get(opts, :compaction, false) -> :compaction
       true -> :standard

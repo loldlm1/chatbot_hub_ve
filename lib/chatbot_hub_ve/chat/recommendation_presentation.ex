@@ -67,10 +67,14 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       {answer_text, unsupported_claim_issue} =
         guard_unsupported_product_claim(answer_text, presentation)
 
+      {answer_text, read_only_issue} = guard_read_only_cart_language(answer_text)
+
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
-        |> maybe_put_contract_issue(contract_issue(presentation_issue, unsupported_claim_issue))
+        |> maybe_put_contract_issue(
+          contract_issue([presentation_issue, unsupported_claim_issue, read_only_issue])
+        )
 
       {:ok,
        %{
@@ -439,11 +443,62 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     ]
   end
 
-  defp contract_issue(nil, nil), do: nil
-  defp contract_issue(nil, issue), do: issue
-  defp contract_issue(issue, nil), do: issue
-  defp contract_issue(issue, issue), do: issue
-  defp contract_issue(issue, other_issue), do: "#{issue};#{other_issue}"
+  defp guard_read_only_cart_language(answer_text) do
+    if cart_mutation_claim?(answer_text) do
+      sanitized =
+        answer_text
+        |> remove_cart_mutation_sentences()
+        |> String.trim()
+        |> case do
+          "" -> "Puedes abrir la tarjeta del producto para verlo con detalle."
+          text -> text
+        end
+
+      {sanitized, "read_only_cart_language_removed"}
+    else
+      {answer_text, nil}
+    end
+  end
+
+  defp cart_mutation_claim?(answer_text) when is_binary(answer_text) do
+    answer_text
+    |> normalize_claim_text()
+    |> then(fn text ->
+      Enum.any?(cart_mutation_patterns(), &Regex.match?(&1, text))
+    end)
+  end
+
+  defp cart_mutation_claim?(_answer_text), do: false
+
+  defp remove_cart_mutation_sentences(answer_text) do
+    answer_text
+    |> String.split(~r/(?<=[.!?])\s+/u, trim: true)
+    |> Enum.reject(fn sentence ->
+      sentence
+      |> normalize_claim_text()
+      |> then(fn normalized ->
+        Enum.any?(cart_mutation_patterns(), &Regex.match?(&1, normalized))
+      end)
+    end)
+    |> Enum.join(" ")
+  end
+
+  defp cart_mutation_patterns do
+    [
+      ~r/\b(?:agregar|agregarlo|agregarla|agregado|agregada|incluido|incluida|incluyelo|incluyela|incluya|incluir|anadir|anadelo|anadela|reservar|reservado|comprar|comprarlo|comprarla).{0,100}\b(?:compra|carrito|pedido|producto|articulo)\b/u,
+      ~r/\b(?:deseas|quieres|te gustaria).{0,120}\b(?:agregar|incluir|anadir|reservar|comprar).{0,80}\b(?:compra|carrito|pedido|producto|articulo)\b/u
+    ]
+  end
+
+  defp contract_issue(issues) when is_list(issues) do
+    issues
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> case do
+      [] -> nil
+      issues -> Enum.join(issues, ";")
+    end
+  end
 
   defp invalid_contract_error(message, contract_failure) do
     Error.invalid_response(message, %{"contract_failure" => contract_failure})

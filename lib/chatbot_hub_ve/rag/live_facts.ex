@@ -48,8 +48,10 @@ defmodule ChatbotHubVe.RAG.LiveFacts do
          token,
          opts
        ) do
+    live_facts_limit = live_facts_limit(opts)
+
     with {:ok, connection} <- Ecommerce.build_connection(scope, setting, token, opts),
-         products = product_identifiers(context.results),
+         products = product_identifiers(context.results, live_facts_limit),
          {:ok, live_facts} <- Ecommerce.live_facts(connection, products, opts) do
       live_facts_by_external_id = Map.new(live_facts, &{&1.external_id, &1})
 
@@ -61,7 +63,7 @@ defmodule ChatbotHubVe.RAG.LiveFacts do
           )
         end)
 
-      status = if length(live_facts) == length(context.results), do: "succeeded", else: "partial"
+      status = if length(live_facts) == length(products), do: "succeeded", else: "partial"
       {:ok, Context.with_live_facts(context, results, status)}
     else
       {:error, :not_found} ->
@@ -72,9 +74,9 @@ defmodule ChatbotHubVe.RAG.LiveFacts do
     end
   end
 
-  defp product_identifiers(results) do
+  defp product_identifiers(results, limit) do
     results
-    |> Enum.take(5)
+    |> Enum.take(limit)
     |> Enum.map(fn result ->
       %{
         external_id: result.product.external_id,
@@ -84,4 +86,13 @@ defmodule ChatbotHubVe.RAG.LiveFacts do
       |> Map.new()
     end)
   end
+
+  defp live_facts_limit(opts) do
+    opts
+    |> Keyword.get(:live_facts_limit, 5)
+    |> normalize_limit()
+  end
+
+  defp normalize_limit(value) when is_integer(value), do: value |> max(1) |> min(5)
+  defp normalize_limit(_value), do: 5
 end
