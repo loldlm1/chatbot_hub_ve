@@ -2,6 +2,8 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
   use ExUnit.Case, async: true
 
   alias ChatbotHubVe.LLM.ProviderPacer
+  alias ChatbotHubVe.LLM.Message
+  alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.Tenants.Scope
 
   test "reserves provider starts per tenant and route" do
@@ -42,6 +44,28 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
 
     assert {:ok, %{"provider_pacing" => %{"wait_ms" => 0, "min_gap_ms" => 0}}, 0} =
              ProviderPacer.reserve(scope, route, opts)
+  end
+
+  test "builds pacing keys from real LLM request structs" do
+    name = unique_name()
+    start_supervised!({ProviderPacer, name: name})
+
+    scope = scope_fixture(1)
+
+    request =
+      Request.new!(scope, %{
+        session_public_id: "chat_sess_test",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{"route_id" => "cerebras/gpt-oss-120b"}
+      })
+
+    route = %{provider_name: "cerebras", model: "gpt-oss-120b", request: request}
+    opts = [provider_pacer_name: name, provider_min_gap_ms: 1_100]
+
+    assert {:ok, %{"provider_pacing" => %{"key" => key}}, 0} =
+             ProviderPacer.reserve(scope, route, opts)
+
+    assert key =~ "cerebras/gpt-oss-120b"
   end
 
   defp route_fixture(provider, route_id) do

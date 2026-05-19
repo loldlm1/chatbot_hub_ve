@@ -11,6 +11,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
 
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ProviderCorrelation
+  alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.Tenants.Scope
 
@@ -147,10 +148,16 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
 
   defp pacing_key(%Scope{} = scope, route, provider) do
     route_id =
-      get_in(route, [:request, :metadata, "route_id"]) ||
+      route_metadata(route)["route_id"] ||
         Map.get(route, :model) ||
         "unknown"
 
     "tenant:#{scope.tenant_id}:#{provider}:#{route_id}"
   end
+
+  defp route_metadata(%{request: %Request{metadata: metadata}}) when is_map(metadata),
+    do: metadata
+
+  defp route_metadata(%{request: %{metadata: metadata}}) when is_map(metadata), do: metadata
+  defp route_metadata(_route), do: %{}
 end
