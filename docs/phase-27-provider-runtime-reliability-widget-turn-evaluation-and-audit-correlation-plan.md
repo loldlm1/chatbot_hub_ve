@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-19
 **Estimated Complexity**: High
-**Status**: In Progress (Sprint 6 follow-up)
+**Status**: Completed
 
 ## Overview
 
@@ -427,7 +427,7 @@ retry, and admin audit.
   - Any live failure has enough audit metadata to decide Hub-side versus
     provider-side next action.
 - **Validation**:
-- Fake-provider tests plus one bounded staging command.
+  - Fake-provider tests plus one bounded staging command.
 
 ## Sprint 6: Audit Parity And Turn Path Hardening
 
@@ -549,6 +549,7 @@ widget-turn smoke path.
 
 - `dccfbf3 Implement phase 27 runtime reliability`
 - `e97b064 Fix provider pacing route keys`
+- `443f9a4 Harden phase 27 chat audit pages`
 
 ### Staging Deployment
 
@@ -607,11 +608,60 @@ widget-turn smoke path.
   TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT npx playwright test --project=chromium
   tests/staging-widget.spec.mjs --reporter=line`
   - `3 passed`.
-- PARTIAL: Admin audit browser smoke reached the staging login page but could
-  not authenticate with the local QA seed credentials
-  `qa-admin@example.test` / `valid-password-123`. Underlying audit data was
-  verified directly through staging queries. A future browser-only admin smoke
-  should use a staging-supported QA operator or an explicit test-auth fixture.
+- PASS: Admin audit browser smoke after creating a staging QA admin operator:
+  `BASE_URL=http://82.39.186.26:34160
+  CHAT_AUDIT_TENANT_ID=2
+  CHAT_AUDIT_SESSION_ID=chat_sess_n9QUCVYwA70uXs39vu5lVpAt
+  CHAT_AUDIT_TURN_ID=chat_turn_8MFMjpmvfVBxrvASSQfqNGUN
+  npx playwright test --project=chromium tests/admin-chat-audit.spec.mjs
+  --reporter=line`
+  - `1 passed`.
+
+### Sprint 6 Follow-Up Evidence
+
+- FOUND: The latest Phase 27 turn audit could fail with a server internal error
+  because `tool_plan` is a structured list of maps and the LiveView rendered it
+  as a plain text value. This was an admin render bug; the underlying
+  `AdminOperations.turn_audit/2` data was present and safe.
+- FIXED: Turn audit now renders structured workflow metadata through compact
+  helpers and safe JSON details. Session and turn audit pages now include a
+  `Runtime` panel for response mode, workflow contract, context budget, daily
+  cap when available, and evaluation runner.
+- PASS: Focused local regression:
+  `mix test test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs
+  test/chatbot_hub_ve/admin_operations_test.exs
+  test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+  - `19 tests`, `0 failures`.
+- PASS: Full local gate after Sprint 6:
+  - `mix precommit`
+  - `405 tests`, `0 failures`.
+- PASS: Staging deployed with commit
+  `443f9a49c1a5ea3764486f923d8a1f8bbbde1465`.
+- PASS: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Prior one-turn Phase 27 audit page opens through the admin browser
+  smoke using public ids:
+  - Session: `chat_sess_n9QUCVYwA70uXs39vu5lVpAt`.
+  - Turn: `chat_turn_8MFMjpmvfVBxrvASSQfqNGUN`.
+- PASS: Two-turn widget-turn smoke completed through the durable widget-turn
+  runner.
+  - Session: `chat_sess_W3rkNYkHf7fSUOReiOiGh5vb`.
+  - Turns:
+    - `chat_turn_rszDh1bDvVw3j1_0SQbTZJov`.
+    - `chat_turn_Ge4oRTNlK92jGXT1joQjO5E1`.
+  - Attempts: `457`, `458`, `459`, `460`.
+  - Provider requests: `4`.
+  - Token usage: `7611` input, `785` output.
+  - Duration: `16596ms`.
+  - Model route: `cerebras/gpt-oss-120b`.
+- PASS: Provider correlation for the two-turn smoke captured Cerebras body ids,
+  safe `x-request-id`/`cf-ray` headers, HTTP `200`, Hub timings, rate-limit
+  snapshots, and provider pacing metadata on all four attempts.
+- PASS: Admin browser smoke opens the two-turn session/turn audit:
+  `CHAT_AUDIT_SESSION_ID=chat_sess_W3rkNYkHf7fSUOReiOiGh5vb
+  CHAT_AUDIT_TURN_ID=chat_turn_Ge4oRTNlK92jGXT1joQjO5E1`
+  - `1 passed`.
+- PASS: Storefront Chromium widget smoke after deploy:
+  - `3 passed`.
 
 ## Potential Risks And Gotchas
 
