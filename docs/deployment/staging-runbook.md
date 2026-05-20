@@ -308,7 +308,8 @@ If a live widget turn fails with provider HTTP `429`, treat it as temporary
 assistant/provider saturation in audit, not as proof that the shopper exceeded
 the local widget message limit. Confirm the visible turn, workflow phase,
 provider, model, HTTP status, and retry classification without copying prompts,
-customer text, provider payloads, keys, or tokens.
+customer text, provider payloads, keys, or tokens. The public widget UX and
+retry cooldown fix for this case is tracked in the Phase 29 plan.
 
 For context-smoke recall QA, execute only when the remaining provider budget is
 acceptable:

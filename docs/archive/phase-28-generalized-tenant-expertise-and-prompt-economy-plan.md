@@ -2,7 +2,11 @@
 
 **Generated**: 2026-05-20
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Completed
+
+**Archived**: 2026-05-20. Provider-rate-limit widget UX and retry pacing were
+identified during final manual QA and moved to Phase 29 as the runtime preflight
+for broad conversation-quality evaluation.
 
 ## Overview
 
@@ -472,7 +476,7 @@ ready for broad corpus evaluation.
 
 - **Location**:
   - `docs/next-integration-roadmap.md`
-  - future `docs/phase-29-...-plan.md` when Phase 29 starts.
+  - `docs/phase-29-realistic-conversation-quality-evaluation-and-model-tuning-plan.md`
 - **Description**: Record what Phase 29 should evaluate now that expertise has
   clearer semantics: generalized niche fit, language tolerance, clarification
   quality, product grounding, card alignment, token cost, and repeated-question
@@ -499,12 +503,11 @@ Sprint 5 section.
 - Admin audit makes one shopper-visible turn vs internal provider attempts
   obvious.
 - Live QA uses durable widget turns only.
-- Provider-side assistant throttling is not mislabeled as shopper message spam.
 
 ### Task 5.1: Clarify Phase 28 runtime ownership in docs
 
 - **Location**:
-  - `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`
+  - `docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`
   - `docs/next-integration-roadmap.md`
   - `docs/deployment/staging-runbook.md`
 - **Description**: Document that `planned_answer` is one visible widget turn
@@ -593,40 +596,6 @@ Sprint 5 section.
 - **Validation**:
   - Focused evaluation tests.
 
-### Task 5.6: Clarify provider-rate-limit widget state and retry pacing
-
-- **Location**:
-  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/turn_stream_controller.ex`
-  - `assets/js/widget_frame.js`
-  - `lib/chatbot_hub_ve/llm/provider_pacer.ex`
-  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
-  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
-  - relevant controller, JS, provider pacing, admin audit, and browser QA tests
-- **Description**: Split local widget request throttling from provider-side
-  assistant throttling in shopper copy, header state, retry behavior, and audit
-  diagnostics. A provider `429` should read as temporary assistant/provider
-  saturation, not as the shopper sending too many widget messages.
-- **Dependencies**: Task 5.5 and the 2026-05-20 manual QA finding where the
-  third visible turn failed in the planner phase with a Cerebras HTTP `429`.
-- **Acceptance Criteria**:
-  - Local widget `rate_limited` errors still use shopper-message-limit copy.
-  - `assistant_rate_limited` errors use neutral assistant/provider saturation
-    copy and do not display the header as fully unavailable when retry is valid.
-  - Retry UI respects a server-provided retry delay or conservative cooldown,
-    instead of encouraging immediate retry loops.
-  - Provider pacing/audit records make the provider, model, workflow phase,
-    HTTP status, and cooldown decision visible without exposing prompts,
-    customer text, provider payloads, keys, or tokens.
-  - Existing failed turns restored from session snapshots keep a retry path with
-    the correct public classification.
-- **Validation**:
-  - Focused widget turn controller tests for local `rate_limited` vs
-    `assistant_rate_limited`.
-  - Focused widget JS tests or Playwright smoke for header copy, status text,
-    retry cooldown, and restored failed turns.
-  - Admin audit smoke confirming provider `429` is visible as an internal
-    provider attempt failure for one shopper-visible turn.
-
 ## Testing Strategy
 
 - Run focused tests while implementing:
@@ -651,9 +620,6 @@ Sprint 5 section.
   - card images load or fall back cleanly,
   - stored sessions show restoring state instead of empty welcome content,
   - planned live widget turns remain auditable.
-- For provider-rate-limit validation, force or observe one provider `429` and
-  confirm the widget distinguishes local shopper throttling from temporary
-  assistant/provider saturation.
 
 ## Potential Risks And Gotchas
 
@@ -691,8 +657,8 @@ Sprint 5 section.
   path.
 - **Provider burst limits exceed local pacing assumptions**: A fixed provider
   minimum gap may still hit upstream request-per-minute or burst limits during
-  manual QA. Mitigation: treat upstream `429` as provider saturation, surface
-  cooldown metadata, and avoid immediate retry loops.
+  manual QA. Mitigation moved to Phase 29, where provider `429` widget state and
+  retry pacing are the runtime preflight before broad corpus work.
 
 ## Rollback Plan
 
@@ -703,6 +669,3 @@ Sprint 5 section.
 - Disable expertise for the staging tenant if live QA regresses.
 - Revert Sprint 5 widget asset/CSP/audit changes if runtime QA regresses; Sprint
   5 does not require database migrations.
-- Revert Task 5.6 public-copy/retry changes independently if provider-rate-limit
-  handling regresses; keep provider diagnostics server-side and redact unsafe
-  payloads.

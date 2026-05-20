@@ -32,11 +32,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 - Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 - Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan archived at `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
-- Phase 28 Generalized Tenant Expertise And Prompt Economy: implemented through
-  Sprint 5 Task 5.5, with the 2026-05-20 provider-rate-limit widget QA finding
-  tracked as Task 5.6 in
-  `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
-- Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: future.
+- Phase 28 Generalized Tenant Expertise And Prompt Economy: complete. Detailed
+  implementation plan archived at
+  `docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+- Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: planned.
+  Detailed implementation plan at
+  `docs/phase-29-realistic-conversation-quality-evaluation-and-model-tuning-plan.md`.
 
 ## Planning Principles
 
@@ -979,9 +980,8 @@ trustworthy before broad prompt/model quality tuning.
 
 ## Phase 28: Generalized Tenant Expertise And Prompt Economy
 
-**Status:** Implemented through Sprint 5 Task 5.5; Task 5.6 tracks the
-provider-rate-limit widget QA follow-up. Detailed implementation plan at
-`docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
 
 **Goal:** Make tenant expertise more general, compact, and useful across a
 whole store niche before broad conversation-quality tuning.
@@ -1027,7 +1027,8 @@ whole store niche before broad conversation-quality tuning.
 
 ## Phase 29: Realistic Conversation Quality Evaluation And Model Tuning
 
-**Status:** Future.
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-29-realistic-conversation-quality-evaluation-and-model-tuning-plan.md`.
 
 **Goal:** Build the broad realistic conversation corpus and model-tuning loop
 after Phase 27 makes runtime/audit data trustworthy and Phase 28 clarifies
@@ -1039,6 +1040,9 @@ expertise semantics.
   multi-niche store conversations, regional Spanish, typos, topic shifts,
   broad home-repair goals, safe alternatives, no-match cases, repeated
   recommendation avoidance, and long-chat context.
+- Start with the Phase 28 carry-over runtime preflight: provider-side
+  `assistant_rate_limited` must be distinct from local widget `rate_limited`
+  in shopper copy, retry behavior, and admin audit before broad corpus scoring.
 - Compare Cerebras and OpenRouter routes when credits/budgets allow.
 - Score groundedness, useful alternatives, clarification quality, answer tone,
   card alignment, repeated-question rate, context continuity, latency, and cost.
@@ -1051,6 +1055,8 @@ expertise semantics.
 
 - A repeatable corpus can be run cheaply in fake-provider mode and selectively
   with live providers.
+- Provider `429` failures are classified as temporary assistant/provider
+  saturation, not shopper message spam, and retry cooldowns are auditable.
 - Evaluation output links every quality failure to safe prompt manifests,
   workflow steps, tool results, selected cards, and token/cost usage.
 - The team has a measured recommendation for default model route, reasoning
