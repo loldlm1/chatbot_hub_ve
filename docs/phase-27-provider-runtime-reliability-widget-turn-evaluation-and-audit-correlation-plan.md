@@ -862,12 +862,63 @@ reference pricing instead of guessed exchange rates.
 - PASS: Full local gate:
   - `mix precommit`
   - `406 tests`, `0 failures`.
-- PENDING SPREE API: Full end-to-end USD/reference-price QA is intentionally
-  blocked until the Spree Store VE contract API emits the optional fields in
-  catalog products and `POST /chatbot-hub/v1/live-facts` responses.
-- NOTE: If Spree emits reference-pricing fields on catalog product payloads,
-  its product checksum must change when those fields change. Live answers should
-  still prefer live facts because local prices and exchange rates are volatile.
+- RESOLVED BY SPRINT 8: The Spree Store VE staging API now emits optional
+  reference-pricing fields in catalog products and live facts. Full end-to-end
+  USD/reference-price QA is no longer blocked.
+- NOTE: Product checksums should continue to change when reference-pricing
+  fields change. Live answers should still prefer live facts because local
+  prices and exchange rates are volatile.
+
+### Sprint 8 Follow-Up Evidence
+
+- FIXED: Admin catalog index now shows local price plus compact reference price
+  and exchange-rate columns.
+- FIXED: Admin catalog product detail now shows a readable `Price reference`
+  panel with local price, reference price, exchange rate, exchange-rate update
+  time, and product price update time while keeping the safe metadata JSON for
+  deeper audit.
+- PASS: Focused local admin regression:
+  `mix test test/chatbot_hub_ve_web/live/admin/catalog_rag_jobs_live_test.exs`
+  - `5 tests`, `0 failures`.
+- PASS: Full local gate:
+  - `mix precommit`
+  - `406 tests`, `0 failures`.
+- PASS: Staging deployed with commit
+  `fe86e8b25a281cc1b831f0a296987ae6a89f714d`.
+- PASS: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- PASS: Full staging catalog sync succeeded after deploy.
+  - Sync run: `3`.
+  - Products seen: `126`.
+  - Products inserted/updated/soft-deleted: `0/0/0` because the latest
+    reference-pricing checksum state was already present.
+  - Active products audited: `126`.
+  - Active products with complete reference-pricing metadata: `126`.
+  - Missing complete reference-pricing metadata: `0`.
+  - Sample exchange rate: `VES 520.9142 / USD 1`.
+  - Sample exchange-rate update time: `2026-05-20T04:00:00Z`.
+- PASS: Admin catalog browser smoke confirmed the `Reference`, `Rate`, and
+  product-detail `Price reference` fields on staging.
+- PASS: Live widget-turn USD-budget QA completed through the deployed durable
+  widget-turn path.
+  - Session: `chat_sess_VI6x5oIQQC-2YAIKhnVFPA5f`.
+  - Turn: `chat_turn_mru36irQkg5o3HVXramQFmf4`.
+  - Attempts: `471` planner, `472` answer.
+  - Provider requests: `2`.
+  - Token usage: `3927` input, `448` output.
+  - Duration: `1958ms`.
+  - Model route: `cerebras/gpt-oss-120b`.
+  - Server tools: `search_products`.
+  - Live facts: `succeeded` on the answer attempt.
+  - Result: Answer used catalog products with USD reference prices and did not
+    invent an exchange rate.
+- PASS: Admin chat audit browser smoke opened the resulting session/turn audit:
+  `BASE_URL=http://82.39.186.26:34160
+  CHAT_AUDIT_TENANT_ID=2
+  CHAT_AUDIT_SESSION_ID=chat_sess_VI6x5oIQQC-2YAIKhnVFPA5f
+  CHAT_AUDIT_TURN_ID=chat_turn_mru36irQkg5o3HVXramQFmf4
+  npx playwright test --project=chromium tests/admin-chat-audit.spec.mjs
+  --reporter=line`
+  - `1 passed`.
 
 ## Potential Risks And Gotchas
 
