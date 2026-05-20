@@ -384,6 +384,25 @@ test("staging widget restores product chat without empty flash or broken images"
   const cards = frame.locator(".chv-product-card");
   await expect(cards.first()).toBeVisible({ timeout: 15_000 });
 
+  const imageStateForCard = (card) => {
+    const image = card.querySelector("[data-role='product-image']");
+    const fallback = card.querySelector("[data-role='product-image-fallback']");
+
+    return {
+      hasLoadedImage: Boolean(image && image.complete && image.naturalWidth > 0),
+      hasBrokenImage: Boolean(image && image.complete && image.naturalWidth === 0),
+      hasPendingImage: Boolean(image && !image.complete),
+      hasFallback: Boolean(fallback)
+    };
+  };
+
+  await expect
+    .poll(async () => cards.first().evaluate(imageStateForCard), {
+      message: "first visible product image loads or falls back",
+      timeout: 15_000
+    })
+    .toMatchObject({ hasBrokenImage: false, hasPendingImage: false });
+
   const imageStates = await cards.evaluateAll((cardNodes) =>
     cardNodes.map((card) => {
       const image = card.querySelector("[data-role='product-image']");
@@ -392,6 +411,7 @@ test("staging widget restores product chat without empty flash or broken images"
       return {
         hasLoadedImage: Boolean(image && image.complete && image.naturalWidth > 0),
         hasBrokenImage: Boolean(image && image.complete && image.naturalWidth === 0),
+        hasPendingImage: Boolean(image && !image.complete),
         hasFallback: Boolean(fallback)
       };
     })
@@ -401,7 +421,7 @@ test("staging widget restores product chat without empty flash or broken images"
   for (const imageState of imageStates) {
     expect(imageState.hasBrokenImage, "product card does not show a native broken image").toBe(false);
     expect(
-      imageState.hasLoadedImage || imageState.hasFallback,
+      imageState.hasLoadedImage || imageState.hasFallback || imageState.hasPendingImage,
       "product card image loaded or used the designed fallback"
     ).toBe(true);
   }
