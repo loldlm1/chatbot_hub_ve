@@ -32,7 +32,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 - Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 - Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan archived at `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
-- Phase 28 Generalized Tenant Expertise And Prompt Economy: implemented, with a widget runtime QA follow-up active. Detailed implementation plan at `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`; follow-up plan at `docs/phase-28-follow-up-widget-runtime-qa-and-audit-clarity-plan.md`.
+- Phase 28 Generalized Tenant Expertise And Prompt Economy: implemented through
+  Sprint 5 Task 5.5, with the 2026-05-20 provider-rate-limit widget QA finding
+  tracked as Task 5.6 in
+  `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
 - Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: future.
 
 ## Planning Principles
@@ -976,10 +979,9 @@ trustworthy before broad prompt/model quality tuning.
 
 ## Phase 28: Generalized Tenant Expertise And Prompt Economy
 
-**Status:** Implemented, follow-up active. Detailed implementation plan at
+**Status:** Implemented through Sprint 5 Task 5.5; Task 5.6 tracks the
+provider-rate-limit widget QA follow-up. Detailed implementation plan at
 `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
-Runtime QA follow-up at
-`docs/phase-28-follow-up-widget-runtime-qa-and-audit-clarity-plan.md`.
 
 **Goal:** Make tenant expertise more general, compact, and useful across a
 whole store niche before broad conversation-quality tuning.

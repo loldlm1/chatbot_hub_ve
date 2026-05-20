@@ -289,7 +289,7 @@ For widget runtime QA after Phase 28:
    placeholder.
 4. Open a recommended product in a new tab and confirm the existing chat restores
    without briefly showing the empty welcome/prompts state.
-5. Run the Phase 28 follow-up Playwright smoke with a known restored session id
+5. Run the Phase 28 Sprint 5 Playwright smoke with a known restored session id
    when available:
 
 ```bash
@@ -303,6 +303,12 @@ npm test -- --project=chromium
 
 The optional restored-session smoke should fail on widget iframe CSP image
 violations, native broken card images, or empty-chat restore flicker.
+
+If a live widget turn fails with provider HTTP `429`, treat it as temporary
+assistant/provider saturation in audit, not as proof that the shopper exceeded
+the local widget message limit. Confirm the visible turn, workflow phase,
+provider, model, HTTP status, and retry classification without copying prompts,
+customer text, provider payloads, keys, or tokens.
 
 For context-smoke recall QA, execute only when the remaining provider budget is
 acceptable:

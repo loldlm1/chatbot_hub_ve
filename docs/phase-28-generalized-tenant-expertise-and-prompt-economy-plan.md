@@ -484,6 +484,149 @@ ready for broad corpus evaluation.
 - **Validation**:
   - Roadmap review.
 
+## Sprint 5: Widget Runtime QA And Audit Clarity
+
+**Goal**: Fold the manual Phase 28 widget QA findings into the same audit trail
+as the expertise work, so operators can validate the runtime from this single
+Sprint 5 section.
+
+**Demo/Validation**:
+
+- Recommended product cards load allowed storefront images or show the designed
+  fallback.
+- Existing widget chats restore without flashing the empty welcome/prompts
+  state.
+- Admin audit makes one shopper-visible turn vs internal provider attempts
+  obvious.
+- Live QA uses durable widget turns only.
+- Provider-side assistant throttling is not mislabeled as shopper message spam.
+
+### Task 5.1: Clarify Phase 28 runtime ownership in docs
+
+- **Location**:
+  - `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`
+  - `docs/next-integration-roadmap.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Document that `planned_answer` is one visible widget turn
+  with internal planner, server-tools, and final-answer phases. Keep this
+  follow-up inside Phase 28 for a single audit path.
+- **Dependencies**: Sprint 4.
+- **Acceptance Criteria**:
+  - Roadmap points to this Phase 28 Sprint 5 section for widget runtime QA.
+  - Staging runbook checklist includes no broken card images, no empty restore
+    flash, and widget-turn-only live QA.
+  - Docs do not copy prompts, provider payloads, credentials, widget tokens, or
+    full customer transcripts.
+- **Validation**:
+  - Documentation review.
+
+### Task 5.2: Fix widget product media CSP and fallback
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/controllers/widget/frame_controller.ex`
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `test/chatbot_hub_ve_web/controllers/widget/frame_controller_test.exs`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: Allow active tenant storefront origins in the widget iframe
+  `img-src` CSP and replace failed product images with the designed fallback
+  state.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Active tenant origins are included in `img-src`.
+  - Inactive origins are excluded.
+  - Product cards never show native broken image icons.
+  - Browser QA fails on CSP image violations.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/widget/frame_controller_test.exs`
+  - Focused Playwright widget smoke.
+
+### Task 5.3: Add restoring-session widget state
+
+- **Location**:
+  - `assets/js/widget_frame.js`
+  - `assets/css/widget.css`
+  - `.qa/web/tests/staging-widget.spec.mjs`
+- **Description**: When a stored session exists at iframe boot, show a compact
+  accessible restoring state until the session snapshot succeeds or misses.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Existing sessions do not flash the default empty welcome/prompts while
+    restoring.
+  - New sessions still show the welcome/prompts normally.
+  - Snapshot failure clears the restoring state and remains recoverable.
+  - The restoring state uses `role="status"`.
+- **Validation**:
+  - Deterministic Playwright restore smoke with a delayed snapshot route.
+
+### Task 5.4: Clarify admin audit labels
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Distinguish visible shopper turns, provider requests,
+  workflow phases, and server tools in admin audit surfaces.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Turn audit displays the internal phase path when steps exist.
+  - Session audit shows visible turn count separately from provider request
+    count.
+  - Wording does not imply multiple shopper turns for one user message.
+- **Validation**:
+  - Focused admin LiveView tests.
+
+### Task 5.5: Keep live QA on widget-turn parity
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+  - `test/mix/tasks/assistant_evaluate_test.exs`
+- **Description**: Remove normal direct-response live evaluation paths so
+  automated live QA creates the same chat turns, workflow steps, attempts,
+  retrieval traces, retry state, and audit records as real storefront chat.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Dry-run summaries report `runner=widget_turn`.
+  - Live evaluation uses `start_widget_turn` and `run_widget_turn`.
+  - Standard runbooks no longer recommend direct live assistant calls.
+- **Validation**:
+  - Focused evaluation tests.
+
+### Task 5.6: Clarify provider-rate-limit widget state and retry pacing
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/turn_stream_controller.ex`
+  - `assets/js/widget_frame.js`
+  - `lib/chatbot_hub_ve/llm/provider_pacer.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - relevant controller, JS, provider pacing, admin audit, and browser QA tests
+- **Description**: Split local widget request throttling from provider-side
+  assistant throttling in shopper copy, header state, retry behavior, and audit
+  diagnostics. A provider `429` should read as temporary assistant/provider
+  saturation, not as the shopper sending too many widget messages.
+- **Dependencies**: Task 5.5 and the 2026-05-20 manual QA finding where the
+  third visible turn failed in the planner phase with a Cerebras HTTP `429`.
+- **Acceptance Criteria**:
+  - Local widget `rate_limited` errors still use shopper-message-limit copy.
+  - `assistant_rate_limited` errors use neutral assistant/provider saturation
+    copy and do not display the header as fully unavailable when retry is valid.
+  - Retry UI respects a server-provided retry delay or conservative cooldown,
+    instead of encouraging immediate retry loops.
+  - Provider pacing/audit records make the provider, model, workflow phase,
+    HTTP status, and cooldown decision visible without exposing prompts,
+    customer text, provider payloads, keys, or tokens.
+  - Existing failed turns restored from session snapshots keep a retry path with
+    the correct public classification.
+- **Validation**:
+  - Focused widget turn controller tests for local `rate_limited` vs
+    `assistant_rate_limited`.
+  - Focused widget JS tests or Playwright smoke for header copy, status text,
+    retry cooldown, and restored failed turns.
+  - Admin audit smoke confirming provider `429` is visible as an internal
+    provider attempt failure for one shopper-visible turn.
+
 ## Testing Strategy
 
 - Run focused tests while implementing:
@@ -502,6 +645,15 @@ ready for broad corpus evaluation.
   - token usage,
   - server tool results,
   - selected product cards.
+- For Sprint 5 runtime validation, also run focused Playwright widget smoke
+  against staging with a known restored session id and confirm:
+  - no iframe CSP image failures,
+  - card images load or fall back cleanly,
+  - stored sessions show restoring state instead of empty welcome content,
+  - planned live widget turns remain auditable.
+- For provider-rate-limit validation, force or observe one provider `429` and
+  confirm the widget distinguishes local shopper throttling from temporary
+  assistant/provider saturation.
 
 ## Potential Risks And Gotchas
 
@@ -527,6 +679,20 @@ ready for broad corpus evaluation.
 - **RAG vs expertise confusion**: Product-specific facts must stay in catalog
   chunks and tools. Mitigation: admin copy and docs explicitly show examples of
   what belongs where.
+- **CSP too broad**: Only active tenant origins should be added to widget
+  `img-src`. Do not add a global `http:` wildcard.
+- **Restore state stuck forever**: The restoring state must clear after success,
+  recoverable miss, or error so customers can still start a new chat.
+- **Image fallback hiding bad data**: Browser QA should still fail CSP image
+  violations; fallback is customer polish, not a replacement for origin
+  correctness.
+- **Live QA drift**: Direct-response live checks can create misleading audit
+  comparisons. Mitigation: keep standard live QA on the durable widget-turn
+  path.
+- **Provider burst limits exceed local pacing assumptions**: A fixed provider
+  minimum gap may still hit upstream request-per-minute or burst limits during
+  manual QA. Mitigation: treat upstream `429` as provider saturation, surface
+  cooldown metadata, and avoid immediate retry loops.
 
 ## Rollback Plan
 
@@ -535,3 +701,8 @@ ready for broad corpus evaluation.
   regresses; because the migration uses column renames, existing profile values
   should move back to the old columns.
 - Disable expertise for the staging tenant if live QA regresses.
+- Revert Sprint 5 widget asset/CSP/audit changes if runtime QA regresses; Sprint
+  5 does not require database migrations.
+- Revert Task 5.6 public-copy/retry changes independently if provider-rate-limit
+  handling regresses; keep provider diagnostics server-side and redact unsafe
+  payloads.
