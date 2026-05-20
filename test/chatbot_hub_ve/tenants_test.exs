@@ -217,7 +217,7 @@ defmodule ChatbotHubVe.TenantsTest do
       assert {:ok, %AssistantProfile{} = profile} = Tenants.get_or_create_assistant_profile(scope)
       refute profile.enabled
       assert profile.tenant_id == scope.tenant_id
-      assert profile.customer_intents == []
+      assert profile.jobs_to_be_done == []
 
       assert {:ok, same_profile} = Tenants.get_or_create_assistant_profile(scope)
       assert same_profile.id == profile.id
@@ -231,18 +231,18 @@ defmodule ChatbotHubVe.TenantsTest do
       assert {:ok, updated} =
                Tenants.update_assistant_profile(scope_a, profile, %{
                  enabled: true,
-                 niche: " Ferreteria ",
-                 customer_intents: [" obra liviana ", ""],
-                 selection_heuristics: ["Prioriza medida y compatibilidad"],
-                 claims_to_avoid: ["No inferir compatibilidad sin datos"]
+                 store_domain: " Ferreteria ",
+                 jobs_to_be_done: [" obra liviana ", ""],
+                 selection_dimensions: ["Prioriza medida y compatibilidad"],
+                 niche_boundaries: ["No inferir compatibilidad sin datos"]
                })
 
       assert updated.enabled
-      assert updated.niche == "Ferreteria"
-      assert updated.customer_intents == ["obra liviana"]
+      assert updated.store_domain == "Ferreteria"
+      assert updated.jobs_to_be_done == ["obra liviana"]
 
       assert {:error, :not_found} =
-               Tenants.update_assistant_profile(scope_b, updated, %{niche: "Wrong tenant"})
+               Tenants.update_assistant_profile(scope_b, updated, %{store_domain: "Wrong tenant"})
     end
   end
 end

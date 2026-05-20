@@ -109,10 +109,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, profile} =
              Tenants.update_assistant_profile(scope, profile, %{
                enabled: true,
-               niche: "Ferreteria",
-               customer_intents: ["reparaciones del hogar"],
-               preferred_terms: ["calibre", "rosca"],
-               selection_heuristics: ["Distingue uso domestico de uso profesional"]
+               store_domain: "Ferreteria",
+               jobs_to_be_done: ["reparaciones del hogar"],
+               language_guidance: [
+                 "interpretar terminos tecnicos incompletos como compatibilidad a confirmar"
+               ],
+               selection_dimensions: ["Distingue uso domestico de uso profesional"]
              })
 
     assert {:ok, prompt} =
@@ -122,6 +124,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
     assert Enum.at(prompt.messages, 1).content =~ "# Contexto Experto Del Tenant"
     assert Enum.at(prompt.messages, 1).content =~ "Ferreteria"
+    assert Enum.at(prompt.messages, 1).content =~ "Trabajos frecuentes"
+    assert Enum.at(prompt.messages, 1).content =~ "Dimensiones de seleccion"
     refute Enum.at(prompt.messages, 1).content =~ "No inventes stock"
   end
 
@@ -133,10 +137,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, profile} =
              Tenants.update_assistant_profile(scope, profile, %{
                enabled: true,
-               niche: "Moda",
-               customer_intents: ["ropa para oficina"],
-               preferred_terms: ["talla", "corte"],
-               clarification_questions: ["preguntar talla cuando falte"]
+               store_domain: "Moda",
+               jobs_to_be_done: ["ropa para oficina"],
+               language_guidance: ["interpretar talla y corte como compatibilidad textil"],
+               disambiguation_policy: ["preguntar talla cuando falte"]
              })
 
     assert {:ok, %{message: user_message}} =
@@ -150,8 +154,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
     assert Enum.at(prompt.messages, 1).content =~ "# Contexto De Planificacion Del Tenant"
     assert Enum.at(prompt.messages, 1).content =~ "Moda"
-    assert Enum.at(prompt.messages, 1).content =~ "talla; corte"
-    assert Enum.at(prompt.messages, 1).content =~ "Senales utiles para aclarar"
+    assert Enum.at(prompt.messages, 1).content =~ "Lenguaje del cliente"
+    assert Enum.at(prompt.messages, 1).content =~ "Politica de desambiguacion"
   end
 
   test "exposes stable prompt layers for admin preview without dynamic transcript content" do
@@ -161,8 +165,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, profile} =
              Tenants.update_assistant_profile(scope, profile, %{
                enabled: true,
-               niche: "Ferreteria",
-               preferred_terms: ["rosca"]
+               store_domain: "Ferreteria",
+               language_guidance: ["rosca", "calibre", "amperaje", "capacidad"]
              })
 
     preview = PromptBuilder.effective_prompt_preview(profile)
@@ -173,6 +177,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert preview.final_answer_contract =~ "# Voz Del Asistente"
     assert preview.planner_tenant_context =~ "# Contexto De Planificacion Del Tenant"
     assert preview.final_answer_tenant_expertise =~ "# Contexto Experto Del Tenant"
+    assert preview.planner_tenant_context_size.token_estimate > 0
+    assert preview.final_answer_tenant_expertise_size.character_budget == 1_800
+    assert [%{code: "keyword_list_language_guidance"}] = preview.assistant_profile_warnings
 
     assert Enum.map(preview.dynamic_layers, & &1.name) == [
              "summary",

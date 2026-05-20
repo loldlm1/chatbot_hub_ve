@@ -79,9 +79,11 @@ cards the hub may safely expose.
 | `planned_tool_answer` | same as `planned_answer` | same as `planned_answer` | same as `planned_answer` | backwards-compatible alias for old settings/audits |
 
 Tenant expertise belongs between the global system contract and grounding. Good
-profiles describe niche customers, terminology, selection heuristics, useful
-clarification questions, and claims to avoid. They should not repeat global
-truthfulness, privacy, provider, or read-only rules.
+profiles describe store domain, customer segments, jobs to be done, customer
+language, selection dimensions, disambiguation policy, and niche boundaries.
+They should not repeat global truthfulness, privacy, provider, formatting, or
+read-only rules, and they should not list exact product facts that belong in
+catalog/RAG/live facts.
 
 The benchmark task supports dry-run cost estimates without a key and real OpenRouter calls only when `OPENROUTER_API_KEY` is present. Runtime cost estimates resolve from the active configured `provider + model` pricing scenario when one exists, then fall back to the model catalog:
 

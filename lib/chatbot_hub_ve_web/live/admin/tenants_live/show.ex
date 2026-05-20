@@ -6,6 +6,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Tenants
@@ -160,16 +161,20 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
              attrs
            ) do
         {:ok, profile} ->
+          profile_warnings = TenantExpertise.warnings(profile)
+
           AdminAudit.record_socket(socket, "admin.assistant_profile.update",
             tenant_id: socket.assigns.tenant.id,
             target_type: "tenant_assistant_profile",
             target_id: profile.id,
             metadata: %{
               enabled: profile.enabled,
-              niche_present: present?(profile.niche),
-              customer_intent_count: length(profile.customer_intents || []),
-              heuristic_count: length(profile.selection_heuristics || []),
-              claim_guard_count: length(profile.claims_to_avoid || [])
+              store_domain_present: present?(profile.store_domain),
+              job_count: length(profile.jobs_to_be_done || []),
+              selection_dimension_count: length(profile.selection_dimensions || []),
+              niche_boundary_count: length(profile.niche_boundaries || []),
+              warning_count: length(profile_warnings),
+              warning_codes: Enum.map(profile_warnings, & &1.code)
             }
           )
 
@@ -313,21 +318,21 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     attrs
     |> Map.take([
       "enabled",
-      "niche",
-      "target_customers",
-      "customer_intents",
-      "preferred_terms",
-      "selection_heuristics",
-      "clarification_questions",
-      "claims_to_avoid",
-      "notes"
+      "store_domain",
+      "customer_segments",
+      "jobs_to_be_done",
+      "language_guidance",
+      "selection_dimensions",
+      "disambiguation_policy",
+      "niche_boundaries",
+      "operator_notes"
     ])
-    |> Map.update("target_customers", [], &parse_lines/1)
-    |> Map.update("customer_intents", [], &parse_lines/1)
-    |> Map.update("preferred_terms", [], &parse_lines/1)
-    |> Map.update("selection_heuristics", [], &parse_lines/1)
-    |> Map.update("clarification_questions", [], &parse_lines/1)
-    |> Map.update("claims_to_avoid", [], &parse_lines/1)
+    |> Map.update("customer_segments", [], &parse_lines/1)
+    |> Map.update("jobs_to_be_done", [], &parse_lines/1)
+    |> Map.update("language_guidance", [], &parse_lines/1)
+    |> Map.update("selection_dimensions", [], &parse_lines/1)
+    |> Map.update("disambiguation_policy", [], &parse_lines/1)
+    |> Map.update("niche_boundaries", [], &parse_lines/1)
   end
 
   defp parse_lines(value) when is_binary(value) do
@@ -342,30 +347,42 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp assign_profile_texts(socket, %AssistantProfile{} = profile) do
     assign_profile_texts(socket, %{
-      "target_customers" => profile.target_customers || [],
-      "customer_intents" => profile.customer_intents || [],
-      "preferred_terms" => profile.preferred_terms || [],
-      "selection_heuristics" => profile.selection_heuristics || [],
-      "clarification_questions" => profile.clarification_questions || [],
-      "claims_to_avoid" => profile.claims_to_avoid || []
+      "customer_segments" => profile.customer_segments || [],
+      "jobs_to_be_done" => profile.jobs_to_be_done || [],
+      "language_guidance" => profile.language_guidance || [],
+      "selection_dimensions" => profile.selection_dimensions || [],
+      "disambiguation_policy" => profile.disambiguation_policy || [],
+      "niche_boundaries" => profile.niche_boundaries || []
     })
   end
 
   defp assign_profile_texts(socket, attrs) when is_map(attrs) do
     socket
-    |> assign(:assistant_target_customers_text, lines_text(attrs["target_customers"]))
-    |> assign(:assistant_customer_intents_text, lines_text(attrs["customer_intents"]))
-    |> assign(:assistant_preferred_terms_text, lines_text(attrs["preferred_terms"]))
-    |> assign(:assistant_selection_heuristics_text, lines_text(attrs["selection_heuristics"]))
+    |> assign(:assistant_customer_segments_text, lines_text(attrs["customer_segments"]))
+    |> assign(:assistant_jobs_to_be_done_text, lines_text(attrs["jobs_to_be_done"]))
+    |> assign(:assistant_language_guidance_text, lines_text(attrs["language_guidance"]))
+    |> assign(:assistant_selection_dimensions_text, lines_text(attrs["selection_dimensions"]))
     |> assign(
-      :assistant_clarification_questions_text,
-      lines_text(attrs["clarification_questions"])
+      :assistant_disambiguation_policy_text,
+      lines_text(attrs["disambiguation_policy"])
     )
-    |> assign(:assistant_claims_to_avoid_text, lines_text(attrs["claims_to_avoid"]))
+    |> assign(:assistant_niche_boundaries_text, lines_text(attrs["niche_boundaries"]))
   end
 
   defp lines_text(values) when is_list(values), do: Enum.join(values, "\n")
   defp lines_text(_values), do: ""
+
+  defp preview_size(%{
+         character_count: characters,
+         token_estimate: tokens,
+         character_budget: budget,
+         truncated?: truncated?
+       }) do
+    suffix = if truncated?, do: " trimmed", else: ""
+    "#{tokens} tokens, #{characters}/#{budget} chars#{suffix}"
+  end
+
+  defp preview_size(_size), do: "0 tokens"
 
   defp widget_position_options do
     WidgetSettings.positions()
@@ -969,68 +986,68 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <.input
-            field={f[:niche]}
-            label="Niche"
-            placeholder="Ferreteria"
+            field={f[:store_domain]}
+            label="Store domain"
+            placeholder="Ferreteria, herramientas y mejoras del hogar"
             maxlength="120"
             disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <label class="fieldset mb-2">
-            <span class="label mb-1">Target customers</span>
+            <span class="label mb-1">Customer segments</span>
             <textarea
-              name="assistant_profile[target_customers]"
+              name="assistant_profile[customer_segments]"
               class="textarea min-h-24 w-full"
-              placeholder="hogares, contratistas, mantenimiento"
+              placeholder="hogares con poca experiencia tecnica&#10;contratistas y maestros de obra&#10;personal de mantenimiento"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_target_customers_text}</textarea>
+            >{@assistant_customer_segments_text}</textarea>
           </label>
           <label class="fieldset mb-2">
-            <span class="label mb-1">Common intents</span>
+            <span class="label mb-1">Jobs to be done</span>
             <textarea
-              name="assistant_profile[customer_intents]"
+              name="assistant_profile[jobs_to_be_done]"
               class="textarea min-h-24 w-full"
-              placeholder="reparaciones del hogar, obra liviana, mantenimiento"
+              placeholder="reparar fugas o piezas rotas&#10;instalar, fijar, cortar, pintar o sellar&#10;elegir herramientas o consumibles compatibles"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_customer_intents_text}</textarea>
+            >{@assistant_jobs_to_be_done_text}</textarea>
           </label>
           <label class="fieldset mb-2">
-            <span class="label mb-1">Preferred terms</span>
+            <span class="label mb-1">Language guidance</span>
             <textarea
-              name="assistant_profile[preferred_terms]"
+              name="assistant_profile[language_guidance]"
               class="textarea min-h-24 w-full"
-              placeholder="calibre, amperaje, rosca, interior/exterior"
+              placeholder="tolerar errores ortograficos y venezolanismos&#10;interpretar terminos tecnicos incompletos como datos de compatibilidad a confirmar"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_preferred_terms_text}</textarea>
+            >{@assistant_language_guidance_text}</textarea>
           </label>
           <label class="fieldset mb-2">
-            <span class="label mb-1">Selection heuristics</span>
+            <span class="label mb-1">Selection dimensions</span>
             <textarea
-              name="assistant_profile[selection_heuristics]"
+              name="assistant_profile[selection_dimensions]"
               class="textarea min-h-24 w-full"
-              placeholder="Distinguir uso domestico y profesional"
+              placeholder="medida&#10;material&#10;compatibilidad&#10;uso interior/exterior&#10;frecuencia de uso"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_selection_heuristics_text}</textarea>
+            >{@assistant_selection_dimensions_text}</textarea>
           </label>
           <label class="fieldset mb-2">
-            <span class="label mb-1">Clarification questions</span>
+            <span class="label mb-1">Disambiguation policy</span>
             <textarea
-              name="assistant_profile[clarification_questions]"
+              name="assistant_profile[disambiguation_policy]"
               class="textarea min-h-24 w-full"
-              placeholder="Preguntar medida, compatibilidad o frecuencia de uso"
+              placeholder="preguntar solo cuando el dato faltante cambie la recomendacion&#10;si hay alternativa segura, mostrarla con el dato que falta confirmar"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_clarification_questions_text}</textarea>
+            >{@assistant_disambiguation_policy_text}</textarea>
           </label>
           <label class="fieldset mb-2">
-            <span class="label mb-1">Claims to avoid</span>
+            <span class="label mb-1">Niche boundaries</span>
             <textarea
-              name="assistant_profile[claims_to_avoid]"
+              name="assistant_profile[niche_boundaries]"
               class="textarea min-h-24 w-full"
-              placeholder="No inferir compatibilidad sin evidencia"
+              placeholder="no inferir compatibilidad electrica, presion, carga o medida exacta sin evidencia&#10;no convertir recomendaciones en instrucciones tecnicas peligrosas"
               disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >{@assistant_claims_to_avoid_text}</textarea>
+            >{@assistant_niche_boundaries_text}</textarea>
           </label>
           <.input
-            field={f[:notes]}
+            field={f[:operator_notes]}
             type="textarea"
             label="Operator notes"
             rows="4"
@@ -1038,8 +1055,19 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <div class="rounded-lg border border-base-300 bg-base-200/60 p-3 text-sm text-base-content/70">
-            Use niche heuristics only here. Keep invariant rules such as truthfulness, plain text,
-            read-only behavior, and no invented facts in the global system contract.
+            Use store decision guidance here. Keep exact product names, SKUs, prices, stock,
+            compatibility facts, and technical specs in catalog, RAG, or live facts.
+          </div>
+          <div
+            :if={@effective_prompt_preview.assistant_profile_warnings != []}
+            class="md:col-span-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-base-content/80"
+          >
+            <h3 class="font-semibold">Profile quality hints</h3>
+            <ul class="mt-2 list-disc space-y-1 pl-5">
+              <li :for={warning <- @effective_prompt_preview.assistant_profile_warnings}>
+                {warning.message}
+              </li>
+            </ul>
           </div>
           <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
             <button type="submit" class="btn btn-primary btn-sm">
@@ -1069,7 +1097,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           </details>
 
           <details class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">Planner tenant context</summary>
+            <summary class="cursor-pointer text-sm font-semibold">
+              Planner tenant context
+              <span class="ml-2 text-xs font-normal text-base-content/60">
+                {preview_size(@effective_prompt_preview.planner_tenant_context_size)}
+              </span>
+            </summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_tenant_context || "No planner tenant context while expertise is disabled or empty."}</pre>
           </details>
 
@@ -1081,6 +1114,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           <details class="bg-base-100 p-3">
             <summary class="cursor-pointer text-sm font-semibold">
               Final-answer tenant expertise
+              <span class="ml-2 text-xs font-normal text-base-content/60">
+                {preview_size(@effective_prompt_preview.final_answer_tenant_expertise_size)}
+              </span>
             </summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_tenant_expertise || "No tenant expertise while expertise is disabled or empty."}</pre>
           </details>

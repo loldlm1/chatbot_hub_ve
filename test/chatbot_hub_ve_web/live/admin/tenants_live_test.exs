@@ -219,10 +219,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       render_submit(view, "update_assistant_profile", %{
         "assistant_profile" => %{
           "enabled" => "true",
-          "niche" => "Ferreteria",
-          "customer_intents" => "reparaciones del hogar\nobra liviana",
-          "selection_heuristics" => "Distingue uso domestico de profesional",
-          "claims_to_avoid" => "No inferir compatibilidad sin datos"
+          "store_domain" => "Ferreteria",
+          "jobs_to_be_done" => "reparaciones del hogar\nobra liviana",
+          "selection_dimensions" => "Distingue uso domestico de profesional",
+          "niche_boundaries" => "No inferir compatibilidad sin datos"
         }
       })
 
@@ -231,12 +231,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert html =~ "Contexto Experto Del Tenant"
     profile = Tenants.get_assistant_profile(scope)
     assert profile.enabled
-    assert profile.niche == "Ferreteria"
-    assert profile.customer_intents == ["reparaciones del hogar", "obra liviana"]
+    assert profile.store_domain == "Ferreteria"
+    assert profile.jobs_to_be_done == ["reparaciones del hogar", "obra liviana"]
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.assistant_profile.update")
     assert event.metadata["enabled"]
-    assert event.metadata["customer_intent_count"] == 2
+    assert event.metadata["job_count"] == 2
     refute inspect(event.metadata) =~ "Ferreteria"
   end
 

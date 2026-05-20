@@ -217,8 +217,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     {:ok, _profile} =
       Tenants.update_assistant_profile(scope, profile, %{
         enabled: true,
-        niche: "Ferreteria",
-        selection_heuristics: ["Distinguir uso domestico y profesional"]
+        store_domain: "Ferreteria",
+        selection_dimensions: ["Distinguir uso domestico y profesional"]
       })
   end
 end

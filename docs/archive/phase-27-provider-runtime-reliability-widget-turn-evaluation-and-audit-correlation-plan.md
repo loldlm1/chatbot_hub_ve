@@ -22,7 +22,7 @@ model quality tuning. The latest manual QA showed two separate failure classes:
 This phase therefore prioritizes runtime reliability, audit correlation, and
 widget-turn evaluation parity. A small realistic corpus is included only to prove
 that the reliability work behaves like the real widget. Broad prompt/model
-quality tuning is intentionally deferred to Phase 28 after the audit trail is
+quality tuning is intentionally deferred to Phase 29 after the audit trail is
 accurate enough to diagnose failures.
 
 ## Current Findings
@@ -415,7 +415,7 @@ retry, and admin audit.
 
 - **Location**:
   - operations module
-  - `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
+  - `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
 - **Description**: Run fake-provider proof first, then one live Cerebras pass
   if quota is available. Respect the deterministic provider gap and stop on the
   first provider auth/quota/configuration issue.
@@ -582,7 +582,7 @@ older stores that only return `currency` and `price`.
 ### Task 7.4: Deploy Hub Readiness And Record The Spree-Side QA Dependency
 
 - **Location**:
-  - `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
+  - `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`
 - **Description**: Commit and deploy the Hub-side readiness work, then record
   that end-to-end QA requires the Spree Store VE API to emit the optional fields
   through catalog products and live facts.

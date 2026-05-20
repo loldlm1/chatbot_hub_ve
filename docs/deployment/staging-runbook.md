@@ -244,6 +244,35 @@ mix assistant.evaluate \
   --context-smoke
 ```
 
+## Phase 28 Tenant Expertise QA
+
+Before changing a staging tenant profile, record only aggregate expertise size
+signals from the admin prompt preview: planner tokens/chars, final-answer
+tokens/chars, and whether either layer was trimmed. Do not copy full prompts,
+customer messages, provider payloads, or secrets into notes.
+
+The Phase 28 profile should use the renamed fields:
+
+- Store domain
+- Customer segments
+- Jobs to be done
+- Language guidance
+- Selection dimensions
+- Disambiguation policy
+- Niche boundaries
+- Operator notes, which are admin-only by default
+
+The compiled LLM layer remains Spanish Markdown. Tenant expertise should not
+repeat global final-answer, planner, compaction, RAG, memory, or recall
+contracts. Keep exact product names, SKUs, prices, stock, brands, compatibility
+facts, and volatile policy facts in catalog/RAG/live-facts layers.
+
+For a bounded hardware QA pass, run one discovery case, one
+compatibility/missing-detail case, and one typo-heavy or regional-language case
+when provider budget allows. Record pass/fail, aggregate token cost, source-token
+counts, grounding/card alignment, and whether the answer stayed read-only.
+Do not paste full customer text or assistant text in the runbook.
+
 3. Execute only when the remaining provider budget is acceptable:
 
 ```bash

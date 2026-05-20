@@ -31,8 +31,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 24 LLM Economics, Pricing Scenarios, And Deterministic Turn Cleanup: complete. Detailed implementation plan archived at `docs/archive/phase-24-llm-economics-pricing-scenarios-and-deterministic-turn-cleanup-plan.md`.
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 - Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
-- Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan at `docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
-- Phase 28 Realistic Conversation Quality Evaluation And Model Tuning: next natural phase.
+- Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan archived at `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
+- Phase 28 Generalized Tenant Expertise And Prompt Economy: next natural phase. Detailed implementation plan at `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+- Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: future.
 
 ## Planning Principles
 
@@ -933,8 +934,8 @@ live-fact statement is backed by validated catalog identity.
 
 ## Phase 27: Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
 
 **Goal:** Make provider failures, widget recovery, and evaluation output
 trustworthy before broad prompt/model quality tuning.
@@ -957,7 +958,7 @@ trustworthy before broad prompt/model quality tuning.
   (`start_widget_turn`/`run_widget_turn`) for admin UX parity while keeping a
   direct runner only for explicit low-level comparisons.
 - Run a small reliability proof corpus through fake-provider and bounded
-  Cerebras live paths. Leave broad prompt/model quality tuning to Phase 28.
+  Cerebras live paths. Leave broad prompt/model quality tuning to Phase 29.
 
 **Done when:**
 
@@ -974,12 +975,57 @@ trustworthy before broad prompt/model quality tuning.
   turns, workflow steps, attempts, retrieval traces, and runtime diagnostics as
   manual QA.
 
-## Phase 28: Realistic Conversation Quality Evaluation And Model Tuning
+## Phase 28: Generalized Tenant Expertise And Prompt Economy
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+
+**Goal:** Make tenant expertise more general, compact, and useful across a
+whole store niche before broad conversation-quality tuning.
+
+**Scope:**
+
+- Reframe tenant expertise as store-specific decision guidance, not a product
+  keyword dictionary.
+- Rename tenant expertise database fields to the cleaner domain model while
+  preserving existing profile values.
+- Keep exact product names, technical terms, SKUs, prices, stock, and volatile
+  facts in catalog/RAG/live-facts layers.
+- Relabel the admin authoring surface around customer segments, jobs to be done,
+  selection dimensions, disambiguation policy, language guidance, and niche
+  boundaries.
+- Document deterministic prompt ownership so tenant expertise does not repeat
+  global final-answer, planner, compaction, RAG, memory, or recall contracts.
+- Compile planner and final-answer expertise into compact deterministic
+  Spanish Markdown layers that are shorter and less redundant with global system
+  rules, remain Markdown-compatible, and use line-aware budget trimming.
+- Provide example profiles for broad niches such as hardware, grocery,
+  electronics, baby/kids, beauty, automotive, and general marketplace stores.
+- Add safe preview/audit support so operators can see prompt-size estimates,
+  advisory quality warnings, what the LLM receives, and why each field belongs
+  there.
+
+**Done when:**
+
+- Operators can author expertise that covers a broad niche without listing many
+  product-specific terms.
+- Prompt preview makes clear what belongs in global rules, tenant expertise,
+  RAG, memory, and live facts, with separate planner/final-answer size
+  estimates.
+- Existing tenant profile data survives the field rename, and new labels and
+  examples guide operators away from brittle keyword lists.
+- Local tests prove prompt layers are bounded, deterministic, and tenant-scoped.
+- One staging widget-turn QA shows the generalized expertise still helps
+  product selection; any prompt-size increase is bounded and justified by better
+  behavior.
+
+## Phase 29: Realistic Conversation Quality Evaluation And Model Tuning
 
 **Status:** Future.
 
 **Goal:** Build the broad realistic conversation corpus and model-tuning loop
-after Phase 27 makes runtime and audit data trustworthy.
+after Phase 27 makes runtime/audit data trustworthy and Phase 28 clarifies
+expertise semantics.
 
 **Scope:**
 

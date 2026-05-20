@@ -106,6 +106,12 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Tenant assistant expertise is bounded structured operator input. It must not
   become an unrestricted prompt editor or a bypass for the global system
   contract, tenant scoping, grounding, or read-only policy.
+- Tenant assistant expertise fields are store guidance only: store domain,
+  customer segments, jobs to be done, customer language, selection dimensions,
+  disambiguation policy, and niche boundaries. Exact product names, SKUs,
+  prices, stock, compatibility facts, credentials, provider behavior, and
+  generic safety rules belong to catalog/RAG/live facts or deterministic global
+  contracts, not tenant expertise.
 - Tool-enabled chat may call only allowlisted read-only tools through Phoenix
   execution. Raw tool arguments, raw tool results, prompts, and provider
   internals must not be returned to widget clients, rendered in admin pages, or

@@ -1,4 +1,12 @@
 defmodule ChatbotHubVe.Tenants.AssistantProfile do
+  @moduledoc """
+  Bounded tenant-authored store expertise for assistant prompting.
+
+  The profile describes broad store decision guidance, not exact product facts
+  and not a free-form prompt override. Exact products, SKUs, prices, stock,
+  brands, and compatibility facts belong in catalog/RAG/live-facts layers.
+  """
+
   use Ecto.Schema
 
   import Ecto.Changeset
@@ -6,24 +14,35 @@ defmodule ChatbotHubVe.Tenants.AssistantProfile do
   alias ChatbotHubVe.Tenants.Tenant
 
   @array_fields ~w(
-    target_customers
-    customer_intents
-    preferred_terms
-    selection_heuristics
-    clarification_questions
-    claims_to_avoid
+    customer_segments
+    jobs_to_be_done
+    language_guidance
+    selection_dimensions
+    disambiguation_policy
+    niche_boundaries
   )a
+
+  @field_semantics %{
+    store_domain: "One short store domain or niche label.",
+    customer_segments: "Broad buyer groups and experience levels.",
+    jobs_to_be_done: "Common outcomes customers try to achieve.",
+    language_guidance: "Regional wording, typo tolerance, and incomplete technical terms.",
+    selection_dimensions: "Dimensions that usually matter for a safe recommendation.",
+    disambiguation_policy: "When to ask and which missing details matter.",
+    niche_boundaries: "Store-specific unsupported claims or risky assumptions.",
+    operator_notes: "Internal admin notes; not compiled into runtime prompts by default."
+  }
 
   schema "tenant_assistant_profiles" do
     field :enabled, :boolean, default: false
-    field :niche, :string
-    field :target_customers, {:array, :string}, default: []
-    field :customer_intents, {:array, :string}, default: []
-    field :preferred_terms, {:array, :string}, default: []
-    field :selection_heuristics, {:array, :string}, default: []
-    field :clarification_questions, {:array, :string}, default: []
-    field :claims_to_avoid, {:array, :string}, default: []
-    field :notes, :string
+    field :store_domain, :string
+    field :customer_segments, {:array, :string}, default: []
+    field :jobs_to_be_done, {:array, :string}, default: []
+    field :language_guidance, {:array, :string}, default: []
+    field :selection_dimensions, {:array, :string}, default: []
+    field :disambiguation_policy, {:array, :string}, default: []
+    field :niche_boundaries, {:array, :string}, default: []
+    field :operator_notes, :string
 
     belongs_to :tenant, Tenant
 
@@ -31,16 +50,17 @@ defmodule ChatbotHubVe.Tenants.AssistantProfile do
   end
 
   def array_fields, do: @array_fields
+  def field_semantics, do: @field_semantics
 
   def changeset(profile, attrs) do
     profile
-    |> cast(attrs, [:enabled, :niche, :notes | @array_fields])
-    |> normalize_text(:niche)
-    |> normalize_text(:notes)
+    |> cast(attrs, [:enabled, :store_domain, :operator_notes | @array_fields])
+    |> normalize_text(:store_domain)
+    |> normalize_text(:operator_notes)
     |> normalize_arrays()
     |> validate_required([:tenant_id, :enabled])
-    |> validate_length(:niche, max: 120)
-    |> validate_length(:notes, max: 600)
+    |> validate_length(:store_domain, max: 120)
+    |> validate_length(:operator_notes, max: 600)
     |> validate_array_fields()
     |> unique_constraint(:tenant_id)
     |> foreign_key_constraint(:tenant_id)

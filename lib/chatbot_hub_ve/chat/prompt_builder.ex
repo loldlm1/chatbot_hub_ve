@@ -162,12 +162,18 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   def planner_prompt, do: @planner_prompt
 
   def effective_prompt_preview(profile) do
+    planner_expertise = TenantExpertise.planner_preview(profile)
+    final_answer_expertise = TenantExpertise.preview(profile)
+
     %{
       compaction_contract: SummaryPromptBuilder.system_prompt(),
       planner_contract: @planner_prompt,
-      planner_tenant_context: TenantExpertise.compile_for_planner(profile),
+      planner_tenant_context: planner_expertise.content,
+      planner_tenant_context_size: prompt_preview_size(planner_expertise),
       final_answer_contract: @system_prompt,
-      final_answer_tenant_expertise: TenantExpertise.compile(profile),
+      final_answer_tenant_expertise: final_answer_expertise.content,
+      final_answer_tenant_expertise_size: prompt_preview_size(final_answer_expertise),
+      assistant_profile_warnings: final_answer_expertise.warnings,
       dynamic_layers: [
         %{
           name: "summary",
@@ -187,6 +193,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %{name: "planner_state", description: "Estado interno validado del planificador."}
       ]
     }
+  end
+
+  defp prompt_preview_size(preview) when is_map(preview) do
+    Map.take(preview, [:character_count, :token_estimate, :character_budget, :truncated?])
   end
 
   def build_planner(

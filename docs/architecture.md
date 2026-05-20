@@ -55,9 +55,9 @@ Assistant prompting now has four explicit layers:
 
 1. The global system contract owns shared truthfulness, plain-text, language,
    and read-only rules.
-2. A tenant assistant expertise profile may add bounded niche-specific decision
-   guidance such as target customers, preferred terms, selection heuristics, and
-   clarification questions.
+2. A tenant assistant expertise profile may add bounded store-specific decision
+   guidance such as customer segments, jobs to be done, customer language,
+   selection dimensions, disambiguation policy, and niche boundaries.
 3. RAG injects tenant-scoped catalog grounding before the first provider call.
 4. Workflow contracts decide whether the turn is a direct one-step answer or a
    planned answer. Planned answers let the planner choose catalog discovery via
@@ -68,6 +68,17 @@ Assistant prompting now has four explicit layers:
 The tenant profile is structured store guidance, not an unrestricted prompt
 editor. It should not repeat global safety rules, provider rules, or credential
 handling rules.
+
+Prompt ownership is intentionally split so Phase 28 tenant expertise does not
+become prompt stuffing:
+
+| Layer | Owns | Must not own |
+| --- | --- | --- |
+| Global final-answer contract | Truthfulness, plain text, Spanish response, read-only behavior, product-card rules, no invented facts. | Store-specific buyer/job heuristics. |
+| Planner contract | Tool planning, query normalization, when catalog discovery is required, planner JSON output. | Product facts or final answer prose. |
+| Tenant expertise | Store domain, customer segments, jobs to be done, customer language, selection dimensions, disambiguation policy, niche boundaries. | Generic safety, provider behavior, credentials, exact products, SKUs, stock, prices, or policy facts. |
+| RAG/live facts | Tenant-scoped product names, SKUs, descriptions, categories, prices, stock, reference rates, compatibility facts present in data. | Store-wide behavior guidance. |
+| Memory/summary/recall | Redacted session continuity, active intent, known constraints, unresolved questions, products discussed, stale context. | Permanent full transcripts or tenant-wide expertise. |
 
 Server-to-server identity uses:
 
