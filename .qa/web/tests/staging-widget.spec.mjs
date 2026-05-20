@@ -349,11 +349,20 @@ test("staging widget restores product chat without empty flash or broken images"
   ).toString();
   const imageFailures = recordWidgetImageFailures(page);
   let delayedSnapshot = false;
+  let releaseSnapshot;
+  let markSnapshotStarted;
+  const snapshotStarted = new Promise((resolve) => {
+    markSnapshotStarted = resolve;
+  });
+  const snapshotRelease = new Promise((resolve) => {
+    releaseSnapshot = resolve;
+  });
 
   await page.route(`${HUB_URL}/api/v1/widget/sessions/${RESTORE_SESSION_ID}**`, async (route) => {
     if (!delayedSnapshot) {
       delayedSnapshot = true;
-      await page.waitForTimeout(800);
+      markSnapshotStarted();
+      await snapshotRelease;
     }
 
     await route.continue();
@@ -372,10 +381,19 @@ test("staging widget restores product chat without empty flash or broken images"
 
   await page.goto(productUrl, { waitUntil: "domcontentloaded" });
 
+  await expect
+    .poll(async () => delayedSnapshot, {
+      message: "stored widget session snapshot request started",
+      timeout: 10_000
+    })
+    .toBe(true);
+  await snapshotStarted;
+
   const frame = frameLocator(page);
   await expect(frame.locator(".chv-panel")).toBeVisible();
   await expect(frame.locator(".chv-restore")).toBeVisible();
   await expect(frame.locator(".chv-empty")).toHaveCount(0);
+  releaseSnapshot();
 
   await expect(frame.locator(".chv-message--assistant").last()).toBeVisible({ timeout: 30_000 });
   await expect(frame.locator(".chv-restore")).toHaveCount(0);
