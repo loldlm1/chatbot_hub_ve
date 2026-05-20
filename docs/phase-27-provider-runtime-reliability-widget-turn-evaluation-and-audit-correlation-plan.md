@@ -919,6 +919,11 @@ reference pricing instead of guessed exchange rates.
   npx playwright test --project=chromium tests/admin-chat-audit.spec.mjs
   --reporter=line`
   - `1 passed`.
+- PASS: Storefront Chromium widget smoke after deploy:
+  `BASE_URL=http://82.39.186.26:34159/ HUB_URL=http://82.39.186.26:34160
+  TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT npx playwright test
+  tests/staging-widget.spec.mjs --project=chromium --reporter=line`
+  - `3 passed`.
 
 ## Potential Risks And Gotchas
 
