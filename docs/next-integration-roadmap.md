@@ -35,9 +35,16 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 28 Generalized Tenant Expertise And Prompt Economy: complete. Detailed
   implementation plan archived at
   `docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
-- Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: planned.
+- Phase 29 Widget TypeScript Architecture And Provider Rate-Limit Hardening:
+  planned.
   Detailed implementation plan at
-  `docs/phase-29-realistic-conversation-quality-evaluation-and-model-tuning-plan.md`.
+  `docs/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
+- Phase 30 Realistic Conversation Evaluation Runner And Reporting: planned.
+  Detailed implementation plan at
+  `docs/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
+- Phase 31 Measured Model Tuning And Route Selection: planned. Detailed
+  implementation plan at
+  `docs/phase-31-measured-model-tuning-and-route-selection-plan.md`.
 
 ## Planning Principles
 
@@ -77,6 +84,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Ground product claims in anchored product identity and deterministic server
   tools before broadening live answer-quality evaluation, so vague follow-ups
   cannot invent products or drift away from the actual catalog.
+- Keep widget refactors behavior-preserving and contract-first: characterize the
+  existing loader/frame behavior, preserve public bundle paths, script
+  attributes, postMessage payloads, storage keys, globals, API/SSE shapes, and
+  CSS/test hooks before moving code into TypeScript modules.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
 
@@ -1025,42 +1036,119 @@ whole store niche before broad conversation-quality tuning.
   origins, existing chats restore without empty welcome flicker, and live QA
   creates durable widget turns only.
 
-## Phase 29: Realistic Conversation Quality Evaluation And Model Tuning
+## Phase 29: Widget TypeScript Architecture And Provider Rate-Limit Hardening
 
 **Status:** Planned. Detailed implementation plan at
-`docs/phase-29-realistic-conversation-quality-evaluation-and-model-tuning-plan.md`.
+`docs/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
 
-**Goal:** Build the broad realistic conversation corpus and model-tuning loop
-after Phase 27 makes runtime/audit data trustworthy and Phase 28 clarifies
-expertise semantics.
+**Goal:** Refactor the monolithic embeddable widget into maintainable
+TypeScript-oriented modules and finish the provider-rate-limit runtime preflight
+before broad answer-quality evaluation begins.
 
 **Scope:**
 
-- Generate and curate realistic linked-chat scenarios from manual QA failures,
-  multi-niche store conversations, regional Spanish, typos, topic shifts,
-  broad home-repair goals, safe alternatives, no-match cases, repeated
-  recommendation avoidance, and long-chat context.
-- Start with the Phase 28 carry-over runtime preflight: provider-side
-  `assistant_rate_limited` must be distinct from local widget `rate_limited`
-  in shopper copy, retry behavior, and admin audit before broad corpus scoring.
-- Compare Cerebras and OpenRouter routes when credits/budgets allow.
-- Score groundedness, useful alternatives, clarification quality, answer tone,
-  card alignment, repeated-question rate, context continuity, latency, and cost.
-- Tune planner/final-answer prompts, context budgets, and model selection from
-  measured corpus results instead of isolated manual examples.
-- Keep read-only product behavior unless a later phase adds a new commerce
-  mutation contract.
+- Inventory and freeze the widget public contract: `/widget/v1/embed.js`,
+  `/widget/v1/frame`, script data attributes, `window.ChatbotHubVeWidget`,
+  postMessage event names, localStorage keys, DOM/CSS hooks, API payloads,
+  public error codes, and SSE event names.
+- Add compact characterization tests before moving code.
+- Preserve Phoenix esbuild/Tailwind conventions and generated public bundle
+  filenames while introducing TypeScript validation for refactored browser
+  modules.
+- Split `widget_loader` around config parsing, placement, postMessage protocol,
+  route-change refresh, global API, and lifecycle cleanup.
+- Split `widget_frame` around typed state, API/SSE transport, error
+  normalization, rendering, message/card mapping, storage, timers, DOM effects,
+  and parent-frame protocol.
+- Keep provider-side `assistant_rate_limited` distinct from local widget
+  `rate_limited` in public API, widget copy, retry cooldown behavior, and admin
+  audit.
+- Add provider cooldown handling for upstream `429` without exposing provider
+  payloads, prompts, customer text, keys, or tokens.
 
 **Done when:**
 
-- A repeatable corpus can be run cheaply in fake-provider mode and selectively
-  with live providers.
+- The refactored widget serves the same public loader/frame bundle paths and
+  preserves the install, init, open/close, session restore, product card, retry,
+  route-change, and teardown behavior covered by characterization tests.
+- Widget browser modules have a clear TypeScript-oriented architecture and
+  pass typecheck/build validation.
 - Provider `429` failures are classified as temporary assistant/provider
-  saturation, not shopper message spam, and retry cooldowns are auditable.
+  saturation, not shopper message spam.
+- Local shopper rate limits and provider saturation produce different widget
+  status/copy, retry cooldown behavior, and admin audit labels.
+- Focused Mix tests, asset build/typecheck, compact browser QA, and `mix
+  precommit` pass or document an exact environment blocker.
+
+## Phase 30: Realistic Conversation Evaluation Runner And Reporting
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
+
+**Goal:** Build the realistic conversation corpus, scoring rubric, widget-turn
+runner, and safe reporting loop without tuning prompts or model defaults yet.
+
+**Scope:**
+
+- Define a sanitized corpus fixture contract for realistic single-turn and
+  linked-chat storefront scenarios.
+- Curate an initial hardware-store corpus covering regional Spanish, typos,
+  broad repair goals, compatibility constraints, safe alternatives, no-match
+  cases, repeated recommendation avoidance, product card expectations, and
+  long-chat continuity.
+- Score groundedness, useful alternatives, clarification quality, answer tone,
+  card alignment, repeated-question rate, continuity, latency, provider
+  reliability, and cost.
+- Label failures as prompt, retrieval, tool, provider/runtime, widget/runtime,
+  catalog data, scoring, or corpus fixture issues.
+- Run corpus cases through the durable widget-turn path, not direct assistant
+  calls.
+- Produce compact safe reports with aggregate metrics, route metadata,
+  token/cost totals, failure labels, and safe audit drill-down IDs only.
+
+**Done when:**
+
+- A repeatable corpus can be dry-run and executed cheaply in fake-provider mode.
+- Live-provider corpus mode is explicit, capped, provider-paced, and refuses to
+  exceed the planned attempt budget.
 - Evaluation output links every quality failure to safe prompt manifests,
-  workflow steps, tool results, selected cards, and token/cost usage.
+  workflow steps, tool results, selected cards, runtime diagnostics, and
+  token/cost usage without exposing unsafe data.
+- A staging proof confirms the runner and report workflow through the same
+  widget-turn path used by manual QA.
+
+## Phase 31: Measured Model Tuning And Route Selection
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-31-measured-model-tuning-and-route-selection-plan.md`.
+
+**Goal:** Tune planner/final-answer prompts, context budgets, reasoning policy,
+and model routes from Phase 30 measurements instead of isolated manual examples.
+
+**Scope:**
+
+- Capture baseline fake-provider and capped live-provider corpus reports when
+  budget allows.
+- Prioritize tuning candidates by repeated Phase 30 failure categories.
+- Tune planner prompt wording, final-answer prompt wording, tenant expertise
+  placement, context recall, and prompt budgets only where reports justify the
+  change.
+- Compare approved Cerebras/OpenRouter route IDs on quality, latency, cost,
+  provider reliability, schema adherence, and auditability.
+- Recommend default route order, reasoning policy, fallback behavior, and prompt
+  budget settings with rollback notes.
+- Update provider evaluation docs, staging runbook, and any operator-facing
+  defaults only after measured before/after results.
+
+**Done when:**
+
+- Every prompt/context/model-route change has a named failure category,
+  before/after report, token/cost impact, and focused tests.
+- Runtime/provider failures remain separate from answer-quality failures.
 - The team has a measured recommendation for default model route, reasoning
-  level, prompt wording, and context budget.
+  level, prompt wording, context budget, and fallback policy.
+- The roadmap records remaining corpus gaps and the next implementation
+  boundary.
 
 ## Phase Planning Rule
 

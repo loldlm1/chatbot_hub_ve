@@ -47,6 +47,43 @@ The current widget API exposes public config, session start/resume, synchronous 
 
 The storefront embed uses `/widget/v1/embed.js` to inject a hub-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
 
+## Frontend And Widget Runtime Architecture
+
+Phoenix remains the frontend integration authority for app and admin surfaces:
+assets are built through the existing Phoenix esbuild and Tailwind pipeline
+unless a later plan explicitly changes that. The widget is intentionally a
+small embeddable browser runtime, not a separate frontend application.
+
+The widget has two public browser entrypoints:
+
+- `assets/js/widget_loader.*` builds to `/widget/v1/embed.js` and owns host-page
+  iframe injection, placement, viewport messages, route-change detection,
+  lifecycle cleanup, and the small `window.ChatbotHubVeWidget` public API.
+- `assets/js/widget_frame.*` builds to the iframe bundle and owns widget state,
+  public API calls, SSE parsing, rendering, local storage, retry behavior,
+  session recovery, and parent-frame protocol handling.
+
+Use `typescript-production-engineering` for frontend architecture and JS/TS
+refactors. Large widget changes should be behavior-preserving: first inventory
+public contracts and add characterization coverage, then extract modules around
+stable seams such as config parsing, postMessage protocol, API/SSE transport,
+state transitions, rendering, storage, placement, and lifecycle effects.
+TypeScript is preferred for new or meaningfully refactored browser modules, but
+the migration should be incremental and continue to produce the same public
+bundle filenames.
+
+The widget public contract includes script data attributes, iframe path, global
+API name, postMessage event names, localStorage keys, DOM/CSS hooks used by
+tests, API payloads, public error codes, and SSE event names. Do not change
+those contracts as part of internal refactors unless the change is explicitly
+planned with compatibility and staging QA.
+
+The iframe boundary is the primary style and token isolation mechanism.
+Browser-side code must not expose admin/integration credentials, provider
+prompts, route configuration, tenant expertise text, raw customer messages,
+authorization headers, or raw provider errors. Parent `postMessage` data must
+be origin-checked and treated as layout/page context only.
+
 User-message submit stores the redacted user message, calls the internal `LLM`
 boundary, stores a bounded assistant message, and returns the assistant response
 synchronously or through safe SSE events.

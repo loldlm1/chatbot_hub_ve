@@ -70,6 +70,28 @@ cards the hub may safely expose.
 - Spanish answer quality.
 - Product recommendation usefulness.
 
+## Phase 30 And 31 Evaluation Split
+
+The broad quality loop is split so runner construction and model tuning do not
+move at the same time:
+
+- Phase 30 owns corpus fixtures, scoring dimensions, failure labels, the
+  durable widget-turn runner, safe reports, and triage workflow.
+- Phase 31 owns measured tuning of planner/final-answer prompts, context
+  budgets, reasoning policy, route order, and default model recommendations.
+
+Provider/runtime and widget/runtime failures must remain separate from answer
+quality failures. A provider `429`, timeout, route-admission issue, malformed
+provider response, or widget recovery issue is not evidence that prompt wording
+or model choice is wrong until the runtime class is excluded from the scoring
+denominator.
+
+Evaluation reports should contain safe IDs, aggregate counts, route metadata,
+token/cost totals, failure labels, and links to safe prompt manifests or admin
+audit surfaces. They must not print full prompts, customer text, assistant text,
+provider payloads, widget tokens, integration/admin tokens, provider keys, or
+hidden reasoning.
+
 ## Phase 22 Workflow Contracts
 
 | Workflow | Planner | Final reasoning | Tools | Primary use |

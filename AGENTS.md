@@ -86,6 +86,10 @@ E-commerce contexts planned for this app:
 ## Phoenix And Frontend Rules
 
 - Use Phoenix 1.8 and LiveView conventions from `elixir-phoenix-base` for framework details.
+- Use `typescript-production-engineering` for JavaScript/TypeScript asset work:
+  widget loader/frame code, LiveView hooks, browser protocols, frontend tests,
+  build tooling, browser security, state/effect cleanup, and behavior-preserving
+  JS-to-TS refactors.
 - LiveView templates that use the app shell must begin with `<Layouts.app flash={@flash} ...>`.
 - When authenticated scopes are added, pass `current_scope` through the proper router `live_session` and into `<Layouts.app>`.
 - Do not call `<.flash_group>` outside `layouts.ex`.
@@ -95,6 +99,32 @@ E-commerce contexts planned for this app:
 - Do not use `@apply` in raw CSS.
 - Use only the supported `app.js` and `app.css` bundles unless the asset pipeline is intentionally changed.
 - Do not write inline `<script>` tags in templates.
+
+### JavaScript And TypeScript Architecture
+
+- Preserve Phoenix esbuild/Tailwind conventions unless a plan explicitly changes
+  the asset pipeline.
+- For the embeddable widget, preserve public contracts unless explicitly
+  planned: `/widget/v1/embed.js`, `/widget/v1/frame`, bundled output filenames,
+  script data attributes, `window.ChatbotHubVeWidget`, postMessage event names,
+  storage keys, DOM/CSS hooks used by tests, API payloads, SSE event shapes, and
+  public error codes.
+- Refactor large widget files incrementally with characterization tests first,
+  then extract modules around real boundaries: config parsing, postMessage
+  protocol, API/SSE client, state transitions, rendering, storage, placement,
+  lifecycle cleanup, and DOM effects.
+- Prefer TypeScript for new or meaningfully refactored browser modules when the
+  build supports it. Keep migration incremental and behavior-preserving.
+- Do not introduce React, Vite, Shadow DOM, a new widget runtime, or new frontend
+  dependencies unless a phase plan justifies the change and keeps the iframe
+  token/origin boundary intact.
+- Never log widget tokens, session IDs, raw customer messages, provider errors,
+  or authorization headers from browser code.
+- Validate `postMessage` origins and payload shapes at the boundary. Parent page
+  data may affect layout and page context only; it must not authorize private
+  data access.
+- Widget code must clean up timers, abort controllers, observers, event
+  listeners, pending network work, and globals on teardown.
 
 ### UI/UX Skill
 
