@@ -32,7 +32,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 25 Conversation Context Quality And Safe Prompt Audit: complete. Detailed implementation plan archived at `docs/archive/phase-25-conversation-context-quality-and-safe-prompt-audit-plan.md`.
 - Phase 26 Anchored Product Memory And Deterministic Tool Orchestration: complete. Detailed implementation plan at `docs/archive/phase-26-anchored-product-memory-and-deterministic-tool-orchestration-plan.md`.
 - Phase 27 Provider Runtime Reliability, Widget-Turn Evaluation, And Audit Correlation: complete. Detailed implementation plan archived at `docs/archive/phase-27-provider-runtime-reliability-widget-turn-evaluation-and-audit-correlation-plan.md`.
-- Phase 28 Generalized Tenant Expertise And Prompt Economy: next natural phase. Detailed implementation plan at `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+- Phase 28 Generalized Tenant Expertise And Prompt Economy: implemented, with a widget runtime QA follow-up active. Detailed implementation plan at `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`; follow-up plan at `docs/phase-28-follow-up-widget-runtime-qa-and-audit-clarity-plan.md`.
 - Phase 29 Realistic Conversation Quality Evaluation And Model Tuning: future.
 
 ## Planning Principles
@@ -954,9 +954,8 @@ trustworthy before broad prompt/model quality tuning.
   `Demasiados mensajes` errors.
 - Add safer widget terminal-refresh backoff and recovery so failed-turn retry
   cards remain visible after hide/unhide or route changes.
-- Move the main evaluation harness to the real widget-turn path
-  (`start_widget_turn`/`run_widget_turn`) for admin UX parity while keeping a
-  direct runner only for explicit low-level comparisons.
+- Move the evaluation harness to the real widget-turn path
+  (`start_widget_turn`/`run_widget_turn`) for admin UX parity.
 - Run a small reliability proof corpus through fake-provider and bounded
   Cerebras live paths. Leave broad prompt/model quality tuning to Phase 29.
 
@@ -977,8 +976,10 @@ trustworthy before broad prompt/model quality tuning.
 
 ## Phase 28: Generalized Tenant Expertise And Prompt Economy
 
-**Status:** Planned. Detailed implementation plan at
+**Status:** Implemented, follow-up active. Detailed implementation plan at
 `docs/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
+Runtime QA follow-up at
+`docs/phase-28-follow-up-widget-runtime-qa-and-audit-clarity-plan.md`.
 
 **Goal:** Make tenant expertise more general, compact, and useful across a
 whole store niche before broad conversation-quality tuning.
@@ -1018,6 +1019,9 @@ whole store niche before broad conversation-quality tuning.
 - One staging widget-turn QA shows the generalized expertise still helps
   product selection; any prompt-size increase is bounded and justified by better
   behavior.
+- Follow-up widget QA confirms recommended product images respect tenant media
+  origins, existing chats restore without empty welcome flicker, and live QA
+  creates durable widget turns only.
 
 ## Phase 29: Realistic Conversation Quality Evaluation And Model Tuning
 

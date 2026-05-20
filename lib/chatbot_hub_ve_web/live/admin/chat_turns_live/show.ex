@@ -34,8 +34,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         back={~p"/admin/tenants/#{@tenant.id}/chat-sessions/#{@audit.session.id}"}
       />
 
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.stat label="Workflow requests" value={@audit.usage.provider_requests} />
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <.stat label="Visible turn" value={1} />
+        <.stat label="Provider requests" value={@audit.usage.provider_requests} />
         <.stat label="Input tokens" value={@audit.usage.input_tokens} />
         <.stat label="Output tokens" value={@audit.usage.output_tokens} />
         <.stat label="Estimated cost" value={format_money_micros(@audit.usage.estimated_cost_micros)} />
@@ -81,6 +82,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
             <dd>{runtime_response_mode(@audit)}</dd>
             <dt class="text-base-content/60">Workflow contract</dt>
             <dd>{runtime_workflow_contract(@audit)}</dd>
+            <dt class="text-base-content/60">Internal phases</dt>
+            <dd>{workflow_phase_path(@audit.workflow_steps, @audit.attempts)}</dd>
             <dt class="text-base-content/60">Context budget</dt>
             <dd>{runtime_context_budget(@audit)}</dd>
             <dt class="text-base-content/60">Daily cap</dt>
@@ -117,7 +120,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Planner and workflow steps</h2>
           <p class="text-xs text-base-content/60">
-            Bounded structured state only. No raw provider prompt, hidden reasoning, or credentials.
+            Bounded structured state only. One shopper-visible turn can contain planner, server
+            tools, and final-answer phases. No raw provider prompt, hidden reasoning, or
+            credentials.
           </p>
         </div>
         <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -558,6 +563,40 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   defp planner_steps(workflow_steps) do
     Enum.filter(workflow_steps, &(&1.stage == "planner"))
   end
+
+  defp workflow_phase_path(workflow_steps, attempts) do
+    phases =
+      workflow_steps
+      |> Enum.map(&workflow_step_phase/1)
+      |> Enum.reject(&(&1 in [nil, ""]))
+
+    phases =
+      case phases do
+        [] ->
+          attempts
+          |> Enum.map(&Map.get(&1, :workflow_phase))
+          |> Enum.map(&workflow_attempt_phase/1)
+          |> Enum.reject(&(&1 in [nil, ""]))
+
+        phases ->
+          phases
+      end
+
+    phases
+    |> Enum.uniq()
+    |> case do
+      [] -> "-"
+      values -> Enum.join(values, " -> ")
+    end
+  end
+
+  defp workflow_step_phase(%{stage: "tool"}), do: "server tools"
+  defp workflow_step_phase(%{stage: stage}) when is_binary(stage), do: stage
+  defp workflow_step_phase(_step), do: nil
+
+  defp workflow_attempt_phase("tool"), do: "server tools"
+  defp workflow_attempt_phase(phase) when is_binary(phase), do: phase
+  defp workflow_attempt_phase(_phase), do: nil
 
   defp tool_steps(workflow_steps) do
     workflow_steps

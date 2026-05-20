@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const BASE_URL = process.env.BASE_URL || "http://82.39.186.26:34159/";
 const HUB_URL = process.env.HUB_URL || "http://82.39.186.26:34160";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_g6PuNsp2Cjaz4cpT";
+const RESTORE_SESSION_ID = process.env.RESTORE_SESSION_ID || "";
 
 const iframeLocator = (page) => page.locator('iframe[src*="/widget/v1/frame"]');
 const frameLocator = (page) => page.frameLocator('iframe[src*="/widget/v1/frame"]');
@@ -72,6 +73,30 @@ async function removeFixedCartBlocker(page) {
     document.querySelector("[data-chv-overlap-smoke='cart-checkout']")?.remove();
     window.history.pushState({}, "", "/");
   });
+}
+
+function recordWidgetImageFailures(page) {
+  const failures = [];
+
+  page.on("console", (message) => {
+    const text = message.text();
+    if (
+      message.type() === "error" &&
+      text.includes("Content Security Policy") &&
+      text.includes("img-src")
+    ) {
+      failures.push(text);
+    }
+  });
+
+  page.on("requestfailed", (request) => {
+    const failure = request.failure();
+    if (failure?.errorText === "csp" && request.resourceType() === "image") {
+      failures.push(`${request.url()} ${failure.errorText}`);
+    }
+  });
+
+  return failures;
 }
 
 test("staging storefront renders a healthy Hub widget shell", async ({ page }, testInfo) => {
@@ -311,4 +336,75 @@ test("staging preview exposes unread badge and product card rendering", async ({
     return cardBox.left < railBox.right && cardBox.right > railBox.left;
   });
   expect(lastReachable, "last product card is reachable by horizontal scroll").toBe(true);
+});
+
+test("staging widget restores product chat without empty flash or broken images", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "restored-session smoke runs once");
+  test.skip(!RESTORE_SESSION_ID, "set RESTORE_SESSION_ID to a chat_sess_* with product cards");
+
+  const parentOrigin = new URL(BASE_URL).origin;
+  const productUrl = new URL(
+    "/products/demo-ferreteria-herramientas-manguera-flexible-lavamanos",
+    BASE_URL
+  ).toString();
+  const imageFailures = recordWidgetImageFailures(page);
+  let delayedSnapshot = false;
+
+  await page.route(`${HUB_URL}/api/v1/widget/sessions/${RESTORE_SESSION_ID}**`, async (route) => {
+    if (!delayedSnapshot) {
+      delayedSnapshot = true;
+      await page.waitForTimeout(800);
+    }
+
+    await route.continue();
+  });
+
+  await page.addInitScript(
+    ({ parentOrigin: storedParentOrigin, sessionId, tenantPublicId }) => {
+      window.localStorage.setItem(`chv:session:${tenantPublicId}:${storedParentOrigin}`, sessionId);
+      window.localStorage.setItem(
+        `chv:ui:${tenantPublicId}:${storedParentOrigin}`,
+        JSON.stringify({ open: true, unreadCount: 0, ts: Date.now() })
+      );
+    },
+    { parentOrigin, sessionId: RESTORE_SESSION_ID, tenantPublicId: TENANT_PUBLIC_ID }
+  );
+
+  await page.goto(productUrl, { waitUntil: "domcontentloaded" });
+
+  const frame = frameLocator(page);
+  await expect(frame.locator(".chv-panel")).toBeVisible();
+  await expect(frame.locator(".chv-restore")).toBeVisible();
+  await expect(frame.locator(".chv-empty")).toHaveCount(0);
+
+  await expect(frame.locator(".chv-message--assistant").last()).toBeVisible({ timeout: 30_000 });
+  await expect(frame.locator(".chv-restore")).toHaveCount(0);
+  await expect(frame.locator(".chv-empty")).toHaveCount(0);
+
+  const cards = frame.locator(".chv-product-card");
+  await expect(cards.first()).toBeVisible({ timeout: 15_000 });
+
+  const imageStates = await cards.evaluateAll((cardNodes) =>
+    cardNodes.map((card) => {
+      const image = card.querySelector("[data-role='product-image']");
+      const fallback = card.querySelector("[data-role='product-image-fallback']");
+
+      return {
+        hasLoadedImage: Boolean(image && image.complete && image.naturalWidth > 0),
+        hasBrokenImage: Boolean(image && image.complete && image.naturalWidth === 0),
+        hasFallback: Boolean(fallback)
+      };
+    })
+  );
+
+  expect(imageStates.length, "restored chat has product cards").toBeGreaterThan(0);
+  for (const imageState of imageStates) {
+    expect(imageState.hasBrokenImage, "product card does not show a native broken image").toBe(false);
+    expect(
+      imageState.hasLoadedImage || imageState.hasFallback,
+      "product card image loaded or used the designed fallback"
+    ).toBe(true);
+  }
+
+  expect(imageFailures, "widget image loads do not violate iframe CSP").toEqual([]);
 });

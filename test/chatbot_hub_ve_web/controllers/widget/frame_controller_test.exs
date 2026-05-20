@@ -17,6 +17,29 @@ defmodule ChatbotHubVeWeb.Widget.FrameControllerTest do
     [csp] = get_resp_header(conn, "content-security-policy")
     assert csp =~ "frame-ancestors"
     assert csp =~ "https://store.example.com"
+    assert csp =~ "img-src 'self' https: data: https://store.example.com"
+  end
+
+  test "keeps inactive tenant origins out of iframe CSP", %{conn: conn} do
+    scope = scope_fixture()
+    origin_fixture(scope, origin: "https://active.example.com")
+    origin_fixture(scope, origin: "http://inactive.example.com", status: "disabled")
+
+    conn = get(conn, "/widget/v1/frame?tenant_public_id=#{scope.tenant_public_id}")
+
+    [csp] = get_resp_header(conn, "content-security-policy")
+    assert csp =~ "img-src 'self' https: data: https://active.example.com"
+    assert csp =~ "frame-ancestors 'self' https://active.example.com"
+    refute csp =~ "http://inactive.example.com"
+  end
+
+  test "uses restrictive CSP defaults for unknown tenants", %{conn: conn} do
+    conn = get(conn, "/widget/v1/frame?tenant_public_id=ten_missing")
+
+    [csp] = get_resp_header(conn, "content-security-policy")
+    assert csp =~ "img-src 'self' https: data:"
+    assert csp =~ "frame-ancestors 'self'"
+    refute csp =~ "http:"
   end
 
   test "renders safe preview config for admin preview mode", %{conn: conn} do

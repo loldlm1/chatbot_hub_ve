@@ -353,7 +353,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
-         runner: Keyword.get(opts, :runner, :widget_turn),
+         runner: :widget_turn,
          opts: opts
        }}
     end
@@ -381,7 +381,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
-         runner: Keyword.get(opts, :runner, :widget_turn),
+         runner: :widget_turn,
          opts: opts
        }}
     end
@@ -409,7 +409,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
-         runner: Keyword.get(opts, :runner, :widget_turn),
+         runner: :widget_turn,
          opts: opts
        }}
     end
@@ -437,7 +437,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
-         runner: Keyword.get(opts, :runner, :widget_turn),
+         runner: :widget_turn,
          opts: opts
        }}
     end
@@ -778,9 +778,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
-  defp runner_label(:direct), do: "direct"
   defp runner_label(:widget_turn), do: "widget_turn"
-  defp runner_label(value) when is_binary(value), do: value
   defp runner_label(_value), do: "widget_turn"
 
   defp run_case_turns(prepared, session, evaluation_case, attrs) do
@@ -810,20 +808,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
-    case prepared.runner do
-      :direct ->
-        run_direct_evaluation_turn(prepared, session, prompt, attrs)
-
-      "direct" ->
-        run_direct_evaluation_turn(prepared, session, prompt, attrs)
-
-      _runner ->
-        run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index)
-    end
-  end
-
-  defp run_direct_evaluation_turn(prepared, session, prompt, attrs) do
-    Chat.respond_to_user_message(prepared.scope, session.public_id, prompt, attrs)
+    run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index)
   end
 
   defp run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do

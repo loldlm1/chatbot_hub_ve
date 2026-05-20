@@ -34,7 +34,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         back={~p"/admin/tenants/#{@tenant.id}/activity"}
       />
 
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <.stat label="Visible turns" value={@audit.analytics.total_turns} />
         <.stat label="Messages" value={@audit.analytics.total_messages} />
         <.stat label="Provider requests" value={@audit.analytics.provider_requests} />
         <.stat
@@ -82,6 +83,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dd>{runtime_response_mode(@audit)}</dd>
             <dt class="text-base-content/60">Workflow contract</dt>
             <dd>{runtime_workflow_contract(@audit)}</dd>
+            <dt class="text-base-content/60">Internal phases</dt>
+            <dd>{workflow_phase_path(@audit.workflow_steps, @audit.attempts)}</dd>
             <dt class="text-base-content/60">Context budget</dt>
             <dd>{runtime_context_budget(@audit)}</dd>
             <dt class="text-base-content/60">Daily cap</dt>
@@ -315,7 +318,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Turns</h2>
           <p class="text-xs text-base-content/60">
-            Child turns remain the drill-down path for planner, tool, and final-answer diagnostics.
+            Child turns are shopper-visible widget turns. Each one can contain multiple internal
+            provider attempts and workflow phases for planner, server tools, and final answer.
           </p>
         </div>
         <div class="overflow-x-auto">
@@ -624,6 +628,40 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
       _other -> nil
     end) || "-"
   end
+
+  defp workflow_phase_path(workflow_steps, attempts) do
+    phases =
+      workflow_steps
+      |> Enum.map(&workflow_step_phase/1)
+      |> Enum.reject(&(&1 in [nil, ""]))
+
+    phases =
+      case phases do
+        [] ->
+          attempts
+          |> Enum.map(&Map.get(&1, :workflow_phase))
+          |> Enum.map(&workflow_attempt_phase/1)
+          |> Enum.reject(&(&1 in [nil, ""]))
+
+        phases ->
+          phases
+      end
+
+    phases
+    |> Enum.uniq()
+    |> case do
+      [] -> "-"
+      values -> Enum.join(values, " -> ")
+    end
+  end
+
+  defp workflow_step_phase(%{stage: "tool"}), do: "server tools"
+  defp workflow_step_phase(%{stage: stage}) when is_binary(stage), do: stage
+  defp workflow_step_phase(_step), do: nil
+
+  defp workflow_attempt_phase("tool"), do: "server tools"
+  defp workflow_attempt_phase(phase) when is_binary(phase), do: phase
+  defp workflow_attempt_phase(_phase), do: nil
 
   defp compaction_decision_label(:not_needed), do: "Not needed"
   defp compaction_decision_label(:schedule), do: "Threshold reached"

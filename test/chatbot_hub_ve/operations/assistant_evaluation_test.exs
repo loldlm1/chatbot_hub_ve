@@ -47,6 +47,19 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     refute Map.has_key?(summary, :prompts)
   end
 
+  test "dry_run ignores legacy direct runner options" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 50,
+               runner: :direct
+             )
+
+    assert summary.runner == "widget_turn"
+  end
+
   test "run uses the widget-turn path by default" do
     scope = scope_fixture()
 

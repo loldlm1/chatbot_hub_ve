@@ -570,6 +570,31 @@ textarea {
   line-height: 1.48;
 }
 
+.chv-restore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: auto 0;
+  border: 1px solid color-mix(in srgb, var(--chv-primary) 18%, white);
+  border-radius: 17px;
+  background:
+    linear-gradient(180deg, white, color-mix(in srgb, var(--chv-soft) 58%, white)),
+    var(--chv-soft);
+  color: var(--chv-fg);
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 16px;
+}
+
+.chv-restore__indicator {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--chv-primary);
+  animation: chv-blink 1s step-end infinite;
+}
+
 .chv-prompts {
   display: grid;
   gap: 8px;

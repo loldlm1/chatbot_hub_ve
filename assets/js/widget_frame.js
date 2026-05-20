@@ -56,6 +56,7 @@
     statusText: "Conectando...",
     streaming: false,
     abortController: null,
+    restoringSession: false,
     restorePromise: null,
     sessionRefreshPromise: null,
     terminalRefreshTimer: null,
@@ -391,6 +392,15 @@
   };
 
   const renderMessages = () => {
+    if (state.restoringSession && state.messages.length === 0) {
+      return `
+        <div class="chv-restore" role="status" aria-live="polite">
+          <span class="chv-restore__indicator" aria-hidden="true"></span>
+          <span>Cargando conversacion...</span>
+        </div>
+      `;
+    }
+
     if (state.messages.length === 0) {
       const prompts = state.config?.suggested_prompts || [];
       const promptMarkup = prompts.length
@@ -498,9 +508,7 @@
   const renderCitation = (citation) => {
     const tag = citation.url ? "a" : "article";
     const href = citation.url ? ` href="${safeText(citation.url)}" target="_blank" rel="noopener noreferrer"` : "";
-    const image = citation.imageUrl
-      ? `<img class="chv-product-card__image" src="${safeText(citation.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-      : `<span class="chv-product-card__image chv-product-card__image--empty">${renderAssistantGlyph()}</span>`;
+    const image = renderProductImage(citation);
     const price = citation.price ? `<span class="chv-product-card__price">${safeText(citation.price)}</span>` : "";
     const stock = citation.stock ? `<span class="chv-product-card__stock">${safeText(citation.stock)}</span>` : "";
     const reason = citation.reason
@@ -520,6 +528,17 @@
       </${tag}>
     `;
   };
+
+  const renderProductImage = (citation) => {
+    if (citation.imageUrl) {
+      return `<img class="chv-product-card__image" data-role="product-image" src="${safeText(citation.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+    }
+
+    return renderProductImageFallback();
+  };
+
+  const renderProductImageFallback = () =>
+    `<span class="chv-product-card__image chv-product-card__image--empty" data-role="product-image-fallback" aria-hidden="true">${renderAssistantGlyph()}</span>`;
 
   const normalizeCitations = (citations) =>
     citations
@@ -865,6 +884,8 @@
       });
     });
 
+    bindProductImageFallbacks();
+
     const form = root.querySelector("[data-role='composer']");
     const input = root.querySelector("#chv-message-input");
 
@@ -890,6 +911,33 @@
     if (input) {
       window.requestAnimationFrame(() => syncComposerInput(input));
     }
+  };
+
+  const bindProductImageFallbacks = () => {
+    root.querySelectorAll("[data-role='product-image']").forEach((image) => {
+      const replace = () => replaceFailedProductImage(image);
+
+      image.addEventListener("error", replace, { once: true });
+
+      if (image.complete && image.naturalWidth === 0) {
+        replace();
+      }
+    });
+  };
+
+  const replaceFailedProductImage = (image) => {
+    if (!image?.isConnected || image.dataset.fallbackApplied === "true") {
+      return;
+    }
+
+    image.dataset.fallbackApplied = "true";
+
+    const fallback = document.createElement("span");
+    fallback.className = "chv-product-card__image chv-product-card__image--empty";
+    fallback.dataset.role = "product-image-fallback";
+    fallback.setAttribute("aria-hidden", "true");
+    fallback.innerHTML = renderAssistantGlyph();
+    image.replaceWith(fallback);
   };
 
   const canUseLauncherExpansion = () => state.layout === "desktop" && state.canHover;
@@ -1080,6 +1128,7 @@
     state.sessionId = null;
     state.messages = [];
     state.input = "";
+    state.restoringSession = false;
     state.restorePromise = null;
     state.sessionRefreshPromise = null;
     state.menuOpen = false;
@@ -1118,6 +1167,7 @@
     }
 
     state.sessionId = data.session.id;
+    state.restoringSession = false;
     writeStoredText(storageKey(), state.sessionId);
     hydrateMessages(data.messages || []);
     hydrateTurns(data.turns || []);
@@ -1126,17 +1176,22 @@
 
   const restoreSession = async () => {
     if (state.preview || state.sessionId || !state.widgetToken) {
+      state.restoringSession = false;
       return;
     }
 
     const existing = readStoredText(storageKey());
     if (!existing) {
+      state.restoringSession = false;
       return;
     }
 
     if (state.restorePromise) {
       return state.restorePromise;
     }
+
+    state.restoringSession = true;
+    render();
 
     state.restorePromise = (async () => {
       const response = await fetch(
@@ -1151,22 +1206,25 @@
         const error = publicError(data);
         if (["not_found", "session_expired", "session_closed"].includes(error.code)) {
           removeStorage(storageKey());
+          state.restoringSession = false;
           return;
         }
         throw error;
       }
 
       state.sessionId = data.session.id;
+      state.restoringSession = false;
       hydrateMessages(data.messages || []);
       hydrateTurns(data.turns || []);
       scheduleTerminalRefresh(data.turns || []);
-      render();
     })();
 
     try {
       await state.restorePromise;
     } finally {
+      state.restoringSession = false;
       state.restorePromise = null;
+      render();
     }
   };
 
@@ -1716,6 +1774,10 @@
     }
 
     try {
+      if (!state.sessionId && readStoredText(storageKey())) {
+        state.restoringSession = true;
+      }
+
       await loadConfig();
       await restoreSession();
     } catch (error) {
@@ -1793,6 +1855,10 @@
     }
 
     try {
+      if (!state.sessionId && readStoredText(storageKey())) {
+        state.restoringSession = true;
+      }
+
       await loadConfig();
       await restoreSession();
     } catch (error) {

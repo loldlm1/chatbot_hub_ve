@@ -57,13 +57,49 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              })
              |> Repo.insert()
 
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 2,
+               stage: "tool",
+               status: "succeeded",
+               metadata: %{
+                 "workflow_contract" => "planned_answer",
+                 "tool_names" => ["search_products"],
+                 "candidate_count" => 2,
+                 "failed_tool_count" => 0
+               }
+             })
+             |> Repo.insert()
+
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 3,
+               stage: "answer",
+               status: "succeeded",
+               metadata: %{
+                 "workflow_contract" => "planned_answer",
+                 "final_effort" => "low"
+               }
+             })
+             |> Repo.insert()
+
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-turns/#{turn.public_id}")
 
     assert html =~ "Runtime"
+    assert html =~ "Visible turn"
+    assert html =~ "Provider requests"
     assert html =~ "planned_answer"
+    assert html =~ "planner -&gt; server tools -&gt; answer"
+    assert html =~ "One shopper-visible turn can contain planner"
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
@@ -109,13 +145,40 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              })
              |> Repo.insert()
 
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 2,
+               stage: "tool",
+               status: "succeeded",
+               metadata: %{"workflow_contract" => "planned_answer"}
+             })
+             |> Repo.insert()
+
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 3,
+               stage: "answer",
+               status: "succeeded",
+               metadata: %{"workflow_contract" => "planned_answer"}
+             })
+             |> Repo.insert()
+
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-sessions/#{session.public_id}")
 
     assert html =~ "Runtime"
+    assert html =~ "Visible turns"
     assert html =~ "planned_answer"
+    assert html =~ "planner -&gt; server tools -&gt; answer"
+    assert html =~ "shopper-visible widget turns"
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"

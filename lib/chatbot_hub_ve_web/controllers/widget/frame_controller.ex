@@ -31,6 +31,8 @@ defmodule ChatbotHubVeWeb.Widget.FrameController do
   end
 
   defp content_security_policy(tenant_public_id) do
+    origins = active_origins(tenant_public_id)
+
     [
       "default-src 'self'",
       "base-uri 'none'",
@@ -38,29 +40,36 @@ defmodule ChatbotHubVeWeb.Widget.FrameController do
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "connect-src 'self'",
-      "img-src 'self' https: data:",
+      "img-src #{img_sources(origins)}",
       "font-src 'self'",
-      "frame-ancestors #{frame_ancestors(tenant_public_id)}"
+      "frame-ancestors #{frame_ancestors(origins)}"
     ]
     |> Enum.join("; ")
   end
 
-  defp frame_ancestors(tenant_public_id) do
+  defp active_origins(tenant_public_id) do
     case Tenants.fetch_scope_by_public_id(tenant_public_id) do
       {:ok, scope} ->
-        origins =
-          scope
-          |> Tenants.list_origins()
-          |> Enum.filter(&(&1.status == "active"))
-          |> Enum.map(& &1.origin)
-
-        ["'self'" | origins]
-        |> Enum.uniq()
-        |> Enum.join(" ")
+        scope
+        |> Tenants.list_origins()
+        |> Enum.filter(&(&1.status == "active"))
+        |> Enum.map(& &1.origin)
 
       {:error, _reason} ->
-        "'self'"
+        []
     end
+  end
+
+  defp img_sources(origins) do
+    ["'self'", "https:", "data:" | origins]
+    |> Enum.uniq()
+    |> Enum.join(" ")
+  end
+
+  defp frame_ancestors(origins) do
+    ["'self'" | origins]
+    |> Enum.uniq()
+    |> Enum.join(" ")
   end
 
   defp preview_config(tenant_public_id) do

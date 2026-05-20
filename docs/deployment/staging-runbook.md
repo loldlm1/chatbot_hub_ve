@@ -273,7 +273,39 @@ when provider budget allows. Record pass/fail, aggregate token cost, source-toke
 counts, grounding/card alignment, and whether the answer stayed read-only.
 Do not paste full customer text or assistant text in the runbook.
 
-3. Execute only when the remaining provider budget is acceptable:
+`planned_answer` is one shopper-visible widget turn. Internally it can create a
+planner provider request, a deterministic server-tools step, and a final-answer
+provider request. In admin audit, verify the visible turn count separately from
+provider request count; two provider requests for one visible user message is
+expected for the planned workflow.
+
+For widget runtime QA after Phase 28:
+
+1. Ask through the real storefront widget, not a direct assistant call.
+2. Confirm the answer creates one `chat_turn_*` row with `planner -> tool -> answer`
+   workflow steps when tools are needed.
+3. Confirm recommended product cards do not show broken image icons. Product
+   media must load from active tenant origins or fall back to the designed
+   placeholder.
+4. Open a recommended product in a new tab and confirm the existing chat restores
+   without briefly showing the empty welcome/prompts state.
+5. Run the Phase 28 follow-up Playwright smoke with a known restored session id
+   when available:
+
+```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+BASE_URL=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT \
+RESTORE_SESSION_ID=chat_sess_... \
+npm test -- --project=chromium
+```
+
+The optional restored-session smoke should fail on widget iframe CSP image
+violations, native broken card images, or empty-chat restore flicker.
+
+For context-smoke recall QA, execute only when the remaining provider budget is
+acceptable:
 
 ```bash
 mix assistant.evaluate \
@@ -284,17 +316,19 @@ mix assistant.evaluate \
   --execute
 ```
 
-4. Open the generated session in admin and confirm:
-   - the session transcript label is `Stored sanitized transcript`,
-   - only the last `5` turns appear on the session page,
-   - topic-aware memory shows active intent, prior topics, durable facts, and
-     unresolved questions,
-   - turn audit contains exact safe planner/final manifests,
-   - manifest source tokens separate planner recent turns, memory, grounding,
-     summary, and any QA-only recall layer.
-5. Recall is intentionally enabled only inside this smoke path; normal tenant
-   traffic keeps bounded older-context recall disabled until Phase 26 decides
-   whether the measured quality gain justifies enabling it broadly.
+Open the generated session in admin and confirm:
+
+- The session transcript label is `Stored sanitized transcript`.
+- Only the last `5` turns appear on the session page.
+- Topic-aware memory shows active intent, prior topics, durable facts, and
+  unresolved questions.
+- Turn audit contains exact safe planner/final manifests.
+- Manifest source tokens separate planner recent turns, memory, grounding,
+  summary, and any QA-only recall layer.
+
+Recall is intentionally enabled only inside this smoke path; normal tenant
+traffic keeps bounded older-context recall disabled until Phase 26 decides
+whether the measured quality gain justifies enabling it broadly.
 
 ## Files
 
@@ -826,9 +860,9 @@ After the run, open the chat session audit and verify:
 ## Phase 27 Provider Reliability And Widget-Turn QA
 
 Phase 27 moves reliability evaluation to the same durable widget-turn path used
-by the storefront. The default runner is now `widget_turn`; pass
-`runner: :direct` only for low-level comparison that intentionally skips widget
-turn rows, restore polling, retry state, and admin parity.
+by the storefront. The live QA runner is `widget_turn` only; old direct-response
+checks are deprecated because they skip widget turn rows, restore polling, retry
+state, workflow-step parity, and admin audit parity.
 
 Dry-run before spending provider requests. Confirm the output shows
 `runner: "widget_turn"`, the expected provider-request count, and an acceptable
