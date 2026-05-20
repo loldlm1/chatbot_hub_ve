@@ -4,6 +4,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
   import ChatbotHubVeWeb.AdminComponents
 
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.RAG.Chunks
   alias ChatbotHubVe.Tenants
 
@@ -65,10 +66,26 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
         </section>
 
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-          <h2 class="font-semibold">Safe metadata</h2>
-          <pre class="mt-4 overflow-x-auto rounded bg-base-200 p-3 text-xs">{safe_json(@product.metadata || %{})}</pre>
+          <h2 class="font-semibold">Price reference</h2>
+          <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
+            <dt class="text-base-content/60">Local price</dt>
+            <dd>{price(@product)}</dd>
+            <dt class="text-base-content/60">Reference price</dt>
+            <dd>{reference_price(@product)}</dd>
+            <dt class="text-base-content/60">Exchange rate</dt>
+            <dd>{exchange_rate(@product)}</dd>
+            <dt class="text-base-content/60">Exchange rate updated</dt>
+            <dd>{reference_value(@product, "exchange_rate_updated_at")}</dd>
+            <dt class="text-base-content/60">Price updated</dt>
+            <dd>{reference_value(@product, "price_updated_at")}</dd>
+          </dl>
         </section>
       </div>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <h2 class="font-semibold">Safe metadata</h2>
+        <pre class="mt-4 overflow-x-auto rounded bg-base-200 p-3 text-xs">{safe_json(@product.metadata || %{})}</pre>
+      </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100">
         <div class="border-b border-base-300 p-4">
@@ -103,4 +120,52 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
     </Layouts.app>
     """
   end
+
+  defp price(product) do
+    case {product.currency, product.price_min, product.price_max} do
+      {currency, nil, nil} -> currency || "-"
+      {currency, min, nil} -> "#{currency} #{decimal(min)}"
+      {currency, min, max} when min == max -> "#{currency} #{decimal(min)}"
+      {currency, min, max} -> "#{currency} #{decimal(min)}-#{decimal(max)}"
+    end
+  end
+
+  defp reference_price(product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {ref["reference_currency"], PriceReference.reference_price_text(ref)} do
+      {currency, price} when is_binary(currency) and is_binary(price) -> "#{currency} #{price}"
+      _other -> "-"
+    end
+  end
+
+  defp exchange_rate(product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {product.currency, ref["reference_currency"], ref["exchange_rate"]} do
+      {currency, reference_currency, rate}
+      when is_binary(currency) and is_binary(reference_currency) and is_binary(rate) ->
+        "#{currency} #{rate} / #{reference_currency} 1"
+
+      _other ->
+        "-"
+    end
+  end
+
+  defp reference_value(product, key) do
+    product
+    |> PriceReference.from_product_document()
+    |> Map.get(key)
+    |> present_or_dash()
+  end
+
+  defp present_or_dash(value) when is_binary(value) do
+    if String.trim(value) == "", do: "-", else: value
+  end
+
+  defp present_or_dash(nil), do: "-"
+  defp present_or_dash(value), do: to_string(value)
+
+  defp decimal(%Decimal{} = decimal), do: Decimal.to_string(decimal, :normal)
+  defp decimal(value), do: to_string(value)
 end

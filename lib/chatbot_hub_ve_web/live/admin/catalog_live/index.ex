@@ -5,6 +5,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
 
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Catalog.ProductDocument
+  alias ChatbotHubVe.Ecommerce.PriceReference
   alias ChatbotHubVe.Tenants
 
   @impl true
@@ -82,6 +83,8 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
               <th>Status</th>
               <th>Stock</th>
               <th>Price</th>
+              <th>Reference</th>
+              <th>Rate</th>
               <th>Embedding</th>
               <th></th>
             </tr>
@@ -93,6 +96,8 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
               <td><.badge value={product.catalog_status} /></td>
               <td>{if product.in_stock, do: "In stock", else: "Out"}</td>
               <td>{price(product)}</td>
+              <td>{reference_price(product)}</td>
+              <td>{exchange_rate(product)}</td>
               <td><.badge value={product.embedding_status} /></td>
               <td class="text-right">
                 <.link
@@ -104,7 +109,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
               </td>
             </tr>
             <tr :if={@products == []}>
-              <td colspan="7" class="text-base-content/60">No products match these filters.</td>
+              <td colspan="9" class="text-base-content/60">No products match these filters.</td>
             </tr>
           </tbody>
         </table>
@@ -119,9 +124,34 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
   defp price(product) do
     case {product.currency, product.price_min, product.price_max} do
       {currency, nil, nil} -> currency || "-"
-      {currency, min, nil} -> "#{currency} #{min}"
-      {currency, min, max} when min == max -> "#{currency} #{min}"
-      {currency, min, max} -> "#{currency} #{min}-#{max}"
+      {currency, min, nil} -> "#{currency} #{decimal(min)}"
+      {currency, min, max} when min == max -> "#{currency} #{decimal(min)}"
+      {currency, min, max} -> "#{currency} #{decimal(min)}-#{decimal(max)}"
     end
   end
+
+  defp reference_price(product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {ref["reference_currency"], PriceReference.reference_price_text(ref)} do
+      {currency, price} when is_binary(currency) and is_binary(price) -> "#{currency} #{price}"
+      _other -> "-"
+    end
+  end
+
+  defp exchange_rate(product) do
+    ref = PriceReference.from_product_document(product)
+
+    case {product.currency, ref["reference_currency"], ref["exchange_rate"]} do
+      {currency, reference_currency, rate}
+      when is_binary(currency) and is_binary(reference_currency) and is_binary(rate) ->
+        "#{currency} #{rate} / #{reference_currency} 1"
+
+      _other ->
+        "-"
+    end
+  end
+
+  defp decimal(%Decimal{} = decimal), do: Decimal.to_string(decimal, :normal)
+  defp decimal(value), do: to_string(value)
 end

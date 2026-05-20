@@ -595,6 +595,81 @@ older stores that only return `currency` and `price`.
   - `mix precommit`.
   - Staging `/up` check.
 
+## Sprint 8: Catalog Price Reference Admin QA And Full Sync Proof
+
+**Goal**: Make the new price-reference contract visible to operators, refresh
+the whole staging catalog after the Spree Store VE contract update, and close
+Phase 27 with a live widget-turn proof that USD-budget questions use connected
+reference pricing instead of guessed exchange rates.
+
+**Demo/Validation**:
+
+- Admin catalog index shows local price plus USD/reference price when available.
+- Admin catalog product detail shows local price, reference price, exchange
+  rate, exchange-rate update time, and product price update time in a readable
+  panel.
+- Staging full catalog sync runs after deploy and stores reference-pricing
+  metadata across the catalog.
+- A live widget-turn QA asks a USD-budget product question and the resulting
+  answer/product cards can be audited in admin.
+
+### Task 8.1: Add Reference Pricing To Admin Catalog Index And Detail
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/catalog_live/index.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/catalog_live/show.ex`
+  - tests under `test/chatbot_hub_ve_web/live/admin/`
+- **Description**: Render compact local/reference price information on the
+  catalog table and a dedicated readable price-reference panel on product
+  detail, while leaving the raw safe metadata JSON available for deeper audits.
+- **Dependencies**: Sprint 7.
+- **Acceptance Criteria**:
+  - Operators can see VES price, USD reference price, exchange rate, and update
+    timestamps without opening JSON.
+  - Missing reference-pricing fields render as `-` and do not break older
+    catalog records.
+  - No secrets, credentials, or raw integration metadata are exposed.
+- **Validation**:
+  - Focused LiveView/catalog tests.
+  - Browser admin catalog smoke after staging deploy.
+
+### Task 8.2: Full Staging Catalog Sync And Reference Field Audit
+
+- **Location**:
+  - Staging runtime command or admin sync-run path.
+  - this plan audit log.
+- **Description**: Run a full staging catalog sync after the Hub deploy so all
+  products ingest the Spree reference-pricing fields and reindex their RAG
+  chunks when changed.
+- **Dependencies**: Task 8.1 and deployed Spree contract update.
+- **Acceptance Criteria**:
+  - Sync run succeeds.
+  - Sampled products have `metadata.price_reference`.
+  - Any products missing reference fields are counted and documented.
+- **Validation**:
+  - Staging read-only audit command.
+
+### Task 8.3: Live Widget-Turn USD Budget QA
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex` if a reusable case
+    already exists, otherwise staging widget-turn runtime command.
+  - Admin chat session/turn audit pages.
+  - this plan audit log.
+- **Description**: Run one bounded live widget-turn QA using Cerebras and a
+  USD-budget prompt, then verify the final answer and product cards rely on the
+  connected reference-pricing fields.
+- **Dependencies**: Task 8.2.
+- **Acceptance Criteria**:
+  - The turn completes without provider/runtime errors.
+  - The answer does not invent exchange rates.
+  - Grounding/live facts include reference price and exchange-rate metadata.
+  - Product cards render local VES price plus compact USD reference when
+    selected products have reference fields.
+- **Validation**:
+  - One live widget-turn QA respecting provider pacing and Cerebras RPM.
+  - Admin audit browser smoke for the resulting session/turn.
+
 ## Testing Strategy
 
 - Run focused unit tests while implementing:

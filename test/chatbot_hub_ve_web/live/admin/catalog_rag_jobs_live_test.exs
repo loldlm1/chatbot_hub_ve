@@ -11,10 +11,22 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     setting = connection_setting_fixture(scope)
     other_setting = connection_setting_fixture(other_scope)
 
-    {:ok, {:inserted, product}} =
-      Catalog.upsert_product(scope, setting, ecommerce_product(name: "Visible Product"),
-        enqueue_chunk_index?: false
+    visible_product =
+      ecommerce_product(
+        name: "Visible Product",
+        currency: "VES",
+        price_min: "1310.40",
+        price_max: "1310.40",
+        reference_currency: "USD",
+        reference_price_min: "12.00",
+        reference_price_max: "12.00",
+        exchange_rate: "109.20",
+        exchange_rate_updated_at: ~U[2026-05-07 00:00:00Z],
+        price_updated_at: ~U[2026-05-07 00:00:00Z]
       )
+
+    {:ok, {:inserted, product}} =
+      Catalog.upsert_product(scope, setting, visible_product, enqueue_chunk_index?: false)
 
     {:ok, {:inserted, _other_product}} =
       Catalog.upsert_product(
@@ -30,6 +42,9 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
       |> live(~p"/admin/tenants/#{scope.tenant_id}/catalog")
 
     assert html =~ "Visible Product"
+    assert html =~ "VES 1310.40"
+    assert html =~ "USD 12.00"
+    assert html =~ "VES 109.20 / USD 1"
     refute html =~ "Hidden Product"
 
     {:ok, _view, html} =
@@ -38,6 +53,10 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
       |> live(~p"/admin/tenants/#{scope.tenant_id}/catalog/#{product.id}")
 
     assert html =~ "Source status"
+    assert html =~ "Price reference"
+    assert html =~ "Reference price"
+    assert html =~ "Exchange rate"
+    assert html =~ "2026-05-07T00:00:00Z"
     refute html =~ "Save"
   end
 
