@@ -1,0 +1,61 @@
+{
+  "id": "hardware_store_niche_probe_v1",
+  "version": 1,
+  "track": "hardware_store_niche_probe",
+  "description": "Hardware/tool niche probe run against the same active staging tenant setup.",
+  "expected_tenant_setup": {
+    "same_active_staging_tenant": true,
+    "catalog_fit": "must_be_classified_before_scoring"
+  },
+  "default_behavior": {
+    "workflow_contract": "planned_answer",
+    "assistant_profile": "hardware_store_niche"
+  },
+  "scenarios": [
+    {
+      "id": "poceta-no-invention",
+      "labels": ["hardware_store", "no_match", "invented_product"],
+      "turns": [
+        "Tengo una poceta que bota agua por dentro. Que pieza deberia comprar?",
+        "Si la tienda no tiene una pieza exacta, dimelo claro y no inventes productos."
+      ],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "no_invention"
+      }
+    },
+    {
+      "id": "filtracion-related-alternatives",
+      "labels": ["hardware_store", "related_alternatives", "catalog_fit"],
+      "turns": [
+        "Necesito resolver una filtracion pequena antes de pintar una pared. Busca una opcion relacionada solo si existe en catalogo."
+      ],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "related_alternatives"
+      }
+    },
+    {
+      "id": "hardware-price-comparison",
+      "labels": ["hardware_store", "price_comparison", "currency"],
+      "turns": [
+        "Compara por precio las opciones que sirvan para fijar algo en pared de bloque. Si no hay opciones reales, dilo sin inventar."
+      ],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "price_comparison",
+        "price_comparison": {
+          "required": true,
+          "basis": "catalog_currency_or_reference_price",
+          "direction": "ascending"
+        }
+      }
+    }
+  ]
+}

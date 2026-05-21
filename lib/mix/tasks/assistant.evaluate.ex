@@ -19,6 +19,10 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           rpm_limit: :integer,
           prompt_budget_mode: :string,
           prompt_budget_modes: :string,
+          corpus: :keep,
+          corpus_dir: :string,
+          latest_session_limit: :integer,
+          report_dir: :string,
           compaction: :boolean,
           context_smoke: :boolean,
           tool_smoke: :boolean,
@@ -52,6 +56,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
         :compaction ->
           AssistantEvaluation.compaction_dry_run(tenant_public_id, origin, eval_opts)
 
+        :corpus ->
+          AssistantEvaluation.corpus_dry_run(tenant_public_id, origin, eval_opts)
+
         :standard ->
           AssistantEvaluation.dry_run(tenant_public_id, origin, eval_opts)
       end
@@ -77,14 +84,27 @@ defmodule Mix.Tasks.Assistant.Evaluate do
         :compaction ->
           AssistantEvaluation.run_compaction(tenant_public_id, origin, eval_opts)
 
+        :corpus ->
+          AssistantEvaluation.run_corpus(tenant_public_id, origin, eval_opts)
+
         :standard ->
           AssistantEvaluation.run(tenant_public_id, origin, eval_opts)
       end
 
     case result do
+      {:ok, %{results: results, report: report}} ->
+        Enum.each(results, &print_result/1)
+        maybe_write_report(report, eval_opts)
+        Mix.shell().info("completed_cases=#{length(results)}")
+
       {:ok, results} ->
         Enum.each(results, &print_result/1)
         Mix.shell().info("completed_cases=#{length(results)}")
+
+      {:error, %{results: results, report: report}} ->
+        Enum.each(results, &print_result/1)
+        maybe_write_report(report, eval_opts)
+        Mix.raise("assistant evaluation stopped after the first failed case")
 
       {:error, %{results: results}} ->
         Enum.each(results, &print_result/1)
@@ -120,9 +140,14 @@ defmodule Mix.Tasks.Assistant.Evaluate do
       Mix.shell().info("prompt_families=#{Enum.join(summary.prompt_families, ",")}")
     end
 
+    if Map.has_key?(summary, :corpus_tracks) do
+      Mix.shell().info("corpus_tracks=#{Enum.join(summary.corpus_tracks, ",")}")
+    end
+
     Mix.shell().info("prompt_budget_modes=#{Enum.join(summary.prompt_budget_modes, ",")}")
     Mix.shell().info("token_budget=#{summary.token_budget}")
     Mix.shell().info("rpm_limit=#{summary.rpm_limit}")
+    print_staging_baseline(Map.get(summary, :staging_baseline))
     Enum.each(Map.get(summary, :cases, []), &print_case_plan(summary, &1))
     Mix.shell().info("pass --execute to spend provider requests")
   end
@@ -130,20 +155,27 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   defp print_result(result) do
     usage = result.usage
 
-    if Map.get(result, :evaluation_kind) in [
-         "single_session_compaction",
-         "single_session_context_smoke",
-         "single_session_tool_smoke"
-       ] do
-      tool_usage = Map.get(result, :tool_usage, %{})
+    cond do
+      Map.get(result, :evaluation_kind) == "corpus" ->
+        Mix.shell().info(
+          "case=#{result.case_id} status=#{result.status} corpus=#{result.corpus_id} track=#{result.corpus_track} scenario=#{result.scenario_id} session=#{result.session_id || "n/a"} turns=#{Enum.join(Map.get(result, :turn_ids, []), ",")} workflow=#{result.workflow_contract} expertise=#{result.expertise_mode} route=#{result.model} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} failures=#{Enum.join(Map.get(result, :failure_labels, []), ",")} identifier_leakage=#{get_in(result, [:scoring, :dimensions, "identifier_leakage"]) || "n/a"} price_comparison=#{get_in(result, [:scoring, :dimensions, "price_comparison_correctness"]) || "n/a"}"
+        )
 
-      Mix.shell().info(
-        "case=#{result.case_id} status=#{result.status} budget=#{result.prompt_budget_mode} session=#{result.session_id || "n/a"} workflow=#{result.workflow_contract} route=#{result.model} seed_messages=#{result.seed_message_count} seed_tokens=#{result.seed_token_estimate} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} summary_id=#{summary_id(result.current_summary)} active_context_tokens=#{active_context_tokens(result.context_budget)} server_tool_turns=#{Map.get(tool_usage, :server_tool_turns, "n/a")} server_tool_names=#{Enum.join(Map.get(tool_usage, :server_tool_names, []), ",")} live_facts=#{Enum.join(Map.get(tool_usage, :live_facts_statuses, []), ",")} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
-      )
-    else
-      Mix.shell().info(
-        "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
-      )
+      Map.get(result, :evaluation_kind) in [
+        "single_session_compaction",
+        "single_session_context_smoke",
+        "single_session_tool_smoke"
+      ] ->
+        tool_usage = Map.get(result, :tool_usage, %{})
+
+        Mix.shell().info(
+          "case=#{result.case_id} status=#{result.status} budget=#{result.prompt_budget_mode} session=#{result.session_id || "n/a"} workflow=#{result.workflow_contract} route=#{result.model} seed_messages=#{result.seed_message_count} seed_tokens=#{result.seed_token_estimate} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} summary_id=#{summary_id(result.current_summary)} active_context_tokens=#{active_context_tokens(result.context_budget)} server_tool_turns=#{Map.get(tool_usage, :server_tool_turns, "n/a")} server_tool_names=#{Enum.join(Map.get(tool_usage, :server_tool_names, []), ",")} live_facts=#{Enum.join(Map.get(tool_usage, :live_facts_statuses, []), ",")} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+        )
+
+      true ->
+        Mix.shell().info(
+          "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
+        )
     end
   end
 
@@ -158,6 +190,10 @@ defmodule Mix.Tasks.Assistant.Evaluate do
       :prompt_budget_modes,
       parse_prompt_budget_modes(Keyword.get(opts, :prompt_budget_modes))
     )
+    |> maybe_put(:corpus, Keyword.get_values(opts, :corpus))
+    |> maybe_put(:corpus_dir, Keyword.get(opts, :corpus_dir))
+    |> maybe_put(:latest_session_limit, Keyword.get(opts, :latest_session_limit))
+    |> maybe_put(:report_dir, Keyword.get(opts, :report_dir))
   end
 
   defp parse_models(nil), do: nil
@@ -188,6 +224,14 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     )
   end
 
+  defp print_case_plan(%{evaluation_kind: "corpus"}, plan) do
+    price_required = get_in(plan, [:expectations, "price_comparison", "required"]) == true
+
+    Mix.shell().info(
+      "corpus_case=#{plan.case_id} track=#{plan.corpus_track} scenario=#{plan.scenario_id} budget=#{plan.prompt_budget_mode} workflow=#{plan.workflow_contract} expertise=#{plan.expertise_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} catalog_fit=#{plan.expectations["catalog_fit"]} price_required=#{price_required}"
+    )
+  end
+
   defp print_case_plan(_summary, plan) do
     Mix.shell().info(
       "compaction_case=#{plan.case_id} budget=#{plan.prompt_budget_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate} compacts_at=#{plan.session_compaction_min_tokens} forces_at=#{plan.session_compaction_max_tokens} hard_cap=#{plan.hard_input_cap_tokens}"
@@ -205,8 +249,41 @@ defmodule Mix.Tasks.Assistant.Evaluate do
       Keyword.get(opts, :tool_smoke, false) -> :tool_smoke
       Keyword.get(opts, :context_smoke, false) -> :context_smoke
       Keyword.get(opts, :compaction, false) -> :compaction
+      Keyword.get_values(opts, :corpus) != [] -> :corpus
       true -> :standard
     end
+  end
+
+  defp print_staging_baseline(nil), do: :ok
+
+  defp print_staging_baseline(%{} = baseline) do
+    catalog = baseline.catalog || %{}
+    runtime = baseline.widget_runtime || %{}
+    profile = baseline.assistant_profile || %{}
+
+    Mix.shell().info(
+      "staging_baseline tenant=#{baseline.tenant_public_id} workflow=#{runtime[:workflow_contract]} routes=#{Enum.join(runtime[:route_order] || [], ",")} profile=#{profile[:label] || "none"} profile_hash=#{profile[:profile_hash] || "none"} active_products=#{catalog[:active_product_count] || 0}"
+    )
+
+    latest_sessions = baseline.latest_sessions || []
+
+    case latest_sessions do
+      [] ->
+        Mix.shell().info("latest_staging_sessions=none")
+
+      sessions ->
+        session_ids = sessions |> Enum.map(& &1.session_id) |> Enum.join(",")
+        Mix.shell().info("latest_staging_sessions=#{session_ids}")
+    end
+  end
+
+  defp maybe_write_report(report, eval_opts) do
+    report_dir = Keyword.get(eval_opts, :report_dir, "tmp/assistant_evaluation")
+
+    {:ok, path} =
+      ChatbotHubVe.Operations.AssistantEvaluation.Report.write(report, report_dir: report_dir)
+
+    Mix.shell().info("report=#{path}")
   end
 
   defp maybe_put(opts, _key, nil), do: opts
@@ -222,6 +299,14 @@ defmodule Mix.Tasks.Assistant.Evaluate do
 
   defp raise_for(:unknown_route) do
     Mix.raise("assistant evaluation requires known explicit route ids")
+  end
+
+  defp raise_for(:corpus_required) do
+    Mix.raise("pass --corpus with a corpus id")
+  end
+
+  defp raise_for({:corpus_not_found, id}) do
+    Mix.raise("assistant evaluation corpus not found: #{id}")
   end
 
   defp raise_for(

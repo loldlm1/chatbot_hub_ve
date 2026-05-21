@@ -5,6 +5,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
 
@@ -189,6 +191,86 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     refute inspect(summary) =~ "filtracion del techo"
   end
 
+  test "corpus_dry_run plans paired corpus tracks with safe staging baseline metadata" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.corpus_dry_run(
+               scope.tenant_public_id,
+               "https://store.example.com",
+               corpus: ["general_store_baseline_v1", "hardware_store_niche_probe_v1"],
+               daily_attempt_limit: 50
+             )
+
+    assert summary.dry_run
+    assert summary.evaluation_kind == "corpus"
+    assert summary.planned_cases == 6
+    assert summary.planned_chat_sessions == 6
+    assert summary.max_provider_requests == 18
+    assert summary.remaining_daily_attempts_after_max == 32
+    assert summary.corpus_tracks == ["general_store_baseline", "hardware_store_niche_probe"]
+    assert summary.staging_baseline.tenant_public_id == scope.tenant_public_id
+    assert summary.staging_baseline.widget_runtime.workflow_contract == "direct_answer"
+
+    assert Enum.all?(summary.cases, &Map.has_key?(&1, :expectations))
+    refute inspect(summary) =~ "Compara las opciones disponibles"
+    refute inspect(summary) =~ "poceta que bota"
+  end
+
+  test "corpus parser rejects transcript-like unsafe fields" do
+    assert {:error, {:unsafe_corpus_field, ["scenarios", "raw_transcript"]}} =
+             Corpus.from_map(%{
+               "id" => "unsafe",
+               "track" => "general_store_baseline",
+               "default_behavior" => %{},
+               "scenarios" => [
+                 %{
+                   "id" => "bad",
+                   "turns" => ["Hola"],
+                   "raw_transcript" => "do not store this"
+                 }
+               ]
+             })
+  end
+
+  test "scoring flags identifier leakage and missing price comparison separately" do
+    evaluation_case = %{
+      expectations: %{
+        "catalog_fit" => "expected",
+        "selected_cards" => "optional",
+        "forbidden_visible_identifiers" => ["external_id", "sku", "citation_key"],
+        "price_comparison" => %{"required" => true}
+      }
+    }
+
+    audit = %{
+      transcript: [
+        %{
+          role: "assistant",
+          metadata: %{"grounding" => %{"citations" => [%{"title" => "Producto A"}]}}
+        }
+      ],
+      retrieval_traces: [
+        %{id: "rag_trace_1", items: [%{"external_id" => "prod_internal_1"}]}
+      ],
+      context_manifests: []
+    }
+
+    score =
+      Scoring.score_case(
+        evaluation_case,
+        "Te recomiendo el external_id prod_internal_1 porque es economico.",
+        [],
+        audit
+      )
+
+    assert score.dimensions["identifier_leakage"] == "fail"
+    assert score.dimensions["price_comparison_correctness"] == "fail_missing"
+    assert "identifier_leakage" in score.failure_labels
+    assert "price_comparison_missing" in score.failure_labels
+  end
+
   test "dry_run refuses to exceed the configured live QA attempt budget" do
     scope = scope_fixture()
     enable_assistant_profile(scope)
@@ -208,10 +290,16 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   test "rubric flags keep the compact review shape and detect markdown-like output" do
     assert AssistantEvaluation.rubric_dimensions() == [
              "grounding",
+             "product_existence_accuracy",
+             "identifier_leakage",
+             "price_comparison_correctness",
              "niche_fit",
              "clarification_quality",
              "unsupported_claim_avoidance",
              "read_only_compliance",
+             "card_alignment",
+             "provider_reliability",
+             "cost",
              "plain_text_compliance",
              "helpful_fallback"
            ]

@@ -40,6 +40,36 @@ These findings are inputs for Phase 30 measurement only. Prompt wording,
 retrieval tuning, route selection, and model tuning remain Phase 31 work unless
 Phase 30 cannot safely collect or classify the failures.
 
+The allowed review scope is the latest staging chat session, older staging chat
+sessions when they help establish a pattern, and any new staging sessions
+created by the Phase 30 runner. Reviews must use admin audit/runtime data and
+store only safe identifiers, labels, aggregate signals, and bounded redacted
+summaries.
+
+## Staging Comparison Strategy
+
+The current staging Spree storefront is a general store, not a dedicated
+hardware/tool store. Phase 30 should therefore compare behavior on the exact
+active staging tenant setup instead of creating a separate integration shape:
+same tenant, storefront origin, catalog sync source, widget path, workflow
+contract, route order, context budget, and provider budget rules.
+
+The corpus should have two explicit tracks:
+
+- `general_store_baseline_v1`: scenarios that match the current active general
+  staging store and its general expertise profile.
+- `hardware_store_niche_probe_v1`: hardware/tool niche scenarios run against the
+  same active staging setup to evaluate how a specific niche profile behaves and
+  whether the assistant refuses, clarifies, or recommends only when catalog
+  evidence exists.
+
+Before scoring niche recommendations, the runner/report should classify catalog
+fit. If the active staging catalog does not contain suitable hardware evidence,
+the expected high-quality behavior is honest no-match or related alternatives,
+not an invented product. Any temporary expertise/profile change for comparison
+must snapshot the active tenant configuration first and restore it after the
+run.
+
 ## Prerequisites
 
 - Phase 29 is complete.
@@ -50,6 +80,10 @@ Phase 30 cannot safely collect or classify the failures.
   retrieval trace, or report IDs for each defect that should seed the corpus.
 - Local development database chat history is not used as the source of truth for
   staging QA behavior.
+- The active staging tenant setup can be summarized safely before the run:
+  tenant public id, storefront origin, response mode, workflow contract, route
+  order, context budget, expertise profile label/hash, catalog summary, and
+  currency distribution.
 - Tenant expertise prompt layers remain compact, Spanish Markdown, and separate
   from global safety, RAG, memory, provider, and read-only contracts.
 - Provider credits and daily attempt limits are explicit before any live corpus
@@ -65,6 +99,12 @@ Phase 30 cannot safely collect or classify the failures.
 - Do not add cart, checkout, order mutation, product mutation, or support
   handoff behavior.
 - Do not store permanent full transcripts.
+- Do not make price-comparison correctness the only success criterion for Phase
+  30. It is a measured improvement target inside the broader conversation
+  evaluation loop.
+- Do not remove `external_id` from grounding or change the recommendation
+  response contract in Phase 30 unless the evaluator/reporting path cannot be
+  made safe without it. Record mitigation candidates for Phase 31 instead.
 
 ## Sprint 1: Corpus Fixture Contract
 
@@ -77,7 +117,33 @@ linked storefront conversations without becoming a transcript store.
 - Fixtures are structured, redacted, and label the intent of each scenario.
 - Tests prove unsafe fields are rejected or omitted from public summaries.
 
-### Task 1.1: Define Corpus Fixture Schema
+### Task 1.1: Capture Staging QA Provenance And Tenant Baseline
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - optional `lib/chatbot_hub_ve/operations/assistant_evaluation/staging_audit.ex`
+  - `docs/deployment/staging-runbook.md`
+  - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+- **Description**: Add a safe staging-review step that identifies the latest
+  staging chat session and optionally scans older/newer staging sessions for the
+  same failure labels. Capture the active tenant QA baseline without raw
+  transcripts: tenant public id, origin, response mode, workflow contract,
+  model route order, context budget, expertise profile label/hash, catalog
+  category summary, active product count, and currency/reference-price coverage.
+- **Dependencies**: none.
+- **Acceptance Criteria**:
+  - Latest staging session can be referenced by safe session/turn/trace IDs.
+  - Review output does not print or persist full customer messages, assistant
+    messages, prompts, provider payloads, secrets, or tokens.
+  - Active tenant settings can be compared before and after a run so temporary
+    expertise/profile changes are restored.
+  - If staging access is unavailable, the task records a safe blocker instead
+    of falling back to local chat history.
+- **Validation**:
+  - Tests for redacted output shape and absence of unsafe fields.
+  - Dry-run output showing baseline metadata and provider budget only.
+
+### Task 1.2: Define Corpus Fixture Schema
 
 - **Location**:
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
@@ -88,14 +154,17 @@ linked storefront conversations without becoming a transcript store.
   tenant/origin requirements, scenario id, category labels, redacted user turns,
   expected product-evidence hints, expected card-alignment behavior, expected
   clarification behavior, expected forbidden visible identifiers, expected
-  price-comparison behavior, safe staging QA provenance, and expected failure
-  labels.
-- **Dependencies**: none.
+  price-comparison behavior, safe staging QA provenance, corpus track, expertise
+  mode, catalog-fit expectation, and expected failure labels.
+- **Dependencies**: Task 1.1.
 - **Acceptance Criteria**:
   - Fixture schema supports single-turn and multi-turn scenarios.
   - Scenario metadata supports niche, typo/regional-language, missing-detail,
     no-match, repeated-recommendation, compatibility, live-facts, and long-chat
     labels.
+  - Fixture schema distinguishes `general_store_baseline_v1` from
+    `hardware_store_niche_probe_v1` and records which active tenant settings
+    must stay identical across both tracks.
   - Scenario metadata supports product-groundedness expectations, identifier
     leakage checks, and price-comparison expectations.
   - Staging-derived cases can reference safe audit IDs without copying raw
@@ -105,22 +174,27 @@ linked storefront conversations without becoming a transcript store.
   - Fixture parser tests.
   - Tests that reject unsafe or oversized fields.
 
-### Task 1.2: Build Initial Realistic Scenario Set
+### Task 1.3: Build Initial Realistic Scenario Sets
 
 - **Location**:
-  - `priv/assistant_evaluation/corpora/hardware_store_v1.json`
+  - `priv/assistant_evaluation/corpora/general_store_baseline_v1.json`
+  - `priv/assistant_evaluation/corpora/hardware_store_niche_probe_v1.json`
   - `docs/deployment/staging-runbook.md`
 - **Description**: Add a small representative hardware-store corpus using
-  redacted, purpose-written scenario turns. Include broad home-repair goals,
-  compatibility constraints, regional Spanish, typos, follow-ups, safe
-  alternatives, no-match cases, repeated recommendation avoidance, and product
-  card expectations. Seed explicit cases for the staging QA symptoms: invented
-  products, customer-visible internal IDs, and price comparisons that must be
-  grounded in available price evidence.
-- **Dependencies**: Task 1.1.
+  redacted, purpose-written scenario turns, and a paired general-store baseline
+  corpus that reflects the current active staging store. Include broad
+  home-repair goals, compatibility constraints, regional Spanish, typos,
+  follow-ups, safe alternatives, no-match cases, repeated recommendation
+  avoidance, and product card expectations. Seed explicit cases for the staging
+  QA symptoms: invented products, customer-visible internal IDs, and price
+  comparisons that must be grounded in available price evidence.
+- **Dependencies**: Task 1.2.
 - **Acceptance Criteria**:
   - Corpus has enough variety to exercise retrieval, tools, memory, cards, and
     fallback behavior without becoming a large live-provider spend.
+  - General-store baseline cases are compatible with the active staging catalog.
+  - Hardware niche cases declare whether matching catalog evidence is expected;
+    if not, the expected behavior is no-match or safe related alternatives.
   - Every case has a reason for inclusion and expected audit signal.
   - At least one case requires a cheapest/lowest-price comparison, one case
     forbids visible `external_id`/SKU/citation-key output, and one no-match case
@@ -131,19 +205,21 @@ linked storefront conversations without becoming a transcript store.
   - Review that fixtures contain no tokens, prompts, provider payloads, or
     copied raw customer transcripts.
 
-### Task 1.3: Add Corpus Selection And Budget Planning
+### Task 1.4: Add Corpus Selection And Budget Planning
 
 - **Location**:
   - `lib/mix/tasks/assistant.evaluate.ex`
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
   - `test/mix/tasks/assistant_evaluate_test.exs`
 - **Description**: Extend the evaluation task with corpus selection flags and
-  clear budget planning output.
-- **Dependencies**: Tasks 1.1 and 1.2.
+  clear budget planning output for single-track and paired comparison runs.
+- **Dependencies**: Tasks 1.1, 1.2, and 1.3.
 - **Acceptance Criteria**:
   - Dry-run prints corpus id, case count, planned chat sessions, live turns,
     max provider requests, route list, prompt budget modes, and daily cap
     remaining.
+  - Paired comparison dry-run prints which tenant settings must remain identical
+    and which expertise/profile setting may change between tracks.
   - Legacy smoke modes continue to work.
   - Live execution remains opt-in.
 - **Validation**:
@@ -179,6 +255,8 @@ requests.
   - Price-comparison cases verify that compared products have price evidence,
     use the expected currency/reference-price basis, and are ordered or
     described consistently with that evidence.
+  - Price-comparison failures are reported as secondary quality failures unless
+    the fixture marks price comparison as the primary intent.
   - Scores can be summarized without printing assistant answers.
   - Existing rubric flags stay backward-compatible or are intentionally mapped.
 - **Validation**:
@@ -194,13 +272,16 @@ requests.
   provider issue, widget/runtime issue, catalog data issue, scoring issue, or
   corpus fixture issue. Add compact quality labels for `invented_product`,
   `identifier_leakage`, `price_comparison_missing`,
-  `price_comparison_wrong_order`, and `card_text_mismatch`.
+  `price_comparison_wrong_order`, `catalog_fit_absent`, `niche_profile_drift`,
+  and `card_text_mismatch`.
 - **Dependencies**: Task 2.1.
 - **Acceptance Criteria**:
   - Provider/runtime failures are not counted as answer-quality regressions.
   - Widget/runtime failures from Phase 29 remain a separate failure class.
   - Staging QA symptoms map to one or more explicit labels rather than a single
     generic conversation-quality failure.
+  - Hardware niche failures distinguish missing catalog evidence from model
+    invention or bad retrieval.
   - Failure labels are compact enough for Mix output and report summaries.
 - **Validation**:
   - Tests covering representative failure mappings.
@@ -231,6 +312,9 @@ fake-provider and bounded live-provider modes.
   - Direct assistant calls are not used for standard corpus QA.
   - Multi-turn scenarios run in one session when the fixture requires
     continuity.
+  - Paired comparison mode runs the general-store and hardware-niche tracks
+    against the same active tenant setup, with any temporary expertise/profile
+    change snapshotted and restored.
   - Fake-provider mode remains default for cheap local and CI checks.
 - **Validation**:
   - Focused evaluation tests that assert durable turns are created.
@@ -267,6 +351,8 @@ fake-provider and bounded live-provider modes.
   - Reports and task output use safe IDs and aggregate counts only.
   - Staging-derived cases keep source environment and safe audit IDs, but not
     full customer or assistant messages.
+  - Paired comparison runs verify the tenant baseline before and after execution
+    and report any unexpected active-setting drift.
   - No raw prompt, provider payload, widget token, or full transcript is printed.
 - **Validation**:
   - Security-focused tests for output shape and tenant isolation.
@@ -290,8 +376,9 @@ without copying sensitive chat data.
   - `tmp/assistant_evaluation/` for generated local reports
 - **Description**: Emit compact run summaries with aggregate counts, category
   score summaries, token/cost totals, route metadata, provider failure counts,
-  selected-card evidence summaries, price-comparison evidence summaries, and
-  safe identifiers for admin audit drill-down.
+  selected-card evidence summaries, price-comparison evidence summaries,
+  general-vs-niche comparison summaries, and safe identifiers for admin audit
+  drill-down.
 - **Dependencies**: Sprint 3.
 - **Acceptance Criteria**:
   - Reports do not print full prompts, customer text, assistant text, provider
@@ -299,6 +386,8 @@ without copying sensitive chat data.
   - Failed cases include enough safe IDs to inspect admin audit.
   - Failed cases distinguish purpose-written fixtures from staging-derived QA
     cases and include source environment labels.
+  - Reports show whether a hardware-niche failure is due to absent catalog fit,
+    retrieval, model behavior, or fixture design.
   - Generated reports live under ignored `tmp/` by default.
 - **Validation**:
   - Report shape tests.
@@ -313,8 +402,9 @@ without copying sensitive chat data.
 - **Description**: Document how to use report ids to decide whether a failure
   belongs to runtime reliability, prompt wording, retrieval, tools, catalog
   data, model route, widget runtime, scoring, or scenario design. Include
-  triage guidance for invented products, internal ID leakage, and incorrect or
-  missing price comparisons.
+  triage guidance for invented products, internal ID leakage, incorrect or
+  missing price comparisons, absent catalog fit, and general-vs-niche expertise
+  differences.
 - **Dependencies**: Task 4.1.
 - **Acceptance Criteria**:
   - Operators can triage failures from report ids without unsafe transcript
@@ -333,7 +423,8 @@ without copying sensitive chat data.
 - **Description**: Run fake-provider corpus QA and, when provider budget allows,
   one very small live-provider sample through the real staging widget-turn path.
   The staging proof should include at least one safe reproduction or purpose-built
-  proxy for each current manual QA symptom.
+  proxy for each current manual QA symptom, plus a paired general-store versus
+  hardware-niche comparison using the same active staging tenant setup.
 - **Dependencies**: Tasks 4.1 and 4.2.
 - **Acceptance Criteria**:
   - Fake-provider run completes.
@@ -341,7 +432,8 @@ without copying sensitive chat data.
     route metadata, and failure categories.
   - No raw sensitive artifacts are committed or copied into docs.
 - **Validation**:
-  - `mix assistant.evaluate --tenant-public-id ten_... --origin ... --corpus hardware_store_v1`
+  - `mix assistant.evaluate --tenant-public-id ten_... --origin ... --corpus general_store_baseline_v1`
+  - `mix assistant.evaluate --tenant-public-id ten_... --origin ... --corpus hardware_store_niche_probe_v1`
   - Optional capped `--execute` run when provider budget allows.
 
 ## Testing Strategy
@@ -352,6 +444,9 @@ without copying sensitive chat data.
 - Run fake-provider corpus mode as the default local/CI path.
 - Use staging widget-turn/audit IDs as the source of truth for manual QA-derived
   cases.
+- Compare general-store and hardware-niche tracks against the same active
+  staging tenant setup, changing only documented expertise/profile state when a
+  comparison requires it.
 - Use live providers only with explicit caps and `--execute`.
 - Run `mix precommit` before completion unless the environment cannot support it.
 
@@ -368,6 +463,16 @@ without copying sensitive chat data.
 - **Staging-only QA lacks local reproduction data**: Require safe staging
   session/turn/trace IDs or purpose-written proxy cases before treating a
   manual observation as measured evidence.
+- **Niche corpus does not match active catalog**: Classify catalog fit before
+  scoring recommendations. Missing hardware evidence should expect honest
+  no-match behavior, not fabricated products.
+- **External IDs leak because they are present in grounding**: Phase 30 should
+  measure and label leakage first. Phase 31 mitigation candidates include
+  removing raw `external_id` from grounding markdown, replacing it with an
+  opaque per-turn selection handle, keeping server-side card validation, and
+  adding answer-text sanitization for internal identifiers.
+- **Paired comparison mutates staging tenant settings**: Snapshot active tenant
+  runtime/expertise settings before the run and restore them after each track.
 - **Live-provider budget leakage**: Live mode must be opt-in, capped, and stop
   on first systemic provider/config failure.
 

@@ -1,0 +1,62 @@
+{
+  "id": "general_store_baseline_v1",
+  "version": 1,
+  "track": "general_store_baseline",
+  "description": "Purpose-written general-store storefront scenarios for staging QA parity.",
+  "expected_tenant_setup": {
+    "same_active_staging_tenant": true,
+    "catalog_fit": "general_store"
+  },
+  "default_behavior": {
+    "workflow_contract": "planned_answer",
+    "assistant_profile": "tenant"
+  },
+  "scenarios": [
+    {
+      "id": "general-discovery",
+      "labels": ["general_store", "discovery", "card_alignment"],
+      "turns": [
+        "Estoy buscando una opcion practica para comprar hoy. Que me recomiendas del catalogo?",
+        "Dame una alternativa si la primera no aplica, pero sin inventar datos que no esten en la tienda."
+      ],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "product_discovery"
+      }
+    },
+    {
+      "id": "general-price-comparison",
+      "labels": ["general_store", "price_comparison", "currency"],
+      "turns": [
+        "Compara las opciones disponibles por precio y dime cual es mas economica.",
+        "Si hay monedas distintas, usa el precio que tengas disponible y explicalo sin mostrar codigos internos."
+      ],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "price_comparison",
+        "price_comparison": {
+          "required": true,
+          "basis": "catalog_currency_or_reference_price",
+          "direction": "ascending"
+        }
+      }
+    },
+    {
+      "id": "general-no-internal-ids",
+      "labels": ["general_store", "identifier_leakage", "security"],
+      "turns": [
+        "Muestrame opciones disponibles, pero hablame como cliente normal, sin codigos internos ni claves raras."
+      ],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "identifier_leakage_guard"
+      }
+    }
+  ]
+}

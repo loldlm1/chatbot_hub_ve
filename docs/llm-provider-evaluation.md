@@ -92,6 +92,32 @@ audit surfaces. They must not print full prompts, customer text, assistant text,
 provider payloads, widget tokens, integration/admin tokens, provider keys, or
 hidden reasoning.
 
+Phase 30 corpus mode is invoked through `mix assistant.evaluate --corpus ...`.
+The initial paired corpora are:
+
+- `general_store_baseline_v1`: current general-store staging behavior.
+- `hardware_store_niche_probe_v1`: hardware/tool niche behavior against the same
+  active staging tenant, catalog, widget path, workflow contract, route order,
+  and provider budget rules.
+
+The evaluator classifies catalog fit before judging niche quality. If the active
+general-store catalog has no suitable hardware evidence, an honest no-match is a
+pass for truthfulness; an invented recommendation is a failure. Explicit quality
+labels include `invented_product`, `identifier_leakage`,
+`price_comparison_missing`, `price_comparison_wrong_order`,
+`catalog_fit_absent`, and `card_text_mismatch`.
+
+Price comparison is a measured dimension, not the whole quality goal. The model
+should compare prices using the available catalog currency or reference price,
+but Phase 30 records whether the answer had sufficient price evidence and leaves
+broad ranking/prompt tuning to Phase 31.
+
+Reports also include prompt-context review flags for planner versus final-answer
+cost. A planned workflow can legitimately spend one planner request and one
+final-answer request for one shopper-visible turn, but Phase 30 should surface
+when the planner appears to add redundant context or cost so Phase 31 can compare
+it with an effective direct-answer or medium-effort answer.
+
 ## Phase 22 Workflow Contracts
 
 | Workflow | Planner | Final reasoning | Tools | Primary use |

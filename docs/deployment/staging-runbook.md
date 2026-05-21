@@ -344,6 +344,70 @@ Recall is intentionally enabled only inside this smoke path; normal tenant
 traffic keeps bounded older-context recall disabled until Phase 26 decides
 whether the measured quality gain justifies enabling it broadly.
 
+## Phase 30 Corpus Evaluation QA
+
+Phase 30 uses the deployed staging hub as the source of truth for manual QA
+signals. The evaluator may review the latest staging chat sessions and create
+new staging sessions, but reports must keep only safe session/turn/trace IDs,
+aggregate runtime/catalog metadata, failure labels, and bounded redacted
+summaries. Do not copy full customer text, assistant text, prompts, provider
+payloads, tokens, or credentials into reports or docs.
+
+Dry-run the paired corpus before spending provider requests:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --corpus general_store_baseline_v1 \
+  --corpus hardware_store_niche_probe_v1
+```
+
+The dry-run prints the active staging tenant baseline: workflow contract, route
+order, expertise profile hash, active product count, latest safe session IDs,
+planned cases, and maximum provider requests. The paired corpora intentionally
+use the same active staging tenant setup:
+
+- `general_store_baseline_v1`: current general-store behavior.
+- `hardware_store_niche_probe_v1`: hardware/tool niche probe using the same
+  catalog and runtime path.
+
+If a hardware/tool case has no matching catalog evidence, the expected quality
+behavior is an honest no-match or safe related alternative. Do not count an
+honest refusal as a model failure just because the niche prompt mentions
+hardware.
+
+Run live only when quota is reserved. Cerebras is limited to `5 RPM`, so keep
+the evaluator `--rpm-limit 5` or lower and avoid parallel live runs:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --rpm-limit 5 \
+  --corpus general_store_baseline_v1 \
+  --corpus hardware_store_niche_probe_v1 \
+  --execute
+```
+
+The live report is written under `tmp/assistant_evaluation/` by default. Review
+failure labels first:
+
+- `invented_product`
+- `identifier_leakage`
+- `price_comparison_missing`
+- `price_comparison_wrong_order`
+- `catalog_fit_absent`
+- `card_text_mismatch`
+- runtime labels such as provider or widget runtime issues
+
+The report also records prompt-context review flags such as
+`two_step_context_cost` so Phase 31 can decide whether the planner is adding
+useful value, redundant context, or unnecessary two-step provider cost compared
+with a direct-answer baseline.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

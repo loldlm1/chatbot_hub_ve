@@ -1092,12 +1092,19 @@ before broad answer-quality evaluation begins.
 runner, and safe reporting loop without tuning prompts or model defaults yet.
 Manual QA evidence for this phase comes from staging widget-turn/audit IDs, not
 local development chat history.
+The active staging Spree store is a general store, so Phase 30 compares a
+general-store baseline and a hardware/tool niche probe against the same active
+tenant setup for QA parity.
 
 **Scope:**
 
 - Define a sanitized corpus fixture contract for realistic single-turn and
-  linked-chat storefront scenarios, including safe staging QA provenance fields.
-- Curate an initial hardware-store corpus covering regional Spanish, typos,
+  linked-chat storefront scenarios, including safe staging QA provenance fields,
+  corpus track, expertise mode, and catalog-fit expectations.
+- Capture the latest staging chat session and active tenant QA baseline using
+  safe session/turn/trace IDs and aggregate runtime/catalog metadata only.
+- Curate paired `general_store_baseline_v1` and
+  `hardware_store_niche_probe_v1` corpora covering regional Spanish, typos,
   broad repair goals, compatibility constraints, safe alternatives, no-match
   cases, repeated recommendation avoidance, product card expectations, and
   long-chat continuity.
@@ -1109,23 +1116,30 @@ local development chat history.
   catalog data, scoring, or corpus fixture issues.
 - Add explicit labels for invented products, customer-visible `external_id`/SKU
   leakage, missing price comparisons, wrong price ordering, and answer/card
-  mismatches.
+  mismatches, while treating price comparison as one measured quality dimension
+  rather than the whole phase goal.
 - Run corpus cases through the durable widget-turn path, not direct assistant
   calls.
 - Produce compact safe reports with aggregate metrics, route metadata,
   token/cost totals, failure labels, selected-card/price evidence summaries, and
-  safe audit drill-down IDs only.
+  general-vs-niche comparison summaries, plus safe audit drill-down IDs only.
 
 **Done when:**
 
 - A repeatable corpus can be dry-run and executed cheaply in fake-provider mode.
 - Live-provider corpus mode is explicit, capped, provider-paced, and refuses to
   exceed the planned attempt budget.
+- General-store and hardware-niche tracks run against the same active staging
+  tenant setup, with any temporary expertise/profile change snapshotted and
+  restored.
 - Evaluation output links every quality failure to safe prompt manifests,
   workflow steps, tool results, selected cards, runtime diagnostics, and
   token/cost usage without exposing unsafe data.
 - Staging-derived cases can be tied back to safe `chat_sess_*`, `chat_turn_*`,
   workflow step, or retrieval trace IDs without copying full transcripts.
+- Hardware-niche failures distinguish absent catalog fit from retrieval/model
+  failures so the assistant is not penalized for refusing products the general
+  staging store does not actually have.
 - A staging proof confirms the runner and report workflow through the same
   widget-turn path used by manual QA.
 

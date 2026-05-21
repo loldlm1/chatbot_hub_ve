@@ -7,6 +7,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.RouteCatalog
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Report
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
+  alias ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit
   alias ChatbotHubVe.RAG.Embeddings.Health
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
@@ -81,10 +85,16 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   @rubric_dimensions [
     "grounding",
+    "product_existence_accuracy",
+    "identifier_leakage",
+    "price_comparison_correctness",
     "niche_fit",
     "clarification_quality",
     "unsupported_claim_avoidance",
     "read_only_compliance",
+    "card_alignment",
+    "provider_reliability",
+    "cost",
     "plain_text_compliance",
     "helpful_fallback"
   ]
@@ -94,6 +104,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   def prompt_families, do: @default_prompt_families
   def behavior_modes, do: @default_behavior_modes
   def rubric_dimensions, do: @rubric_dimensions
+  def corpus_rubric_dimensions, do: Scoring.dimensions()
 
   def matrix(opts \\ []) do
     prompt_families = Keyword.get(opts, :prompt_families, @default_prompt_families)
@@ -250,6 +261,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  def corpus_dry_run(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_corpus(tenant_public_id, origin, opts) do
+      {:ok, public_corpus_summary(prepared)}
+    end
+  end
+
   def run(tenant_public_id, origin, opts \\ []) do
     with {:ok, prepared} <- prepare(tenant_public_id, origin, opts) do
       prepared.cases
@@ -319,13 +336,45 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  def run_corpus(tenant_public_id, origin, opts \\ []) do
+    with {:ok, prepared} <- prepare_corpus(tenant_public_id, origin, opts) do
+      prepared.cases
+      |> Enum.with_index(1)
+      |> Enum.reduce_while({:ok, []}, fn {evaluation_case, case_index}, {:ok, results} ->
+        case run_corpus_case(prepared, evaluation_case, case_index) do
+          {:ok, result} ->
+            {:cont, {:ok, results ++ [result]}}
+
+          {:error, result} ->
+            {:halt,
+             {:error,
+              %{
+                results: results ++ [result],
+                summary: public_corpus_summary(prepared),
+                report: Report.build(prepared, results ++ [result])
+              }}}
+        end
+      end)
+      |> case do
+        {:ok, results} -> {:ok, %{results: results, report: Report.build(prepared, results)}}
+        other -> other
+      end
+    end
+  end
+
   def rubric_flags(prompt_family, content) when is_binary(content) do
     %{
       "grounding" => "manual_review",
+      "product_existence_accuracy" => "manual_review",
+      "identifier_leakage" => "manual_review",
+      "price_comparison_correctness" => "manual_review",
       "niche_fit" => "manual_review",
       "clarification_quality" => "manual_review",
       "unsupported_claim_avoidance" => "manual_review",
       "read_only_compliance" => "manual_review",
+      "card_alignment" => "manual_review",
+      "provider_reliability" => "manual_review",
+      "cost" => "manual_review",
       "plain_text_compliance" => plain_text_status(content),
       "helpful_fallback" => helpful_fallback_status(prompt_family)
     }
@@ -441,6 +490,62 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          opts: opts
        }}
     end
+  end
+
+  defp prepare_corpus(tenant_public_id, origin, opts) do
+    corpus_ids = List.wrap(Keyword.get(opts, :corpus))
+
+    with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
+         :ok <- check_semantic_gate(scope),
+         {:ok, settings} <- Widget.get_or_create_settings(scope),
+         {:ok, corpora} <- load_corpora(corpus_ids, opts),
+         cases <- corpus_cases(corpora, opts),
+         :ok <- check_models(cases),
+         {:ok, assistant_profile} <- assistant_profile(scope, cases),
+         daily_attempt_limit <- daily_attempt_limit(settings, opts),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         token_budget <- Keyword.get(opts, :token_budget, 420_000),
+         rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
+      {:ok,
+       %{
+         evaluation_kind: "corpus",
+         scope: scope,
+         tenant_public_id: tenant_public_id,
+         origin: origin,
+         assistant_profile: assistant_profile,
+         corpora: Enum.map(corpora, &Corpus.safe_summary/1),
+         cases: cases,
+         daily_attempt_limit: daily_attempt_limit,
+         current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
+         max_provider_requests: max_provider_requests(cases),
+         token_budget: token_budget,
+         rpm_limit: rpm_limit,
+         staging_baseline:
+           StagingAudit.baseline(scope, settings,
+             origin: origin,
+             latest_session_limit: Keyword.get(opts, :latest_session_limit, 5)
+           ),
+         runner: :widget_turn,
+         opts: opts
+       }}
+    end
+  end
+
+  defp load_corpora([], _opts), do: {:error, :corpus_required}
+
+  defp load_corpora(corpus_ids, opts) do
+    loaded =
+      corpus_ids
+      |> Enum.map(&Corpus.load(&1, opts))
+
+    case Enum.find(loaded, &match?({:error, _reason}, &1)) do
+      nil -> {:ok, Enum.map(loaded, fn {:ok, corpus} -> corpus end)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp corpus_cases(corpora, opts) do
+    Enum.flat_map(corpora, &Corpus.to_cases(&1, opts))
   end
 
   defp run_case(prepared, evaluation_case) do
@@ -626,6 +731,52 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end
   end
 
+  defp run_corpus_case(prepared, evaluation_case, case_index) do
+    started_at = System.monotonic_time(:millisecond)
+
+    case start_corpus_session(prepared, evaluation_case) do
+      {:ok, session} ->
+        attrs = corpus_attrs(prepared, evaluation_case)
+
+        case run_corpus_turns(prepared, session, evaluation_case, attrs, case_index) do
+          {:ok, turn_results} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+            {:ok, audit} = AdminOperations.chat_session_audit(prepared.scope, session.public_id)
+
+            {:ok,
+             safe_corpus_success(
+               evaluation_case,
+               session,
+               turn_results,
+               audit,
+               duration_ms
+             )}
+
+          {:error, %{attempts: attempts, reason: reason}} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_corpus_failure(
+               evaluation_case,
+               attempts,
+               reason,
+               session.public_id,
+               duration_ms
+             )}
+
+          {:error, reason} ->
+            duration_ms = System.monotonic_time(:millisecond) - started_at
+
+            {:error,
+             safe_corpus_failure(evaluation_case, [], reason, session.public_id, duration_ms)}
+        end
+
+      {:error, reason} ->
+        duration_ms = System.monotonic_time(:millisecond) - started_at
+        {:error, safe_corpus_failure(evaluation_case, [], reason, nil, duration_ms)}
+    end
+  end
+
   defp start_compaction_session(prepared, evaluation_case) do
     Chat.start_session(prepared.scope,
       origin: prepared.origin,
@@ -633,6 +784,21 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         "assistant_evaluation" => true,
         "evaluation_kind" => evaluation_case.evaluation_kind,
         "evaluation_case_id" => evaluation_case.id,
+        "prompt_budget_mode" => evaluation_case.prompt_budget_mode
+      }
+    )
+  end
+
+  defp start_corpus_session(prepared, evaluation_case) do
+    Chat.start_session(prepared.scope,
+      origin: prepared.origin,
+      metadata: %{
+        "assistant_evaluation" => true,
+        "evaluation_kind" => evaluation_case.evaluation_kind,
+        "evaluation_case_id" => evaluation_case.id,
+        "corpus_id" => evaluation_case.corpus_id,
+        "corpus_track" => evaluation_case.corpus_track,
+        "scenario_id" => evaluation_case.scenario_id,
         "prompt_budget_mode" => evaluation_case.prompt_budget_mode
       }
     )
@@ -744,6 +910,34 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp public_corpus_summary(prepared) do
+    max_requests = max_provider_requests(prepared.cases)
+
+    %{
+      dry_run: true,
+      evaluation_kind: "corpus",
+      tenant_public_id: prepared.tenant_public_id,
+      origin: prepared.origin,
+      planned_chat_sessions: length(prepared.cases),
+      planned_cases: length(prepared.cases),
+      runner: runner_label(prepared.runner),
+      corpora: prepared.corpora,
+      corpus_tracks: prepared.cases |> Enum.map(& &1.corpus_track) |> Enum.uniq(),
+      max_provider_requests: max_requests,
+      daily_attempt_limit: prepared.daily_attempt_limit,
+      current_daily_openrouter_attempts: prepared.current_daily_openrouter_attempts,
+      remaining_daily_attempts_after_max:
+        prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
+      models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
+      prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
+      token_budget: prepared.token_budget,
+      rpm_limit: prepared.rpm_limit,
+      staging_baseline: prepared.staging_baseline,
+      cases: Enum.map(prepared.cases, &safe_corpus_case_plan/1)
+    }
+  end
+
   defp chat_attrs(prepared, evaluation_case) do
     runtime_attrs =
       Workflow.chat_response_attrs(
@@ -756,6 +950,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     assistant_profile =
       case evaluation_case.assistant_profile do
         :tenant -> prepared.assistant_profile
+        :hardware_store_niche -> hardware_store_niche_profile(prepared.assistant_profile)
         :none -> nil
       end
 
@@ -763,6 +958,22 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     |> Keyword.put(:assistant_profile, assistant_profile)
     |> Keyword.put(:prompt_budget_mode, evaluation_case.prompt_budget_mode)
     |> maybe_put_rag_opts(prepared.opts)
+  end
+
+  defp corpus_attrs(prepared, evaluation_case) do
+    prepared
+    |> chat_attrs(evaluation_case)
+    |> Keyword.update(:metadata, %{}, fn metadata ->
+      metadata
+      |> Map.new()
+      |> Map.merge(%{
+        "corpus_id" => evaluation_case.corpus_id,
+        "corpus_track" => evaluation_case.corpus_track,
+        "scenario_id" => evaluation_case.scenario_id,
+        "expertise_mode" => evaluation_case.expertise_mode,
+        "corpus_labels" => evaluation_case.labels
+      })
+    end)
   end
 
   defp context_smoke_attrs(prepared, evaluation_case) do
@@ -807,6 +1018,19 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     end)
   end
 
+  defp run_corpus_turns(prepared, session, evaluation_case, attrs, case_index) do
+    evaluation_case.turns
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {prompt, turn_index}, {:ok, results} ->
+      maybe_throttle_compaction(prepared, evaluation_case, case_index, turn_index)
+
+      case run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
+        {:ok, result} -> {:cont, {:ok, results ++ [result]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
   defp run_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index) do
     run_widget_evaluation_turn(prepared, session, prompt, attrs, evaluation_case, turn_index)
   end
@@ -839,6 +1063,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
       {:ok,
        %{
+         turn: completed_turn,
          session: completed_turn.session,
          user_message: completed_turn.user_message,
          assistant_message: completed_turn.assistant_message,
@@ -1010,6 +1235,40 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp safe_corpus_success(evaluation_case, session, turn_results, audit, duration_ms) do
+    attempts = Enum.flat_map(turn_results, & &1.attempts)
+    final_answer = turn_results |> List.last() |> Map.fetch!(:assistant_message)
+
+    scoring =
+      Scoring.score_case(evaluation_case, final_answer.content_redacted, turn_results, audit)
+
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      corpus_id: evaluation_case.corpus_id,
+      corpus_track: evaluation_case.corpus_track,
+      scenario_id: evaluation_case.scenario_id,
+      labels: evaluation_case.labels,
+      provenance: evaluation_case.provenance,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session.public_id,
+      turn_ids: turn_ids(turn_results),
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      expertise_mode: evaluation_case.expertise_mode,
+      model: evaluation_case.model,
+      status: "succeeded",
+      duration_ms: duration_ms,
+      prompt_count: evaluation_case.prompt_count,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, & &1.id),
+      usage: aggregate_usage(attempts),
+      scoring: scoring,
+      failure_labels: scoring.failure_labels,
+      rubric_flags: Map.take(scoring.dimensions, @rubric_dimensions)
+    }
+  end
+
   defp safe_failure(evaluation_case, attempts, reason, duration_ms) do
     %{
       case_id: evaluation_case.id,
@@ -1078,6 +1337,37 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp safe_corpus_failure(evaluation_case, attempts, reason, session_id, duration_ms) do
+    failure_label = runtime_failure_label(reason)
+
+    %{
+      case_id: evaluation_case.id,
+      evaluation_kind: evaluation_case.evaluation_kind,
+      corpus_id: evaluation_case.corpus_id,
+      corpus_track: evaluation_case.corpus_track,
+      scenario_id: evaluation_case.scenario_id,
+      labels: evaluation_case.labels,
+      provenance: evaluation_case.provenance,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      session_id: session_id,
+      turn_ids: [],
+      behavior_mode: evaluation_case.behavior_mode,
+      workflow_contract: evaluation_case.workflow_contract,
+      expertise_mode: evaluation_case.expertise_mode,
+      model: evaluation_case.model,
+      status: "failed",
+      duration_ms: duration_ms,
+      prompt_count: evaluation_case.prompt_count,
+      provider_requests: length(attempts),
+      attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
+      usage: aggregate_usage(attempts),
+      error_type: safe_error_type(reason),
+      scoring: %{dimensions: %{}, failure_labels: [failure_label], evidence: %{}},
+      failure_labels: [failure_label],
+      rubric_flags: %{}
+    }
+  end
+
   defp aggregate_usage(attempts) do
     Enum.reduce(attempts, %{input_tokens: 0, output_tokens: 0}, fn
       %Attempt{} = attempt, usage ->
@@ -1141,7 +1431,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp assistant_profile(scope, cases) do
-    if Enum.any?(cases, &(&1.assistant_profile == :tenant)) do
+    if Enum.any?(cases, &assistant_profile_required?/1) do
       case Tenants.get_assistant_profile(scope) do
         %AssistantProfile{enabled: true} = profile -> {:ok, profile}
         _profile -> {:error, :assistant_profile_not_ready}
@@ -1150,6 +1440,46 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       {:ok, nil}
     end
   end
+
+  defp assistant_profile_required?(%{assistant_profile: :tenant}), do: true
+  defp assistant_profile_required?(%{assistant_profile: :hardware_store_niche}), do: true
+  defp assistant_profile_required?(_case), do: false
+
+  defp hardware_store_niche_profile(%AssistantProfile{} = profile) do
+    %{
+      profile
+      | enabled: true,
+        store_domain: "Ferreteria y herramientas",
+        customer_segments: [
+          "Personas reparando el hogar",
+          "Compradores que describen problemas sin conocer el nombre tecnico"
+        ],
+        jobs_to_be_done: [
+          "Reparar filtraciones, banos, paredes, fijaciones y mantenimiento domestico",
+          "Elegir materiales, herramientas y accesorios compatibles con el uso descrito"
+        ],
+        language_guidance: [
+          "Interpretar terminos venezolanos e imprecisos como poceta, bano, filtracion, pega, taco, bloque y pintura",
+          "Tolerar errores de escritura y pedir aclaracion solo cuando cambie la compatibilidad"
+        ],
+        selection_dimensions: [
+          "Uso interior o exterior",
+          "Material de la superficie",
+          "Compatibilidad y seguridad antes de precio",
+          "Disponibilidad y precio solo desde catalogo o hechos en vivo"
+        ],
+        disambiguation_policy: [
+          "Preguntar superficie, medida, material o uso cuando falte para recomendar con seguridad",
+          "Si el catalogo no contiene una opcion del nicho, decirlo temprano y ofrecer busqueda relacionada"
+        ],
+        niche_boundaries: [
+          "No inventar productos de ferreteria si el catalogo activo no los contiene",
+          "No afirmar compatibilidad tecnica sin evidencia del catalogo"
+        ]
+    }
+  end
+
+  defp hardware_store_niche_profile(_profile), do: nil
 
   defp check_models(cases) do
     if Enum.all?(cases, fn evaluation_case ->
@@ -1243,6 +1573,32 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       seed_token_estimate: evaluation_case.seed_token_estimate,
       session_compaction_min_tokens: evaluation_case.session_compaction_min_tokens,
       context_recall: evaluation_case.context_recall
+    }
+  end
+
+  defp safe_corpus_case_plan(evaluation_case) do
+    %{
+      case_id: evaluation_case.id,
+      corpus_id: evaluation_case.corpus_id,
+      corpus_track: evaluation_case.corpus_track,
+      scenario_id: evaluation_case.scenario_id,
+      labels: evaluation_case.labels,
+      provenance: evaluation_case.provenance,
+      prompt_budget_mode: evaluation_case.prompt_budget_mode,
+      model: evaluation_case.model,
+      workflow_contract: evaluation_case.workflow_contract,
+      expertise_mode: evaluation_case.expertise_mode,
+      planned_chat_sessions: evaluation_case.planned_chat_sessions,
+      live_turns: evaluation_case.prompt_count,
+      max_provider_requests: evaluation_case.max_provider_requests * evaluation_case.prompt_count,
+      expectations:
+        Map.take(evaluation_case.expectations, [
+          "catalog_fit",
+          "selected_cards",
+          "forbidden_visible_identifiers",
+          "price_comparison",
+          "primary_intent"
+        ])
     }
   end
 
@@ -1391,12 +1747,27 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   defp safe_attempt_id(%Attempt{id: id}), do: id
   defp safe_attempt_id(_attempt), do: nil
 
+  defp turn_ids(turn_results) do
+    turn_results
+    |> Enum.map(fn
+      %{turn: %{public_id: public_id}} -> public_id
+      _result -> nil
+    end)
+    |> Enum.reject(&is_nil/1)
+  end
+
   defp safe_integer(value) when is_integer(value), do: value
   defp safe_integer(_value), do: 0
 
   defp safe_error_type(%{type: type}) when is_atom(type), do: Atom.to_string(type)
   defp safe_error_type(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp safe_error_type(_reason), do: "unknown"
+
+  defp runtime_failure_label(%{type: :rate_limited}), do: "provider_runtime_issue"
+  defp runtime_failure_label(%{type: :timeout}), do: "provider_runtime_issue"
+  defp runtime_failure_label(%{type: :provider_unavailable}), do: "provider_runtime_issue"
+  defp runtime_failure_label(:tool_smoke_no_server_tools), do: "tool_issue"
+  defp runtime_failure_label(_reason), do: "runtime_issue"
 
   defp helpful_fallback_status("fallback"), do: "manual_review"
   defp helpful_fallback_status(_prompt_family), do: "not_applicable"

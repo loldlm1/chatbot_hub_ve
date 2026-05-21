@@ -106,6 +106,37 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "pass --execute"
   end
 
+  test "supports a corpus dry-run with safe case plans" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "50",
+          "--corpus",
+          "general_store_baseline_v1",
+          "--corpus",
+          "hardware_store_niche_probe_v1"
+        ])
+      end)
+
+    assert output =~ "evaluation_kind=corpus"
+    assert output =~ "planned_cases=6"
+    assert output =~ "max_provider_requests=18"
+    assert output =~ "corpus_tracks=general_store_baseline,hardware_store_niche_probe"
+    assert output =~ "staging_baseline tenant=#{scope.tenant_public_id}"
+    assert output =~ "corpus_case=general_store_baseline_v1:general-price-comparison"
+    assert output =~ "price_required=true"
+    assert output =~ "pass --execute"
+    refute output =~ "Compara las opciones disponibles"
+  end
+
   defp enable_assistant_profile(scope) do
     {:ok, profile} = Tenants.get_or_create_assistant_profile(scope)
 
