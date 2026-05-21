@@ -36,9 +36,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   implementation plan archived at
   `docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
 - Phase 29 Widget TypeScript Architecture And Provider Rate-Limit Hardening:
-  in implementation.
-  Detailed implementation plan at
-  `docs/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
+  complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
 - Phase 30 Realistic Conversation Evaluation Runner And Reporting: planned.
   Detailed implementation plan at
   `docs/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
@@ -972,7 +972,7 @@ trustworthy before broad prompt/model quality tuning.
 - Move the evaluation harness to the real widget-turn path
   (`start_widget_turn`/`run_widget_turn`) for admin UX parity.
 - Run a small reliability proof corpus through fake-provider and bounded
-  Cerebras live paths. Leave broad prompt/model quality tuning to Phase 29.
+  Cerebras live paths. Leave broad prompt/model quality tuning to Phase 30/31.
 
 **Done when:**
 
@@ -1038,8 +1038,8 @@ whole store niche before broad conversation-quality tuning.
 
 ## Phase 29: Widget TypeScript Architecture And Provider Rate-Limit Hardening
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
 
 **Goal:** Refactor the monolithic embeddable widget into maintainable
 TypeScript-oriented modules and finish the provider-rate-limit runtime preflight
@@ -1090,24 +1090,31 @@ before broad answer-quality evaluation begins.
 
 **Goal:** Build the realistic conversation corpus, scoring rubric, widget-turn
 runner, and safe reporting loop without tuning prompts or model defaults yet.
+Manual QA evidence for this phase comes from staging widget-turn/audit IDs, not
+local development chat history.
 
 **Scope:**
 
 - Define a sanitized corpus fixture contract for realistic single-turn and
-  linked-chat storefront scenarios.
+  linked-chat storefront scenarios, including safe staging QA provenance fields.
 - Curate an initial hardware-store corpus covering regional Spanish, typos,
   broad repair goals, compatibility constraints, safe alternatives, no-match
   cases, repeated recommendation avoidance, product card expectations, and
   long-chat continuity.
 - Score groundedness, useful alternatives, clarification quality, answer tone,
-  card alignment, repeated-question rate, continuity, latency, provider
-  reliability, and cost.
+  card alignment, product-existence accuracy, internal identifier leakage,
+  price-comparison correctness, repeated-question rate, continuity, latency,
+  provider reliability, and cost.
 - Label failures as prompt, retrieval, tool, provider/runtime, widget/runtime,
   catalog data, scoring, or corpus fixture issues.
+- Add explicit labels for invented products, customer-visible `external_id`/SKU
+  leakage, missing price comparisons, wrong price ordering, and answer/card
+  mismatches.
 - Run corpus cases through the durable widget-turn path, not direct assistant
   calls.
 - Produce compact safe reports with aggregate metrics, route metadata,
-  token/cost totals, failure labels, and safe audit drill-down IDs only.
+  token/cost totals, failure labels, selected-card/price evidence summaries, and
+  safe audit drill-down IDs only.
 
 **Done when:**
 
@@ -1117,6 +1124,8 @@ runner, and safe reporting loop without tuning prompts or model defaults yet.
 - Evaluation output links every quality failure to safe prompt manifests,
   workflow steps, tool results, selected cards, runtime diagnostics, and
   token/cost usage without exposing unsafe data.
+- Staging-derived cases can be tied back to safe `chat_sess_*`, `chat_turn_*`,
+  workflow step, or retrieval trace IDs without copying full transcripts.
 - A staging proof confirms the runner and report workflow through the same
   widget-turn path used by manual QA.
 

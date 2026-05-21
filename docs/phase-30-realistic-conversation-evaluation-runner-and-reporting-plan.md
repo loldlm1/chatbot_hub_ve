@@ -18,12 +18,38 @@ data, provider/runtime behavior, widget/runtime behavior, or corpus design.
 Phase 31 uses these measured outputs to tune prompts, context budgets, and model
 routes.
 
+## Current Staging QA Signals To Measure
+
+Manual QA is performed against staging, so staging widget-turn and audit IDs are
+the source of truth for reproducing observed conversation-quality failures.
+Local development chat history must not be treated as evidence for the latest
+manual QA findings.
+
+Recent staging QA should be converted into safe evaluation cases and failure
+labels for these symptoms:
+
+- The assistant invents products or product names that are not present in the
+  retrieved citations, selected cards, catalog evidence, or live facts.
+- The assistant exposes internal product identifiers such as `external_id`,
+  SKU values, or citation keys in customer-visible answer text.
+- The assistant answers price-comparison requests as generic recommendations,
+  without comparing available product prices or ordering options by the
+  requested price criterion.
+
+These findings are inputs for Phase 30 measurement only. Prompt wording,
+retrieval tuning, route selection, and model tuning remain Phase 31 work unless
+Phase 30 cannot safely collect or classify the failures.
+
 ## Prerequisites
 
 - Phase 29 is complete.
 - Widget runtime and provider `429` behavior are classified distinctly from
   local shopper rate limits.
 - Standard live QA uses durable widget turns, not direct assistant calls.
+- Staging manual QA provides safe `chat_sess_*`, `chat_turn_*`, workflow step,
+  retrieval trace, or report IDs for each defect that should seed the corpus.
+- Local development database chat history is not used as the source of truth for
+  staging QA behavior.
 - Tenant expertise prompt layers remain compact, Spanish Markdown, and separate
   from global safety, RAG, memory, provider, and read-only contracts.
 - Provider credits and daily attempt limits are explicit before any live corpus
@@ -61,13 +87,19 @@ linked storefront conversations without becoming a transcript store.
 - **Description**: Add a structured fixture shape for linked-chat scenarios:
   tenant/origin requirements, scenario id, category labels, redacted user turns,
   expected product-evidence hints, expected card-alignment behavior, expected
-  clarification behavior, and expected failure labels.
+  clarification behavior, expected forbidden visible identifiers, expected
+  price-comparison behavior, safe staging QA provenance, and expected failure
+  labels.
 - **Dependencies**: none.
 - **Acceptance Criteria**:
   - Fixture schema supports single-turn and multi-turn scenarios.
   - Scenario metadata supports niche, typo/regional-language, missing-detail,
     no-match, repeated-recommendation, compatibility, live-facts, and long-chat
     labels.
+  - Scenario metadata supports product-groundedness expectations, identifier
+    leakage checks, and price-comparison expectations.
+  - Staging-derived cases can reference safe audit IDs without copying raw
+    transcripts into source control.
   - Fixtures do not store raw permanent transcripts or unsafe payloads.
 - **Validation**:
   - Fixture parser tests.
@@ -82,12 +114,17 @@ linked storefront conversations without becoming a transcript store.
   redacted, purpose-written scenario turns. Include broad home-repair goals,
   compatibility constraints, regional Spanish, typos, follow-ups, safe
   alternatives, no-match cases, repeated recommendation avoidance, and product
-  card expectations.
+  card expectations. Seed explicit cases for the staging QA symptoms: invented
+  products, customer-visible internal IDs, and price comparisons that must be
+  grounded in available price evidence.
 - **Dependencies**: Task 1.1.
 - **Acceptance Criteria**:
   - Corpus has enough variety to exercise retrieval, tools, memory, cards, and
     fallback behavior without becoming a large live-provider spend.
   - Every case has a reason for inclusion and expected audit signal.
+  - At least one case requires a cheapest/lowest-price comparison, one case
+    forbids visible `external_id`/SKU/citation-key output, and one no-match case
+    proves the assistant refuses to invent a product.
   - Scenario text is safe to keep in source control.
 - **Validation**:
   - Dry-run corpus listing.
@@ -128,12 +165,20 @@ requests.
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
   - optional `lib/chatbot_hub_ve/operations/assistant_evaluation/scoring.ex`
   - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
-- **Description**: Add rubric dimensions for groundedness, useful alternatives,
-  clarification quality, answer tone, card alignment, repeated-question rate,
-  continuity, latency, provider reliability, and cost.
+- **Description**: Add rubric dimensions for groundedness, product-existence
+  accuracy, identifier leakage, price-comparison correctness, useful
+  alternatives, clarification quality, answer tone, card alignment,
+  repeated-question rate, continuity, latency, provider reliability, and cost.
 - **Dependencies**: Sprint 1.
 - **Acceptance Criteria**:
   - Each dimension has deterministic pass/fail/manual-review guidance.
+  - Product names in answer text must map to retrieved citations, selected
+    cards, catalog evidence, or live facts when the answer recommends products.
+  - Customer-visible answer text fails when it leaks `external_id`, SKU values,
+    citation keys, or other internal selection identifiers.
+  - Price-comparison cases verify that compared products have price evidence,
+    use the expected currency/reference-price basis, and are ordered or
+    described consistently with that evidence.
   - Scores can be summarized without printing assistant answers.
   - Existing rubric flags stay backward-compatible or are intentionally mapped.
 - **Validation**:
@@ -147,11 +192,15 @@ requests.
   - docs or test support for label definitions
 - **Description**: Label failures as prompt issue, retrieval issue, tool issue,
   provider issue, widget/runtime issue, catalog data issue, scoring issue, or
-  corpus fixture issue.
+  corpus fixture issue. Add compact quality labels for `invented_product`,
+  `identifier_leakage`, `price_comparison_missing`,
+  `price_comparison_wrong_order`, and `card_text_mismatch`.
 - **Dependencies**: Task 2.1.
 - **Acceptance Criteria**:
   - Provider/runtime failures are not counted as answer-quality regressions.
   - Widget/runtime failures from Phase 29 remain a separate failure class.
+  - Staging QA symptoms map to one or more explicit labels rather than a single
+    generic conversation-quality failure.
   - Failure labels are compact enough for Mix output and report summaries.
 - **Validation**:
   - Tests covering representative failure mappings.
@@ -216,6 +265,8 @@ fake-provider and bounded live-provider modes.
 - **Acceptance Criteria**:
   - Runner resolves a trusted tenant scope and allowed origin.
   - Reports and task output use safe IDs and aggregate counts only.
+  - Staging-derived cases keep source environment and safe audit IDs, but not
+    full customer or assistant messages.
   - No raw prompt, provider payload, widget token, or full transcript is printed.
 - **Validation**:
   - Security-focused tests for output shape and tenant isolation.
@@ -239,12 +290,15 @@ without copying sensitive chat data.
   - `tmp/assistant_evaluation/` for generated local reports
 - **Description**: Emit compact run summaries with aggregate counts, category
   score summaries, token/cost totals, route metadata, provider failure counts,
-  and safe identifiers for admin audit drill-down.
+  selected-card evidence summaries, price-comparison evidence summaries, and
+  safe identifiers for admin audit drill-down.
 - **Dependencies**: Sprint 3.
 - **Acceptance Criteria**:
   - Reports do not print full prompts, customer text, assistant text, provider
     payloads, keys, tokens, or hidden reasoning.
   - Failed cases include enough safe IDs to inspect admin audit.
+  - Failed cases distinguish purpose-written fixtures from staging-derived QA
+    cases and include source environment labels.
   - Generated reports live under ignored `tmp/` by default.
 - **Validation**:
   - Report shape tests.
@@ -258,7 +312,9 @@ without copying sensitive chat data.
   - admin audit docs if needed
 - **Description**: Document how to use report ids to decide whether a failure
   belongs to runtime reliability, prompt wording, retrieval, tools, catalog
-  data, model route, widget runtime, scoring, or scenario design.
+  data, model route, widget runtime, scoring, or scenario design. Include
+  triage guidance for invented products, internal ID leakage, and incorrect or
+  missing price comparisons.
 - **Dependencies**: Task 4.1.
 - **Acceptance Criteria**:
   - Operators can triage failures from report ids without unsafe transcript
@@ -276,6 +332,8 @@ without copying sensitive chat data.
   - generated `tmp/assistant_evaluation` reports
 - **Description**: Run fake-provider corpus QA and, when provider budget allows,
   one very small live-provider sample through the real staging widget-turn path.
+  The staging proof should include at least one safe reproduction or purpose-built
+  proxy for each current manual QA symptom.
 - **Dependencies**: Tasks 4.1 and 4.2.
 - **Acceptance Criteria**:
   - Fake-provider run completes.
@@ -292,6 +350,8 @@ without copying sensitive chat data.
   refusal.
 - Run focused evaluation tests before any live provider call.
 - Run fake-provider corpus mode as the default local/CI path.
+- Use staging widget-turn/audit IDs as the source of truth for manual QA-derived
+  cases.
 - Use live providers only with explicit caps and `--execute`.
 - Run `mix precommit` before completion unless the environment cannot support it.
 
@@ -305,6 +365,9 @@ without copying sensitive chat data.
   direct assistant calls.
 - **Reports leak sensitive data**: Reports must contain aggregate metrics and
   safe ids only.
+- **Staging-only QA lacks local reproduction data**: Require safe staging
+  session/turn/trace IDs or purpose-written proxy cases before treating a
+  manual observation as measured evidence.
 - **Live-provider budget leakage**: Live mode must be opt-in, capped, and stop
   on first systemic provider/config failure.
 
