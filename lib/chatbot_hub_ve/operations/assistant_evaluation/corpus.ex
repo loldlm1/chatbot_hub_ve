@@ -1,7 +1,6 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   @moduledoc false
 
-  @default_dir Path.join(:code.priv_dir(:chatbot_hub_ve), "assistant_evaluation/corpora")
   @unsafe_keys MapSet.new(~w(
     assistant_text
     customer_text
@@ -19,10 +18,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   @max_turn_characters 500
   @max_scenarios 40
 
-  def default_dir, do: @default_dir
+  def default_dir, do: Path.join(:code.priv_dir(:chatbot_hub_ve), "assistant_evaluation/corpora")
 
   def load(id, opts \\ []) when is_binary(id) do
-    corpus_dir = Keyword.get(opts, :corpus_dir, @default_dir)
+    corpus_dir = Keyword.get_lazy(opts, :corpus_dir, &default_dir/0)
     path = Path.join(corpus_dir, "#{id}.json")
 
     with {:ok, body} <- File.read(path),
