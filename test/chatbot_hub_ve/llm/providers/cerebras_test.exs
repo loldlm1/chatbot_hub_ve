@@ -106,7 +106,9 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
 
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
-      json(conn, 429, %{"error" => %{"message" => "Rate limited for Bearer csk-secret-value"}})
+      conn
+      |> Plug.Conn.put_resp_header("retry-after", "2")
+      |> json(429, %{"error" => %{"message" => "Rate limited for Bearer csk-secret-value"}})
     end)
 
     assert {:error, %Error{type: :rate_limited, message: message, metadata: metadata}} =
@@ -114,6 +116,7 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
 
     assert message =~ "[TOKEN]"
     assert metadata["status"] == 429
+    assert metadata["provider_retry"]["retry_after_ms"] == 2_000
   end
 
   test "maps top-level Cerebras error messages", %{bypass: bypass} do

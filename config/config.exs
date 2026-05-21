@@ -72,6 +72,10 @@ config :chatbot_hub_ve, :llm,
   provider_pacing: [
     enabled: true,
     default_min_gap_ms: 0,
+    cooldown: [
+      fallback_ms: 30_000,
+      max_ms: 120_000
+    ],
     providers: [
       cerebras: [min_gap_ms: 1_100],
       openrouter: [min_gap_ms: 1_100]
@@ -205,7 +209,7 @@ config :esbuild,
   version: "0.25.4",
   chatbot_hub_ve: [
     args:
-      ~w(js/app.js js/widget_loader.js js/widget_frame.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js js/widget_loader.ts js/widget_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]

@@ -69,11 +69,15 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   end
 
   defp sse(%StreamEvent{type: :failed, error: %LLMError{} = error}) do
-    encode_sse("error", %{
-      "error" => %{
+    public_error =
+      %{
         "code" => public_error_code(error),
         "message" => public_error_message(error)
       }
+      |> Map.merge(ErrorHelpers.public_error_metadata(error))
+
+    encode_sse("error", %{
+      "error" => public_error
     })
   end
 
@@ -110,7 +114,8 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
       conn,
       public_status(error),
       public_error_code(error),
-      public_error_message(error)
+      public_error_message(error),
+      error
     )
   end
 

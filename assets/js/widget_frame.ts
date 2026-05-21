@@ -1,6 +1,23 @@
+import {
+  fallbackText,
+  isRecoverableSnapshotError,
+  providerRetryAvailableAt,
+  publicError,
+  retryCountdownLabel,
+  statusText
+} from "./widget_frame/errors";
+import { safeText, safeUrl } from "./widget_frame/dom";
+import {
+  readJson,
+  readStoredText,
+  removeStorage,
+  writeJson,
+  writeStoredText
+} from "./widget_frame/storage";
+
 (() => {
   const root = document.getElementById("chv-widget-root");
-  const script = document.currentScript;
+  const script = document.currentScript as HTMLScriptElement | null;
 
   if (!root || !script) {
     return;
@@ -61,6 +78,7 @@
     sessionRefreshPromise: null,
     terminalRefreshTimer: null,
     terminalRefreshAttempts: 0,
+    retryCooldownTimer: null,
     closeRenderTimer: null,
     canHover: false,
     threadPinned: true,
@@ -92,31 +110,6 @@
     return `chv:ui:${state.tenantPublicId}:${origin}`;
   };
 
-  const readJson = (key) => {
-    try {
-      const value = window.localStorage.getItem(key);
-      return value ? JSON.parse(value) : null;
-    } catch (_error) {
-      return null;
-    }
-  };
-
-  const writeJson = (key, value) => {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch (_error) {
-      // Storage can be unavailable in strict privacy modes.
-    }
-  };
-
-  const removeStorage = (key) => {
-    try {
-      window.localStorage.removeItem(key);
-    } catch (_error) {
-      // Storage can be unavailable in strict privacy modes.
-    }
-  };
-
   const layoutFromViewport = (viewport) => {
     const width = Number(viewport?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
     if (width <= 520) return "phone";
@@ -132,7 +125,7 @@
     return window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches === true;
   };
 
-  const applyViewport = (viewport) => {
+  const applyViewport = (viewport = null) => {
     const previousLayout = state.layout;
     const previousCanHover = state.canHover;
 
@@ -177,12 +170,6 @@
     state.status = status;
     state.statusText = text || "";
     render();
-  };
-
-  const safeText = (value) => {
-    const span = document.createElement("span");
-    span.textContent = value == null ? "" : String(value);
-    return span.innerHTML;
   };
 
   const safeMessageBlocks = (value) => {
@@ -299,19 +286,6 @@
     }
 
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  };
-
-  const safeUrl = (value) => {
-    if (!value || typeof value !== "string") {
-      return null;
-    }
-
-    try {
-      const url = new URL(value);
-      return ["http:", "https:"].includes(url.protocol) ? url.href : null;
-    } catch (_error) {
-      return null;
-    }
   };
 
   const primaryColor = () => state.config?.primary_color || DEFAULT_PRIMARY;
@@ -472,6 +446,15 @@
   const renderMessageRetry = (message) => {
     if (message.role !== "assistant" || !message.retryable || !message.turnId || state.streaming) {
       return "";
+    }
+
+    const retryAvailableAt = Number(message.retryAvailableAt || 0);
+    if (retryAvailableAt > Date.now()) {
+      return `
+        <button class="chv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}" disabled aria-disabled="true">
+          ${safeText(retryCountdownLabel(retryAvailableAt))}
+        </button>
+      `;
     }
 
     return `
@@ -826,19 +809,42 @@
     root.innerHTML = state.open ? renderPanel() : renderLauncher();
     bindEvents();
     postResize();
+    scheduleRetryCooldownRender();
     syncThreadScroll(threadSnapshot);
     maybeRefocusComposer();
+  };
+
+  const scheduleRetryCooldownRender = () => {
+    if (state.retryCooldownTimer) {
+      return;
+    }
+
+    const now = Date.now();
+    const nextAvailableAt = state.messages
+      .map((message) => Number(message.retryAvailableAt || 0))
+      .filter((availableAt) => availableAt > now)
+      .sort((first, second) => first - second)[0];
+
+    if (!nextAvailableAt) {
+      return;
+    }
+
+    const delay = Math.min(Math.max(nextAvailableAt - now, 250), 1000);
+    state.retryCooldownTimer = window.setTimeout(() => {
+      state.retryCooldownTimer = null;
+      render();
+    }, delay);
   };
 
   const bindEvents = () => {
     const launcher = root.querySelector("[data-action='open']");
     launcher?.addEventListener("click", openPanel);
-    launcher?.addEventListener("pointerenter", (event) => {
+    launcher?.addEventListener("pointerenter", (event: PointerEvent) => {
       if (event.pointerType === "mouse") {
         setLauncherExpanded(true);
       }
     });
-    launcher?.addEventListener("pointerleave", (event) => {
+    launcher?.addEventListener("pointerleave", (event: PointerEvent) => {
       if (event.pointerType === "mouse") {
         setLauncherExpanded(false);
       }
@@ -854,20 +860,21 @@
     root.querySelector("[data-action='new-chat']")?.addEventListener("click", resetChatSession);
     root.querySelector("[data-action='cancel']")?.addEventListener("click", cancelStream);
     root.querySelector("[data-action='jump-bottom']")?.addEventListener("click", jumpToBottom);
-    root.querySelectorAll("[data-action='retry-turn']").forEach((button) => {
+    root.querySelectorAll<HTMLElement>("[data-action='retry-turn']").forEach((button) => {
       button.addEventListener("click", () => {
         retryTurn(button.dataset.turnId || "");
       });
     });
 
     root.querySelector(".chv-panel")?.addEventListener("click", (event) => {
-      if (state.menuOpen && !event.target.closest(".chv-header-menu")) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (state.menuOpen && !target?.closest(".chv-header-menu")) {
         state.menuOpen = false;
         render();
       }
     });
 
-    const thread = root.querySelector("#chv-thread");
+    const thread = root.querySelector<HTMLElement>("#chv-thread");
     thread?.addEventListener("scroll", () => {
       const pinned = isThreadNearBottom(thread);
       state.threadPinned = pinned;
@@ -878,7 +885,7 @@
       }
     });
 
-    root.querySelectorAll("[data-prompt]").forEach((button) => {
+    root.querySelectorAll<HTMLElement>("[data-prompt]").forEach((button) => {
       button.addEventListener("click", () => {
         sendMessage(button.dataset.prompt || "");
       });
@@ -886,16 +893,17 @@
 
     bindProductImageFallbacks();
 
-    const form = root.querySelector("[data-role='composer']");
-    const input = root.querySelector("#chv-message-input");
+    const form = root.querySelector<HTMLFormElement>("[data-role='composer']");
+    const input = root.querySelector<HTMLTextAreaElement>("#chv-message-input");
 
     input?.addEventListener("input", (event) => {
-      state.input = event.target.value;
-      syncComposerInput(event.target);
+      const target = event.target as HTMLTextAreaElement;
+      state.input = target.value;
+      syncComposerInput(target);
       postResize();
     });
 
-    input?.addEventListener("keydown", (event) => {
+    input?.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         form?.requestSubmit();
@@ -914,7 +922,7 @@
   };
 
   const bindProductImageFallbacks = () => {
-    root.querySelectorAll("[data-role='product-image']").forEach((image) => {
+    root.querySelectorAll<HTMLImageElement>("[data-role='product-image']").forEach((image) => {
       const replace = () => replaceFailedProductImage(image);
 
       image.addEventListener("error", replace, { once: true });
@@ -925,7 +933,7 @@
     });
   };
 
-  const replaceFailedProductImage = (image) => {
+  const replaceFailedProductImage = (image: HTMLImageElement) => {
     if (!image?.isConnected || image.dataset.fallbackApplied === "true") {
       return;
     }
@@ -944,7 +952,7 @@
 
   const shouldAutoFocusComposer = () => state.layout === "desktop" && state.canHover;
 
-  const syncComposerInput = (input, allowDeferred = true) => {
+  const syncComposerInput = (input: HTMLTextAreaElement | null, allowDeferred = true) => {
     if (!input) {
       return;
     }
@@ -980,14 +988,16 @@
     input.style.overflowY = input.scrollHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
   };
 
-  const composerContentWidth = (input) => {
+  const composerContentWidth = (input: HTMLTextAreaElement) => {
     const style = window.getComputedStyle(input);
     const paddingX = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
 
     return input.clientWidth - paddingX;
   };
 
-  const estimateComposerVisualLines = (input, availableWidth) => {
+  let composerMeasureContext: CanvasRenderingContext2D | null = null;
+
+  const estimateComposerVisualLines = (input: HTMLTextAreaElement, availableWidth: number) => {
     const value = String(input.value || "");
     if (!value) {
       return 0;
@@ -995,8 +1005,8 @@
 
     const style = window.getComputedStyle(input);
     availableWidth = Math.max(1, availableWidth);
-    const context = estimateComposerVisualLines.context || document.createElement("canvas").getContext("2d");
-    estimateComposerVisualLines.context = context;
+    const context = composerMeasureContext || document.createElement("canvas").getContext("2d");
+    composerMeasureContext = context;
 
     if (context) {
       context.font = style.font || `${style.fontSize || "16px"} ${style.fontFamily || "sans-serif"}`;
@@ -1021,7 +1031,7 @@
     }
 
     window.requestAnimationFrame(() => {
-      root.querySelector("#chv-message-input")?.focus();
+      root.querySelector<HTMLElement>("#chv-message-input")?.focus();
     });
   };
 
@@ -1036,13 +1046,13 @@
   };
 
   const loadUiState = () => {
-    const stored = readJson(uiStorageKey());
+    const stored = readJson<{ ts?: number; open?: boolean; unreadCount?: string | number }>(uiStorageKey());
     if (!stored || Date.now() - Number(stored.ts || 0) > UI_TTL_MS) {
       return;
     }
 
     state.open = stored.open === true;
-    state.unreadCount = Math.max(0, Number.parseInt(stored.unreadCount || "0", 10) || 0);
+    state.unreadCount = Math.max(0, Number.parseInt(String(stored.unreadCount || "0"), 10) || 0);
   };
 
   const saveUiState = () => {
@@ -1077,7 +1087,7 @@
     });
     if (shouldAutoFocusComposer()) {
       window.requestAnimationFrame(() => {
-        root.querySelector("#chv-message-input")?.focus();
+        root.querySelector<HTMLElement>("#chv-message-input")?.focus();
       });
     }
   };
@@ -1118,6 +1128,13 @@
     }
   };
 
+  const clearRetryCooldownTimer = () => {
+    if (state.retryCooldownTimer) {
+      window.clearTimeout(state.retryCooldownTimer);
+      state.retryCooldownTimer = null;
+    }
+  };
+
   const resetChatSession = () => {
     if (state.streaming) {
       return;
@@ -1125,6 +1142,7 @@
 
     removeStorage(storageKey());
     clearTerminalRefresh();
+    clearRetryCooldownTimer();
     state.sessionId = null;
     state.messages = [];
     state.input = "";
@@ -1228,7 +1246,7 @@
     }
   };
 
-  const refreshSessionSnapshot = async (opts = {}) => {
+  const refreshSessionSnapshot = async (opts: { force?: boolean } = {}) => {
     const force = opts.force === true;
 
     if (state.preview || !state.sessionId || !state.widgetToken || (state.streaming && !force)) {
@@ -1269,22 +1287,6 @@
       await state.sessionRefreshPromise;
     } finally {
       state.sessionRefreshPromise = null;
-    }
-  };
-
-  const readStoredText = (key) => {
-    try {
-      return window.localStorage.getItem(key);
-    } catch (_error) {
-      return null;
-    }
-  };
-
-  const writeStoredText = (key, value) => {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch (_error) {
-      // Storage can be unavailable in strict privacy modes.
     }
   };
 
@@ -1395,15 +1397,18 @@
       }
 
       if (turn.status === "failed") {
+        const error = publicError({ error: turn.error || { code: "assistant_unavailable" }, turn });
+
         state.messages.splice(userIndex + 1, 0, {
           role: "assistant",
-          content: fallbackText({ code: "assistant_unavailable" }),
+          content: fallbackText(error),
           citations: [],
           presentation: { mode: "none" },
           inserted_at: turn.completed_at || turn.inserted_at,
           streaming: false,
           turnId: turn.id,
-          retryable: true
+          retryable: true,
+          retryAvailableAt: providerRetryAvailableAt(error)
         });
       } else if (isNonTerminalTurn(turn)) {
         state.messages.splice(userIndex + 1, 0, {
@@ -1467,7 +1472,8 @@
       streaming: true,
       clientTurnId,
       turnId: null,
-      retryable: false
+      retryable: false,
+      retryAvailableAt: null
     };
     state.messages.push(assistant);
     state.streaming = true;
@@ -1490,6 +1496,7 @@
       assistant.pendingLabel = "";
       assistant.turnId = error.turn?.id || assistant.turnId;
       assistant.retryable = Boolean(assistant.turnId);
+      assistant.retryAvailableAt = providerRetryAvailableAt(error);
       state.streaming = false;
       setStatus("error", statusText(error));
     }
@@ -1517,12 +1524,18 @@
       return;
     }
 
+    if (Number(assistant.retryAvailableAt || 0) > Date.now()) {
+      scheduleRetryCooldownRender();
+      return;
+    }
+
     assistant.content = "";
     assistant.citations = [];
     assistant.presentation = { mode: "none" };
     assistant.pendingLabel = "Buscando en el catalogo...";
     assistant.streaming = true;
     assistant.retryable = false;
+    assistant.retryAvailableAt = null;
     state.streaming = true;
     state.forceScrollBottom = true;
     setStatus("searching", "Buscando en el catalogo...");
@@ -1542,6 +1555,7 @@
       assistant.citations = [];
       assistant.pendingLabel = "";
       assistant.retryable = Boolean(error.turn?.id || assistant.turnId);
+      assistant.retryAvailableAt = providerRetryAvailableAt(error);
       state.streaming = false;
       setStatus("error", statusText(error));
     }
@@ -1626,7 +1640,7 @@
   };
 
   const handleSseEvent = (eventText, assistant) => {
-    const event = {};
+    const event: { name?: string; data?: string } = {};
 
     eventText.split("\n").forEach((line) => {
       if (line.startsWith("event:")) {
@@ -1676,39 +1690,6 @@
     }
   };
 
-  const publicError = (data) => {
-    const source = data?.error || data || {};
-    const error = new Error(source.message || "Assistant unavailable");
-    error.code = source.code || "assistant_unavailable";
-    error.turn = data?.turn || source.turn || null;
-    return error;
-  };
-
-  const isRecoverableSnapshotError = (error) => error?.code === "session_snapshot_rate_limited";
-
-  const statusText = (error) => {
-    if (error.code === "session_snapshot_rate_limited") {
-      return "Estamos actualizando la conversacion. Intenta de nuevo en unos segundos.";
-    }
-    if (error.code === "rate_limited" || error.code === "assistant_rate_limited") {
-      return "Demasiados mensajes. Intenta de nuevo en un momento.";
-    }
-    if (error.code === "message_too_long") return "Ese mensaje es muy largo.";
-    if (error.code === "session_expired") return "La sesion expiro. Abre una nueva conversacion.";
-    if (error.code === "assistant_budget_exceeded") return "El asistente alcanzo su limite temporal.";
-    return "No pudimos responder ahora. Intenta nuevamente.";
-  };
-
-  const fallbackText = (error) => {
-    if (error.code === "session_snapshot_rate_limited") {
-      return "Estoy actualizando esta conversacion. Intenta de nuevo en unos segundos.";
-    }
-    if (error.code === "rate_limited" || error.code === "assistant_rate_limited") {
-      return "Estoy recibiendo muchas solicitudes. Prueba otra vez en un momento.";
-    }
-    return "No pude completar la respuesta ahora. Puedes intentar de nuevo con otra pregunta.";
-  };
-
   const loadConfig = async () => {
     if (state.preview && root.dataset.previewConfig) {
       applyConfig(JSON.parse(root.dataset.previewConfig));
@@ -1735,7 +1716,7 @@
   };
 
   const readCachedConfig = () => {
-    const cached = readJson(configStorageKey());
+    const cached = readJson<{ config?: unknown; ts?: number }>(configStorageKey());
     if (!cached || !cached.config || Date.now() - Number(cached.ts || 0) > CONFIG_TTL_MS) {
       return null;
     }

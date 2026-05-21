@@ -359,6 +359,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                 <th>Error</th>
                 <th>Provider ID</th>
                 <th>Gap</th>
+                <th>Retry</th>
                 <th>Messages</th>
                 <th>Tokens</th>
                 <th>Cost</th>
@@ -377,12 +378,13 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                   {provider_correlation_id(attempt)}
                 </td>
                 <td>{provider_pacing_label(attempt)}</td>
+                <td>{provider_retry_label(attempt)}</td>
                 <td>{attempt.input_message_count}</td>
                 <td>{(attempt.input_tokens || 0) + (attempt.output_tokens || 0)}</td>
                 <td>{format_money_micros(attempt.estimated_cost_micros || 0)}</td>
               </tr>
               <tr :if={@audit.attempts == []}>
-                <td colspan="12" class="text-base-content/60">No attempts linked to this turn.</td>
+                <td colspan="13" class="text-base-content/60">No attempts linked to this turn.</td>
               </tr>
             </tbody>
           </table>
@@ -647,6 +649,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   end
 
   defp provider_pacing_label(_attempt), do: "-"
+
+  defp provider_retry_label(%{provider_retry: %{"cooldown_ms" => cooldown_ms}})
+       when is_integer(cooldown_ms) do
+    "#{cooldown_ms} ms"
+  end
+
+  defp provider_retry_label(%{provider_retry: %{"retry_after_ms" => retry_after_ms}})
+       when is_integer(retry_after_ms) do
+    "#{retry_after_ms} ms"
+  end
+
+  defp provider_retry_label(_attempt), do: "-"
 
   defp manifest_range(%{"start_sequence" => first, "end_sequence" => last}),
     do: "#{first}-#{last}"

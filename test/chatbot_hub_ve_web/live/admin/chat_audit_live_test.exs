@@ -3,6 +3,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.WorkflowStep
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Repo
 
   test "turn audit renders structured planner metadata safely", %{conn: conn} do
@@ -57,6 +59,36 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              })
              |> Repo.insert()
 
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => "answer",
+                 "route_id" => "cerebras/gpt-oss-120b",
+                 "provider_pacing" => %{"wait_ms" => 1100},
+                 "provider_correlation" => %{"http_status" => 429, "received" => true}
+               }
+             })
+
+    assert {:ok, _failed_attempt} =
+             Attempts.mark_failed(
+               scope,
+               attempt,
+               LLMError.rate_limited("Provider limited", %{
+                 "provider_retry" => %{
+                   "cooldown_ms" => 30_000,
+                   "retry_after_ms" => 30_000,
+                   "source" => "fallback"
+                 }
+               })
+             )
+
     assert {:ok, _step} =
              %WorkflowStep{}
              |> WorkflowStep.create_changeset(%{
@@ -97,6 +129,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "Runtime"
     assert html =~ "Visible turn"
     assert html =~ "Provider requests"
+    assert html =~ "Retry"
+    assert html =~ "30000 ms"
     assert html =~ "planned_answer"
     assert html =~ "planner -&gt; server tools -&gt; answer"
     assert html =~ "One shopper-visible turn can contain planner"

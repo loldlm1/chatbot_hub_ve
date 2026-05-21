@@ -338,6 +338,136 @@ test("staging preview exposes unread badge and product card rendering", async ({
   expect(lastReachable, "last product card is reachable by horizontal scroll").toBe(true);
 });
 
+test("widget frame distinguishes provider rate-limit retry cooldown", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mocked provider-rate-limit check runs once");
+
+  const sessionId = "chat_sess_mock_rate_limit";
+  const turnId = "chat_turn_mock_rate_limit";
+  let streamAttempts = 0;
+
+  await page.route(`${HUB_URL}/api/v1/widget/config**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        config: {
+          enabled: true,
+          primary_color: "#0F8FA3",
+          launcher_label: "Asistente IA",
+          welcome_message: "Hola, soy el asistente IA de la tienda.",
+          input_placeholder: "Pregunta por productos...",
+          position: "bottom_right",
+          suggested_prompts: []
+        }
+      })
+    });
+  });
+
+  await page.route(`${HUB_URL}/api/v1/widget/sessions`, async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session: { id: sessionId, status: "active" },
+        messages: [],
+        turns: []
+      })
+    });
+  });
+
+  const fulfillCompletedTurn = async (route) => {
+    streamAttempts += 1;
+
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: [
+        `event: message_started\ndata: ${JSON.stringify({ status: "started", turn: { id: turnId } })}`,
+        `event: completed\ndata: ${JSON.stringify({
+          turn: { id: turnId, status: "completed", public_status: "completed" },
+          assistant_response: {
+            role: "assistant",
+            content_redacted: "Listo, ya puedo responder.",
+            inserted_at: new Date().toISOString(),
+            metadata: {}
+          },
+          grounding: {}
+        })}`,
+        ""
+      ].join("\n\n")
+    });
+  };
+
+  await page.route(`${HUB_URL}/api/v1/widget/sessions/${sessionId}/turns/stream`, async (route) => {
+    streamAttempts += 1;
+
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: [
+        `event: message_started\ndata: ${JSON.stringify({ status: "started", turn: { id: turnId } })}`,
+        `event: error\ndata: ${JSON.stringify({
+          turn: { id: turnId, status: "failed", public_status: "failed" },
+          error: {
+            code: "assistant_rate_limited",
+            message: "Assistant is temporarily rate limited",
+            retry_after_ms: 1000,
+            retry: { after_ms: 1000 }
+          }
+        })}`,
+        ""
+      ].join("\n\n")
+    });
+  });
+
+  await page.route(
+    `${HUB_URL}/api/v1/widget/sessions/${sessionId}/turns/${turnId}/retry/stream`,
+    fulfillCompletedTurn
+  );
+
+  await page.goto(`${HUB_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}`, {
+    waitUntil: "domcontentloaded"
+  });
+
+  await page.evaluate(
+    ({ tenantPublicId }) => {
+      window.postMessage(
+        {
+          type: "chv:init",
+          tenantPublicId,
+          widgetToken: "chv_wgt_mock_rate_limit",
+          parentUrl: "https://store.example.test/products/1",
+          pageTitle: "Mock product",
+          parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
+          frameVisible: true
+        },
+        window.location.origin
+      );
+    },
+    { tenantPublicId: TENANT_PUBLIC_ID }
+  );
+
+  await expect(page.locator(".chv-launcher")).toBeVisible();
+  await page.locator(".chv-launcher").click();
+  await expect(page.locator(".chv-panel")).toBeVisible();
+
+  await page.locator("#chv-message-input").fill("Hola");
+  await page.locator(".chv-send").click();
+
+  const assistantMessage = page.locator(".chv-message--assistant").last();
+  await expect(assistantMessage).toContainText("proveedor de IA");
+
+  const retryButton = assistantMessage.locator("[data-action='retry-turn']");
+  await expect(retryButton).toBeDisabled();
+  await expect(retryButton).toContainText("Reintentar en");
+  expect(streamAttempts, "cooldown prevents an immediate retry loop").toBe(1);
+
+  await expect(retryButton).toBeEnabled({ timeout: 2500 });
+  await retryButton.click();
+  await expect(assistantMessage).toContainText("Listo, ya puedo responder.");
+  expect(streamAttempts, "retry is sent only after cooldown expires").toBe(2);
+});
+
 test("staging widget restores product chat without empty flash or broken images", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "restored-session smoke runs once");
   test.skip(!RESTORE_SESSION_ID, "set RESTORE_SESSION_ID to a chat_sess_* with product cards");

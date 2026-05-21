@@ -1,3 +1,6 @@
+import type { FrameBox, LoaderConfig, ViewportSnapshot } from "./widget_loader/types";
+import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol";
+
 (() => {
   const SCRIPT_ATTR = "data-chatbot-hub-ve-loader";
   const CONTAINER_ID = "chv-widget-iframe-container";
@@ -5,7 +8,7 @@
   const DEFAULT_Z_INDEX = 2147483000;
   const LOCATION_EVENT = "chv:location-change";
 
-  const script = document.currentScript;
+  const script = document.currentScript as HTMLScriptElement | null;
 
   if (!script || script.dataset.loaded === "true") {
     return;
@@ -30,7 +33,7 @@
     return;
   }
 
-  const previous = window[API_NAME];
+  const previous = window.ChatbotHubVeWidget;
   if (
     previous &&
     typeof previous.matches === "function" &&
@@ -83,20 +86,8 @@
   let shouldPostViewport = false;
   let mutationObserver = null;
 
-  const viewport = () => {
-    const visual = window.visualViewport;
-    const width = Math.round(visual?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
-    const height = Math.round(visual?.height || window.innerHeight || document.documentElement.clientHeight || 768);
-    const layout = width <= 520 ? "phone" : width <= 900 ? "tablet" : "desktop";
-    const canHover = window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches === true;
-
-    return { width, height, layout, canHover };
-  };
-
-  const pageContext = () => ({
-    parentUrl: window.location.href,
-    pageTitle: document.title || ""
-  });
+  const viewport = viewportSnapshot;
+  const pageContext = pageContextSnapshot;
 
   const postViewport = () => {
     postToFrame({ type: "chv:viewport", viewport: viewport() });
@@ -422,7 +413,12 @@
     return { box: fallback.box, hidden: false };
   };
 
-  const applyFrameBox = (payload = {}) => {
+  const applyFrameBox = (payload: {
+    open?: boolean | null;
+    position?: string | null;
+    mode?: string | null;
+    zIndex?: number | string | null;
+  } = {}) => {
     const isOpen = payload.open === true || (payload.open == null && currentOpen);
     currentOpen = isOpen;
     currentPosition = payload.position || currentPosition;
@@ -439,10 +435,11 @@
     container.style.maxWidth = "none";
     container.style.maxHeight = "none";
 
-    let box = {
+    let box: FrameBox = {
       width: 84,
       height: 84,
       bottom: gutter,
+      top: null,
       left: null,
       right: gutter
     };
@@ -616,8 +613,8 @@
   document.addEventListener("turbo:load", refreshPageContext);
   document.addEventListener("turbo:render", refreshPageContext);
 
-  window[API_NAME] = {
-    matches(config = {}) {
+  window.ChatbotHubVeWidget = {
+    matches(config: Partial<LoaderConfig> = {}) {
       return (
         config.tenantPublicId === tenantPublicId &&
         config.widgetToken === widgetToken &&
@@ -650,8 +647,8 @@
       document.removeEventListener("turbo:render", refreshPageContext);
       mutationObserver?.disconnect();
       container.remove();
-      if (window[API_NAME] === this) {
-        window[API_NAME] = null;
+      if (window.ChatbotHubVeWidget === this) {
+        window.ChatbotHubVeWidget = null;
       }
     }
   };

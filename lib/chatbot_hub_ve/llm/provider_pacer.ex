@@ -16,6 +16,8 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
   alias ChatbotHubVe.Tenants.Scope
 
   @name __MODULE__
+  @default_rate_limit_cooldown_ms 30_000
+  @default_max_rate_limit_cooldown_ms 120_000
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, @name))
@@ -47,9 +49,42 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
       if wait_ms > 0, do: sleep(wait_ms, opts)
 
       fun.()
+      |> apply_rate_limit_cooldown(scope, route, opts)
       |> merge_result_metadata(pacing_metadata)
     end
   end
+
+  def apply_rate_limit_cooldown(
+        {:error, %Error{type: :rate_limited} = error},
+        %Scope{} = scope,
+        route,
+        opts
+      ) do
+    provider = provider_name(route)
+
+    if cooldown_enabled?(provider, opts) do
+      key = pacing_key(scope, route, provider)
+      retry_after_ms = retry_after_ms(error)
+      {cooldown_ms, source} = cooldown_ms(provider, opts, retry_after_ms)
+      name = Keyword.get(opts, :provider_pacer_name, @name)
+
+      case GenServer.call(name, {:cooldown, key, cooldown_ms}) do
+        {:ok, effective_cooldown_ms} ->
+          metadata =
+            ProviderCorrelation.cooldown(effective_cooldown_ms, source, retry_after_ms)
+
+          {:error,
+           %{error | metadata: ProviderCorrelation.merge_metadata(error.metadata, metadata)}}
+
+        {:error, %Error{}} ->
+          {:error, error}
+      end
+    else
+      {:error, error}
+    end
+  end
+
+  def apply_rate_limit_cooldown(result, _scope, _route, _opts), do: result
 
   def merge_result_metadata({:ok, %Response{} = response}, metadata) do
     {:ok, %{response | metadata: ProviderCorrelation.merge_metadata(response.metadata, metadata)}}
@@ -74,6 +109,18 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
     wait_ms = max(next_allowed_at - now, 0)
     reserved_at = now + wait_ms
     next_allowed_at = reserved_at + min_gap_ms
+
+    state = put_in(state, [:next_allowed_at, key], next_allowed_at)
+    {:reply, {:ok, wait_ms}, prune_state(state, now)}
+  end
+
+  def handle_call({:cooldown, key, cooldown_ms}, _from, state)
+      when is_binary(key) and is_integer(cooldown_ms) and cooldown_ms > 0 do
+    now = System.monotonic_time(:millisecond)
+    current_next_allowed_at = Map.get(state.next_allowed_at, key, now)
+    cooldown_next_allowed_at = now + cooldown_ms
+    next_allowed_at = max(current_next_allowed_at, cooldown_next_allowed_at)
+    wait_ms = max(next_allowed_at - now, 0)
 
     state = put_in(state, [:next_allowed_at, key], next_allowed_at)
     {:reply, {:ok, wait_ms}, prune_state(state, now)}
@@ -110,6 +157,75 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
     end
   end
 
+  defp cooldown_enabled?(_provider, opts), do: opts[:provider_pacing] != false
+
+  defp cooldown_ms(provider, opts, retry_after_ms) do
+    fallback_ms = fallback_cooldown_ms(provider, opts)
+    max_ms = max_cooldown_ms(provider, opts)
+
+    cond do
+      is_integer(retry_after_ms) and retry_after_ms > 0 ->
+        {min(retry_after_ms, max_ms), "provider"}
+
+      fallback_ms > 0 ->
+        {min(fallback_ms, max_ms), "fallback"}
+
+      true ->
+        {0, "disabled"}
+    end
+  end
+
+  defp retry_after_ms(%Error{metadata: metadata}) when is_map(metadata) do
+    metadata
+    |> Map.get("provider_retry", %{})
+    |> case do
+      %{"retry_after_ms" => value} -> normalize_positive_integer(value)
+      %{retry_after_ms: value} -> normalize_positive_integer(value)
+      _other -> nil
+    end
+  end
+
+  defp retry_after_ms(_error), do: nil
+
+  defp fallback_cooldown_ms(provider, opts) do
+    cond do
+      is_integer(opts[:provider_rate_limit_cooldown_ms]) ->
+        max(opts[:provider_rate_limit_cooldown_ms], 0)
+
+      true ->
+        configured_cooldown(provider, :fallback_ms, @default_rate_limit_cooldown_ms)
+    end
+  end
+
+  defp max_cooldown_ms(provider, opts) do
+    cond do
+      is_integer(opts[:provider_rate_limit_max_cooldown_ms]) ->
+        max(opts[:provider_rate_limit_max_cooldown_ms], 1)
+
+      true ->
+        configured_cooldown(provider, :max_ms, @default_max_rate_limit_cooldown_ms)
+    end
+  end
+
+  defp configured_cooldown(provider, key, default) do
+    config =
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:provider_pacing, [])
+
+    provider_config =
+      config
+      |> Keyword.get(:providers, [])
+      |> Keyword.get(provider_atom(provider), [])
+      |> Keyword.get(:cooldown, [])
+
+    default_config =
+      config
+      |> Keyword.get(:cooldown, [])
+
+    provider_config[key] || default_config[key] || default
+  end
+
   defp configured_min_gap_ms(provider) do
     config =
       :chatbot_hub_ve
@@ -131,6 +247,17 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
 
   defp normalize_gap(value) when is_integer(value) and value > 0, do: value
   defp normalize_gap(_value), do: 0
+
+  defp normalize_positive_integer(value) when is_integer(value) and value > 0, do: value
+
+  defp normalize_positive_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer > 0 -> integer
+      _other -> nil
+    end
+  end
+
+  defp normalize_positive_integer(_value), do: nil
 
   defp provider_atom(provider) when is_binary(provider) do
     String.to_existing_atom(provider)

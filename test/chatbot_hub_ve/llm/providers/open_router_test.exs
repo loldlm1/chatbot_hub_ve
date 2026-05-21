@@ -66,6 +66,21 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["status"] == 402
   end
 
+  test "keeps retry hints for OpenRouter 429 responses", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_header("retry-after", "5")
+      |> json(429, %{"error" => %{"message" => "Slow down for Bearer sk-secret-value"}})
+    end)
+
+    assert {:error, %Error{type: :rate_limited, message: message, metadata: metadata}} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert message =~ "[TOKEN]"
+    assert metadata["status"] == 429
+    assert metadata["provider_retry"]["retry_after_ms"] == 5_000
+  end
+
   test "classifies strict-route admission failures separately from malformed answers", %{
     bypass: bypass
   } do

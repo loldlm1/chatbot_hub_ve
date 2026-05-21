@@ -125,15 +125,16 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
 
   defp turn_json(%Turn{} = turn) do
     %{
-      id: turn.public_id,
-      status: turn.status,
-      public_status: turn.public_status,
-      retry_count: turn.retry_count,
-      user_sequence: turn.user_message && turn.user_message.sequence,
-      assistant_sequence: turn.assistant_message && turn.assistant_message.sequence,
-      inserted_at: turn.inserted_at,
-      completed_at: turn.completed_at
+      "id" => turn.public_id,
+      "status" => turn.status,
+      "public_status" => turn.public_status,
+      "retry_count" => turn.retry_count,
+      "user_sequence" => turn.user_message && turn.user_message.sequence,
+      "assistant_sequence" => turn.assistant_message && turn.assistant_message.sequence,
+      "inserted_at" => turn.inserted_at,
+      "completed_at" => turn.completed_at
     }
+    |> maybe_put("error", public_turn_error(turn))
   end
 
   defp public_message_metadata(%Message{role: "assistant", metadata: metadata})
@@ -204,6 +205,51 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
   defp grounding_value(map), do: Map.get(map, "grounding") || Map.get(map, :grounding)
+
+  defp public_turn_error(%Turn{status: "failed"} = turn) do
+    %{
+      "code" => public_turn_error_code(turn.error_type),
+      "message" => public_turn_error_message(turn.error_type)
+    }
+    |> maybe_put("retry_after_ms", retry_after_ms(turn.metadata || %{}))
+  end
+
+  defp public_turn_error(_turn), do: nil
+
+  defp public_turn_error_code("budget_exceeded"), do: "assistant_budget_exceeded"
+  defp public_turn_error_code("rate_limited"), do: "assistant_rate_limited"
+  defp public_turn_error_code("capacity_limited"), do: "assistant_capacity_limited"
+  defp public_turn_error_code("invalid_request"), do: "invalid_message"
+  defp public_turn_error_code(_error_type), do: "assistant_unavailable"
+
+  defp public_turn_error_message("budget_exceeded"), do: "Assistant budget exceeded"
+  defp public_turn_error_message("invalid_request"), do: "Message could not be processed"
+  defp public_turn_error_message(_error_type), do: "Assistant is unavailable"
+
+  defp retry_after_ms(metadata) when is_map(metadata) do
+    retry = metadata["provider_retry"] || metadata[:provider_retry] || %{}
+
+    [
+      retry["cooldown_ms"],
+      retry[:cooldown_ms],
+      retry["retry_after_ms"],
+      retry[:retry_after_ms]
+    ]
+    |> Enum.find_value(&normalize_retry_after_ms/1)
+  end
+
+  defp retry_after_ms(_metadata), do: nil
+
+  defp normalize_retry_after_ms(value) when is_integer(value) and value > 0, do: value
+
+  defp normalize_retry_after_ms(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer > 0 -> integer
+      _other -> nil
+    end
+  end
+
+  defp normalize_retry_after_ms(_value), do: nil
 
   defp public_metadata(metadata) when is_map(metadata) do
     Map.take(metadata, ["locale", "external_visitor_id"])

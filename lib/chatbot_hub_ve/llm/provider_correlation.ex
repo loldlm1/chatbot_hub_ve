@@ -17,6 +17,7 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelation do
   )
 
   @rate_limit_prefixes ~w(x-ratelimit- ratelimit-)
+  @retry_after_headers ~w(retry-after x-ratelimit-reset-ms x-ratelimit-reset)
 
   def success(provider, body, %Req.Response{} = http_response, started_at, elapsed_ms) do
     provider
@@ -32,15 +33,18 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelation do
   end
 
   def http_error(provider, status, body, %Req.Response{} = http_response, started_at, elapsed_ms) do
-    provider
-    |> base(started_at, elapsed_ms)
-    |> Map.put("http_status", status)
-    |> Map.put("received", true)
-    |> maybe_put("body_id", body_id(body))
-    |> maybe_put("generation_id", generation_id(body, http_response))
-    |> maybe_put("id_headers", selected_headers(http_response, @id_headers))
-    |> maybe_put("rate_limits", prefixed_headers(http_response, @rate_limit_prefixes))
-    |> wrap()
+    metadata =
+      provider
+      |> base(started_at, elapsed_ms)
+      |> Map.put("http_status", status)
+      |> Map.put("received", true)
+      |> maybe_put("body_id", body_id(body))
+      |> maybe_put("generation_id", generation_id(body, http_response))
+      |> maybe_put("id_headers", selected_headers(http_response, @id_headers))
+      |> maybe_put("rate_limits", prefixed_headers(http_response, @rate_limit_prefixes))
+      |> wrap()
+
+    merge_metadata(metadata, provider_retry(status, http_response))
   end
 
   def transport_error(provider, reason, configured_timeout_ms, started_at, elapsed_ms) do
@@ -64,10 +68,32 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelation do
     }
   end
 
+  def provider_retry(status, %Req.Response{} = http_response) do
+    with status when status in [429, 503] <- status,
+         %{} = retry <- retry_after_hint(http_response) do
+      %{"provider_retry" => retry}
+    else
+      _other -> %{}
+    end
+  end
+
+  def cooldown(cooldown_ms, source, retry_after_ms) do
+    retry =
+      %{
+        "cooldown_ms" => normalize_integer(cooldown_ms),
+        "source" => safe_string(source || "fallback", 80),
+        "retry_after_ms" => normalize_integer(retry_after_ms)
+      }
+      |> compact()
+
+    if map_size(retry) > 0, do: %{"provider_retry" => retry}, else: %{}
+  end
+
   def merge_metadata(target, extra) when is_map(target) and is_map(extra) do
     Map.merge(target, extra, fn
       "provider_correlation", old, new when is_map(old) and is_map(new) -> Map.merge(old, new)
       "provider_pacing", old, new when is_map(old) and is_map(new) -> Map.merge(old, new)
+      "provider_retry", old, new when is_map(old) and is_map(new) -> Map.merge(old, new)
       _key, _old, new -> new
     end)
   end
@@ -155,6 +181,88 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelation do
       value when is_binary(value) -> [value]
       _other -> []
     end
+  end
+
+  defp retry_after_hint(%Req.Response{} = http_response) do
+    @retry_after_headers
+    |> Enum.find_value(fn name ->
+      http_response
+      |> header_values(name)
+      |> Enum.find_value(&retry_after_header_ms(name, &1))
+    end)
+  end
+
+  defp retry_after_header_ms("retry-after", value) when is_binary(value) do
+    value = String.trim(value)
+
+    cond do
+      value == "" ->
+        nil
+
+      Regex.match?(~r/^\d+$/, value) ->
+        %{
+          "retry_after_ms" => value |> String.to_integer() |> Kernel.*(1_000),
+          "source" => "retry-after"
+        }
+
+      true ->
+        retry_after_http_date_ms(value)
+    end
+  end
+
+  defp retry_after_header_ms("x-ratelimit-reset-ms", value) when is_binary(value) do
+    value = String.trim(value)
+
+    with true <- Regex.match?(~r/^\d+$/, value),
+         {integer, ""} <- Integer.parse(value),
+         ms when is_integer(ms) and ms > 0 <- reset_epoch_or_relative_ms(integer, :millisecond) do
+      %{"retry_after_ms" => ms, "source" => "x-ratelimit-reset-ms"}
+    else
+      _other -> nil
+    end
+  end
+
+  defp retry_after_header_ms("x-ratelimit-reset", value) when is_binary(value) do
+    value = String.trim(value)
+
+    with true <- Regex.match?(~r/^\d+$/, value),
+         {integer, ""} <- Integer.parse(value),
+         ms when is_integer(ms) and ms > 0 <- reset_epoch_or_relative_ms(integer, :second) do
+      %{"retry_after_ms" => ms, "source" => "x-ratelimit-reset"}
+    else
+      _other -> nil
+    end
+  end
+
+  defp retry_after_header_ms(_name, _value), do: nil
+
+  defp retry_after_http_date_ms(value) do
+    with {{year, month, day}, {hour, minute, second}} <-
+           :httpd_util.convert_request_date(String.to_charlist(value)),
+         {:ok, naive} <- NaiveDateTime.new(year, month, day, hour, minute, second),
+         {:ok, datetime} <- DateTime.from_naive(naive, "Etc/UTC"),
+         ms when ms > 0 <- DateTime.diff(datetime, DateTime.utc_now(:second), :millisecond) do
+      %{"retry_after_ms" => ms, "source" => "retry-after-date"}
+    else
+      _other -> nil
+    end
+  rescue
+    _error -> nil
+  end
+
+  defp reset_epoch_or_relative_ms(value, :millisecond) do
+    now = System.system_time(:millisecond)
+    epoch_threshold = 1_000_000_000_000
+
+    if value > epoch_threshold, do: value - now, else: value
+  end
+
+  defp reset_epoch_or_relative_ms(value, :second) do
+    now = System.system_time(:second)
+    epoch_threshold = 2_000_000_000
+
+    seconds = if value > epoch_threshold, do: value - now, else: value
+    seconds * 1_000
   end
 
   defp safe_map(value) when is_map(value) do

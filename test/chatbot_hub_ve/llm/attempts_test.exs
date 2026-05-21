@@ -86,7 +86,9 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              Attempts.mark_failed(
                scope,
                attempt,
-               Error.timeout("Bearer secret123456"),
+               Error.timeout("Bearer secret123456", %{
+                 "provider_retry" => %{"cooldown_ms" => 30_000, "source" => "fallback"}
+               }),
                "retrying"
              )
 
@@ -96,6 +98,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
 
     assert failed.metadata == %{
              "failure_category" => "receive_timeout",
+             "provider_retry" => %{"cooldown_ms" => 30_000, "source" => "fallback"},
              "route_id" => "cerebras/gpt-oss-120b",
              "workflow_phase" => "answer"
            }

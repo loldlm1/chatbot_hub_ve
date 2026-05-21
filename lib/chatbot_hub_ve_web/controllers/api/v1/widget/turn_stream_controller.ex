@@ -78,12 +78,16 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
   end
 
   defp sse(%StreamEvent{type: :failed, error: %LLMError{} = error}, turn) do
-    encode_sse("error", %{
-      "turn" => turn_json(%{turn | status: "failed", public_status: "failed"}),
-      "error" => %{
+    public_error =
+      %{
         "code" => public_error_code(error),
         "message" => public_error_message(error)
       }
+      |> Map.merge(ErrorHelpers.public_error_metadata(error))
+
+    encode_sse("error", %{
+      "turn" => turn_json(%{turn | status: "failed", public_status: "failed"}),
+      "error" => public_error
     })
   end
 

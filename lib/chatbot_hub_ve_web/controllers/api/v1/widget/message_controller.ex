@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Widget
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
@@ -60,22 +61,33 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
 
   defp handle_message_error(
          conn,
-         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :budget_exceeded}}}
+         {:error, %{reason: %LLMError{type: :budget_exceeded} = error}}
        ) do
-    ErrorHelpers.send_error(conn, 429, "assistant_budget_exceeded", "Assistant budget exceeded")
+    ErrorHelpers.send_error(
+      conn,
+      429,
+      "assistant_budget_exceeded",
+      "Assistant budget exceeded",
+      error
+    )
   end
 
   defp handle_message_error(
          conn,
-         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :capacity_limited}}}
+         {:error, %{reason: %LLMError{type: :rate_limited} = error}}
        ) do
-    ErrorHelpers.send_error(conn, 429, "assistant_capacity_limited", "Assistant capacity limited")
+    ErrorHelpers.send_error(
+      conn,
+      429,
+      "assistant_rate_limited",
+      "Assistant is temporarily rate limited",
+      error
+    )
   end
 
-  defp handle_message_error(conn, {:error, %{reason: %ChatbotHubVe.LLM.Error{type: type}}})
+  defp handle_message_error(conn, {:error, %{reason: %LLMError{type: type}}})
        when type in [
               :timeout,
-              :rate_limited,
               :temporary_unavailable,
               :provider_unavailable,
               :configuration_error
@@ -85,7 +97,20 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageController do
 
   defp handle_message_error(
          conn,
-         {:error, %{reason: %ChatbotHubVe.LLM.Error{type: :invalid_request}}}
+         {:error, %{reason: %LLMError{type: :capacity_limited} = error}}
+       ) do
+    ErrorHelpers.send_error(
+      conn,
+      429,
+      "assistant_capacity_limited",
+      "Assistant capacity limited",
+      error
+    )
+  end
+
+  defp handle_message_error(
+         conn,
+         {:error, %{reason: %LLMError{type: :invalid_request}}}
        ) do
     ErrorHelpers.send_error(conn, 422, "invalid_message", "Message could not be processed")
   end

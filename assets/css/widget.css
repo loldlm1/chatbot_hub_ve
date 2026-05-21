@@ -692,6 +692,13 @@ textarea {
   border-color: color-mix(in srgb, var(--chv-primary) 44%, white);
 }
 
+.chv-message__retry:disabled {
+  border-color: var(--chv-border);
+  background: color-mix(in srgb, var(--chv-muted-bg) 70%, white);
+  color: var(--chv-muted);
+  cursor: not-allowed;
+}
+
 .chv-message--user .chv-message__meta {
   color: rgba(255, 255, 255, 0.72);
   text-align: right;

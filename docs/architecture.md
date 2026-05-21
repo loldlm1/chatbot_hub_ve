@@ -78,6 +78,41 @@ tests, API payloads, public error codes, and SSE event names. Do not change
 those contracts as part of internal refactors unless the change is explicitly
 planned with compatibility and staging QA.
 
+Current widget contract inventory:
+
+- Public bundle paths stay `/widget/v1/embed.js` and `/assets/js/widget_frame.js`.
+  Source entrypoints are TypeScript under `assets/js/`, but deploy output keeps
+  the existing JavaScript filenames.
+- Embed script attributes consumed by the loader include
+  `data-tenant-public-id`, `data-widget-token`, `data-hub-origin`,
+  `data-frame-path`, `data-z-index`, `data-title`,
+  `data-clearance-selector`, `data-protected-content-selector`, and
+  `data-clearance-policy`.
+- The loader owns `window.ChatbotHubVeWidget` with `matches`, `isMounted`,
+  `refresh`, `open`, `close`, and `destroy`.
+- Parent/frame protocol event names are `chv:ready`, `chv:init`,
+  `chv:resize`, `chv:viewport`, `chv:page`, `chv:visibility`, `chv:open`,
+  and `chv:close`. Host route-change refresh uses
+  `chv:location-change`.
+- Storage keys are scoped as `chv:session:<tenant_public_id>:<origin>`,
+  `chv:config:<tenant_public_id>:<origin>`, and
+  `chv:ui:<tenant_public_id>:<origin>`.
+- Public widget API paths are `/api/v1/widget/config`,
+  `/api/v1/widget/sessions`, `/api/v1/widget/sessions/:id`,
+  `/api/v1/widget/sessions/:id/messages`,
+  `/api/v1/widget/sessions/:id/messages/stream`,
+  `/api/v1/widget/sessions/:id/turns/stream`, and
+  `/api/v1/widget/sessions/:id/turns/:turn_id/retry/stream`.
+- Public SSE event names are `message_started`, `tool_call`, `delta`,
+  `completed`, and `error`.
+- Public error codes include local widget limits such as `rate_limited` and
+  `session_snapshot_rate_limited`, plus assistant/provider states such as
+  `assistant_rate_limited`, `assistant_capacity_limited`,
+  `assistant_budget_exceeded`, and `assistant_unavailable`.
+- Browser QA and host integration rely on `.chv-*` CSS classes, `data-action`
+  controls, product image fallback roles, and the iframe container id
+  `chv-widget-iframe-container`.
+
 The iframe boundary is the primary style and token isolation mechanism.
 Browser-side code must not expose admin/integration credentials, provider
 prompts, route configuration, tenant expertise text, raw customer messages,

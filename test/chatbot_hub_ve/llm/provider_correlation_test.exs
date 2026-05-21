@@ -61,4 +61,30 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelationTest do
              }
            } = metadata
   end
+
+  test "captures bounded retry hints from provider rate-limit headers" do
+    response = %Req.Response{
+      status: 429,
+      headers: %{
+        "retry-after" => ["3"],
+        "authorization" => ["Bearer secret"]
+      }
+    }
+
+    metadata =
+      ProviderCorrelation.http_error(
+        "cerebras",
+        429,
+        %{"error" => %{"message" => "rate limited"}},
+        response,
+        DateTime.utc_now(:millisecond),
+        42
+      )
+
+    assert %{"provider_retry" => %{"retry_after_ms" => 3_000, "source" => "retry-after"}} =
+             metadata
+
+    refute inspect(metadata) =~ "authorization"
+    refute inspect(metadata) =~ "Bearer secret"
+  end
 end

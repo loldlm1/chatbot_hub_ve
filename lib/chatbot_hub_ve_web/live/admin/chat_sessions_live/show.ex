@@ -417,6 +417,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <th>Error</th>
                   <th>Provider ID</th>
                   <th>Gap</th>
+                  <th>Retry</th>
                   <th>Tokens</th>
                   <th>Latency</th>
                 </tr>
@@ -432,11 +433,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                     {provider_correlation_id(attempt)}
                   </td>
                   <td>{provider_pacing_label(attempt)}</td>
+                  <td>{provider_retry_label(attempt)}</td>
                   <td>{(attempt.input_tokens || 0) + (attempt.output_tokens || 0)}</td>
                   <td>{attempt.latency_ms || "-"} ms</td>
                 </tr>
                 <tr :if={@audit.attempts == []}>
-                  <td colspan="9" class="text-base-content/60">No attempts for this chat.</td>
+                  <td colspan="10" class="text-base-content/60">No attempts for this chat.</td>
                 </tr>
               </tbody>
             </table>
@@ -572,6 +574,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   end
 
   defp provider_pacing_label(_attempt), do: "-"
+
+  defp provider_retry_label(%{provider_retry: %{"cooldown_ms" => cooldown_ms}})
+       when is_integer(cooldown_ms) do
+    "#{cooldown_ms} ms"
+  end
+
+  defp provider_retry_label(%{provider_retry: %{"retry_after_ms" => retry_after_ms}})
+       when is_integer(retry_after_ms) do
+    "#{retry_after_ms} ms"
+  end
+
+  defp provider_retry_label(_attempt), do: "-"
 
   defp runtime_response_mode(audit) do
     if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"

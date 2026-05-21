@@ -372,7 +372,13 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                  status: "failed",
                  public_status: "failed",
                  error_type: "timeout",
-                 error_message: "Provider timed out"
+                 error_message: "Provider timed out",
+                 metadata: %{
+                   "provider_retry" => %{
+                     "cooldown_ms" => 30_000,
+                     "source" => "fallback"
+                   }
+                 }
                })
                |> ChatbotHubVe.Repo.update()
 
@@ -387,6 +393,8 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert turn_json["id"] == turn.public_id
       assert turn_json["status"] == "failed"
       assert turn_json["public_status"] == "failed"
+      assert turn_json["error"]["code"] == "assistant_unavailable"
+      assert turn_json["error"]["retry_after_ms"] == 30_000
       refute inspect(turn_json) =~ "Necesito ayuda"
     end
   end
@@ -648,6 +656,58 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "cerebras"
       assert stored_assistant.metadata["model"] == "gpt-oss-120b"
+    end
+
+    test "returns provider rate-limit retry metadata without exposing provider secrets", %{
+      conn: conn
+    } do
+      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      bypass = Bypass.open()
+
+      on_exit(fn ->
+        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+      end)
+
+      configure_openrouter_test_endpoint(original_config, bypass)
+
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      widget_settings_fixture(scope,
+        llm_mode: "live_openrouter",
+        live_llm_model: "nvidia/nemotron-nano-9b-v2:free",
+        live_llm_daily_attempt_limit: 10
+      )
+
+      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("retry-after", "6")
+        |> json(429, %{"error" => %{"message" => "Rate limited for Bearer sk-secret-value"}})
+      end)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
+          tenant_public_id: tenant.public_id,
+          message: "Hola"
+        })
+
+      assert %{
+               "error" => %{
+                 "code" => "assistant_rate_limited",
+                 "retry_after_ms" => 6_000,
+                 "retry" => %{"after_ms" => 6_000}
+               }
+             } = json_response(conn, 429)
+
+      refute inspect(json_response(conn, 429)) =~ "sk-secret-value"
+      refute inspect(json_response(conn, 429)) =~ raw_token
+
+      assert [attempt] = ChatbotHubVe.LLM.Attempts.list_for_session(scope, session)
+      assert attempt.error_type == "rate_limited"
+      assert attempt.metadata["provider_retry"]["retry_after_ms"] == 6_000
+      assert attempt.metadata["provider_retry"]["cooldown_ms"] == 6_000
     end
 
     test "rejects missing messages with a safe error", %{conn: conn} do

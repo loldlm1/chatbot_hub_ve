@@ -75,6 +75,9 @@ Expected meanings:
 After a Hub widget asset deploy, run the compact Playwright smoke:
 
 ```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/assets
+npm run typecheck
+
 cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
 npm ci
 npx playwright install chromium
@@ -82,6 +85,9 @@ BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium
 ```
 
 The smoke should verify one script, one iframe, successful config, compact closed launcher, prompts, rounded desktop/tablet panel, phone bottom sheet, short-viewport composer visibility, and route/context refresh behavior. It captures screenshots only on failure and keeps Playwright traces disabled so DOM snapshots do not store widget tokens.
+The widget smoke also includes a mocked provider `assistant_rate_limited`
+scenario that confirms provider cooldown copy, disabled retry countdown, and
+retry-after behavior without consuming live LLM quota.
 
 Manual screenshot checklist for operator QA:
 
@@ -308,8 +314,9 @@ If a live widget turn fails with provider HTTP `429`, treat it as temporary
 assistant/provider saturation in audit, not as proof that the shopper exceeded
 the local widget message limit. Confirm the visible turn, workflow phase,
 provider, model, HTTP status, and retry classification without copying prompts,
-customer text, provider payloads, keys, or tokens. The public widget UX and
-retry cooldown fix for this case is tracked in the Phase 29 plan.
+customer text, provider payloads, keys, or tokens. The public widget UX should
+use `assistant_rate_limited` copy, expose only bounded retry metadata, and gate
+the retry button until the server-provided or fallback cooldown expires.
 
 For context-smoke recall QA, execute only when the remaining provider budget is
 acceptable:

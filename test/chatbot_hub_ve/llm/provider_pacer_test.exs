@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
   use ExUnit.Case, async: true
 
   alias ChatbotHubVe.LLM.ProviderPacer
+  alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.Tenants.Scope
@@ -66,6 +67,61 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
              ProviderPacer.reserve(scope, route, opts)
 
     assert key =~ "cerebras/gpt-oss-120b"
+  end
+
+  test "applies provider rate-limit cooldown after a 429 result" do
+    name = unique_name()
+    start_supervised!({ProviderPacer, name: name})
+
+    scope = scope_fixture(1)
+    route = route_fixture("cerebras", "cerebras/gpt-oss-120b")
+
+    opts = [
+      provider_pacer_name: name,
+      provider_min_gap_ms: 1,
+      provider_rate_limit_cooldown_ms: 250,
+      provider_rate_limit_max_cooldown_ms: 1_000
+    ]
+
+    assert {:error, %Error{metadata: metadata}} =
+             ProviderPacer.with_pacing(scope, route, opts, fn ->
+               {:error, Error.rate_limited("Provider limited", %{})}
+             end)
+
+    assert metadata["provider_retry"]["cooldown_ms"] in 1..250
+    assert metadata["provider_retry"]["source"] == "fallback"
+
+    assert {:ok, %{"provider_pacing" => %{"wait_ms" => wait_ms}}, wait_ms} =
+             ProviderPacer.reserve(scope, route, opts)
+
+    assert wait_ms in 1..250
+  end
+
+  test "uses provider retry-after hints before fallback cooldown" do
+    name = unique_name()
+    start_supervised!({ProviderPacer, name: name})
+
+    scope = scope_fixture(1)
+    route = route_fixture("openrouter", "openrouter/openai/gpt-oss-120b")
+
+    opts = [
+      provider_pacer_name: name,
+      provider_min_gap_ms: 1,
+      provider_rate_limit_cooldown_ms: 250,
+      provider_rate_limit_max_cooldown_ms: 2_000
+    ]
+
+    assert {:error, %Error{metadata: metadata}} =
+             ProviderPacer.with_pacing(scope, route, opts, fn ->
+               {:error,
+                Error.rate_limited("Provider limited", %{
+                  "provider_retry" => %{"retry_after_ms" => 1_500}
+                })}
+             end)
+
+    assert metadata["provider_retry"]["cooldown_ms"] in 1_251..1_500
+    assert metadata["provider_retry"]["retry_after_ms"] == 1_500
+    assert metadata["provider_retry"]["source"] == "provider"
   end
 
   defp route_fixture(provider, route_id) do

@@ -36,7 +36,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   implementation plan archived at
   `docs/archive/phase-28-generalized-tenant-expertise-and-prompt-economy-plan.md`.
 - Phase 29 Widget TypeScript Architecture And Provider Rate-Limit Hardening:
-  planned.
+  in implementation.
   Detailed implementation plan at
   `docs/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
 - Phase 30 Realistic Conversation Evaluation Runner And Reporting: planned.
@@ -1047,24 +1047,25 @@ before broad answer-quality evaluation begins.
 
 **Scope:**
 
+- Resolve provider `429` ambiguity before moving widget code: local widget
+  `rate_limited` and provider `assistant_rate_limited` must have distinct public
+  codes, copy, retry cooldown behavior, and admin audit labels.
 - Inventory and freeze the widget public contract: `/widget/v1/embed.js`,
   `/widget/v1/frame`, script data attributes, `window.ChatbotHubVeWidget`,
   postMessage event names, localStorage keys, DOM/CSS hooks, API payloads,
   public error codes, and SSE event names.
 - Add compact characterization tests before moving code.
 - Preserve Phoenix esbuild/Tailwind conventions and generated public bundle
-  filenames while introducing TypeScript validation for refactored browser
-  modules.
+  filenames while introducing TypeScript validation for direct `.ts` widget
+  entrypoints.
 - Split `widget_loader` around config parsing, placement, postMessage protocol,
   route-change refresh, global API, and lifecycle cleanup.
 - Split `widget_frame` around typed state, API/SSE transport, error
   normalization, rendering, message/card mapping, storage, timers, DOM effects,
   and parent-frame protocol.
-- Keep provider-side `assistant_rate_limited` distinct from local widget
-  `rate_limited` in public API, widget copy, retry cooldown behavior, and admin
-  audit.
-- Add provider cooldown handling for upstream `429` without exposing provider
-  payloads, prompts, customer text, keys, or tokens.
+- Add provider cooldown handling for upstream `429`, with a 30-second fallback
+  when safe retry hints are absent, without exposing provider payloads, prompts,
+  customer text, keys, or tokens.
 
 **Done when:**
 
@@ -1077,6 +1078,8 @@ before broad answer-quality evaluation begins.
   saturation, not shopper message spam.
 - Local shopper rate limits and provider saturation produce different widget
   status/copy, retry cooldown behavior, and admin audit labels.
+- Staging browser smoke passes, and optional live Cerebras checks are serialized
+  to respect the 5 RPM limit.
 - Focused Mix tests, asset build/typecheck, compact browser QA, and `mix
   precommit` pass or document an exact environment blocker.
 

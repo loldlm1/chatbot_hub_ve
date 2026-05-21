@@ -680,7 +680,8 @@ defmodule ChatbotHubVe.Chat do
         error_type: nil,
         error_message: nil,
         started_at: nil,
-        completed_at: nil
+        completed_at: nil,
+        metadata: clear_turn_failure_metadata(turn.metadata || %{})
       })
       |> Repo.update()
       |> case do
@@ -704,7 +705,8 @@ defmodule ChatbotHubVe.Chat do
         started_at: utc_now(),
         completed_at: nil,
         error_type: nil,
-        error_message: nil
+        error_message: nil,
+        metadata: clear_turn_failure_metadata(turn.metadata || %{})
       })
       |> Repo.update()
       |> case do
@@ -767,7 +769,10 @@ defmodule ChatbotHubVe.Chat do
         error_type: nil,
         error_message: nil,
         metadata:
-          put_runtime_warnings(turn.metadata || %{}, Keyword.get(opts, :runtime_warnings, []))
+          turn.metadata
+          |> Kernel.||(%{})
+          |> clear_turn_failure_metadata()
+          |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
       })
       |> Repo.update()
       |> case do
@@ -786,7 +791,8 @@ defmodule ChatbotHubVe.Chat do
              public_status: "failed",
              completed_at: utc_now(),
              error_type: Atom.to_string(error.type),
-             error_message: LLMError.sanitize_message(error.message)
+             error_message: LLMError.sanitize_message(error.message),
+             metadata: put_turn_failure_metadata(turn.metadata || %{}, error)
            })
            |> Repo.update() do
       turn = preload_turn(turn)
@@ -809,6 +815,41 @@ defmodule ChatbotHubVe.Chat do
       {:ok, attrs}
     end
   end
+
+  defp put_turn_failure_metadata(metadata, %LLMError{} = error) do
+    metadata
+    |> clear_turn_failure_metadata()
+    |> Map.put("failure_category", LLMError.failure_category(error))
+    |> maybe_put_turn_metadata("provider_retry", public_provider_retry_metadata(error))
+  end
+
+  defp maybe_put_turn_metadata(metadata, _key, value) when value in [nil, "", []], do: metadata
+
+  defp maybe_put_turn_metadata(metadata, _key, value) when is_map(value) and map_size(value) == 0,
+    do: metadata
+
+  defp maybe_put_turn_metadata(metadata, key, value), do: Map.put(metadata, key, value)
+
+  defp clear_turn_failure_metadata(metadata) when is_map(metadata) do
+    Map.drop(metadata, ["failure_category", "provider_retry"])
+  end
+
+  defp public_provider_retry_metadata(%LLMError{metadata: metadata}) when is_map(metadata) do
+    metadata
+    |> Map.get("provider_retry", %{})
+    |> case do
+      retry when is_map(retry) ->
+        retry
+        |> Map.take(["cooldown_ms", "retry_after_ms", "source"])
+        |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+        |> Map.new()
+
+      _other ->
+        %{}
+    end
+  end
+
+  defp public_provider_retry_metadata(_error), do: %{}
 
   defp turn_initial_events(
          %Turn{status: "completed", assistant_message: %Message{} = message} = turn
@@ -2605,14 +2646,17 @@ defmodule ChatbotHubVe.Chat do
             {:ok, stream} ->
               stream =
                 stream
-                |> merge_pacing_on_terminal_event(pacing_metadata)
+                |> merge_pacing_on_terminal_event(scope, route, llm_opts, pacing_metadata)
                 |> release_capacity_on_terminal_event(ref, llm_opts)
 
               {:ok, stream}
 
             {:error, error} ->
               ConcurrencyLimiter.release(ref, llm_opts)
-              ProviderPacer.merge_result_metadata({:error, error}, pacing_metadata)
+
+              {:error, error}
+              |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
+              |> ProviderPacer.merge_result_metadata(pacing_metadata)
           end
         else
           {:error, error} ->
@@ -2627,14 +2671,18 @@ defmodule ChatbotHubVe.Chat do
 
   defp stream_with_capacity(_scope, route, llm_opts), do: LLM.stream_prepared(route, llm_opts)
 
-  defp merge_pacing_on_terminal_event(stream, pacing_metadata) do
+  defp merge_pacing_on_terminal_event(stream, scope, route, llm_opts, pacing_metadata) do
     Stream.map(stream, fn
       %StreamEvent{type: :completed, response: %ChatbotHubVe.LLM.Response{} = response} = event ->
         {:ok, response} = ProviderPacer.merge_result_metadata({:ok, response}, pacing_metadata)
         %{event | response: response}
 
       %StreamEvent{type: :failed, error: %LLMError{} = error} = event ->
-        {:error, error} = ProviderPacer.merge_result_metadata({:error, error}, pacing_metadata)
+        {:error, error} =
+          {:error, error}
+          |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
+          |> ProviderPacer.merge_result_metadata(pacing_metadata)
+
         %{event | error: error}
 
       event ->
