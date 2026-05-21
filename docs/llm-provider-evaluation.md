@@ -99,6 +99,9 @@ The initial paired corpora are:
 - `hardware_store_niche_probe_v1`: hardware/tool niche behavior against the same
   active staging tenant, catalog, widget path, workflow contract, route order,
   and provider budget rules.
+- `general_store_long_chat_service_v1`: human-realistic long ecommerce service
+  conversation used to evaluate compact context, continuity, and price intent
+  after memory pressure.
 
 The evaluator classifies catalog fit before judging niche quality. If the active
 general-store catalog has no suitable hardware evidence, an honest no-match is a
@@ -130,6 +133,49 @@ Phase 30 completion baseline, captured from staging on 2026-05-21:
 - `identifier_leakage` and `product_existence_accuracy` passed in all measured
   cases.
 - No prompt-context review flags were emitted.
+
+Phase 31 should evaluate long-chat behavior with realistic e-commerce service
+dialogue instead of repetitive synthetic filler. The important compact-context
+checks are product memory continuity, summary accuracy, and whether the assistant
+can still answer the shopper's current price/ranking criterion after compaction.
+
+The active staging Spree storefront is a general store, so Phase 31 should run
+both a real general-store baseline and a temporary hardware/tools niche-stress
+pass against the same tenant, origin, catalog, widget path, workflow contract,
+route, and provider budget. The niche-stress pass intentionally checks whether
+`Ferreteria y herramientas` expertise causes hallucinated or overconfident
+recommendations when the general catalog has weak, unrelated, or no matching
+hardware evidence. Staging should be restored to the general-store tenant
+profile after the run.
+
+`planned_answer` remains the production-like baseline, but Phase 31 may compare
+it with `direct_answer` on the same price-comparison and long-chat cases. The
+comparison should decide per failure class whether planning adds useful tool,
+retrieval, or context value, or whether a direct answer is equally good with
+lower cost and latency.
+
+The evaluator supports this comparison with
+`--workflow-contracts direct_answer,planned_answer`. This expands each selected
+corpus case across both workflows and prints the per-case provider-request
+ceiling before any live provider call is spent.
+
+Price-comparison scoring must follow the customer's wording. Cases should tag
+whether the shopper asked for cheapest, premium/expensive, best value, or a
+neutral comparison. Internal identifiers should stay out of customer-visible
+answers unless they are explicitly customer-facing store identifiers.
+The presentation layer removes obvious internal identifier fragments from model
+answer text before customer display and records the cleanup as a presentation
+issue for audit.
+
+Phase 31 completion on 2026-05-21 added local fallback for invalid required LLM
+compaction summaries. Failed provider compaction attempts remain auditable, but
+the customer turn can continue with a deterministic redacted summary. The latest
+staging long-chat report is
+`/tmp/assistant_evaluation/assistant-evaluation-20260521T124525Z-ten_g6PuNsp2Cjaz4cpT.json`:
+direct workflow completed with compaction continuity and no identifier leakage,
+while planned workflow hit provider runtime/rate-limit failure during repeated
+Cerebras QA. Treat planned route reliability as the next route-selection input,
+not as an answer-quality failure.
 
 ## Phase 22 Workflow Contracts
 

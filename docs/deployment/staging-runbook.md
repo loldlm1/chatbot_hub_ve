@@ -419,6 +419,67 @@ Latest known Phase 30 live staging baseline, captured on 2026-05-21:
 - Identifier leakage and product-existence accuracy passed in all measured
   cases.
 
+For Phase 31, use the Phase 30 corpus runner for answer-quality parity with the
+widget backend path and staging manual/browser smoke for iframe rendering parity.
+Long-chat QA should be human-realistic e-commerce service dialogue with changing
+but coherent constraints, not repeated filler text. Compare `planned_answer` and
+`direct_answer` only with a dry-run budget first, then a capped live run that
+respects the Cerebras `5 RPM` limit.
+
+The staging Spree store is a general store. Phase 31 profile QA should therefore
+run the general-store profile as the baseline, optionally switch temporarily to
+`Ferreteria y herramientas` for a niche-stress pass against the same catalog, and
+then restore the tenant to the general-store profile before handoff. Record the
+profile label/hash in each report so hallucination findings are attributable to
+the profile used for that run.
+
+Dry-run the Phase 31 long-chat workflow comparison before spending provider
+requests:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --rpm-limit 5 \
+  --corpus general_store_long_chat_service_v1 \
+  --workflow-contracts direct_answer,planned_answer
+```
+
+Run live only when the dry-run budget fits the daily cap and no other Cerebras
+QA is running:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --daily-attempt-limit 80 \
+  --rpm-limit 5 \
+  --corpus general_store_long_chat_service_v1 \
+  --workflow-contracts direct_answer,planned_answer \
+  --execute
+```
+
+The long-chat corpus uses purpose-written ecommerce service context and a
+bounded forced compaction check. Reports should be reviewed for
+`compaction_continuity_missing`, `price_comparison_missing`,
+`price_comparison_wrong_order`, identifier cleanup issues, runtime failures, and
+provider request counts.
+
+Latest Phase 31 staging notes from 2026-05-21:
+
+- Dry-run: 2 cases, max 8 provider requests, profile `Tienda general`, 126
+  active products, route `cerebras/gpt-oss-120b`.
+- Live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260521T124525Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Direct workflow completed with local compaction continuity and no identifier
+  leakage. Sparse phone-accessory evidence should be treated as a truthful
+  limitation when the answer clearly says comparison is not possible.
+- Planned workflow hit provider runtime/rate-limit failure during repeated
+  Cerebras QA. Wait for the Cerebras window to cool down before rerunning route
+  comparisons.
+- Staging tenant profile was restored to `Tienda general`.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

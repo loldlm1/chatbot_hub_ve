@@ -59,6 +59,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "No uses HTML"
     assert prompt =~ "tablas"
     assert prompt =~ "claves de cita visibles"
+    assert prompt =~ "mas economico"
+    assert prompt =~ "mejor valor"
+    assert prompt =~ "external_id"
   end
 
   test "bounds recent message context by configured character budget" do
@@ -151,6 +154,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "user"]
     assert Enum.at(prompt.messages, 0).content =~ "errores ortograficos"
+    assert Enum.at(prompt.messages, 0).content =~ "comparar precios"
+    assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
     assert Enum.at(prompt.messages, 1).content =~ "# Contexto De Planificacion Del Tenant"
     assert Enum.at(prompt.messages, 1).content =~ "Moda"

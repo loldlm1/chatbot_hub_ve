@@ -252,9 +252,10 @@ defmodule ChatbotHubVe.Chat do
     TurnEvents.stream(turn, &turn_initial_events/1)
   end
 
-  def run_widget_turn(%Scope{} = scope, %Turn{} = turn) do
+  def run_widget_turn(%Scope{} = scope, %Turn{} = turn, attrs_override \\ []) do
     with {:ok, %Turn{} = turn} <- mark_turn_running(scope, turn),
          {:ok, attrs} <- widget_turn_attrs(scope, turn),
+         attrs <- merge_widget_turn_attrs(attrs, attrs_override),
          {:ok, grounding_context, retrieval_trace} <-
            build_grounding_context(scope, turn.session, turn.user_message, attrs),
          {:ok, prompt} <-
@@ -457,9 +458,60 @@ defmodule ChatbotHubVe.Chat do
               })
 
             maybe_mark_compaction_attempt_failed(scope, result, error)
-            {:error, error}
+
+            maybe_fallback_to_local_compaction(
+              scope,
+              session,
+              compact_request,
+              policy,
+              opts,
+              error
+            )
         end
       end
+    end
+  end
+
+  defp maybe_fallback_to_local_compaction(
+         %Scope{} = scope,
+         %Session{} = session,
+         compact_request,
+         policy,
+         opts,
+         %LLMError{} = error
+       ) do
+    if Keyword.get(opts, :allow_local_fallback, true) do
+      with {:ok, result} <-
+             LocalCompactor.compact(compact_request.source_messages,
+               policy: policy,
+               source_messages: compact_request.source_messages
+             ) do
+        result =
+          put_in(
+            result.metadata["fallback_reason"],
+            "#{error.type}: #{error.message}"
+          )
+
+        case validate_compact_result(result, policy, opts) do
+          {:ok, summary_text_redacted, structured_summary} ->
+            persist_session_summary(
+              scope,
+              session,
+              compact_request,
+              result,
+              summary_text_redacted,
+              structured_summary,
+              opts
+            )
+
+          {:error, _reason} ->
+            {:error, error}
+        end
+      else
+        {:error, _reason} -> {:error, error}
+      end
+    else
+      {:error, error}
     end
   end
 
@@ -814,6 +866,19 @@ defmodule ChatbotHubVe.Chat do
 
       {:ok, attrs}
     end
+  end
+
+  defp merge_widget_turn_attrs(attrs, override) when override in [nil, [], %{}], do: attrs
+
+  defp merge_widget_turn_attrs(attrs, override) do
+    override = Keyword.new(override)
+    base_llm_opts = fetch_attr(attrs, :llm_opts, [])
+    override_llm_opts = fetch_attr(override, :llm_opts, [])
+
+    attrs
+    |> Keyword.merge(override)
+    |> Keyword.put(:turn, fetch_attr(attrs, :turn))
+    |> Keyword.put(:llm_opts, Keyword.merge(base_llm_opts, override_llm_opts))
   end
 
   defp put_turn_failure_metadata(metadata, %LLMError{} = error) do
@@ -2877,7 +2942,7 @@ defmodule ChatbotHubVe.Chat do
            llm_opts: fetch_attr(attrs, :llm_opts, []),
            user_message: user_message,
            workflow_contract: workflow_contract,
-           allow_local_fallback: false
+           allow_local_fallback: true
          ) do
       {:ok, %SessionSummary{} = summary} ->
         complete_workflow_step(scope, step, "succeeded", nil, %{

@@ -132,7 +132,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   def max_provider_requests(cases \\ matrix()) when is_list(cases) do
     Enum.reduce(cases, 0, fn evaluation_case, total ->
-      total + evaluation_case.max_provider_requests * evaluation_case.prompt_count
+      total + case_max_provider_requests(evaluation_case)
     end)
   end
 
@@ -736,9 +736,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
     case start_corpus_session(prepared, evaluation_case) do
       {:ok, session} ->
-        attrs = corpus_attrs(prepared, evaluation_case)
-
-        case run_corpus_turns(prepared, session, evaluation_case, attrs, case_index) do
+        case run_seeded_corpus_case(prepared, session, evaluation_case, case_index) do
           {:ok, turn_results} ->
             duration_ms = System.monotonic_time(:millisecond) - started_at
             {:ok, audit} = AdminOperations.chat_session_audit(prepared.scope, session.public_id)
@@ -799,6 +797,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
         "corpus_id" => evaluation_case.corpus_id,
         "corpus_track" => evaluation_case.corpus_track,
         "scenario_id" => evaluation_case.scenario_id,
+        "workflow_contract" => evaluation_case.workflow_contract,
+        "expertise_mode" => evaluation_case.expertise_mode,
         "prompt_budget_mode" => evaluation_case.prompt_budget_mode
       }
     )
@@ -833,6 +833,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
            run_compaction_turns(prepared, session, evaluation_case, attrs, case_index),
          {:ok, audit} <- AdminOperations.chat_session_audit(prepared.scope, session.public_id) do
       {:ok, turn_results, audit}
+    end
+  end
+
+  defp run_seeded_corpus_case(prepared, session, evaluation_case, case_index) do
+    with :ok <- seed_compaction_messages(prepared.scope, session, evaluation_case.seed_messages),
+         attrs <- corpus_attrs(prepared, evaluation_case) do
+      run_corpus_turns(prepared, session, evaluation_case, attrs, case_index)
     end
   end
 
@@ -950,6 +957,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     assistant_profile =
       case evaluation_case.assistant_profile do
         :tenant -> prepared.assistant_profile
+        :general_store -> general_store_profile(prepared.assistant_profile)
         :hardware_store_niche -> hardware_store_niche_profile(prepared.assistant_profile)
         :none -> nil
       end
@@ -957,6 +965,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     runtime_attrs
     |> Keyword.put(:assistant_profile, assistant_profile)
     |> Keyword.put(:prompt_budget_mode, evaluation_case.prompt_budget_mode)
+    |> maybe_merge_llm_opts(prepared.opts)
+    |> maybe_put_forced_compaction_budget(evaluation_case)
     |> maybe_put_rag_opts(prepared.opts)
   end
 
@@ -988,6 +998,34 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       :error -> attrs
     end
   end
+
+  defp maybe_merge_llm_opts(attrs, opts) do
+    case Keyword.fetch(opts, :llm_opts) do
+      {:ok, llm_opts} when is_list(llm_opts) ->
+        Keyword.update(attrs, :llm_opts, llm_opts, &Keyword.merge(&1, llm_opts))
+
+      _other ->
+        attrs
+    end
+  end
+
+  defp maybe_put_forced_compaction_budget(attrs, %{force_compaction: true} = evaluation_case)
+       when evaluation_case.seed_token_estimate > 0 do
+    budget = PromptBudget.new(mode: evaluation_case.prompt_budget_mode)
+    min_tokens = max(evaluation_case.seed_token_estimate - 64, 1)
+
+    forced_budget = %{
+      budget
+      | session_compaction_min_tokens: min_tokens,
+        session_compaction_max_tokens: min_tokens,
+        hard_input_cap_tokens:
+          max(budget.hard_input_cap_tokens, evaluation_case.seed_token_estimate + 1_024)
+    }
+
+    Keyword.put(attrs, :prompt_budget, forced_budget)
+  end
+
+  defp maybe_put_forced_compaction_budget(attrs, _evaluation_case), do: attrs
 
   defp runner_label(:widget_turn), do: "widget_turn"
   defp runner_label(_value), do: "widget_turn"
@@ -1057,7 +1095,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
     with {:ok, %{turn: turn}} <-
            Chat.start_widget_turn(prepared.scope, session.public_id, prompt, turn_attrs),
-         {:ok, completed_turn} <- Chat.run_widget_turn(prepared.scope, turn) do
+         {:ok, completed_turn} <- Chat.run_widget_turn(prepared.scope, turn, attrs) do
       completed_turn = Chat.get_turn(prepared.scope, completed_turn.id) || completed_turn
       attempts = attempts_for_widget_turn(prepared, session, completed_turn)
 
@@ -1442,8 +1480,45 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp assistant_profile_required?(%{assistant_profile: :tenant}), do: true
+  defp assistant_profile_required?(%{assistant_profile: :general_store}), do: true
   defp assistant_profile_required?(%{assistant_profile: :hardware_store_niche}), do: true
   defp assistant_profile_required?(_case), do: false
+
+  defp general_store_profile(%AssistantProfile{} = profile) do
+    %{
+      profile
+      | enabled: true,
+        store_domain: "Tienda general",
+        customer_segments: [
+          "Compradores que exploran varias categorias en una tienda mixta",
+          "Clientes que comparan opciones por precio, uso y disponibilidad"
+        ],
+        jobs_to_be_done: [
+          "Ayudar a descubrir productos reales del catalogo general",
+          "Comparar alternativas disponibles sin forzar una categoria especifica"
+        ],
+        language_guidance: [
+          "Interpretar preguntas generales de compra, regalos, reposicion y comparacion",
+          "Tolerar errores de escritura y pedir aclaracion solo cuando cambie la recomendacion"
+        ],
+        selection_dimensions: [
+          "Categoria solicitada",
+          "Precio y moneda disponible",
+          "Uso previsto y compatibilidad basica",
+          "Disponibilidad y evidencia del catalogo antes de recomendar"
+        ],
+        disambiguation_policy: [
+          "Si la solicitud es muy amplia, ofrecer una opcion inicial y una pregunta breve",
+          "Si la categoria no coincide con evidencia del catalogo, decirlo temprano"
+        ],
+        niche_boundaries: [
+          "No inventar productos solo porque la tienda tenga muchas categorias",
+          "No mostrar codigos internos, claves de cita ni datos tecnicos que no ayuden al cliente"
+        ]
+    }
+  end
+
+  defp general_store_profile(_profile), do: nil
 
   defp hardware_store_niche_profile(%AssistantProfile{} = profile) do
     %{
@@ -1551,6 +1626,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       planned_chat_sessions: evaluation_case.planned_chat_sessions,
       live_turns: evaluation_case.prompt_count,
       max_provider_requests: evaluation_case.max_provider_requests * evaluation_case.prompt_count,
+      max_case_provider_requests: case_max_provider_requests(evaluation_case),
       seed_message_count: evaluation_case.seed_message_count,
       seed_turn_count: evaluation_case.seed_turn_count,
       seed_token_estimate: evaluation_case.seed_token_estimate,
@@ -1590,13 +1666,18 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       expertise_mode: evaluation_case.expertise_mode,
       planned_chat_sessions: evaluation_case.planned_chat_sessions,
       live_turns: evaluation_case.prompt_count,
-      max_provider_requests: evaluation_case.max_provider_requests * evaluation_case.prompt_count,
+      max_provider_requests: case_max_provider_requests(evaluation_case),
+      force_compaction: Map.get(evaluation_case, :force_compaction, false),
+      seed_message_count: evaluation_case.seed_message_count,
+      seed_turn_count: evaluation_case.seed_turn_count,
+      seed_token_estimate: evaluation_case.seed_token_estimate,
       expectations:
         Map.take(evaluation_case.expectations, [
           "catalog_fit",
           "selected_cards",
           "forbidden_visible_identifiers",
           "price_comparison",
+          "compaction",
           "primary_intent"
         ])
     }
@@ -1613,6 +1694,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     do: "context_smoke"
 
   defp rubric_prompt_family(_evaluation_case), do: "context_smoke"
+
+  defp case_max_provider_requests(%{max_case_provider_requests: max})
+       when is_integer(max) and max >= 0,
+       do: max
+
+  defp case_max_provider_requests(evaluation_case),
+    do: evaluation_case.max_provider_requests * evaluation_case.prompt_count
 
   defp safe_compaction_summary(nil), do: nil
 

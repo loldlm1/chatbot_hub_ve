@@ -427,7 +427,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
   end
 
-  test "required compaction failure returns retryable error instead of local fallback" do
+  test "required compaction failure falls back locally and continues the turn" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -455,7 +455,19 @@ defmodule ChatbotHubVe.ChatResponseTest do
        }}
     end)
 
-    assert {:error, %Error{type: :provider_unavailable, retryable: true}} =
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+
+      {:ok,
+       %Response{
+         content: "Continuo con el contexto compactado sin repetir preguntas.",
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 180, output_tokens: 24})
+       }}
+    end)
+
+    assert {:ok, result} =
              Chat.respond_to_user_message(
                scope,
                session.public_id,
@@ -464,18 +476,20 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
              )
 
-    assert Chat.get_current_summary(scope, session) == nil
+    assert result.assistant_message.content_redacted =~ "contexto compactado"
 
-    assert [%{metadata: %{"workflow_phase" => "compaction"}} = attempt] =
-             Attempts.list_for_session(scope, session)
+    assert %SessionSummary{} = summary = Chat.get_current_summary(scope, session)
+    assert summary.provider == "local"
+    assert summary.metadata["local_fallback"] == true
 
-    assert attempt.status == "failed"
-    assert attempt.error_type == "invalid_response"
+    assert [
+             %{metadata: %{"workflow_phase" => "compaction"}} = compaction_attempt,
+             %{metadata: %{"workflow_phase" => "answer"}} = answer_attempt
+           ] = Attempts.list_for_session(scope, session)
 
-    refute Enum.any?(
-             Chat.list_recent_messages(scope, session),
-             &(&1.role == "assistant" and &1.sequence > 30)
-           )
+    assert compaction_attempt.status == "failed"
+    assert compaction_attempt.error_type == "invalid_response"
+    assert answer_attempt.status == "succeeded"
   end
 
   test "stores only selected ordered public cards from the final recommendation contract" do
@@ -776,6 +790,71 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert result.assistant_message.content_redacted =~ "comparar"
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+  end
+
+  test "widget turn evaluation overrides use supplied workflow attrs" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Compara estas opciones",
+               client_turn_id: "widget_turn_eval_override_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_kind" => "grounded",
+             "needs_tool" => false,
+             "tool_goal" => "none",
+             "needs_clarification" => false,
+             "recommended_final_effort" => "low",
+             "normalized_query" => "comparar opciones"
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 10, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Puedo comparar las opciones recuperadas.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 workflow_contract: "planned_answer"
+               ]
+             )
+
+    assert completed_turn.status == "completed"
+
+    assert ["planner", "answer"] =
+             scope
+             |> Attempts.list_for_session(session)
+             |> Enum.map(& &1.metadata["workflow_phase"])
   end
 
   test "planned answers fall back only after a runtime route failure" do

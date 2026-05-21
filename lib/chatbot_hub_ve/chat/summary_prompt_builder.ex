@@ -22,6 +22,7 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   - Conserva informacion estable que ayude a continuar una conversacion larga.
   - Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
   - Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
+  - Conserva el objetivo de compra actual, productos ya rechazados, criterio de precio o valor, restricciones sin resolver y decisiones ya aclaradas.
 
   # Contrato De Salida
   - Devuelve solo JSON valido con el esquema solicitado.
@@ -130,6 +131,7 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
     - intencion estable del visitante
     - restricciones, preferencias y dudas abiertas
     - productos o categorias mencionadas sin inventar atributos
+    - criterio actual de precio, valor o compatibilidad si el cliente lo definio
     - hallazgos negativos del catalogo si aparecieron
     - alternativas seguras solo si ya fueron mencionadas o son genericamente seguras
     - decisiones ya aclaradas que no deben repetirse

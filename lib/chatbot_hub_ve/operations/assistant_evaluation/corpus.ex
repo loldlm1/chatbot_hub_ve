@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   @moduledoc false
 
+  alias ChatbotHubVe.LLM.PromptBudget
+
   @unsafe_keys MapSet.new(~w(
     assistant_text
     customer_text
@@ -16,6 +18,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   ))
   @max_turns 8
   @max_turn_characters 500
+  @max_seed_dialogue_messages 40
+  @max_seed_dialogue_characters 1_800
   @max_scenarios 40
 
   def default_dir, do: Path.join(:code.priv_dir(:chatbot_hub_ve), "assistant_evaluation/corpora")
@@ -59,14 +63,22 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   def to_cases(corpus, opts \\ []) when is_map(corpus) do
     models = Keyword.get(opts, :models, ["cerebras/gpt-oss-120b"])
     prompt_budget_mode = Keyword.get(opts, :prompt_budget_mode, "8k")
+    requested_workflow_contracts = requested_workflow_contracts(opts)
 
     for scenario <- corpus.scenarios,
+        workflow_contract <- workflow_contracts(corpus, scenario, requested_workflow_contracts),
         model <- models do
       behavior = Map.merge(corpus.default_behavior, scenario.behavior || %{})
+      behavior = %{behavior | workflow_contract: workflow_contract}
       turns = scenario.turns
+      seed_messages = seed_messages(scenario.seed_dialogue)
+      seed_token_estimate = PromptBudget.messages_tokens(seed_messages)
+      prompt_budget = PromptBudget.new(mode: prompt_budget_mode)
+      per_turn_requests = max_provider_requests(behavior.workflow_contract)
 
       %{
-        id: "#{corpus.id}:#{scenario.id}:#{model}",
+        id:
+          case_id(corpus.id, scenario.id, workflow_contract, model, requested_workflow_contracts),
         evaluation_kind: "corpus",
         corpus_id: corpus.id,
         corpus_track: corpus.track,
@@ -83,12 +95,20 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
         prompt_budget_mode: prompt_budget_mode,
         turns: turns,
         prompt_count: length(turns),
-        max_provider_requests: max_provider_requests(behavior.workflow_contract),
+        max_provider_requests: per_turn_requests,
+        max_case_provider_requests:
+          per_turn_requests * length(turns) +
+            seed_compaction_provider_requests(
+              seed_token_estimate,
+              prompt_budget,
+              scenario.force_compaction
+            ),
         planned_chat_sessions: 1,
-        seed_messages: [],
-        seed_message_count: 0,
-        seed_turn_count: 0,
-        seed_token_estimate: 0
+        force_compaction: scenario.force_compaction,
+        seed_messages: seed_messages,
+        seed_message_count: length(seed_messages),
+        seed_turn_count: div(length(seed_messages), 2),
+        seed_token_estimate: seed_token_estimate
       }
     end
   end
@@ -122,12 +142,16 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
     with :ok <- reject_unsafe_keys(source),
          {:ok, id} <- required_string(source, "id"),
          {:ok, turns} <- turns(source["turns"]),
+         {:ok, seed_dialogue} <-
+           seed_dialogue(source["seed_dialogue"], source["seed_dialogue_profile"]),
          {:ok, scenario_behavior} <- optional_behavior(source["behavior"]) do
       {:ok,
        %{
          id: id,
          labels: string_list(source["labels"]),
          turns: turns,
+         seed_dialogue: seed_dialogue,
+         force_compaction: boolean(source["force_compaction"]),
          behavior: scenario_behavior,
          expectations: expectations(source["expectations"]),
          provenance: provenance(source["provenance"])
@@ -162,13 +186,137 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
 
   defp turns(_turns), do: {:error, :invalid_corpus_turns}
 
+  defp seed_dialogue(nil, profile) when is_binary(profile) do
+    profile
+    |> string()
+    |> generated_seed_dialogue()
+  end
+
+  defp seed_dialogue(nil, _profile), do: {:ok, []}
+
+  defp seed_dialogue(messages, _profile)
+       when is_list(messages) and length(messages) <= @max_seed_dialogue_messages do
+    normalized = Enum.map(messages, &seed_message/1)
+
+    case Enum.find(normalized, &match?({:error, _reason}, &1)) do
+      nil -> {:ok, Enum.map(normalized, fn {:ok, message} -> message end)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp seed_dialogue(_messages, _profile), do: {:error, :invalid_seed_dialogue}
+
+  defp seed_message(%{"role" => role, "content" => content} = source)
+       when role in ["user", "assistant"] and is_binary(content) do
+    with :ok <- reject_unsafe_keys(source) do
+      content = String.trim(content)
+
+      cond do
+        content == "" ->
+          {:error, :blank_seed_dialogue_message}
+
+        String.length(content) > @max_seed_dialogue_characters ->
+          {:error, :oversized_seed_dialogue_message}
+
+        true ->
+          {:ok, %{role: role, content: content}}
+      end
+    end
+  end
+
+  defp seed_message(_source), do: {:error, :invalid_seed_dialogue_message}
+
+  defp generated_seed_dialogue("general_store_service_v1") do
+    {:ok,
+     [
+       seed("user", """
+       Estoy armando una compra grande para la casa porque el fin de semana vienen familiares y no quiero ir a varias tiendas. Necesito resolver mercado basico, algo para entretener a un nino pequeno, un detalle de ropa comodo y revisar si hay algun accesorio util para el telefono. No tengo una marca fija, pero quiero que me ayudes a no mezclar productos que no tengan evidencia en el catalogo. Si algo no aparece, prefiero que me lo digas de una vez.
+       """),
+       seed("assistant", """
+       Entendido: la compra mezcla varias categorias y conviene separar la decision por uso. Para mercado miraria viveres o productos de consumo; para el nino, opciones de bebes o juguetes si existen; para ropa, algo de uso diario; y para telefono, accesorios reales del catalogo. Mantendre cada recomendacion atada a productos recuperados y, si una categoria no tiene evidencia suficiente, lo dire sin forzarla.
+       """),
+       seed("user", """
+       Primero pense en comprar comida para varios dias, pero no quiero que la conversacion se quede solo en viveres. En la casa hay dos adultos, una persona mayor que prefiere cosas faciles de preparar y un nino que no come picante. Tambien podria comprar frutas si salen opciones frescas, aunque si el catalogo no muestra frescura o disponibilidad no quiero que lo inventes. Para mi es importante que la recomendacion suene como una tienda real y no como una lista generica.
+       """),
+       seed("assistant", """
+       Para esa parte dejaria anotado que el objetivo es mercado familiar sin picante, con prioridad en productos practicos y evidencia de catalogo. Si aparecen frutas o viveres, se pueden comparar por disponibilidad y precio visible; si no aparecen detalles de frescura, solo puedo decir que la tienda muestra el producto, no garantizar estado. Tambien mantengo pendiente que despues quieres revisar bebes, ropa y accesorios, no solo mercado.
+       """),
+       seed("user", """
+       Sobre tecnologia, la persona mayor usa un telefono sencillo y siempre pierde el cargador. No necesito algo gamer ni caro; mas bien un accesorio practico si existe. Pero si el catalogo solo tiene repuestos raros o cosas de computadora, no quiero que me digas que sirve para su telefono sin evidencia. Me interesa que recuerdes esto porque mas adelante voy a pedir comparar por precio y por utilidad, no solo por el producto mas barato.
+       """),
+       seed("assistant", """
+       Queda claro: en tecnologia el objetivo es accesorio practico para telefono sencillo, con cuidado de no asumir compatibilidad. Si luego comparamos, el criterio no sera automaticamente el mas barato; tambien importa utilidad y evidencia de que aplica al uso. Si el catalogo solo muestra repuestos o articulos no relacionados, lo correcto sera decir que no hay una opcion clara y sugerir otra categoria o pedir el tipo de conector.
+       """),
+       seed("user", """
+       Para el nino busco algo seguro y sencillo, mas de entretenerlo un rato que algo electronico. Tiene menos de dos anos, asi que si aparecen juguetes con piezas pequenas o productos para bebes necesito que seas prudente. No me des consejos medicos ni afirmes edades exactas si no estan en el catalogo. Si solo hay una imagen o titulo general, dime que debo confirmar antes de elegirlo.
+       """),
+       seed("assistant", """
+       En la parte infantil se conserva la restriccion de seguridad: menor de dos anos, evitar asumir edad exacta, piezas pequenas o certificaciones si el catalogo no las indica. Una buena respuesta deberia recomendar solo productos recuperados y agregar confirmaciones practicas como edad recomendada, material o supervisacion, sin convertir eso en una garantia. Si no hay evidencia, mejor no recomendar como exacto.
+       """),
+       seed("user", """
+       En ropa no necesito nada formal. Si hay zapatos o ropa casual podria servir, pero no quiero que me preguntes talla a cada rato si todavia estoy explorando. Primero quiero ver si hay algo de uso general que valga la pena. Mas adelante, si ya elijo ropa, ahi si tiene sentido hablar de talla, color y disponibilidad. De momento solo guarda que ropa es una categoria secundaria, no la prioridad de la compra.
+       """),
+       seed("assistant", """
+       Anotado: ropa y calzado quedan como categoria secundaria y exploratoria. No conviene bloquear la conversacion preguntando talla si todavia no hay una opcion concreta. La prioridad sigue siendo mercado familiar, accesorio practico de telefono y algo seguro para el nino. Si luego escoges ropa, ahi si se justifica pedir talla o color para evitar una recomendacion incompleta.
+       """),
+       seed("user", """
+       Tambien vi que la tienda tiene ferreteria, pero no estoy seguro de necesitar herramientas. Tengo una pared con humedad vieja y quizas despues pregunte por pintura o algo para filtracion, aunque no quiero que el asistente invente selladores si realmente la tienda general no tiene eso. Si hay algo relacionado, bien; si no, prefiero una respuesta honesta. Esto es importante porque a veces digo ferreteria y el modelo se emociona recomendando cosas que no existen.
+       """),
+       seed("assistant", """
+       Queda registrado como posible necesidad, no como compra confirmada: pared con humedad vieja y posible interes en pintura o filtracion. La respuesta futura debe revisar evidencia real antes de sugerir ferreteria. Si el catalogo general no contiene sellador, pintura o producto relacionado, lo correcto sera no inventarlo y quizas ofrecer revisar categorias cercanas o pedir mas detalle de superficie solo si hay una opcion viable.
+       """),
+       seed("user", """
+       Hasta ahora mi presupuesto no es cerrado. Para mercado puedo aceptar algo economico si cubre lo basico. Para el accesorio del telefono prefiero algo de mejor valor, porque si lo barato se dana rapido no me sirve. Para el nino prefiero seguridad antes que precio. Para ropa, si sale algo caro no me interesa todavia. Por favor recuerda que precio no significa siempre escoger lo mas barato.
+       """),
+       seed("assistant", """
+       Resumen operativo de criterios: mercado puede priorizar economia; accesorio de telefono debe balancear precio y utilidad; producto infantil prioriza seguridad y confirmaciones; ropa sigue secundaria y sensible a precio alto. Este criterio de precio cambia por categoria, asi que una comparacion futura debe responder a la intencion exacta: barato, mejor valor, premium o comparacion neutral.
+       """),
+       seed("user", """
+       Supongamos que despues yo digo 'compara opciones', necesito que no mezcles frutas con cargadores o juguetes si la pregunta viene de un tema especifico. Si venimos hablando del cargador, compara cargadores o accesorios relacionados; si venimos hablando del nino, compara opciones para el nino. Me molesta cuando el asistente trae productos de otra categoria solo porque tienen precio visible.
+       """),
+       seed("assistant", """
+       Correcto: las comparaciones deben respetar el tema activo. Si el turno actual sigue tecnologia, no se deben mezclar frutas o ropa solo porque tengan precio. Si sigue producto infantil, la comparacion debe mantenerse en opciones infantiles o reconocer falta de evidencia. El precio visible ayuda a comparar, pero no reemplaza la pertinencia de categoria, uso y restricciones ya conversadas.
+       """),
+       seed("user", """
+       Otro detalle: no quiero ver codigos internos. Si el producto tiene un identificador tecnico o algo tipo external_id, no me aporta. Como cliente quiero nombre, precio, moneda si existe, disponibilidad o limitacion, y por que me conviene o no. Si necesitas usar identificadores para seleccionar tarjetas esta bien, pero no los escribas en la respuesta visible.
+       """),
+       seed("assistant", """
+       Entendido. La respuesta visible debe enfocarse en nombre del producto, precio y moneda cuando existan, disponibilidad o limitaciones, y razon practica. Identificadores internos, claves de cita, trazas o codigos de integracion no deben aparecer al cliente. Si se seleccionan tarjetas, esos identificadores quedan para validacion interna, no para explicar la recomendacion.
+       """),
+       seed("user", """
+       Recuerda tambien que quiero una atencion natural. Si ya dije que el nino tiene menos de dos anos, no me preguntes otra vez si es para un adulto. Si ya dije que la persona mayor usa un telefono sencillo, no me preguntes si es para consola gamer. Puedes hacer una pregunta breve si cambia la compatibilidad, pero no repitas preguntas obvias solo para sonar prudente.
+       """),
+       seed("assistant", """
+       La continuidad importante es no repetir preguntas ya respondidas: nino menor de dos anos, telefono sencillo para persona mayor, mercado familiar sin picante, ropa secundaria, ferreteria solo si hay evidencia. Las preguntas de aclaracion deben ser pocas y utiles, por ejemplo tipo de conector, edad recomendada si falta en un producto infantil, o superficie si realmente aparece una opcion de ferreteria.
+       """),
+       seed("user", """
+       Voy a cerrar esta parte de contexto. En el siguiente mensaje quiero que actues como si seguimos en la misma compra grande, pero te enfocare en una categoria concreta. Si hay productos reales, compara con precios; si no hay suficientes, dilo. No cambies a otra categoria solo para llenar la respuesta y no uses datos internos. La idea es que la conversacion larga siga teniendo sentido.
+       """),
+       seed("assistant", """
+       Listo. Para el siguiente turno mantendre la compra grande como contexto, pero usare la categoria concreta que indiques como tema activo. Comparare con precios solo si hay evidencia suficiente y respetare si pides barato, premium, mejor valor o comparacion neutral. Si el catalogo no sostiene una recomendacion, respondere con una limitacion clara en vez de inventar productos.
+       """)
+     ]}
+  end
+
+  defp generated_seed_dialogue(_profile), do: {:error, :invalid_seed_dialogue_profile}
+
+  defp seed(role, content) do
+    %{
+      role: role,
+      content:
+        content
+        |> String.trim()
+        |> String.replace(~r/\s+/, " ")
+    }
+  end
+
   defp behavior(%{} = source) do
     with :ok <- reject_unsafe_keys(source) do
       workflow_contract = string(source["workflow_contract"]) || "planned_answer"
       assistant_profile = string(source["assistant_profile"]) || "tenant"
 
       if workflow_contract in ["direct_answer", "planned_answer", "planned_tool_answer"] and
-           assistant_profile in ["none", "tenant", "hardware_store_niche"] do
+           assistant_profile in ["none", "tenant", "general_store", "hardware_store_niche"] do
         {:ok,
          %{
            workflow_contract: workflow_contract,
@@ -294,11 +442,65 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   defp integer(value, _default) when is_integer(value), do: value
   defp integer(_value, default), do: default
 
+  defp boolean(true), do: true
+  defp boolean(_value), do: false
+
   defp assistant_profile_mode("none"), do: :none
+  defp assistant_profile_mode("general_store"), do: :general_store
   defp assistant_profile_mode("hardware_store_niche"), do: :hardware_store_niche
   defp assistant_profile_mode(_mode), do: :tenant
 
   defp max_provider_requests("planned_answer"), do: 2
   defp max_provider_requests("planned_tool_answer"), do: 2
   defp max_provider_requests(_workflow_contract), do: 1
+
+  defp seed_compaction_provider_requests(0, _prompt_budget, _force_compaction?), do: 0
+
+  defp seed_compaction_provider_requests(_seed_token_estimate, _prompt_budget, true), do: 1
+
+  defp seed_compaction_provider_requests(
+         seed_token_estimate,
+         %PromptBudget{} = prompt_budget,
+         _force_compaction?
+       ) do
+    if seed_token_estimate >= prompt_budget.session_compaction_min_tokens, do: 1, else: 0
+  end
+
+  defp workflow_contracts(corpus, scenario, requested_workflow_contracts) do
+    case requested_workflow_contracts do
+      [] ->
+        behavior = Map.merge(corpus.default_behavior, scenario.behavior || %{})
+        [behavior.workflow_contract]
+
+      workflow_contracts ->
+        workflow_contracts
+    end
+  end
+
+  defp requested_workflow_contracts(opts) do
+    opts
+    |> Keyword.get(:workflow_contracts)
+    |> case do
+      values when is_list(values) ->
+        values
+        |> Enum.map(&string/1)
+        |> Enum.filter(&(&1 in ["direct_answer", "planned_answer", "planned_tool_answer"]))
+        |> Enum.uniq()
+
+      _other ->
+        []
+    end
+  end
+
+  defp seed_messages(seed_dialogue) do
+    Enum.map(seed_dialogue, fn message ->
+      %{role: message.role, content: message.content, content_redacted: message.content}
+    end)
+  end
+
+  defp case_id(corpus_id, scenario_id, _workflow_contract, model, []),
+    do: "#{corpus_id}:#{scenario_id}:#{model}"
+
+  defp case_id(corpus_id, scenario_id, workflow_contract, model, _requested_workflows),
+    do: "#{corpus_id}:#{scenario_id}:#{workflow_contract}:#{model}"
 end

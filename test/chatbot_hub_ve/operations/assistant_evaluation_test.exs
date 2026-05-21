@@ -80,6 +80,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert {:ok, [result]} =
              AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
                daily_attempt_limit: 10,
+               llm_opts: [provider: :fake, route_ids: []],
                prompt_families: [prompt_family],
                behavior_modes: [behavior_mode],
                models: ["cerebras/gpt-oss-120b"]
@@ -205,10 +206,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert summary.dry_run
     assert summary.evaluation_kind == "corpus"
-    assert summary.planned_cases == 6
-    assert summary.planned_chat_sessions == 6
-    assert summary.max_provider_requests == 18
-    assert summary.remaining_daily_attempts_after_max == 32
+    assert summary.planned_cases == 7
+    assert summary.planned_chat_sessions == 7
+    assert summary.max_provider_requests == 20
+    assert summary.remaining_daily_attempts_after_max == 30
     assert summary.corpus_tracks == ["general_store_baseline", "hardware_store_niche_probe"]
     assert summary.staging_baseline.tenant_public_id == scope.tenant_public_id
     assert summary.staging_baseline.widget_runtime.workflow_contract == "direct_answer"
@@ -216,6 +217,35 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert Enum.all?(summary.cases, &Map.has_key?(&1, :expectations))
     refute inspect(summary) =~ "Compara las opciones disponibles"
     refute inspect(summary) =~ "poceta que bota"
+  end
+
+  test "corpus_dry_run supports long-chat seed dialogue and workflow comparison safely" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    assert {:ok, summary} =
+             AssistantEvaluation.corpus_dry_run(
+               scope.tenant_public_id,
+               "https://store.example.com",
+               corpus: ["general_store_long_chat_service_v1"],
+               workflow_contracts: ["direct_answer", "planned_answer"],
+               daily_attempt_limit: 50
+             )
+
+    assert summary.dry_run
+    assert summary.evaluation_kind == "corpus"
+    assert summary.planned_cases == 2
+    assert summary.max_provider_requests == 8
+    assert summary.corpus_tracks == ["general_store_long_chat_service"]
+
+    assert Enum.map(summary.cases, & &1.workflow_contract) == ["direct_answer", "planned_answer"]
+    assert Enum.all?(summary.cases, &(&1.expertise_mode == "general_store"))
+    assert Enum.all?(summary.cases, &(&1.force_compaction == true))
+    assert Enum.all?(summary.cases, &(&1.seed_message_count > 0))
+    assert Enum.all?(summary.cases, &(&1.seed_token_estimate > 0))
+
+    refute inspect(summary) =~ "Estoy armando una compra grande"
+    refute inspect(summary) =~ "telefono de la persona mayor"
   end
 
   test "corpus parser rejects transcript-like unsafe fields" do
@@ -232,6 +262,37 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                  }
                ]
              })
+  end
+
+  test "corpus parser accepts bounded purpose-written seed dialogue" do
+    assert {:ok, corpus} =
+             Corpus.from_map(%{
+               "id" => "seeded",
+               "track" => "general_store_long_chat_service",
+               "default_behavior" => %{
+                 "workflow_contract" => "planned_answer",
+                 "assistant_profile" => "general_store"
+               },
+               "scenarios" => [
+                 %{
+                   "id" => "seeded-case",
+                   "seed_dialogue" => [
+                     %{"role" => "user", "content" => "Busco mercado familiar."},
+                     %{"role" => "assistant", "content" => "Puedo ayudarte por categoria."}
+                   ],
+                   "turns" => ["Ahora compara por mejor valor."],
+                   "force_compaction" => true
+                 }
+               ]
+             })
+
+    [evaluation_case] = Corpus.to_cases(corpus, workflow_contracts: ["direct_answer"])
+
+    assert evaluation_case.workflow_contract == "direct_answer"
+    assert evaluation_case.assistant_profile == :general_store
+    assert evaluation_case.force_compaction
+    assert evaluation_case.seed_message_count == 2
+    assert evaluation_case.max_case_provider_requests == 2
   end
 
   test "scoring flags identifier leakage and missing price comparison separately" do
@@ -269,6 +330,84 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert score.dimensions["price_comparison_correctness"] == "fail_missing"
     assert "identifier_leakage" in score.failure_labels
     assert "price_comparison_missing" in score.failure_labels
+  end
+
+  test "scoring accepts explicit insufficient-evidence price limitations" do
+    evaluation_case = %{
+      expectations: %{
+        "catalog_fit" => "expected",
+        "selected_cards" => "optional",
+        "price_comparison" => %{"required" => true, "direction" => "best_value"}
+      }
+    }
+
+    audit = %{
+      transcript: [
+        %{
+          role: "assistant",
+          metadata: %{
+            "grounding" => %{
+              "citations" => [
+                %{"title" => "Soporte celular tablero", "reference_price" => "5498.59"}
+              ]
+            }
+          }
+        }
+      ],
+      retrieval_traces: [],
+      context_manifests: []
+    }
+
+    score =
+      Scoring.score_case(
+        evaluation_case,
+        "No se muestra ningun accesorio de telefono, por lo que no podemos comparar por mejor valor con evidencia suficiente.",
+        [],
+        audit
+      )
+
+    assert score.dimensions["price_comparison_correctness"] == "manual_review"
+    refute "price_comparison_missing" in score.failure_labels
+  end
+
+  test "scoring flags explicit price order mismatches by shopper intent" do
+    evaluation_case = %{
+      expectations: %{
+        "catalog_fit" => "expected",
+        "selected_cards" => "optional",
+        "forbidden_visible_identifiers" => ["external_id", "sku", "citation_key"],
+        "price_comparison" => %{"required" => true, "direction" => "cheapest"}
+      }
+    }
+
+    audit = %{
+      transcript: [
+        %{
+          role: "assistant",
+          metadata: %{
+            "grounding" => %{
+              "citations" => [
+                %{"title" => "Opcion economica", "reference_price" => "10.00"},
+                %{"title" => "Opcion premium", "reference_price" => "30.00"}
+              ]
+            }
+          }
+        }
+      ],
+      retrieval_traces: [],
+      context_manifests: []
+    }
+
+    score =
+      Scoring.score_case(
+        evaluation_case,
+        "La Opcion premium cuesta USD 30.00 y es la mas economica.",
+        [],
+        audit
+      )
+
+    assert score.dimensions["price_comparison_correctness"] == "fail_wrong_order"
+    assert "price_comparison_wrong_order" in score.failure_labels
   end
 
   test "dry_run refuses to exceed the configured live QA attempt budget" do

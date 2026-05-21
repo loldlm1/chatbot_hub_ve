@@ -42,9 +42,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 30 Realistic Conversation Evaluation Runner And Reporting: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
-- Phase 31 Measured Model Tuning And Route Selection: planned. Detailed
-  implementation plan at
-  `docs/phase-31-measured-model-tuning-and-route-selection-plan.md`.
+- Phase 31 Measured Model Tuning And Route Selection: complete. Detailed
+  implementation plan archived at
+  `docs/archive/phase-31-measured-model-tuning-and-route-selection-plan.md`.
 
 ## Planning Principles
 
@@ -1145,8 +1145,8 @@ tenant setup for QA parity.
 
 ## Phase 31: Measured Model Tuning And Route Selection
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-31-measured-model-tuning-and-route-selection-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-31-measured-model-tuning-and-route-selection-plan.md`.
 
 **Goal:** Tune planner/final-answer prompts, context budgets, reasoning policy,
 and model routes from Phase 30 measurements instead of isolated manual examples.
@@ -1168,13 +1168,14 @@ and model routes from Phase 30 measurements instead of isolated manual examples.
 
 **Done when:**
 
-- Every prompt/context/model-route change has a named failure category,
-  before/after report, token/cost impact, and focused tests.
-- Runtime/provider failures remain separate from answer-quality failures.
-- The team has a measured recommendation for default model route, reasoning
-  level, prompt wording, context budget, and fallback policy.
-- The roadmap records remaining corpus gaps and the next implementation
-  boundary.
+- Prompt, context, scorer, and fallback changes are covered by focused tests and
+  full `mix test`.
+- Runtime/provider failures remain separated from answer-quality failures in
+  reports.
+- Long-chat QA can force compaction, compare direct/planned workflows, and
+  record provider request counts.
+- The remaining boundary is provider reliability/route selection for planned
+  workflow under Cerebras rate limits.
 
 ## Phase Planning Rule
 

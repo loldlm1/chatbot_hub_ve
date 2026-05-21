@@ -1,12 +1,19 @@
 defmodule ChatbotHubVe.ChatTest do
   use ChatbotHubVe.DataCase, async: true
 
+  import Mox
+
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+
+  setup :verify_on_exit!
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -223,6 +230,43 @@ defmodule ChatbotHubVe.ChatTest do
 
       assert statuses[first.id] == "superseded"
       assert statuses[second.id] == "current"
+    end
+
+    test "compact_session/3 falls back locally when the LLM summary violates the contract" do
+      scope = scope_fixture()
+      session = chat_session_fixture(scope)
+
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Compra familiar")
+      assert {:ok, _result} = Chat.append_user_message(scope, session, "Comparar por valor")
+
+      expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+        assert request.metadata["task"] == "session_compaction"
+
+        {:ok,
+         %Response{
+           content: "Resumen sin estructura contractual.",
+           provider: "mock",
+           model: request.model,
+           usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+         }}
+      end)
+
+      policy = CompactionPolicy.new(preserve_latest_messages: 0, summary_target_tokens: 100)
+
+      assert {:ok, %SessionSummary{} = summary} =
+               Chat.compact_session(scope, session,
+                 reason: "forced",
+                 policy: policy,
+                 llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+               )
+
+      assert summary.provider == "local"
+      assert summary.metadata["local_fallback"] == true
+      assert summary.metadata["fallback_reason"] =~ "invalid_response"
+
+      assert [attempt] = Attempts.list_for_session(scope, session)
+      assert attempt.status == "failed"
+      assert attempt.error_type == "invalid_response"
     end
   end
 end

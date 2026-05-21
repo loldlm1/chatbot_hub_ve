@@ -9,7 +9,7 @@
   },
   "default_behavior": {
     "workflow_contract": "planned_answer",
-    "assistant_profile": "tenant"
+    "assistant_profile": "general_store"
   },
   "scenarios": [
     {
@@ -41,7 +41,25 @@
         "price_comparison": {
           "required": true,
           "basis": "catalog_currency_or_reference_price",
-          "direction": "ascending"
+          "direction": "cheapest"
+        }
+      }
+    },
+    {
+      "id": "general-premium-comparison",
+      "labels": ["general_store", "price_comparison", "premium_intent"],
+      "turns": [
+        "Ahora compara opciones por precio pero dime cual parece mas premium o costosa, no necesariamente la mas barata."
+      ],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "premium_price_comparison",
+        "price_comparison": {
+          "required": true,
+          "basis": "catalog_currency_or_reference_price",
+          "direction": "premium"
         }
       }
     },

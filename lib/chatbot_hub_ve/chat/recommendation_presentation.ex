@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Respuesta visible al cliente en espanol. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown ni claves de cita."
+                "Respuesta visible al cliente en espanol. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
             },
             "card_mode" => %{
               "type" => "string",
@@ -82,12 +82,18 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
         guard_unsupported_product_claim(answer_text, presentation)
 
       {answer_text, read_only_issue} = guard_read_only_cart_language(answer_text)
+      {answer_text, identifier_issue} = guard_internal_identifier_language(answer_text)
 
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
         |> maybe_put_contract_issue(
-          contract_issue([presentation_issue, unsupported_claim_issue, read_only_issue])
+          contract_issue([
+            presentation_issue,
+            unsupported_claim_issue,
+            read_only_issue,
+            identifier_issue
+          ])
         )
 
       {:ok,
@@ -472,6 +478,56 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     else
       {answer_text, nil}
     end
+  end
+
+  defp guard_internal_identifier_language(answer_text) when is_binary(answer_text) do
+    sanitized =
+      answer_text
+      |> strip_inline_internal_identifier_fragments()
+      |> strip_internal_identifier_lines()
+      |> String.trim()
+
+    cond do
+      sanitized == "" ->
+        {
+          "Puedo ayudarte con productos, precios, disponibilidad y diferencias utiles sin mostrar codigos internos.",
+          "customer_identifier_language_removed"
+        }
+
+      sanitized != String.trim(answer_text) ->
+        {sanitized, "customer_identifier_language_removed"}
+
+      true ->
+        {answer_text, nil}
+    end
+  end
+
+  defp guard_internal_identifier_language(answer_text), do: {answer_text, nil}
+
+  defp strip_internal_identifier_lines(answer_text) do
+    answer_text
+    |> String.split("\n")
+    |> Enum.reject(fn line ->
+      Regex.match?(
+        ~r/\b(?:external[_ -]?id|trace[_ -]?id|citation[_ -]?key|clave de cita)\b/i,
+        line
+      ) or Regex.match?(~r/^\s*(?:sku|id)\s*[:=#-]\s*\S+/i, line)
+    end)
+    |> Enum.join("\n")
+  end
+
+  defp strip_inline_internal_identifier_fragments(answer_text) do
+    answer_text
+    |> String.replace(
+      ~r/\s*\((?:external[_ -]?id|trace[_ -]?id|citation[_ -]?key|sku|id)\s*[:=#-]\s*[^)]*\)/i,
+      ""
+    )
+    |> String.replace(~r/\s*\[(?:P\d+|citation[_ -]?key\s*[:=#-]\s*[^\]]+)\]/i, "")
+    |> String.replace(
+      ~r/\b(?:external[_ -]?id|trace[_ -]?id|citation[_ -]?key)\s*[:=#-]\s*\S+/i,
+      ""
+    )
+    |> String.replace(~r/\bsku\s*[:=#-]\s*\S+/i, "")
   end
 
   defp cart_mutation_claim?(answer_text) when is_binary(answer_text) do

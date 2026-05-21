@@ -111,6 +111,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       :retrieval_item_count,
       :price_evidence_count,
       :price_currencies,
+      :compaction,
       :prompt_context
     ])
   end

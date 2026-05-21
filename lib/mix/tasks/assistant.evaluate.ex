@@ -19,6 +19,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           rpm_limit: :integer,
           prompt_budget_mode: :string,
           prompt_budget_modes: :string,
+          workflow_contracts: :string,
           corpus: :keep,
           corpus_dir: :string,
           latest_session_limit: :integer,
@@ -190,6 +191,10 @@ defmodule Mix.Tasks.Assistant.Evaluate do
       :prompt_budget_modes,
       parse_prompt_budget_modes(Keyword.get(opts, :prompt_budget_modes))
     )
+    |> maybe_put(
+      :workflow_contracts,
+      parse_workflow_contracts(Keyword.get(opts, :workflow_contracts))
+    )
     |> maybe_put(:corpus, Keyword.get_values(opts, :corpus))
     |> maybe_put(:corpus_dir, Keyword.get(opts, :corpus_dir))
     |> maybe_put(:latest_session_limit, Keyword.get(opts, :latest_session_limit))
@@ -212,6 +217,14 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     |> Enum.map(&String.trim/1)
   end
 
+  defp parse_workflow_contracts(nil), do: nil
+
+  defp parse_workflow_contracts(workflow_contracts) when is_binary(workflow_contracts) do
+    workflow_contracts
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+  end
+
   defp print_case_plan(%{evaluation_kind: "single_session_context_smoke"}, plan) do
     Mix.shell().info(
       "context_smoke_case=#{plan.case_id} budget=#{plan.prompt_budget_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate} compacts_at=#{plan.session_compaction_min_tokens} recall_enabled=#{plan.context_recall[:enabled]}"
@@ -228,8 +241,14 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     price_required = get_in(plan, [:expectations, "price_comparison", "required"]) == true
 
     Mix.shell().info(
-      "corpus_case=#{plan.case_id} track=#{plan.corpus_track} scenario=#{plan.scenario_id} budget=#{plan.prompt_budget_mode} workflow=#{plan.workflow_contract} expertise=#{plan.expertise_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} catalog_fit=#{plan.expectations["catalog_fit"]} price_required=#{price_required}"
+      "corpus_case=#{plan.case_id} track=#{plan.corpus_track} scenario=#{plan.scenario_id} budget=#{plan.prompt_budget_mode} workflow=#{plan.workflow_contract} expertise=#{plan.expertise_mode} sessions=#{plan.planned_chat_sessions} live_turns=#{plan.live_turns} max_provider_requests=#{plan.max_provider_requests} force_compaction=#{Map.get(plan, :force_compaction, false)} catalog_fit=#{plan.expectations["catalog_fit"]} price_required=#{price_required}"
     )
+
+    if Map.get(plan, :seed_message_count, 0) > 0 do
+      Mix.shell().info(
+        "corpus_seed case=#{plan.case_id} seed_messages=#{plan.seed_message_count} seed_tokens=#{plan.seed_token_estimate}"
+      )
+    end
   end
 
   defp print_case_plan(_summary, plan) do

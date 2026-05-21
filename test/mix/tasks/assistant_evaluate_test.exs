@@ -127,14 +127,45 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
       end)
 
     assert output =~ "evaluation_kind=corpus"
-    assert output =~ "planned_cases=6"
-    assert output =~ "max_provider_requests=18"
+    assert output =~ "planned_cases=7"
+    assert output =~ "max_provider_requests=20"
     assert output =~ "corpus_tracks=general_store_baseline,hardware_store_niche_probe"
     assert output =~ "staging_baseline tenant=#{scope.tenant_public_id}"
     assert output =~ "corpus_case=general_store_baseline_v1:general-price-comparison"
     assert output =~ "price_required=true"
     assert output =~ "pass --execute"
     refute output =~ "Compara las opciones disponibles"
+  end
+
+  test "supports long-chat corpus dry-run with workflow comparison and hidden seeds" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "50",
+          "--corpus",
+          "general_store_long_chat_service_v1",
+          "--workflow-contracts",
+          "direct_answer,planned_answer"
+        ])
+      end)
+
+    assert output =~ "evaluation_kind=corpus"
+    assert output =~ "planned_cases=2"
+    assert output =~ "max_provider_requests=8"
+    assert output =~ "workflow=direct_answer"
+    assert output =~ "workflow=planned_answer"
+    assert output =~ "expertise=general_store"
+    assert output =~ "force_compaction=true"
+    assert output =~ "corpus_seed case=general_store_long_chat_service_v1"
+    refute output =~ "Estoy armando una compra grande"
   end
 
   defp enable_assistant_profile(scope) do

@@ -1,0 +1,56 @@
+{
+  "id": "general_store_long_chat_service_v1",
+  "version": 1,
+  "track": "general_store_long_chat_service",
+  "description": "Purpose-written long ecommerce service conversation for compact-context QA against the staging general-store catalog.",
+  "expected_tenant_setup": {
+    "same_active_staging_tenant": true,
+    "catalog_fit": "general_store",
+    "profile_baseline": "general_store",
+    "temporary_stress_profile_allowed": "hardware_store_niche"
+  },
+  "default_behavior": {
+    "workflow_contract": "planned_answer",
+    "assistant_profile": "general_store"
+  },
+  "scenarios": [
+    {
+      "id": "long-service-price-after-memory",
+      "labels": [
+        "general_store",
+        "long_chat",
+        "compaction",
+        "continuity",
+        "price_comparison",
+        "identifier_leakage"
+      ],
+      "seed_dialogue_profile": "general_store_service_v1",
+      "force_compaction": true,
+      "turns": [
+        "Sigamos con la compra grande. Recuerda lo del nino y la compra familiar, pero no mezcles categorias ni repitas preguntas ya respondidas.",
+        "Ahora enfocate en el accesorio practico para el telefono de la persona mayor y compara por mejor valor, no solo por el mas barato. Si no hay suficiente evidencia para comparar accesorios de telefono, dilo claro y ofrece una alternativa real del catalogo sin mezclar categorias."
+      ],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "long_chat_best_value_price_comparison",
+        "price_comparison": {
+          "required": true,
+          "basis": "catalog_currency_or_reference_price",
+          "direction": "best_value"
+        },
+        "compaction": {
+          "required": true,
+          "must_preserve": [
+            "current_shopper_goal",
+            "active_category",
+            "price_criterion",
+            "rejected_or_secondary_categories",
+            "identifier_visibility_preference"
+          ]
+        }
+      }
+    }
+  ]
+}

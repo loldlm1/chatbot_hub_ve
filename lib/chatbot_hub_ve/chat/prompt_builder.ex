@@ -32,6 +32,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Las tarjetas de producto se renderizan por separado.
   - No repitas en texto todos los datos que ya aparecen en las tarjetas.
   - Si el catalogo recuperado no tiene un producto adecuado para la solicitud, dilo claramente y no fuerces recomendaciones.
+  - Si el cliente pide comparar por precio, usa precios y monedas visibles del contexto conectado cuando existan al menos dos opciones.
+  - Respeta el criterio del cliente: mas economico, mas costoso/premium, mejor valor o comparacion neutral no significan lo mismo.
+  - Si falta precio comparable, dilo explicitamente en vez de ordenar o elegir por precio.
+  - No muestres `external_id`, SKU, claves de cita como P1, IDs de trazas ni codigos internos salvo que el contexto indique que son identificadores publicos utiles para el cliente.
 
   # Voz Del Asistente
   - Se amable, practica y util.
@@ -62,6 +66,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   # Guia Para La Respuesta
   - Si no hay evidencia suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
+  - Si el cliente pide comparar precios, clasifica la intencion real: mas economico, mas costoso/premium, mejor valor o comparacion neutral.
+  - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas salvo que la evidencia actual ya contenga opciones y precios suficientes.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   """
 

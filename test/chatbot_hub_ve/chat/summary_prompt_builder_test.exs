@@ -30,6 +30,7 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
 
     prompt_text = List.last(prompt.messages).content
     assert prompt_text =~ "[1] user:"
+    assert prompt_text =~ "criterio actual de precio"
     assert prompt_text =~ "[EMAIL]"
     assert prompt_text =~ "[TOKEN]"
     refute prompt_text =~ "ana1@example.com"

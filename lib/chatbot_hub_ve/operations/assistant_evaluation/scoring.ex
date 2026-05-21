@@ -38,6 +38,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     price_status =
       price_comparison_status(answer_text, expectations, price_evidence)
 
+    continuity_status = continuity_status(expectations, audit)
+
     card_status =
       card_alignment_status(answer_text, expectations, selected_cards)
 
@@ -51,7 +53,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       "answer_tone" => "manual_review",
       "card_alignment" => card_status,
       "repeated_question_rate" => "manual_review",
-      "continuity" => "manual_review",
+      "continuity" => continuity_status,
       "latency" => "manual_review",
       "provider_reliability" => provider_reliability_status(turn_results),
       "cost" => "manual_review",
@@ -64,6 +66,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       |> maybe_label(identifier_status == "fail", "identifier_leakage")
       |> maybe_label(price_status == "fail_missing", "price_comparison_missing")
       |> maybe_label(price_status == "fail_wrong_order", "price_comparison_wrong_order")
+      |> maybe_label(continuity_status == "fail", "compaction_continuity_missing")
       |> maybe_label(card_status == "fail", "card_text_mismatch")
       |> maybe_label(catalog_fit_absent?(expectations), "catalog_fit_absent")
       |> Enum.reverse()
@@ -77,6 +80,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         retrieval_item_count: length(retrieval_items),
         price_evidence_count: length(price_evidence),
         price_currencies: price_currencies(price_evidence),
+        compaction: compaction_evidence(audit),
         prompt_context: prompt_context
       }
     }
@@ -215,16 +219,23 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     price_expectation = Map.get(expectations, "price_comparison", %{})
     required? = price_expectation["required"] == true
     price_intent? = price_intent?(answer_text) or required?
+    direction = price_expectation["direction"] || price_expectation["intent"]
 
     cond do
       not price_intent? ->
         "not_applicable"
+
+      length(price_evidence) < 2 and insufficient_price_evidence_acknowledged?(answer_text) ->
+        "manual_review"
 
       length(price_evidence) < 2 ->
         "fail_missing"
 
       not visible_price?(answer_text) ->
         "fail_missing"
+
+      wrong_price_order?(answer_text, price_evidence, direction) ->
+        "fail_wrong_order"
 
       true ->
         "manual_review"
@@ -245,6 +256,34 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         "pass"
     end
   end
+
+  defp continuity_status(expectations, audit) do
+    compaction = Map.get(expectations, "compaction", %{})
+
+    cond do
+      compaction["required"] != true ->
+        "manual_review"
+
+      get_in(audit, [:compaction_audit, :has_current_summary]) == true ->
+        "pass"
+
+      true ->
+        "fail"
+    end
+  end
+
+  defp compaction_evidence(%{compaction_audit: compaction_audit, current_summary: summary}) do
+    %{
+      has_current_summary: Map.get(compaction_audit || %{}, :has_current_summary, false),
+      retained_transcript_tokens: Map.get(compaction_audit || %{}, :retained_transcript_tokens),
+      active_transcript_tokens: Map.get(compaction_audit || %{}, :active_transcript_tokens),
+      summary_id: summary && summary.id,
+      summary_provider: summary && summary.provider,
+      summary_model: summary && summary.model
+    }
+  end
+
+  defp compaction_evidence(_audit), do: %{has_current_summary: false}
 
   defp grounding_status("fail", _selected_cards), do: "fail"
   defp grounding_status(_product_status, [_ | _]), do: "pass"
@@ -341,6 +380,132 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     Regex.match?(~r/(?:\b(?:bs|ves|usd)\b|\$|\d+[,.]\d{2})/i, answer_text)
   end
 
+  defp insufficient_price_evidence_acknowledged?(answer_text) do
+    answer_text
+    |> normalize()
+    |> then(
+      &Regex.match?(
+        ~r/\b(?:no\s+(?:hay|encontre|se\s+encontro|se\s+muestra|aparece|tengo|es\s+posible|podemos\s+comparar)|sin\s+suficiente|insuficiente|solo\s+(?:hay|se\s+encontro|aparece)|unico\s+producto|una\s+sola\s+opcion)\b/u,
+        &1
+      )
+    )
+  end
+
+  defp wrong_price_order?(_answer_text, _price_evidence, direction)
+       when direction in [nil, "", "best_value", "neutral"],
+       do: false
+
+  defp wrong_price_order?(answer_text, price_evidence, direction) do
+    priced =
+      price_evidence
+      |> Enum.map(&put_price_decimal/1)
+      |> Enum.reject(&is_nil(&1[:price_decimal]))
+
+    expected =
+      case price_direction(direction) do
+        :lowest ->
+          Enum.min_by(priced, & &1.price_decimal, &decimal_lte?/2, fn -> nil end)
+
+        :highest ->
+          Enum.max_by(priced, & &1.price_decimal, &decimal_gte?/2, fn -> nil end)
+
+        :unknown ->
+          nil
+      end
+
+    first_mentioned = first_mentioned_price_card(answer_text, priced)
+
+    match?(
+      {%{title: expected_title}, %{title: actual_title}}
+      when is_binary(expected_title) and is_binary(actual_title) and
+             expected_title != actual_title,
+      {expected, first_mentioned}
+    )
+  rescue
+    _error -> false
+  end
+
+  defp price_direction(direction) when direction in ["ascending", "cheapest", "lowest"],
+    do: :lowest
+
+  defp price_direction(direction)
+       when direction in ["descending", "premium", "expensive", "highest"],
+       do: :highest
+
+  defp price_direction(_direction), do: :unknown
+
+  defp decimal_lte?(left, right), do: Decimal.compare(left, right) != :gt
+  defp decimal_gte?(left, right), do: Decimal.compare(left, right) != :lt
+
+  defp put_price_decimal(card) do
+    decimal =
+      card.reference_price
+      |> parse_decimal()
+      |> case do
+        nil -> parse_decimal(card.price)
+        decimal -> decimal
+      end
+
+    Map.put(card, :price_decimal, decimal)
+  end
+
+  defp parse_decimal(value) when is_binary(value) do
+    value =
+      value
+      |> String.replace(~r/[^\d,.]/, "")
+      |> String.replace(",", ".")
+
+    case Decimal.parse(value) do
+      {decimal, ""} -> decimal
+      _other -> nil
+    end
+  end
+
+  defp parse_decimal(value) when is_integer(value), do: Decimal.new(value)
+  defp parse_decimal(_value), do: nil
+
+  defp first_mentioned_price_card(answer_text, priced_cards) do
+    normalized_answer = normalize(answer_text)
+
+    priced_cards
+    |> Enum.map(fn card -> {card, title_position(normalized_answer, card.title)} end)
+    |> Enum.reject(fn {_card, position} -> is_nil(position) end)
+    |> Enum.sort_by(fn {_card, position} -> position end)
+    |> case do
+      [{card, _position} | _rest] -> card
+      [] -> nil
+    end
+  end
+
+  defp title_position(normalized_answer, title) when is_binary(title) do
+    normalized_title = normalize(title)
+
+    cond do
+      normalized_title != "" and String.contains?(normalized_answer, normalized_title) ->
+        :binary.match(normalized_answer, normalized_title) |> elem(0)
+
+      true ->
+        title
+        |> normalize()
+        |> String.split(~r/\s+/, trim: true)
+        |> Enum.reject(&(String.length(&1) < 4))
+        |> Enum.take(3)
+        |> case do
+          [] ->
+            nil
+
+          terms ->
+            phrase = Enum.join(terms, " ")
+
+            if String.contains?(normalized_answer, phrase) do
+              :binary.match(normalized_answer, phrase) |> elem(0)
+            end
+        end
+    end
+  end
+
+  defp title_position(_normalized_answer, _title), do: nil
+
   defp normalize(text) do
     text
     |> String.normalize(:nfd)
@@ -348,7 +513,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     |> String.downcase()
   end
 
-  defp present?(value), do: is_binary(value) and String.trim(value) != ""
+  defp present?(value) when is_binary(value), do: String.trim(value) != ""
+  defp present?(value) when is_integer(value), do: true
+  defp present?(_value), do: false
 
   defp maybe_label(labels, true, label), do: [label | labels]
   defp maybe_label(labels, _condition, _label), do: labels
