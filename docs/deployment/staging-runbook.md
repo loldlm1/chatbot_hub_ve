@@ -408,6 +408,17 @@ The report also records prompt-context review flags such as
 useful value, redundant context, or unnecessary two-step provider cost compared
 with a direct-answer baseline.
 
+Latest known Phase 30 live staging baseline, captured on 2026-05-21:
+
+- Report path in the staging container:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
+- Workflow and route: `planned_answer`, `cerebras/gpt-oss-120b`.
+- Completed cases: 6.
+- Runtime failed cases: 0.
+- Failure labels: `price_comparison_missing` in 2 cases.
+- Identifier leakage and product-existence accuracy passed in all measured
+  cases.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

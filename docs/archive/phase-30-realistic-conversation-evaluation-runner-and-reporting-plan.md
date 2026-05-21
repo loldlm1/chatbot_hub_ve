@@ -2,7 +2,34 @@
 
 **Generated**: 2026-05-20
 **Estimated Complexity**: Medium
-**Status**: Planned
+**Status**: Complete
+
+## Completion Notes
+
+Phase 30 was implemented and validated against staging on 2026-05-21.
+
+- Added safe corpus fixtures for `general_store_baseline_v1` and
+  `hardware_store_niche_probe_v1`.
+- Added corpus dry-run and live-run support to `mix assistant.evaluate`.
+- Added safe staging baseline capture, scoring labels, and JSON reports.
+- Verified the release can load corpus fixtures from `priv/` after deployment.
+- Ran the paired staging corpus live with Cerebras at `rpm_limit: 5`.
+
+Latest staging live report:
+
+- Report path in the staging container:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
+- Completed cases: 6.
+- Runtime failed cases: 0.
+- Provider requests: 18 maximum planned, 18 actual.
+- Aggregate usage: 35,673 input tokens and 2,650 output tokens.
+- Failure labels: `price_comparison_missing` occurred twice.
+- Identifier leakage: passed in all measured cases.
+- Product existence accuracy: passed in all measured cases.
+
+The remaining `price_comparison_missing` findings are intentionally left for
+Phase 31, where prompts, grounding context, route choice, and answer contracts
+can be tuned from measured evidence.
 
 ## Overview
 

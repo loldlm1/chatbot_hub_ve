@@ -39,9 +39,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete.
   Detailed implementation plan archived at
   `docs/archive/phase-29-widget-typescript-architecture-and-provider-rate-limit-hardening-plan.md`.
-- Phase 30 Realistic Conversation Evaluation Runner And Reporting: planned.
-  Detailed implementation plan at
-  `docs/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
+- Phase 30 Realistic Conversation Evaluation Runner And Reporting: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
 - Phase 31 Measured Model Tuning And Route Selection: planned. Detailed
   implementation plan at
   `docs/phase-31-measured-model-tuning-and-route-selection-plan.md`.

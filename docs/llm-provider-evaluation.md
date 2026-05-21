@@ -118,6 +118,19 @@ final-answer request for one shopper-visible turn, but Phase 30 should surface
 when the planner appears to add redundant context or cost so Phase 31 can compare
 it with an effective direct-answer or medium-effort answer.
 
+Phase 30 completion baseline, captured from staging on 2026-05-21:
+
+- Tenant/profile: active staging tenant with `Ferreteria y herramientas`.
+- Workflow and route: `planned_answer` through `cerebras/gpt-oss-120b`.
+- Report path in staging:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
+- Result: 6 completed cases, 0 runtime failed cases.
+- Remaining answer-quality failure labels:
+  `price_comparison_missing` in 2 cases.
+- `identifier_leakage` and `product_existence_accuracy` passed in all measured
+  cases.
+- No prompt-context review flags were emitted.
+
 ## Phase 22 Workflow Contracts
 
 | Workflow | Planner | Final reasoning | Tools | Primary use |

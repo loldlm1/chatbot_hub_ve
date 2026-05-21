@@ -15,6 +15,27 @@ Every prompt, context, or route change needs a named failure category from the
 Phase 30 corpus, a before/after report, and a rollback path. Runtime/provider
 failures remain separate from answer-quality failures.
 
+## Phase 30 Baseline Input
+
+The first paired live staging corpus run completed on 2026-05-21 with the
+active staging tenant profile `Ferreteria y herramientas`, workflow
+`planned_answer`, and route `cerebras/gpt-oss-120b`.
+
+- Report path in the staging container:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
+- Completed cases: 6.
+- Runtime failed cases: 0.
+- Failure labels: `price_comparison_missing` occurred twice.
+- Identifier leakage: passed in all measured cases.
+- Product existence accuracy: passed in all measured cases.
+- Prompt-context review flags: none.
+- Usage: 35,673 input tokens and 2,650 output tokens.
+
+Phase 31 should start with the two measured price-comparison failures before
+changing broader prompt, route, or reasoning defaults. The baseline did not
+reproduce customer-visible `external_id` leakage or invented-product failures,
+so those remain watchlist labels rather than first tuning targets.
+
 ## Prerequisites
 
 - Phase 30 is complete.
