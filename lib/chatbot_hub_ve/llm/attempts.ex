@@ -32,6 +32,9 @@ defmodule ChatbotHubVe.LLM.Attempts do
     structured_output_provider
     structured_output_model
     structured_output_phase
+    provider_usage_input_tokens
+    provider_usage_output_tokens
+    provider_usage_total_tokens
   )
 
   def create_started(%Scope{} = scope, attrs) do
@@ -114,18 +117,21 @@ defmodule ChatbotHubVe.LLM.Attempts do
   def mark_failed(%Scope{} = scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
       attempt
-      |> Attempt.update_changeset(%{
-        status: status,
-        error_type: Atom.to_string(error.type),
-        error_message: Error.sanitize_message(error.message),
-        metadata:
-          safe_metadata(
-            attempt.metadata
-            |> Kernel.||(%{})
-            |> Map.merge(error.metadata)
-            |> Map.put("failure_category", Error.failure_category(error))
-          )
-      })
+      |> Attempt.update_changeset(
+        %{
+          status: status,
+          error_type: Atom.to_string(error.type),
+          error_message: Error.sanitize_message(error.message),
+          metadata:
+            safe_metadata(
+              attempt.metadata
+              |> Kernel.||(%{})
+              |> Map.merge(error.metadata)
+              |> Map.put("failure_category", Error.failure_category(error))
+            )
+        }
+        |> Map.merge(failed_usage_attrs(error.metadata))
+      )
       |> Repo.update()
       |> tap_usage(scope)
     end
@@ -190,6 +196,30 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   defp safe_metadata(_metadata), do: %{}
+
+  defp failed_usage_attrs(metadata) when is_map(metadata) do
+    %{}
+    |> maybe_put_integer(
+      :latency_ms,
+      get_in(metadata, ["provider_correlation", "hub_elapsed_ms"])
+    )
+    |> maybe_put_integer(:input_tokens, metadata["provider_usage_input_tokens"])
+    |> maybe_put_integer(:output_tokens, metadata["provider_usage_output_tokens"])
+  end
+
+  defp failed_usage_attrs(_metadata), do: %{}
+
+  defp maybe_put_integer(attrs, key, value) when is_integer(value) and value >= 0,
+    do: Map.put(attrs, key, value)
+
+  defp maybe_put_integer(attrs, key, value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> Map.put(attrs, key, integer)
+      _other -> attrs
+    end
+  end
+
+  defp maybe_put_integer(attrs, _key, _value), do: attrs
 
   defp sensitive_key?(key) do
     normalized = key |> to_string() |> String.downcase()

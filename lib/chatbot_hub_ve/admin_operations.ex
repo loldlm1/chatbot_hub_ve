@@ -728,6 +728,9 @@ defmodule ChatbotHubVe.AdminOperations do
   defp failure_category(%{contract_failure: "invalid_json"}), do: "invalid_structured_output"
   defp failure_category(%{contract_failure: "blank_answer_text"}), do: "blank_structured_answer"
 
+  defp failure_category(%{contract_failure: "structured_output_truncated_no_content"}),
+    do: "structured_output_truncated"
+
   defp failure_category(%{contract_failure: failure}) when is_binary(failure) and failure != "",
     do: "structured_contract_failure"
 

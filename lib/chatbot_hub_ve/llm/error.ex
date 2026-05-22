@@ -141,6 +141,11 @@ defmodule ChatbotHubVe.LLM.Error do
   defp do_failure_category(%__MODULE__{metadata: %{"contract_failure" => "blank_answer_text"}}),
     do: "blank_structured_answer"
 
+  defp do_failure_category(%__MODULE__{
+         metadata: %{"contract_failure" => "structured_output_truncated_no_content"}
+       }),
+       do: "structured_output_truncated"
+
   defp do_failure_category(%__MODULE__{metadata: %{"contract_failure" => failure}})
        when is_binary(failure) and failure != "",
        do: "structured_contract_failure"

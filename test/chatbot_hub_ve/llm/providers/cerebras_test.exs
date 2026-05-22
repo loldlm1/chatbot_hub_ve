@@ -129,8 +129,40 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
     assert metadata["finish_reason"] == "stop"
     assert metadata["message_content_type"] == "string"
     assert metadata["message_content_length"] == 0
+    assert metadata["provider_usage_input_tokens"] == 10
+    assert metadata["provider_usage_output_tokens"] == 0
+    assert metadata["provider_usage_total_tokens"] == 10
     assert metadata["provider_correlation"]["body_id"] == "chatcmpl_blank"
     refute inspect(metadata) =~ "content\" => \""
+  end
+
+  test "classifies structured length responses without content as truncation", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "chatcmpl_truncated",
+        "model" => "gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "length",
+            "message" => %{"role" => "assistant"}
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 22, "completion_tokens" => 8, "total_tokens" => 30}
+      })
+    end)
+
+    assert {:error, %Error{type: :invalid_response, metadata: metadata} = error} =
+             Cerebras.complete(request_fixture(), cerebras_opts(bypass))
+
+    assert metadata["contract_failure"] == "structured_output_truncated_no_content"
+    assert metadata["response_parse_error"] == "missing_content"
+    assert metadata["finish_reason"] == "length"
+    assert metadata["message_content_type"] == nil
+    assert metadata["provider_usage_input_tokens"] == 22
+    assert metadata["provider_usage_output_tokens"] == 8
+    assert metadata["provider_usage_total_tokens"] == 30
+    assert Error.failure_category(error) == "structured_output_truncated"
+    refute inspect(metadata) =~ "content\" =>"
   end
 
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do

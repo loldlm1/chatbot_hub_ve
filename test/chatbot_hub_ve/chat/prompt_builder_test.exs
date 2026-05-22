@@ -226,7 +226,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
   end
 
-  test "appends planner state as deterministic markdown sections" do
+  test "appends planner state as deterministic non-fenced sections" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -252,8 +252,66 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert planner_state.content =~ "- tipo_respuesta: grounded"
     assert planner_state.content =~ "- modo_completacion: needs_evidence"
     assert planner_state.content =~ "# Plan De Herramientas"
-    assert planner_state.content =~ "```json"
-    assert planner_state.content =~ "search_products"
+    assert planner_state.content =~ "- paso_1: herramienta=search_products; query=nivel aluminio"
+    refute planner_state.content =~ "```"
     assert planner_state.content =~ "# Uso Permitido"
+  end
+
+  test "renders tool evidence as compact non-fenced facts for final answer prompts" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    evidence = %{
+      "ambiguity_status" => "resolved",
+      "candidate_count" => 2,
+      "catalog_intent" => "product_recommendation",
+      "completion_mode" => "needs_evidence",
+      "currency_source" => "explicit",
+      "evidence_status" => "sufficient",
+      "failed_tool_count" => 0,
+      "filtered_count" => 0,
+      "matched_count" => 2,
+      "normalized_query" => "nivel aluminio",
+      "price_basis" => "not_requested",
+      "products" => [
+        %{
+          "available" => true,
+          "comparable_currency" => "USD",
+          "comparable_price" => "9.90",
+          "currency" => "VES",
+          "external_id" => "spree_product_125",
+          "facts_source" => "live_facts",
+          "in_stock" => true,
+          "price" => "5216.01",
+          "purchasable" => true,
+          "sku" => "BEB-020",
+          "title" => "Set baberos x3"
+        }
+      ],
+      "ranking_basis" => "retrieval_relevance",
+      "ranking_strategy" => "relevance",
+      "required_evidence" => ["product_match"],
+      "tool_names" => ["search_products", "get_live_facts"],
+      "tool_result_count" => 2
+    }
+
+    assert {:ok, prompt} = PromptBuilder.build(scope, session, [], tools_evidence: evidence)
+
+    tools_evidence =
+      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "tools_evidence"))
+
+    assert tools_evidence
+    assert tools_evidence.content =~ "# Evidencia De Herramientas Server-Side"
+    assert tools_evidence.content =~ "estado_evidencia=sufficient"
+    assert tools_evidence.content =~ "busqueda=nivel aluminio"
+    assert tools_evidence.content =~ "herramientas=search_products, get_live_facts"
+
+    assert tools_evidence.content =~
+             "producto_1; titulo=Set baberos x3; external_id=spree_product_125"
+
+    assert tools_evidence.content =~
+             "precio=VES 5216.01; comparable=USD 9.90; stock=stock=true/disponible=true/comprable=true"
+
+    refute tools_evidence.content =~ "```"
   end
 end

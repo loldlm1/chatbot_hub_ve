@@ -25,6 +25,7 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
         "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"])
       }
       |> Map.merge(response_shape(body))
+      |> Map.merge(usage_shape(body))
       |> maybe_put_contract_failure(request, reason)
       |> ProviderCorrelation.merge_metadata(
         ProviderCorrelation.success(provider, body, response, wall_started_at, elapsed_ms)
@@ -36,11 +37,16 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
 
   defp maybe_put_contract_failure(metadata, %Request{} = request, reason) do
     if structured_request?(request) and reason in [:missing_content, :invalid_response] do
-      Map.put(metadata, "contract_failure", "missing_message_content")
+      Map.put(metadata, "contract_failure", structured_contract_failure(metadata))
     else
       metadata
     end
   end
+
+  defp structured_contract_failure(%{"finish_reason" => "length"}),
+    do: "structured_output_truncated_no_content"
+
+  defp structured_contract_failure(_metadata), do: "missing_message_content"
 
   defp structured_request?(%Request{} = request) do
     StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
@@ -60,6 +66,18 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
   end
 
   defp response_shape(_body), do: %{"response_body_type" => "non_object"}
+
+  defp usage_shape(%{"usage" => usage}) when is_map(usage) do
+    %{
+      "provider_usage_input_tokens" => usage["prompt_tokens"] || usage["input_tokens"],
+      "provider_usage_output_tokens" => usage["completion_tokens"] || usage["output_tokens"],
+      "provider_usage_total_tokens" => usage["total_tokens"]
+    }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  defp usage_shape(_body), do: %{}
 
   defp safe_keys(%{} = map) do
     map

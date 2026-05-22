@@ -163,8 +163,39 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["finish_reason"] == "stop"
     assert metadata["message_content_type"] == "string"
     assert metadata["message_content_length"] == 0
+    assert metadata["provider_usage_input_tokens"] == 10
+    assert metadata["provider_usage_output_tokens"] == 0
+    assert metadata["provider_usage_total_tokens"] == 10
     assert metadata["provider_correlation"]["body_id"] == "gen_blank"
     refute inspect(metadata) =~ "content\" => \""
+  end
+
+  test "classifies strict length responses without content as truncation", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "gen_truncated",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "length",
+            "message" => %{"role" => "assistant"}
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 18, "completion_tokens" => 7, "total_tokens" => 25}
+      })
+    end)
+
+    assert {:error, %Error{type: :invalid_response, metadata: metadata} = error} =
+             OpenRouter.complete(structured_request_fixture(), openrouter_opts(bypass))
+
+    assert metadata["contract_failure"] == "structured_output_truncated_no_content"
+    assert metadata["response_parse_error"] == "missing_content"
+    assert metadata["finish_reason"] == "length"
+    assert metadata["provider_usage_input_tokens"] == 18
+    assert metadata["provider_usage_output_tokens"] == 7
+    assert metadata["provider_usage_total_tokens"] == 25
+    assert Error.failure_category(error) == "structured_output_truncated"
+    refute inspect(metadata) =~ "content\" =>"
   end
 
   test "streams deltas and completion events", %{bypass: bypass} do

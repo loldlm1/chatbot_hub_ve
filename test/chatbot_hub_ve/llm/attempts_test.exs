@@ -164,6 +164,46 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.metadata["failure_category"] == "invalid_structured_output"
   end
 
+  test "records safe provider usage when a 2xx provider response fails before normalization" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "answer"}
+             })
+
+    error =
+      Error.invalid_response("Invalid LLM response", %{
+        "contract_failure" => "structured_output_truncated_no_content",
+        "provider_usage_input_tokens" => 44,
+        "provider_usage_output_tokens" => 11,
+        "provider_usage_total_tokens" => 55,
+        "provider_correlation" => %{"hub_elapsed_ms" => 702, "http_status" => 200}
+      })
+
+    assert {:ok, failed} = Attempts.mark_failed(scope, attempt, error)
+
+    assert failed.status == "failed"
+    assert failed.error_type == "invalid_response"
+    assert failed.latency_ms == 702
+    assert failed.input_tokens == 44
+    assert failed.output_tokens == 11
+    assert failed.metadata["failure_category"] == "structured_output_truncated"
+    assert failed.metadata["contract_failure"] == "structured_output_truncated_no_content"
+    assert failed.metadata["provider_usage_input_tokens"] == 44
+    assert failed.metadata["provider_usage_output_tokens"] == 11
+    assert failed.metadata["provider_usage_total_tokens"] == 55
+  end
+
   test "records provider usage and finish metadata when a successful response fails parsing" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

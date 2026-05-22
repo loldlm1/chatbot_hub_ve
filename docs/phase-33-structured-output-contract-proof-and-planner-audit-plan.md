@@ -475,6 +475,109 @@ input needed for the next refactor phase.
   - Plan review.
   - No runtime code changes in this task.
 
+## Sprint 6: Prompt Evidence Shape And 2xx Truncation Audit
+
+**Goal**: Address the latest manual staging QA finding where strict Cerebras
+structured-output requests returned HTTP `200` with `finish_reason=length` and
+no assistant `content`, while reducing prompt-layer shapes that may make the
+model spend output budget before emitting the required JSON.
+
+**Demo/Validation**:
+
+- Planner and final-answer prompt layers no longer embed fenced JSON blocks.
+- Tool evidence and planner state remain machine-readable enough for the model
+  but are shorter, ranked, and line-oriented.
+- Failed provider-2xx structured responses preserve safe provider usage counts
+  and show a specific truncation/no-content failure class.
+- Paid OpenRouter `openai/gpt-oss-120b` is probed intentionally because credits
+  are available; the result updates route guidance without relying on Free-route
+  assumptions.
+
+### Task 6.1: Replace Fenced JSON Prompt Layers
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Replace fenced JSON in `planner_state` and
+  `tools_evidence` with compact line-oriented sections. The schema still owns
+  output shape; these layers should give the model validated facts and internal
+  planning state without Markdown code blocks.
+- **Dependencies**: Sprints 1-5.
+- **Acceptance Criteria**:
+  - PromptBuilder emits no ````json` fences in planner/final-answer prompt
+    layers.
+  - `planner_state` preserves completion mode, catalog intent, tool plan,
+    price filter, ranking strategy, required evidence, and final effort.
+  - `tools_evidence` preserves evidence status, ranking/price basis, limitations
+    and up to five ranked product lines with identifiers needed only for
+    `selected_products`.
+  - The prompt explicitly tells the final answer model not to expose internal
+    IDs in visible text while still allowing them in structured card selection.
+- **Validation**:
+  - PromptBuilder tests for absence of fenced JSON and presence of compact
+    evidence/state facts.
+
+### Task 6.2: Preserve Usage For Provider-2xx Parse Failures
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/provider_response_diagnostics.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - provider tests and attempt tests
+- **Description**: Extract safe usage from provider bodies before content
+  normalization fails, and use it to populate failed attempt token columns.
+- **Dependencies**: Sprint 4.
+- **Acceptance Criteria**:
+  - A provider response with `usage` but missing assistant content records safe
+    input/output token counts in failed attempts.
+  - Token metadata remains allowlisted and does not open a path for raw prompts,
+    raw response bodies, customer messages, or credentials.
+  - Admin token columns can distinguish provider-billed usage from prompt
+    manifest estimates.
+- **Validation**:
+  - Attempt tests for failed provider-2xx usage preservation.
+  - Cerebras/OpenRouter provider tests for safe usage diagnostics.
+
+### Task 6.3: Classify Length-No-Content Structured Failures
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/error.ex`
+  - `lib/chatbot_hub_ve/llm/provider_response_diagnostics.ex`
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - admin LiveView tests if labels change
+- **Description**: Split `missing_message_content` from the more specific
+  `finish_reason=length` case.
+- **Dependencies**: Task 6.2.
+- **Acceptance Criteria**:
+  - `finish_reason=length` plus missing structured content maps to
+    `contract_failure=structured_output_truncated_no_content`.
+  - Failure summary maps this to `structured_output_truncated`.
+  - Admin diagnostics still show strict proof, finish reason, response shape,
+    provider ID, and safe token counts.
+- **Validation**:
+  - Error category tests.
+  - Provider tests for length/no-content classification.
+
+### Task 6.4: Paid OpenRouter Strict Probe
+
+- **Location**:
+  - `docs/llm-provider-evaluation.md`
+  - `docs/deployment/staging-runbook.md`
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex` only if route status changes
+- **Description**: Run bounded paid OpenRouter strict probes for
+  `openai/gpt-oss-120b` using the same planner/final-answer schema path. Record
+  whether paid routing can satisfy `response_format` strict mode with
+  `provider.require_parameters=true`.
+- **Dependencies**: Tasks 6.1-6.3.
+- **Acceptance Criteria**:
+  - Probe result includes safe route, schema hash, strict/request proof, status,
+    failure category, provider HTTP status, token counts, and latency.
+  - If paid OpenRouter passes, mark route guidance accordingly.
+  - If paid OpenRouter fails route admission, keep it rejected and document that
+    credits are not enough when no route supports the required parameter set.
+- **Validation**:
+  - One planner and one final-answer probe at low volume.
+  - Staging health check after deploy.
+
 ## Testing Strategy
 
 - Unit tests:
