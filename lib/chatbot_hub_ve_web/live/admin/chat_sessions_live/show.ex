@@ -415,6 +415,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <th>Route</th>
                   <th>Status</th>
                   <th>Error</th>
+                  <th>Diagnostics</th>
                   <th>Provider ID</th>
                   <th>Gap</th>
                   <th>Retry</th>
@@ -428,7 +429,16 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <td>{attempt.workflow_phase || "-"}</td>
                   <td>{attempt.route_id || attempt.provider}</td>
                   <td><.badge value={attempt.status} /></td>
-                  <td>{attempt.failure_category || attempt.error_type || "-"}</td>
+                  <td>{attempt_error_label(attempt)}</td>
+                  <td class="max-w-sm">
+                    <p class="text-xs">{attempt_contract_diagnostics(attempt)}</p>
+                    <p
+                      :if={attempt_contract_excerpt(attempt)}
+                      class="mt-1 max-w-sm whitespace-pre-wrap break-words text-xs text-base-content/60"
+                    >
+                      {attempt_contract_excerpt(attempt)}
+                    </p>
+                  </td>
                   <td class="max-w-48 truncate" title={provider_correlation_title(attempt)}>
                     {provider_correlation_id(attempt)}
                   </td>
@@ -438,7 +448,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <td>{attempt.latency_ms || "-"} ms</td>
                 </tr>
                 <tr :if={@audit.attempts == []}>
-                  <td colspan="10" class="text-base-content/60">No attempts for this chat.</td>
+                  <td colspan="11" class="text-base-content/60">No attempts for this chat.</td>
                 </tr>
               </tbody>
             </table>
@@ -530,6 +540,44 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   defp context_source_label("tool_results"), do: "Tool results"
   defp context_source_label("final_answer_contract"), do: "Final contract"
   defp context_source_label(key), do: key
+
+  defp attempt_error_label(attempt) do
+    first_present([
+      Map.get(attempt, :failure_category),
+      Map.get(attempt, :contract_failure),
+      Map.get(attempt, :error_type)
+    ])
+  end
+
+  defp attempt_contract_diagnostics(%{contract_failure: failure} = attempt)
+       when is_binary(failure) and failure != "" do
+    [
+      "contract=#{failure}",
+      diagnostic_item("pos", Map.get(attempt, :json_error_position)),
+      diagnostic_item("token", Map.get(attempt, :json_error_token)),
+      diagnostic_item("len", Map.get(attempt, :planner_output_length)),
+      diagnostic_item("sha", short_planner_output_hash(attempt))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
+  end
+
+  defp attempt_contract_diagnostics(_attempt), do: "-"
+
+  defp attempt_contract_excerpt(%{planner_output_excerpt_redacted: excerpt})
+       when is_binary(excerpt) and excerpt != "",
+       do: excerpt
+
+  defp attempt_contract_excerpt(_attempt), do: nil
+
+  defp diagnostic_item(_label, value) when value in [nil, ""], do: nil
+  defp diagnostic_item(label, value), do: "#{label}=#{value}"
+
+  defp short_planner_output_hash(%{planner_output_sha256: sha})
+       when is_binary(sha) and sha != "",
+       do: String.slice(sha, 0, 12)
+
+  defp short_planner_output_hash(_attempt), do: nil
 
   defp runtime_origin_label("hub_runtime_job"), do: "Hub job"
   defp runtime_origin_label("hub_runtime_warning"), do: "Hub warning"

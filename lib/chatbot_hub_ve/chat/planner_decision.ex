@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.Chat.PlannerDecision do
+  alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
 
@@ -46,7 +47,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "needs_clarification" => %{"type" => "boolean"},
             "clarification_question" => %{
               "type" => "string",
-              "description" => "Pregunta visible breve si completion_mode es needs_clarification."
+              "description" =>
+                "Texto visible breve si completion_mode es needs_clarification o cannot_answer_safely."
             },
             "simple_answer_text" => %{
               "type" => "string",
@@ -143,8 +145,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
          {:ok, decision} <- validate(envelope) do
       {:ok, decision}
     else
-      {:error, %Jason.DecodeError{}} ->
-        decode_embedded_json(content)
+      {:error, %Jason.DecodeError{} = error} ->
+        invalid_json_contract_error(content, error)
 
       {:error, reason} when is_atom(reason) ->
         invalid_contract_error(reason)
@@ -157,46 +159,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp decode(_content),
     do: invalid_contract_error("invalid_planner_contract")
 
-  defp decode_embedded_json(content) do
-    content
-    |> embedded_json_candidates()
-    |> Enum.reduce_while(invalid_contract_error("invalid_json"), fn candidate, fallback ->
-      case Jason.decode(candidate) do
-        {:ok, %{} = envelope} ->
-          case validate(envelope) do
-            {:ok, decision} -> {:halt, {:ok, decision}}
-            {:error, reason} -> {:halt, invalid_contract_error(reason)}
-          end
-
-        _other ->
-          {:cont, fallback}
-      end
-    end)
-  end
-
-  defp embedded_json_candidates(content) do
-    trimmed = String.trim(content)
-
-    fenced =
-      Regex.scan(~r/```(?:json)?\s*(\{.*?\})\s*```/s, trimmed)
-      |> Enum.map(fn [_match, json] -> json end)
-
-    bracketed =
-      case {String.split(trimmed, "{", parts: 2), String.split(trimmed, "}")} do
-        {[_prefix, rest], parts} when length(parts) > 1 ->
-          suffix = List.last(parts)
-          [String.replace_suffix("{" <> rest, suffix, "")]
-
-        _other ->
-          []
-      end
-
-    (fenced ++ bracketed)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == "" or &1 == trimmed))
-    |> Enum.uniq()
-  end
-
   defp invalid_contract_error(reason) do
     reason = to_string(reason)
 
@@ -205,6 +167,36 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
        "contract_failure" => reason
      })}
   end
+
+  defp invalid_json_contract_error(content, %Jason.DecodeError{} = error) do
+    {:error,
+     Error.invalid_response(
+       "Assistant planner contract is invalid",
+       %{
+         "contract_failure" => "invalid_json"
+       }
+       |> Map.merge(invalid_json_diagnostics(content, error))
+     )}
+  end
+
+  defp invalid_json_diagnostics(content, %Jason.DecodeError{} = error) do
+    fields = Map.from_struct(error)
+    {redacted_excerpt, _redaction_metadata} = content |> String.slice(0, 500) |> Redactor.redact()
+
+    %{
+      "planner_output_length" => String.length(content),
+      "planner_output_sha256" => :crypto.hash(:sha256, content) |> Base.encode16(case: :lower),
+      "planner_output_excerpt_redacted" => redacted_excerpt,
+      "json_error_position" => fields[:position],
+      "json_error_token" => safe_decode_error_token(fields[:token])
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
+
+  defp safe_decode_error_token(nil), do: nil
+  defp safe_decode_error_token(token) when is_binary(token), do: String.slice(token, 0, 80)
+  defp safe_decode_error_token(token), do: token |> inspect() |> String.slice(0, 80)
 
   defp validate(%{"completion_mode" => completion_mode} = envelope)
        when completion_mode in @completion_modes do
@@ -439,8 +431,19 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp new_decision(%{completion_mode: "cannot_answer_safely", tool_plan: [_ | _]}),
     do: {:error, :tool_plan_not_allowed}
 
+  defp new_decision(%{completion_mode: "cannot_answer_safely", clarification_question: ""}),
+    do: {:error, :clarification_required}
+
   defp new_decision(%{completion_mode: "cannot_answer_safely"} = decision) do
-    {:ok, %{decision | needs_tools: false, needs_clarification: false, tool_plan: []}}
+    {:ok,
+     %{
+       decision
+       | needs_tools: false,
+         needs_clarification: true,
+         tool_plan: [],
+         price_filter: nil,
+         required_evidence: []
+     }}
   end
 
   defp new_decision(_decision), do: {:error, :invalid_shape}

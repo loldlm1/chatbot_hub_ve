@@ -796,9 +796,41 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
   end
 
-  test "planned workflow preclassifies simple greetings without provider requests" do
+  test "planned workflow lets the planner complete simple greetings without final answer requests" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "completion_mode" => "answer_now",
+             "catalog_intent" => "none",
+             "normalized_query" => "",
+             "needs_tools" => false,
+             "tool_plan" => [],
+             "needs_clarification" => false,
+             "clarification_question" => "",
+             "simple_answer_text" => "Hola, dime que necesitas y te ayudo.",
+             "price_filter" => %{
+               "operator" => "none",
+               "amount" => "",
+               "amount_max" => "",
+               "currency" => "",
+               "currency_source" => "none"
+             },
+             "ranking_strategy" => "relevance",
+             "required_evidence" => [],
+             "recommended_final_effort" => "medium"
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
 
     assert {:ok, %{turn: turn}} =
              Chat.start_widget_turn(scope, session.public_id, "Hola",
@@ -818,15 +850,18 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert [_user_message, assistant_message] = Chat.list_recent_messages(scope, session)
     assert assistant_message.content_redacted =~ "Hola"
-    assert assistant_message.metadata["provider"] == "planner"
-    assert assistant_message.metadata["model"] == "planner_fast_path"
-    assert Attempts.list_for_session(scope, session) == []
+    assert assistant_message.metadata["provider"] == "mock"
+    assert assistant_message.metadata["model"] == "fake:test"
+
+    assert [attempt] = Attempts.list_for_session(scope, session)
+    assert attempt.status == "succeeded"
+    assert attempt.metadata["workflow_phase"] == "planner"
 
     assert [planner_step, answer_step] = Chat.list_workflow_steps(scope, completed_turn)
     assert planner_step.stage == "planner"
     assert planner_step.status == "succeeded"
-    assert planner_step.metadata["planner_source"] == "deterministic"
-    assert planner_step.metadata["reason"] == "deterministic_greeting"
+    refute Map.has_key?(planner_step.metadata, "planner_source")
+    refute Map.has_key?(planner_step.metadata, "reason")
     assert answer_step.stage == "answer"
     assert answer_step.metadata["answer_source"] == "planner_simple_answer"
   end
@@ -1105,7 +1140,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert result.assistant_message.content_redacted =~ "evidencia suficiente"
   end
 
-  test "planned workflow falls back to safe clarification after invalid planner contract" do
+  test "planned workflow fails visibly after invalid planner contract" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -1141,7 +1176,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
        }}
     end)
 
-    assert {:ok, result} =
+    assert {:error, %{attempts: [attempt], reason: %Error{} = error}} =
              Chat.respond_to_user_message(
                scope,
                session.public_id,
@@ -1154,20 +1189,23 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert [%{status: "failed", error_type: "invalid_response"}] = result.attempts
-    assert result.assistant_message.content_redacted =~ "Para ayudarte"
-    assert result.assistant_message.content_redacted =~ "presupuesto"
-    assert result.assistant_message.metadata["provider"] == "planner"
-    assert result.grounding_context == nil
+    assert error.type == :invalid_response
+    assert error.metadata["contract_failure"] == "invalid_price_filter"
+    assert attempt.status == "failed"
+    assert attempt.error_type == "invalid_response"
+    assert attempt.metadata["contract_failure"] == "invalid_price_filter"
+
+    assert [%{role: "user"}] = Chat.list_recent_messages(scope, session)
   end
 
-  test "widget planned turn completes with safe clarification after invalid planner contract" do
+  test "widget planned turn fails and records audit metadata after invalid planner contract" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
+    invalid_planner_output = "El plan no es JSON para user@example.com"
 
     assert {:ok, %{turn: turn}} =
              Chat.start_widget_turn(scope, session.public_id, "Puedes recomendarme algo?",
-               client_turn_id: "planner_contract_fallback_widget_123"
+               client_turn_id: "planner_contract_failure_widget_123"
              )
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1175,30 +1213,14 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "price_filter",
-             "normalized_query" => "recomendacion",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{"tool" => "search_products", "query" => "recomendacion", "limit" => 5}
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{"operator" => "lt"},
-             "ranking_strategy" => "relevance",
-             "required_evidence" => ["product_match"],
-             "recommended_final_effort" => "medium"
-           }),
+         content: invalid_planner_output,
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
        }}
     end)
 
-    assert {:ok, completed_turn} =
+    assert {:error, %{turn: failed_turn, reason: %Error{} = error}} =
              Chat.run_widget_turn(scope, turn,
                workflow_contract: "planned_answer",
                llm_opts: [
@@ -1209,24 +1231,27 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert completed_turn.status == "completed"
-    assert completed_turn.public_status == "completed"
+    assert error.type == :invalid_response
+    assert error.metadata["contract_failure"] == "invalid_json"
+    assert error.metadata["planner_output_length"] == String.length(invalid_planner_output)
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+    assert failed_turn.error_type == "invalid_response"
 
-    assert [_user_message, assistant_message] = Chat.list_recent_messages(scope, session)
-    assert assistant_message.content_redacted =~ "Para ayudarte"
+    assert [%{role: "user"}] = Chat.list_recent_messages(scope, session)
 
     assert [attempt] = Attempts.list_for_session(scope, session)
     assert attempt.status == "failed"
     assert attempt.error_type == "invalid_response"
+    assert attempt.metadata["contract_failure"] == "invalid_json"
+    assert attempt.metadata["planner_output_excerpt_redacted"] =~ "[EMAIL]"
+    refute attempt.metadata["planner_output_excerpt_redacted"] =~ "user@example.com"
 
-    assert [planner_step, answer_step] = Chat.list_workflow_steps(scope, completed_turn)
+    assert [planner_step] = Chat.list_workflow_steps(scope, failed_turn)
     assert planner_step.stage == "planner"
-    assert planner_step.status == "succeeded"
-    assert planner_step.metadata["planner_source"] == "fallback"
-    assert planner_step.metadata["planner_fallback_reason"] == "invalid_contract"
-    assert planner_step.metadata["contract_failure"] == "invalid_price_filter"
-    assert answer_step.stage == "answer"
-    assert answer_step.status == "succeeded"
+    assert planner_step.status == "failed"
+    assert planner_step.metadata["contract_failure"] == "invalid_json"
+    assert planner_step.metadata["planner_output_length"] == String.length(invalid_planner_output)
   end
 
   test "widget turn evaluation overrides use supplied workflow attrs" do

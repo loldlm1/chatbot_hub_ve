@@ -357,6 +357,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                 <th>Model</th>
                 <th>Status</th>
                 <th>Error</th>
+                <th>Diagnostics</th>
                 <th>Provider ID</th>
                 <th>Gap</th>
                 <th>Retry</th>
@@ -373,7 +374,16 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                 <td>{attempt.provider}</td>
                 <td>{attempt.model}</td>
                 <td><.badge value={attempt.status} /></td>
-                <td>{attempt.error_type || "-"}</td>
+                <td>{attempt_error_label(attempt)}</td>
+                <td class="max-w-sm">
+                  <p class="text-xs">{attempt_contract_diagnostics(attempt)}</p>
+                  <p
+                    :if={attempt_contract_excerpt(attempt)}
+                    class="mt-1 max-w-sm whitespace-pre-wrap break-words text-xs text-base-content/60"
+                  >
+                    {attempt_contract_excerpt(attempt)}
+                  </p>
+                </td>
                 <td class="max-w-48 truncate" title={provider_correlation_title(attempt)}>
                   {provider_correlation_id(attempt)}
                 </td>
@@ -384,7 +394,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                 <td>{format_money_micros(attempt.estimated_cost_micros || 0)}</td>
               </tr>
               <tr :if={@audit.attempts == []}>
-                <td colspan="13" class="text-base-content/60">No attempts linked to this turn.</td>
+                <td colspan="14" class="text-base-content/60">No attempts linked to this turn.</td>
               </tr>
             </tbody>
           </table>
@@ -497,6 +507,44 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
   defp pluralize(1, singular, _plural), do: singular
   defp pluralize(_count, _singular, plural), do: plural
+
+  defp attempt_error_label(attempt) do
+    first_present([
+      Map.get(attempt, :failure_category),
+      Map.get(attempt, :contract_failure),
+      Map.get(attempt, :error_type)
+    ])
+  end
+
+  defp attempt_contract_diagnostics(%{contract_failure: failure} = attempt)
+       when is_binary(failure) and failure != "" do
+    [
+      "contract=#{failure}",
+      diagnostic_item("pos", Map.get(attempt, :json_error_position)),
+      diagnostic_item("token", Map.get(attempt, :json_error_token)),
+      diagnostic_item("len", Map.get(attempt, :planner_output_length)),
+      diagnostic_item("sha", short_planner_output_hash(attempt))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
+  end
+
+  defp attempt_contract_diagnostics(_attempt), do: "-"
+
+  defp attempt_contract_excerpt(%{planner_output_excerpt_redacted: excerpt})
+       when is_binary(excerpt) and excerpt != "",
+       do: excerpt
+
+  defp attempt_contract_excerpt(_attempt), do: nil
+
+  defp diagnostic_item(_label, value) when value in [nil, ""], do: nil
+  defp diagnostic_item(label, value), do: "#{label}=#{value}"
+
+  defp short_planner_output_hash(%{planner_output_sha256: sha})
+       when is_binary(sha) and sha != "",
+       do: String.slice(sha, 0, 12)
+
+  defp short_planner_output_hash(_attempt), do: nil
 
   defp runtime_response_mode(audit) do
     if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"

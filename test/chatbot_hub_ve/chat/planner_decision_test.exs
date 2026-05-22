@@ -183,20 +183,80 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert "none" in schema["properties"]["price_filter"]["properties"]["operator"]["enum"]
   end
 
-  test "recovers a single fenced planner JSON object from provider wrappers" do
+  test "rejects wrapped planner JSON and records safe invalid JSON diagnostics" do
+    content = """
+    El plan es este para user@example.com:
+
+    ```json
+    #{Jason.encode!(%{"completion_mode" => "answer_now", "catalog_intent" => "none"})}
+    ```
+    """
+
     response = %Response{
-      content: """
-      ```json
-      #{Jason.encode!(%{"completion_mode" => "answer_now", "catalog_intent" => "none", "normalized_query" => "", "needs_tools" => false, "tool_plan" => [], "needs_clarification" => false, "clarification_question" => "", "simple_answer_text" => "Hola, dime que necesitas y te ayudo.", "price_filter" => %{"operator" => "none", "amount" => "", "amount_max" => "", "currency" => "", "currency_source" => "none"}, "ranking_strategy" => "relevance", "required_evidence" => [], "recommended_final_effort" => "medium"})}
-      ```
-      """,
+      content: content,
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata["contract_failure"] == "invalid_json"
+    assert error.metadata["planner_output_length"] == String.length(content)
+
+    assert error.metadata["planner_output_sha256"] ==
+             :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)
+
+    assert error.metadata["planner_output_excerpt_redacted"] =~ "[EMAIL]"
+    refute error.metadata["planner_output_excerpt_redacted"] =~ "user@example.com"
+    assert is_integer(error.metadata["json_error_position"])
+  end
+
+  test "requires planner-authored visible text for cannot_answer_safely" do
+    base = %{
+      "completion_mode" => "cannot_answer_safely",
+      "catalog_intent" => "other",
+      "normalized_query" => "",
+      "needs_tools" => false,
+      "tool_plan" => [],
+      "needs_clarification" => true,
+      "clarification_question" => "",
+      "simple_answer_text" => "",
+      "price_filter" => %{
+        "operator" => "none",
+        "amount" => "",
+        "amount_max" => "",
+        "currency" => "",
+        "currency_source" => "none"
+      },
+      "ranking_strategy" => "relevance",
+      "required_evidence" => [],
+      "recommended_final_effort" => "medium"
+    }
+
+    response = %Response{content: Jason.encode!(base), provider: "mock", model: "fake:test"}
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "clarification_required"}
+
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          base
+          | "clarification_question" =>
+              "No puedo responder eso con seguridad desde la informacion disponible."
+        }),
       provider: "mock",
       model: "fake:test"
     }
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.completion_mode == "answer_now"
-    assert decision.simple_answer_text =~ "Hola"
+    assert decision.completion_mode == "cannot_answer_safely"
+    assert decision.needs_clarification
+    assert decision.clarification_question =~ "seguridad"
+    refute decision.needs_tools
   end
 
   test "rejects low final effort in the new planner schema" do

@@ -51,7 +51,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
   - Devuelve exclusivamente JSON valido para el esquema solicitado. No escribas texto, Markdown ni cercas ``` fuera del JSON.
   - Redacta `simple_answer_text` solo cuando `completion_mode=answer_now` y el turno sea saludo, agradecimiento, cierre o una pregunta no-catalogo que no requiera evidencia.
-  - Redacta `clarification_question` solo cuando `completion_mode=needs_clarification` y falte un dato que cambie la busqueda o comparacion.
+  - Redacta `clarification_question` solo cuando `completion_mode=needs_clarification` y falte un dato que cambie la busqueda o comparacion, o cuando `completion_mode=cannot_answer_safely` y debas explicar brevemente la limitacion.
   - Si necesitas aclarar, no respondas en texto libre; coloca la pregunta visible solo en `clarification_question`.
   - No incluyas razonamiento oculto ni inventes datos.
 
@@ -70,6 +70,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   # Guia Para La Respuesta
   - Si no hay evidencia suficiente para buscar, usa `completion_mode=needs_clarification` con una pregunta corta.
   - Si hace falta evidencia de catalogo pero puede buscarse, usa `completion_mode=needs_evidence`.
+  - Si la solicitud esta fuera del contrato de tienda o no se puede responder con seguridad, usa `completion_mode=cannot_answer_safely` y coloca una respuesta visible breve en `clarification_question`.
   - Si el cliente pide comparar precios, clasifica la intencion real: mas economico, mas costoso/premium, mejor valor o comparacion neutral.
   - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas.
   - Si el cliente da un umbral de precio sin moneda, pide aclaracion salvo que el historial deje claro si es USD o VES.

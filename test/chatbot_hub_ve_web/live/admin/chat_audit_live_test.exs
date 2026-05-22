@@ -89,6 +89,35 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                })
              )
 
+    assert {:ok, planner_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 2,
+               input_hash: :crypto.hash(:sha256, "planner prompt"),
+               input_message_count: 8,
+               metadata: %{
+                 "workflow_phase" => "planner",
+                 "route_id" => "cerebras/gpt-oss-120b"
+               }
+             })
+
+    assert {:ok, _failed_planner_attempt} =
+             Attempts.mark_failed(
+               scope,
+               planner_attempt,
+               LLMError.invalid_response("Assistant planner contract is invalid", %{
+                 "contract_failure" => "invalid_json",
+                 "json_error_position" => 3,
+                 "json_error_token" => "El",
+                 "planner_output_length" => 64,
+                 "planner_output_sha256" => "abcdef1234567890",
+                 "planner_output_excerpt_redacted" => "El plan visible no era JSON."
+               })
+             )
+
     assert {:ok, _step} =
              %WorkflowStep{}
              |> WorkflowStep.create_changeset(%{
@@ -131,6 +160,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "Provider requests"
     assert html =~ "Retry"
     assert html =~ "30000 ms"
+    assert html =~ "contract=invalid_json"
+    assert html =~ "pos=3"
+    assert html =~ "sha=abcdef123456"
+    assert html =~ "El plan visible no era JSON."
     assert html =~ "planned_answer"
     assert html =~ "planner -&gt; server tools -&gt; answer"
     assert html =~ "One shopper-visible turn can contain planner"
@@ -203,6 +236,34 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              })
              |> Repo.insert()
 
+    assert {:ok, planner_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "planner prompt"),
+               input_message_count: 8,
+               metadata: %{
+                 "workflow_phase" => "planner",
+                 "route_id" => "cerebras/gpt-oss-120b"
+               }
+             })
+
+    assert {:ok, _failed_planner_attempt} =
+             Attempts.mark_failed(
+               scope,
+               planner_attempt,
+               LLMError.invalid_response("Assistant planner contract is invalid", %{
+                 "contract_failure" => "invalid_json",
+                 "json_error_position" => 7,
+                 "planner_output_length" => 28,
+                 "planner_output_sha256" => "123456abcdef7890",
+                 "planner_output_excerpt_redacted" => "Salida del proveedor no JSON."
+               })
+             )
+
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
@@ -213,6 +274,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "planned_answer"
     assert html =~ "planner -&gt; server tools -&gt; answer"
     assert html =~ "shopper-visible widget turns"
+    assert html =~ "contract=invalid_json"
+    assert html =~ "pos=7"
+    assert html =~ "sha=123456abcdef"
+    assert html =~ "Salida del proveedor no JSON."
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"

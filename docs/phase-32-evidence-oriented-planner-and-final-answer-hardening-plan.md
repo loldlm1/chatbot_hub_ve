@@ -18,10 +18,10 @@ evidence-oriented, and cheaper:
 
 ```text
 simple non-catalog turn, no RAG:
-  deterministic pre-planner guard or planner -> validated simple customer answer
+  planner -> validated simple customer answer
 
 clarification turn, no RAG:
-  deterministic pre-planner guard or planner -> validated clarification question
+  planner -> validated clarification question
 
 catalog/evidence turn:
   planner -> deterministic server evidence/RAG -> structured final_answer
@@ -41,11 +41,10 @@ The main changes are:
 - Make the planner more granular about catalog intent, evidence needs, price
   filters, comparison criteria, and final-answer effort.
 - Allow a tightly validated planner fast path for very simple non-catalog
-  answers so some turns remain one LLM request, with a deterministic
-  pre-planner guard only for exact greeting/thanks/closing text. Price,
-  compatibility, recommendation, and other semantic interpretation should come
-  from the model, then be validated and fail-safed by deterministic backend
-  contracts.
+  answers so some turns remain one LLM request. All semantic interpretation,
+  including greetings, thanks, closings, price, compatibility, recommendation,
+  and follow-up intent, comes from the planner model and is then validated by
+  backend contracts.
 - Replace vague `search_products` output with a compact server-owned
   `tools_evidence` package for the final answer.
 - Keep product/card answers in strict structured JSON so the server can validate
@@ -288,11 +287,10 @@ new workflow selector.
   without RAG or a final-answer LLM request. If the planner returns
   `completion_mode: "needs_clarification"` with a valid
   `clarification_question`, complete the turn with that question when the
-  missing detail is needed before evidence collection. A narrow deterministic
-  pre-planner guard may produce the same validated decision only for exact
-  greetings/thanks/closings. Ambiguous no-currency thresholds still ask for
-  currency, but that semantic classification should come from the planner and
-  backend validation rather than from a broad regex pre-planner path.
+  missing detail is needed before evidence collection. Ambiguous no-currency
+  thresholds still ask for currency, but that semantic classification should
+  come from the planner and backend validation rather than from a broad regex
+  pre-planner path.
 - **Dependencies**: Tasks 1.1 and 1.2.
 - **Acceptance Criteria**:
   - Fast path is allowed only for non-catalog/simple turns.
@@ -303,8 +301,7 @@ new workflow selector.
     IDs, provider/tool internals, or incomplete action language.
   - Workflow audit records planner and a lightweight answer step with
     `answer_source: planner_fast_path` or `planner_clarification`.
-  - Provider attempt count is zero for deterministic guard turns, or one for
-    eligible model-planned simple turns.
+  - Provider attempt count is one for eligible model-planned simple turns.
   - No RAG retrieval trace is created for eligible simple or clarification-only
     turns.
 - **Validation**:
@@ -632,11 +629,11 @@ cost-aware.
   - `priv/assistant_evaluation/corpora/`
   - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
 - **Description**: Add simple greeting/thanks/clarification cases that should
-  complete through the planner fast path with zero or one LLM request depending
-  on whether the deterministic guard applies.
+  complete through the planner fast path with one planner LLM request and no
+  final-answer LLM request.
 - **Dependencies**: Task 1.3.
 - **Acceptance Criteria**:
-  - Reports show zero or one provider request for eligible simple turns.
+  - Reports show one provider request for eligible simple turns.
   - Catalog turns do not incorrectly use the fast path.
   - Local dry-runs distinguish planned fast-path request counts from normal
     planned catalog request counts.
@@ -675,13 +672,21 @@ cost-aware.
 **Goal**: Stabilize the shipped Phase 32 workflow against the latest staging
 planner failure without expanding the scope into the larger `chat.ex` refactor.
 
+**Sprint 7 Supersession Note**: Manual live-widget QA showed that the Sprint 6
+exact-greeting guard and invalid-contract fallback made the assistant feel
+robotic and hid useful provider failure evidence. Sprint 7 supersedes those two
+decisions: every turn now runs through the planner model first, and invalid
+planner JSON fails visibly with safe diagnostics instead of generating a
+deterministic assistant answer.
+
 **Demo/Validation**:
 
-- Exact greetings still complete without provider requests.
+- Exact greetings still complete without final-answer requests, but now use one
+  planner request.
 - Price, compatibility, broad recommendation, and event/use-case prompts go
-  through the planner instead of complex deterministic regex classification.
-- A schema-valid but business-invalid planner response does not fail the public
-  widget turn when a safe clarification is possible.
+  through the planner instead of regex-based semantic classification.
+- Superseded by Sprint 7: a schema-valid but business-invalid planner response
+  fails the public widget turn and exposes admin diagnostics.
 - The deployed staging backend is ready for manual live-widget QA.
 
 ### Task 6.1: Make Price Filter Absence Explicit In Planner Schema
@@ -717,7 +722,8 @@ planner failure without expanding the scope into the larger `chat.ex` refactor.
   shopping intent.
 - **Dependencies**: Task 6.1.
 - **Acceptance Criteria**:
-  - Exact greetings still produce zero provider attempts.
+  - Superseded by Sprint 7: exact greetings now produce one planner attempt and
+    zero final-answer attempts.
   - Ambiguous price/currency prompts use one planner attempt and then a
     planner clarification.
   - Explicit price filters use planner, server evidence, and final answer.
@@ -737,14 +743,13 @@ planner failure without expanding the scope into the larger `chat.ex` refactor.
   clarification when possible.
 - **Dependencies**: Task 6.1.
 - **Acceptance Criteria**:
-  - Planner `invalid_response` with a contract failure does not become a failed
-    public widget turn when a generic clarification is safe.
-  - The fallback clarification asks for useful shopping constraints without
-    pretending to have catalog evidence.
-  - Provider timeouts, rate limits, auth failures, and capacity failures still
-    use the existing failed/retry workflow.
-  - Workflow metadata records `planner_source=fallback`, the fallback reason,
-    and the safe contract failure label.
+  - Superseded by Sprint 7: planner `invalid_response` with a contract failure
+    becomes a failed public widget turn with retry behavior and visible admin
+    diagnostics.
+  - Provider timeouts, rate limits, auth failures, capacity failures, and
+    invalid planner contracts use the existing failed/retry workflow.
+  - Historical Sprint 6 metadata may still exist in old sessions, but new turns
+    do not record `planner_source=fallback`.
 - **Validation**:
   - Focused chat response tests for invalid planner contract fallback.
   - Existing failed-turn retry tests continue to cover runtime provider
@@ -769,6 +774,116 @@ planner failure without expanding the scope into the larger `chat.ex` refactor.
   - Local Mix checks.
   - Staging health check.
   - Manual live-widget QA by the user.
+
+## Sprint 7: Planner-First Orchestration And Invalid JSON Audit
+
+**Goal**: Remove deterministic assistant replies from the live chat workflow and
+make planner contract failures observable enough to debug provider/model output
+without exposing raw prompts, tokens, or full transcripts.
+
+**Demo/Validation**:
+
+- Every visible chat turn starts with the planner model, including greetings,
+  thanks, closings, and simple store-assistant questions.
+- The planner may still finish a turn without the final-answer model by
+  returning a validated `answer_now`, `needs_clarification`, or
+  `cannot_answer_safely` answer.
+- Invalid planner JSON is recorded as a failed planner attempt and failed
+  workflow step, not converted into a deterministic customer-visible fallback.
+- Admin audit pages show the contract failure, JSON error position/token when
+  available, response length/hash, and a bounded redacted provider-output
+  excerpt for failed planner attempts.
+- The live widget keeps the existing failed/retry behavior for failed planner
+  contracts so manual QA can retry after inspecting the audit.
+
+### Task 7.1: Remove Deterministic Chat Answers From Planner Workflow
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Delete the exact greeting deterministic pre-planner path and
+  invalid-contract fallback answer. Let the planner decide whether a turn can
+  answer immediately, needs a clarification, needs server evidence, or cannot be
+  answered safely.
+- **Dependencies**: Sprint 6 staging QA findings.
+- **Acceptance Criteria**:
+  - No customer-visible assistant message is generated without a successful
+    planner attempt in the `planned_answer` workflow.
+  - Simple greetings use one planner attempt and zero final-answer attempts when
+    the planner returns `completion_mode=answer_now`.
+  - Planner contract failures return the existing failed-turn/retry path.
+  - Workflow metadata no longer records new `planner_source=deterministic` or
+    `planner_source=fallback` values.
+- **Validation**:
+  - Focused chat response tests for planner-only simple answers.
+  - Focused widget turn test for failed planner contract.
+
+### Task 7.2: Harden Planner Contract Parsing And Diagnostics
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+- **Description**: Treat non-JSON planner output as a real contract failure
+  instead of trying to recover JSON from Markdown or surrounding prose. Attach
+  safe, bounded diagnostics to `invalid_response` errors so failed attempts
+  explain why structured output failed.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - `contract_failure=invalid_json` includes JSON decode position/token when
+    available.
+  - Failed attempt metadata includes response length, SHA-256 hash, and a
+    bounded redacted excerpt of provider output.
+  - Diagnostics do not include raw prompts, widget tokens, credentials,
+    transcripts, or unbounded provider payloads.
+  - `cannot_answer_safely` requires planner-authored customer-visible text
+    rather than backend hardcoded copy.
+- **Validation**:
+  - Parser tests for invalid JSON diagnostics.
+  - Parser tests for `cannot_answer_safely` visible text requirements.
+
+### Task 7.3: Surface Planner Contract Failures In Admin Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Add compact failed-attempt diagnostics to the session and
+  turn audit attempts tables so manual QA can identify invalid JSON failures
+  without querying the database directly.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Failed planner attempts show `invalid_response` and the specific contract
+    failure such as `invalid_json`.
+  - Admin audit shows JSON position/token, response length/hash, and redacted
+    excerpt when metadata exists.
+  - Existing provider correlation, pacing, retry, token, and cost columns remain
+    available.
+  - No raw provider request, raw prompt, token, or authorization data is
+    rendered.
+- **Validation**:
+  - LiveView audit tests covering failed planner diagnostic rendering.
+  - Browser smoke for the changed admin audit surface.
+
+### Task 7.4: Local Checks, Commit, Staging Deploy, And Smoke QA
+
+- **Location**:
+  - local test suite
+  - staging deployment
+- **Description**: Verify the Sprint 7 changes locally, commit them, deploy to
+  staging, and run a smoke check before handing off to manual live-widget QA.
+- **Dependencies**: Tasks 7.1-7.3.
+- **Acceptance Criteria**:
+  - Focused tests pass.
+  - `mix precommit` passes unless the local environment blocks it.
+  - Staging deployment succeeds.
+  - Staging health check passes.
+  - User can run manual live-widget QA against the exact deployed widget/backend
+    behavior.
+- **Validation**:
+  - Local Mix checks.
+  - Admin audit browser smoke.
+  - Staging health check.
 
 ## Testing Strategy
 

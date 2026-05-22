@@ -84,7 +84,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              )
 
     assert result.status == "succeeded"
-    assert result.provider_requests == 0
+    assert result.provider_requests == 1
 
     assert 1 ==
              Repo.aggregate(

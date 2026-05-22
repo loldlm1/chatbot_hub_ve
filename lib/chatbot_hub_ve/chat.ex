@@ -52,23 +52,6 @@ defmodule ChatbotHubVe.Chat do
 
   @session_collision_attempts 3
   @client_turn_id_pattern ~r/^[A-Za-z0-9_-]+$/
-  @deterministic_planner_greeting_texts [
-    "hola",
-    "buenas",
-    "buen dia",
-    "buenos dias",
-    "buenas tardes",
-    "buenas noches",
-    "hello",
-    "hi",
-    "gracias",
-    "muchas gracias",
-    "ok gracias",
-    "listo gracias",
-    "adios",
-    "chao",
-    "hasta luego"
-  ]
 
   def start_session(%Scope{} = scope, attrs \\ %{}) do
     do_start_session(scope, attrs, @session_collision_attempts)
@@ -1222,55 +1205,38 @@ defmodule ChatbotHubVe.Chat do
          workflow_contract
        ) do
     with {:ok, session, planner_messages, current_summary} <-
-           prepare_planner_context(scope, session, attrs, user_message) do
-      case maybe_run_deterministic_planner_phase(scope, attrs, workflow_contract, user_message) do
-        {:ok, planner_state} ->
-          complete_planned_workflow_from_planner(
-            scope,
-            session,
-            user_message,
-            attrs,
-            grounding_context,
-            retrieval_trace,
-            llm_opts,
-            workflow_contract,
-            planner_state
-          )
-
-        :continue ->
-          with {:ok, planner_prompt} <-
-                 PromptBuilder.build_planner(scope, session, user_message,
-                   assistant_profile: assistant_profile(scope, attrs),
-                   memory: get_session_memory(scope, session),
-                   prompt_budget: prompt_budget(attrs),
-                   current_summary: current_summary,
-                   recent_messages: planner_messages
-                 ),
-               {:ok, planner_state} <-
-                 run_planner_phase(
-                   scope,
-                   session,
-                   user_message,
-                   planner_prompt,
-                   attrs,
-                   grounding_context,
-                   retrieval_trace,
-                   llm_opts,
-                   workflow_contract
-                 ) do
-            complete_planned_workflow_from_planner(
-              scope,
-              session,
-              user_message,
-              attrs,
-              grounding_context,
-              retrieval_trace,
-              llm_opts,
-              workflow_contract,
-              planner_state
-            )
-          end
-      end
+           prepare_planner_context(scope, session, attrs, user_message),
+         {:ok, planner_prompt} <-
+           PromptBuilder.build_planner(scope, session, user_message,
+             assistant_profile: assistant_profile(scope, attrs),
+             memory: get_session_memory(scope, session),
+             prompt_budget: prompt_budget(attrs),
+             current_summary: current_summary,
+             recent_messages: planner_messages
+           ),
+         {:ok, planner_state} <-
+           run_planner_phase(
+             scope,
+             session,
+             user_message,
+             planner_prompt,
+             attrs,
+             grounding_context,
+             retrieval_trace,
+             llm_opts,
+             workflow_contract
+           ) do
+      complete_planned_workflow_from_planner(
+        scope,
+        session,
+        user_message,
+        attrs,
+        grounding_context,
+        retrieval_trace,
+        llm_opts,
+        workflow_contract,
+        planner_state
+      )
     else
       {:error, %{session: _session, user_message: _message} = error} -> {:error, error}
       {:error, %LLMError{} = error} -> workflow_error(session, user_message, [], error)
@@ -1345,99 +1311,6 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp maybe_run_deterministic_planner_phase(scope, attrs, workflow_contract, user_message) do
-    case deterministic_planner_decision(user_message) do
-      {:ok, decision, reason} ->
-        step =
-          start_workflow_step(scope, attrs, "planner", %{
-            "workflow_contract" => workflow_contract,
-            "planner_source" => "deterministic",
-            "reason" => reason
-          })
-
-        complete_workflow_step(
-          scope,
-          step,
-          "succeeded",
-          nil,
-          PlannerDecision.safe_metadata(decision)
-          |> Map.put("planner_source", "deterministic")
-          |> Map.put("reason", reason)
-        )
-
-        {:ok, %{decision: decision, attempts: []}}
-
-      :continue ->
-        :continue
-    end
-  end
-
-  defp deterministic_planner_decision(%Message{content_redacted: content}) do
-    text = deterministic_planner_text(content)
-    compact_text = deterministic_planner_compact_text(text)
-
-    cond do
-      compact_text in @deterministic_planner_greeting_texts ->
-        %{
-          "completion_mode" => "answer_now",
-          "catalog_intent" => "none",
-          "normalized_query" => "",
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => false,
-          "clarification_question" => "",
-          "simple_answer_text" => "Hola, dime que necesitas y te ayudo.",
-          "ranking_strategy" => "relevance",
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
-        }
-        |> deterministic_decision()
-        |> deterministic_decision_result("deterministic_greeting")
-
-      true ->
-        :continue
-    end
-  end
-
-  defp deterministic_planner_decision(_message), do: :continue
-
-  defp deterministic_decision(envelope) do
-    envelope =
-      Map.update(envelope, "ranking_strategy", "relevance", fn
-        nil -> "relevance"
-        ranking_strategy -> ranking_strategy
-      end)
-
-    PlannerDecision.from_response(%ChatbotHubVe.LLM.Response{
-      content: Jason.encode!(envelope),
-      provider: "planner",
-      model: "deterministic_planner",
-      usage: ChatbotHubVe.LLM.Usage.new(%{})
-    })
-  end
-
-  defp deterministic_decision_result({:ok, decision}, reason), do: {:ok, decision, reason}
-  defp deterministic_decision_result(_error, _reason), do: :continue
-
-  defp deterministic_planner_text(content) when is_binary(content) do
-    content
-    |> String.downcase()
-    |> String.normalize(:nfd)
-    |> String.replace(~r/\p{Mn}/u, "")
-    |> String.replace(~r/[^\p{L}\p{N},.\s]+/u, " ")
-    |> String.replace(~r/\s+/u, " ")
-    |> String.trim()
-  end
-
-  defp deterministic_planner_text(_content), do: ""
-
-  defp deterministic_planner_compact_text(text) do
-    text
-    |> String.replace(~r/[^\p{L}\p{N}\s]+/u, " ")
-    |> String.replace(~r/\s+/u, " ")
-    |> String.trim()
-  end
-
   defp maybe_complete_planner_fast_path(
          scope,
          session,
@@ -1487,7 +1360,7 @@ defmodule ChatbotHubVe.Chat do
          attrs,
          _llm_opts,
          workflow_contract,
-         %{decision: %{completion_mode: "cannot_answer_safely"}} = planner_state
+         %{decision: %{completion_mode: "cannot_answer_safely"} = decision} = planner_state
        ) do
     complete_planner_fast_path(
       scope,
@@ -1496,7 +1369,7 @@ defmodule ChatbotHubVe.Chat do
       attrs,
       workflow_contract,
       planner_state,
-      "No puedo responder eso con seguridad desde la informacion disponible. Puedo ayudarte si me das una consulta de productos, disponibilidad, precio o una duda concreta de la tienda.",
+      decision.clarification_question,
       "planner_cannot_answer_safely"
     )
   end
@@ -1670,34 +1543,15 @@ defmodule ChatbotHubVe.Chat do
         {:error, %LLMError{} = error} ->
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
 
-          case planner_contract_fallback_decision(user_message, error) do
-            {:ok, decision, fallback_metadata} ->
-              complete_workflow_step(
-                scope,
-                step,
-                "succeeded",
-                failed_attempt,
-                PlannerDecision.safe_metadata(decision)
-                |> Map.merge(fallback_metadata)
-              )
+          fail_workflow_step(scope, step, error, failed_attempt)
 
-              {:ok,
-               %{
-                 decision: decision,
-                 attempts: failed_attempts ++ [failed_attempt]
-               }}
-
-            :error ->
-              fail_workflow_step(scope, step, error, failed_attempt)
-
-              {:error,
-               %{
-                 session: session,
-                 user_message: user_message,
-                 attempts: failed_attempts ++ [failed_attempt],
-                 reason: error
-               }}
-          end
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: failed_attempts ++ [failed_attempt],
+             reason: error
+           }}
       end
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
@@ -1707,55 +1561,6 @@ defmodule ChatbotHubVe.Chat do
          %{session: session, user_message: user_message, attempts: attempts, reason: error}}
     end
   end
-
-  defp planner_contract_fallback_decision(
-         %Message{content_redacted: content},
-         %LLMError{type: :invalid_response, metadata: %{"contract_failure" => failure}}
-       )
-       when is_binary(failure) do
-    normalized_query =
-      content
-      |> to_string()
-      |> String.trim()
-      |> String.slice(0, 180)
-
-    %{
-      "completion_mode" => "needs_clarification",
-      "catalog_intent" => "follow_up",
-      "normalized_query" => normalized_query,
-      "needs_tools" => false,
-      "tool_plan" => [],
-      "needs_clarification" => true,
-      "clarification_question" =>
-        "Para ayudarte con una recomendacion segura, dime que tipo de producto buscas y cualquier restriccion importante como presupuesto, uso, talla, marca o estilo.",
-      "simple_answer_text" => "",
-      "price_filter" => %{
-        "operator" => "none",
-        "amount" => "",
-        "amount_max" => "",
-        "currency" => "",
-        "currency_source" => "none"
-      },
-      "ranking_strategy" => "relevance",
-      "required_evidence" => [],
-      "recommended_final_effort" => "medium"
-    }
-    |> deterministic_decision()
-    |> case do
-      {:ok, decision} ->
-        {:ok, decision,
-         %{
-           "planner_source" => "fallback",
-           "planner_fallback_reason" => "invalid_contract",
-           "contract_failure" => failure
-         }}
-
-      _error ->
-        :error
-    end
-  end
-
-  defp planner_contract_fallback_decision(_message, _error), do: :error
 
   defp maybe_run_planned_tool_phase(
          scope,
@@ -3020,9 +2825,21 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp fail_workflow_step(scope, step, error, attempt) do
-    complete_workflow_step(scope, step, "failed", attempt, %{
-      "error_type" => Atom.to_string(error.type)
-    })
+    complete_workflow_step(
+      scope,
+      step,
+      "failed",
+      attempt,
+      (error.metadata || %{})
+      |> Map.take([
+        "contract_failure",
+        "planner_output_length",
+        "planner_output_sha256",
+        "json_error_position",
+        "json_error_token"
+      ])
+      |> Map.put("error_type", Atom.to_string(error.type))
+    )
   end
 
   defp workflow_step_metadata(metadata) when is_map(metadata) do
@@ -3063,6 +2880,10 @@ defmodule ChatbotHubVe.Chat do
       "planner_source",
       "planner_fallback_reason",
       "contract_failure",
+      "planner_output_length",
+      "planner_output_sha256",
+      "json_error_position",
+      "json_error_token",
       "tool_name",
       "reason",
       "final_effort",
