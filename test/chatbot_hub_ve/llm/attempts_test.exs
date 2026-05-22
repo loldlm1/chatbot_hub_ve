@@ -163,4 +163,55 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
 
     assert failed.metadata["failure_category"] == "invalid_structured_output"
   end
+
+  test "records provider usage and finish metadata when a successful response fails parsing" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "planner"}
+             })
+
+    response = %Response{
+      content: ~s({"completion_mode":"answer_now"),
+      provider: "cerebras",
+      model: "gpt-oss-120b",
+      latency_ms: 321,
+      usage: Usage.new(%{input_tokens: 15, output_tokens: 9}),
+      metadata: %{
+        "finish_reason" => "length",
+        "provider_correlation" => %{"http_status" => 200},
+        "provider_response" => "raw body must be removed"
+      }
+    }
+
+    error =
+      Error.invalid_response("Assistant planner contract is invalid", %{
+        "contract_failure" => "invalid_json",
+        "planner_output_sha256" => String.duplicate("a", 64)
+      })
+
+    assert {:ok, failed} =
+             Attempts.mark_failed_from_response(scope, attempt, error, response)
+
+    assert failed.status == "failed"
+    assert failed.error_type == "invalid_response"
+    assert failed.latency_ms == 321
+    assert failed.input_tokens == 15
+    assert failed.output_tokens == 9
+    assert failed.metadata["finish_reason"] == "length"
+    assert failed.metadata["provider_correlation"] == %{"http_status" => 200}
+    assert failed.metadata["contract_failure"] == "invalid_json"
+    assert failed.metadata["failure_category"] == "invalid_structured_output"
+    refute Map.has_key?(failed.metadata, "provider_response")
+  end
 end

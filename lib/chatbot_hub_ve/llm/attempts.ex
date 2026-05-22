@@ -131,6 +131,40 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
+  def mark_failed_from_response(
+        %Scope{} = scope,
+        %Attempt{} = attempt,
+        %Error{} = error,
+        %Response{} = response,
+        status \\ "failed"
+      ) do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      usage = response.usage
+
+      attempt
+      |> Attempt.update_changeset(%{
+        status: status,
+        latency_ms: response.latency_ms,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        estimated_cost_micros: usage.estimated_cost_micros,
+        error_type: Atom.to_string(error.type),
+        error_message: Error.sanitize_message(error.message),
+        metadata:
+          safe_metadata(
+            attempt.metadata
+            |> Kernel.||(%{})
+            |> Map.merge(response.metadata)
+            |> Map.merge(usage.metadata)
+            |> Map.merge(error.metadata)
+            |> Map.put("failure_category", Error.failure_category(error))
+          )
+      })
+      |> Repo.update()
+      |> tap_usage(scope)
+    end
+  end
+
   def list_for_session(%Scope{} = scope, %Session{} = session) do
     Attempt
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)

@@ -1543,7 +1543,8 @@ defmodule ChatbotHubVe.Chat do
            }}
 
         {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+          {:ok, failed_attempt} =
+            Attempts.mark_failed_from_response(scope, started_attempt, error, response)
 
           fail_workflow_step(scope, step, error, failed_attempt)
 
@@ -2137,7 +2138,9 @@ defmodule ChatbotHubVe.Chat do
       })
     else
       {:error, %LLMError{} = error} ->
-        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+        {:ok, failed_attempt} =
+          Attempts.mark_failed_from_response(scope, started_attempt, error, response)
+
         %{event | type: :failed, error: error, metadata: %{"attempt" => failed_attempt}}
 
       {:error, reason} ->
@@ -2199,7 +2202,8 @@ defmodule ChatbotHubVe.Chat do
        }}
     else
       {:error, %LLMError{} = error} ->
-        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+        {:ok, failed_attempt} =
+          Attempts.mark_failed_from_response(scope, started_attempt, error, response)
 
         {:error,
          %{

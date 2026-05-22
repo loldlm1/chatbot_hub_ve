@@ -57,7 +57,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
              route
              |> base_report("failed", provider, schema_kind, contract)
              |> Map.merge(response_report(response, started_at))
-             |> Map.merge(error_report(error))}
+             |> merge_present(error_report(error))}
         end
 
       {:error, %Error{} = error} ->
@@ -141,6 +141,8 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       output_tokens: response.usage.output_tokens || 0,
       response_sha256: sha256(response.content),
       response_bytes: byte_size(response.content || ""),
+      finish_reason: response.metadata["finish_reason"],
+      provider_http_status: get_in(response.metadata, ["provider_correlation", "http_status"]),
       latency_ms: response.latency_ms || elapsed_ms(started_at)
     }
   end
@@ -182,7 +184,8 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       session_public_id: "chat_sess_structured_probe",
       model: model,
       messages: messages(schema_kind),
-      max_output_tokens: Keyword.get(opts, :max_output_tokens, 180),
+      max_output_tokens:
+        Keyword.get(opts, :max_output_tokens, default_max_output_tokens(schema_kind)),
       metadata: %{
         "workflow_phase" => workflow_phase(schema_kind),
         "reasoning" => reasoning(provider, opts),
@@ -304,6 +307,20 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, _key, ""), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+
+  defp default_max_output_tokens(_schema_kind) do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:max_output_tokens, 500)
+  end
+
+  defp merge_present(report, extra) when is_map(extra) do
+    Map.merge(report, reject_absent(extra))
+  end
+
+  defp reject_absent(map) do
+    Map.reject(map, fn {_key, value} -> is_nil(value) or value == "" end)
+  end
 
   defp sha256(content) when is_binary(content) and content != "",
     do: :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)

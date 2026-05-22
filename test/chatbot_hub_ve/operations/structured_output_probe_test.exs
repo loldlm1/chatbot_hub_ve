@@ -50,7 +50,34 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
          provider: "fake",
          model: request.model,
          latency_ms: 9,
-         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         metadata: %{
+           "finish_reason" => "stop",
+           "provider_correlation" => %{"http_status" => 200}
+         }
+       }}
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
+  defmodule BadJsonProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(%Request{} = request, _opts) do
+      {:ok,
+       %Response{
+         content: ~s({"completion_mode":"answer_now"),
+         provider: "fake",
+         model: request.model,
+         latency_ms: 13,
+         usage: Usage.new(%{input_tokens: 22, output_tokens: 17}),
+         metadata: %{
+           "finish_reason" => "length",
+           "provider_correlation" => %{"http_status" => 200}
+         }
        }}
     end
 
@@ -74,6 +101,8 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
     assert report.tools_sent == false
     assert report.input_tokens == 12
     assert report.output_tokens == 8
+    assert report.finish_reason == "stop"
+    assert report.provider_http_status == 200
     assert byte_size(report.response_sha256) == 64
     refute inspect(report) =~ "Hola, estoy para ayudarte"
   end
@@ -92,5 +121,24 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
     assert report.schema_name == "assistant_answer"
     assert report.provider_require_parameters == true
     assert report.reasoning_enabled == false
+  end
+
+  test "preserves response shape metadata when strict JSON parsing fails" do
+    assert {:ok, report} =
+             StructuredOutputProbe.run(
+               provider: :cerebras,
+               schema: :planner,
+               provider_module: BadJsonProvider
+             )
+
+    assert report.status == "failed"
+    assert report.error_type == "invalid_response"
+    assert report.failure_category == "invalid_structured_output"
+    assert report.contract_failure == "invalid_json"
+    assert report.finish_reason == "length"
+    assert report.provider_http_status == 200
+    assert report.input_tokens == 22
+    assert report.output_tokens == 17
+    refute inspect(report) =~ "completion_mode"
   end
 end
