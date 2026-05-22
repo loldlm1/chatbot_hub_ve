@@ -45,9 +45,14 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 31 Measured Model Tuning And Route Selection: complete. Detailed
   implementation plan archived at
   `docs/archive/phase-31-measured-model-tuning-and-route-selection-plan.md`.
-- Phase 32 Evidence-Oriented Planner And Final Answer Hardening: planned.
+- Phase 32 Evidence-Oriented Planner And Final Answer Hardening: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
+- Phase 33 Structured Output Contract Proof And Planner Audit: active.
   Detailed implementation plan at
-  `docs/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
+  `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
+- Phase 34 Chat Runtime Decomposition And Legacy Cleanup: queued after Phase
+  33. Detailed implementation plan pending Phase 33 findings.
 
 ## Planning Principles
 
@@ -93,6 +98,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   CSS/test hooks before moving code into TypeScript modules.
 - Prefer durable Oban workflows for sync, LLM work, embeddings, rollups, retries, summaries, and pruning.
 - Make every phase demoable, testable, and small enough to review.
+- Prove provider/runtime guarantees with captured safe request-contract
+  metadata before trusting marketing or documentation claims in live chat.
+- Fix live structured-output correctness and audit truthfulness before broad
+  chat runtime refactors.
+- Decompose large runtime modules only after characterization tests and stable
+  provider/audit contracts exist.
 
 ## Phase 0: Baseline Readiness
 
@@ -1182,8 +1193,8 @@ and model routes from Phase 30 measurements instead of isolated manual examples.
 
 ## Phase 32: Evidence-Oriented Planner And Final Answer Hardening
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
 
 **Goal:** Keep the current production-like workflow provider-agnostic and
 cost-efficient by improving planner intent, deterministic server evidence,
@@ -1228,6 +1239,78 @@ action-language answers such as "voy a buscar...".
   internal action language.
 - Staging QA proves the under-15 USD case through the real widget path with
   bounded request counts and safe evidence.
+
+## Phase 33: Structured Output Contract Proof And Planner Audit
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
+
+**Goal:** Prove and harden strict structured-output behavior for planner and
+final-answer attempts, make admin audit truthful about request contracts and
+token usage, and remove planner/schema ambiguity before broad chat runtime
+refactors.
+
+**Scope:**
+
+- Record safe structured-output request proof for each planner/final-answer
+  attempt: strict flag, schema name/hash/size, provider route/model, tools
+  omission, routing policy, and reasoning settings.
+- Run bounded Cerebras and OpenRouter conformance probes using the exact runtime
+  planner and final-answer schemas.
+- Verify OpenRouter strict routing uses `provider.require_parameters=true` where
+  structured-output support must be guaranteed.
+- Determine whether Cerebras reasoning settings interact with strict structured
+  output and adjust route policy only after measured proof.
+- Simplify the planner prompt so the JSON schema owns output shape/type rules
+  and the prompt owns generalized planning behavior.
+- Prevent placeholder tool queries such as `"nil"` from reaching evidence/RAG;
+  use validated normalized query as the server-owned search input.
+- Fix admin audit token display so planner-only answer steps show skipped
+  final-answer provider work instead of duplicating planner attempt tokens.
+- Classify structured contract failures such as `invalid_json` and
+  `blank_answer_text` separately from provider runtime failures.
+
+**Done when:**
+
+- Admin audit can prove whether strict structured output was requested for a
+  failed or successful attempt without exposing raw prompts or provider bodies.
+- A bounded staging report shows whether Cerebras/OpenRouter satisfy strict
+  structured-output conformance with the exact runtime schemas.
+- Planner-only turns show one provider attempt and a skipped final-answer step
+  without misleading duplicated token/latency values.
+- The planner prompt is shorter and no longer repeats schema mechanics.
+- Tool evidence no longer searches for placeholder strings such as `"nil"`.
+- Remaining work is clearly separated into Phase 34 chat runtime decomposition
+  or provider route replacement/fallback policy.
+
+## Phase 34: Chat Runtime Decomposition And Legacy Cleanup
+
+**Status:** Queued after Phase 33. Detailed implementation plan pending.
+
+**Goal:** Reduce the size and risk of `lib/chatbot_hub_ve/chat.ex` through
+behavior-preserving decomposition after structured-output correctness and audit
+truthfulness are stable.
+
+**Scope:**
+
+- Add characterization tests around current widget turn lifecycle, planner
+  workflow, evidence workflow, final-answer workflow, compaction, memory, and
+  audit metadata behavior.
+- Extract stable modules around real runtime boundaries rather than aesthetic
+  line-count reduction.
+- Remove legacy direct/planned-tool compatibility only after tenant/widget
+  settings, evaluator paths, and historical audit compatibility are accounted
+  for.
+- Preserve public widget/API behavior, tenant isolation, token secrecy, and
+  current retry/failure semantics.
+
+**Done when:**
+
+- `chat.ex` delegates major workflow responsibilities to focused modules.
+- Characterization tests prove behavior stayed stable across the refactor.
+- Legacy code removal is documented and covered by migration/compatibility
+  checks.
+- `mix precommit` and targeted widget/admin QA pass.
 
 ## Phase Planning Rule
 

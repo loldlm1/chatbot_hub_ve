@@ -203,7 +203,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     normalized_query =
       envelope
       |> Map.get("normalized_query")
-      |> string_value()
+      |> query_value()
       |> String.slice(0, 180)
 
     final_effort = Map.get(envelope, "recommended_final_effort")
@@ -263,7 +263,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               is_list(tool_plan) and is_boolean(needs_clarification) and
               recommended_final_effort in @legacy_final_efforts and
               is_binary(normalized_query) do
-    normalized_query = normalized_query |> String.trim() |> String.slice(0, 180)
+    normalized_query = normalized_query |> query_value() |> String.slice(0, 180)
 
     with {:ok, tool_plan} <- normalize_tool_plan(tool_plan, normalized_query) do
       new_legacy_decision(
@@ -288,7 +288,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               is_binary(tool_goal) and is_boolean(needs_clarification) and
               recommended_final_effort in @legacy_final_efforts and
               is_binary(normalized_query) do
-    normalized_query = normalized_query |> String.trim() |> String.slice(0, 180)
+    normalized_query = normalized_query |> query_value() |> String.slice(0, 180)
 
     with {:ok, tool_plan} <- legacy_tool_plan(needs_tool, tool_goal, normalized_query) do
       new_legacy_decision(
@@ -484,7 +484,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     query =
       request
       |> Map.get("query")
-      |> string_value()
+      |> query_value()
       |> case do
         "" -> normalized_query
         query -> query
@@ -702,6 +702,24 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp string_value(value) when is_integer(value), do: Integer.to_string(value)
   defp string_value(value) when is_float(value), do: Float.to_string(value)
   defp string_value(_value), do: ""
+
+  defp query_value(value) do
+    value
+    |> string_value()
+    |> case do
+      "" -> ""
+      value -> if placeholder_query?(value), do: "", else: value
+    end
+  end
+
+  defp placeholder_query?(value) when is_binary(value) do
+    value
+    |> String.downcase()
+    |> String.replace(~r/[\s._-]+/u, "")
+    |> then(&(&1 in ["nil", "null", "undefined", "na", "n/a"]))
+  end
+
+  defp placeholder_query?(_value), do: false
 
   defp legacy_tool_goal([]), do: "none"
   defp legacy_tool_goal([%{tool: tool} | _rest]), do: tool

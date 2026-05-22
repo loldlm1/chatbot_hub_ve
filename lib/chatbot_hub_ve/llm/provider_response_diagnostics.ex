@@ -1,0 +1,89 @@
+defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
+  @moduledoc """
+  Safe diagnostics for provider responses that were received but could not be
+  normalized into the hub response contract.
+  """
+
+  alias ChatbotHubVe.LLM.ProviderCorrelation
+  alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.StructuredOutputContract
+
+  def success_parse_error_metadata(
+        provider,
+        reason,
+        body,
+        %Req.Response{} = response,
+        %Request{} = request,
+        wall_started_at,
+        elapsed_ms
+      ) do
+    metadata =
+      %{
+        "provider" => provider,
+        "request_phase" => "success_response_parse",
+        "response_parse_error" => safe_reason(reason),
+        "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"])
+      }
+      |> Map.merge(response_shape(body))
+      |> maybe_put_contract_failure(request, reason)
+      |> ProviderCorrelation.merge_metadata(
+        ProviderCorrelation.success(provider, body, response, wall_started_at, elapsed_ms)
+      )
+
+    Enum.reject(metadata, fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp maybe_put_contract_failure(metadata, %Request{} = request, reason) do
+    if structured_request?(request) and reason in [:missing_content, :invalid_response] do
+      Map.put(metadata, "contract_failure", "missing_message_content")
+    else
+      metadata
+    end
+  end
+
+  defp structured_request?(%Request{} = request) do
+    StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
+  end
+
+  defp response_shape(%{} = body) do
+    message = get_in(body, ["choices", Access.at(0), "message"])
+    content = if is_map(message), do: message["content"], else: nil
+
+    %{
+      "response_top_level_keys" => safe_keys(body),
+      "choice_count" => body |> Map.get("choices", []) |> list_count(),
+      "message_keys" => safe_keys(message),
+      "message_content_type" => content_type(content),
+      "message_content_length" => content_length(content)
+    }
+  end
+
+  defp response_shape(_body), do: %{"response_body_type" => "non_object"}
+
+  defp safe_keys(%{} = map) do
+    map
+    |> Map.keys()
+    |> Enum.map(&to_string/1)
+    |> Enum.sort()
+    |> Enum.take(20)
+  end
+
+  defp safe_keys(_value), do: []
+
+  defp list_count(value) when is_list(value), do: length(value)
+  defp list_count(_value), do: 0
+
+  defp content_type(content) when is_binary(content), do: "string"
+  defp content_type(content) when is_list(content), do: "list"
+  defp content_type(nil), do: nil
+  defp content_type(_content), do: "other"
+
+  defp content_length(content) when is_binary(content), do: String.length(content)
+  defp content_length(content) when is_list(content), do: length(content)
+  defp content_length(_content), do: nil
+
+  defp safe_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 120)
+  defp safe_reason(reason), do: reason |> inspect() |> String.slice(0, 120)
+end

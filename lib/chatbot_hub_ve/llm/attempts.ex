@@ -15,6 +15,25 @@ defmodule ChatbotHubVe.LLM.Attempts do
     provider_request provider_response api_key apikey token secret password
   )
 
+  @safe_metadata_keys ~w(
+    response_format_sent
+    response_parse_error
+    response_top_level_keys
+    response_body_type
+    message_keys
+    message_content_type
+    message_content_length
+    structured_output_contract_version
+    structured_output_requested
+    structured_output_strict
+    structured_output_schema_name
+    structured_output_schema_sha256
+    structured_output_schema_bytes
+    structured_output_provider
+    structured_output_model
+    structured_output_phase
+  )
+
   def create_started(%Scope{} = scope, attrs) do
     attrs =
       attrs
@@ -140,7 +159,9 @@ defmodule ChatbotHubVe.LLM.Attempts do
 
   defp sensitive_key?(key) do
     normalized = key |> to_string() |> String.downcase()
-    Enum.any?(@sensitive_metadata_keys, &String.contains?(normalized, &1))
+
+    normalized not in @safe_metadata_keys and
+      Enum.any?(@sensitive_metadata_keys, &String.contains?(normalized, &1))
   end
 
   defp safe_value(value) when is_binary(value), do: String.slice(value, 0, 500)

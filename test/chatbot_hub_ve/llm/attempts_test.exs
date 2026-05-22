@@ -106,4 +106,61 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert Attempts.list_for_session(scope, session) == [failed]
     assert Attempts.list_for_session(other_scope, session) == []
   end
+
+  test "keeps safe structured-output request proof despite request-like key names" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{
+                 "structured_output_requested" => true,
+                 "structured_output_strict" => true,
+                 "structured_output_schema_name" => "assistant_turn_plan",
+                 "structured_output_schema_sha256" => String.duplicate("a", 64),
+                 "response_format_sent" => true,
+                 "provider_response" => "raw body must be removed"
+               }
+             })
+
+    assert attempt.metadata["structured_output_requested"] == true
+    assert attempt.metadata["response_format_sent"] == true
+    refute Map.has_key?(attempt.metadata, "provider_response")
+  end
+
+  test "classifies structured contract failures separately from provider failures" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2
+             })
+
+    assert {:ok, failed} =
+             Attempts.mark_failed(
+               scope,
+               attempt,
+               Error.invalid_response("Assistant planner contract is invalid", %{
+                 "contract_failure" => "invalid_json"
+               })
+             )
+
+    assert failed.metadata["failure_category"] == "invalid_structured_output"
+  end
 end

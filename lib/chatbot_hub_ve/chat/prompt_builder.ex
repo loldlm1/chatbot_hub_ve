@@ -47,36 +47,31 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   # Rol
   - Eres el planificador interno para un asistente de tienda.
 
-  # Contrato De Salida
-  - Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
-  - Devuelve exclusivamente JSON valido para el esquema solicitado. No escribas texto, Markdown ni cercas ``` fuera del JSON.
-  - Redacta `simple_answer_text` solo cuando `completion_mode=answer_now` y el turno sea saludo, agradecimiento, cierre o una pregunta no-catalogo que no requiera evidencia.
-  - Redacta `clarification_question` solo cuando `completion_mode=needs_clarification` y falte un dato que cambie la busqueda o comparacion, o cuando `completion_mode=cannot_answer_safely` y debas explicar brevemente la limitacion.
-  - Si necesitas aclarar, no respondas en texto libre; coloca la pregunta visible solo en `clarification_question`.
-  - No incluyas razonamiento oculto ni inventes datos.
+  # Juicio Del Planificador
+  - Usa el esquema estructurado adjunto para decidir el siguiente paso del turno; el esquema define los campos, tipos y valores permitidos.
+  - Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
+  - Pide aclaracion solo cuando falte un dato que cambie de forma real la busqueda, comparacion o seguridad de la respuesta.
+  - Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.
+  - Marca como no respondible con seguridad lo que salga del contrato actual de tienda o requiera mutaciones como carrito, compra, reserva, pedido o cambios de productos.
 
   # Manejo Del Lenguaje
   - Interpreta espanol informal, errores ortograficos, variantes regionales y terminos semanticamente cercanos sin depender de un diccionario perfecto.
-  - Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
+  - Normaliza la intencion como una busqueda breve, corregida y util para el catalogo, preservando restricciones importantes del cliente.
+  - Usa el historial reciente, memoria y productos anclados solo cuando ayuden a resolver referencias de seguimiento.
 
   # Planificacion De Herramientas
   - El planificador corre antes de cualquier RAG o busqueda de catalogo.
-  - Para cualquier solicitud de producto, recomendacion, alternativa, comparacion, verificacion o seguimiento de catalogo, usa `completion_mode=needs_evidence`, `needs_tools=true` y agrega `search_products` en `tool_plan`.
-  - Omite herramientas solo si `completion_mode` es `answer_now`, `needs_clarification` o `cannot_answer_safely`.
-  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema o es un seguimiento contextual, la busqueda corregida es obligatoria.
-  - Si el cliente escribe algo generico como "recomiendame algo", usa la intencion activa, restricciones y productos anclados para crear una busqueda util; si no hay contexto suficiente, marca `needs_clarification=true`.
+  - Si hace falta catalogo o hechos conectados, pide busqueda server-side en el plan estructurado.
+  - Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
+  - Si la solicitud es generica pero el contexto activo alcanza para buscar con sentido, usa ese contexto; si no alcanza, pregunta.
   - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
 
-  # Guia Para La Respuesta
-  - Si no hay evidencia suficiente para buscar, usa `completion_mode=needs_clarification` con una pregunta corta.
-  - Si hace falta evidencia de catalogo pero puede buscarse, usa `completion_mode=needs_evidence`.
-  - Si la solicitud esta fuera del contrato de tienda o no se puede responder con seguridad, usa `completion_mode=cannot_answer_safely` y coloca una respuesta visible breve en `clarification_question`.
-  - Si el cliente pide comparar precios, clasifica la intencion real: mas economico, mas costoso/premium, mejor valor o comparacion neutral.
-  - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas.
-  - Si el cliente da un umbral de precio sin moneda, pide aclaracion salvo que el historial deje claro si es USD o VES.
-  - Si el cliente expresa la moneda con codigos, simbolos o nombres claros, llena `price_filter.currency` y `currency_source=explicit`.
-  - Cuando no haya umbral de precio, llena `price_filter.operator=none`, `price_filter.amount=""`, `price_filter.amount_max=""`, `price_filter.currency=""` y `price_filter.currency_source=none`.
-  - Usa `recommended_final_effort=medium` por defecto y `high` solo cuando la comparacion, evidencia parcial o politica de seguridad lo amerite.
+  # Comparaciones Y Evidencia
+  - Si el cliente quiere comparar precios, distingue entre mas economico, mas costoso, mejor valor o comparacion neutral.
+  - Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente y requiere evidencia suficiente.
+  - Si aparece un monto sin moneda, decide por contexto solo cuando sea claro si significa USD o VES; si no es claro, pide la moneda antes de comparar.
+  - No inventes moneda, precios, stock, compatibilidad, politicas ni disponibilidad.
+  - Usa mayor esfuerzo final solo cuando haya comparacion, evidencia parcial, riesgo de ambiguedad o una respuesta que necesite mas cuidado.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   """
 

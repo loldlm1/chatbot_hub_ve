@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   alias ChatbotHubVe.LLM.CostEstimator
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ProviderCorrelation
+  alias ChatbotHubVe.LLM.ProviderResponseDiagnostics
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser
@@ -179,8 +180,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
            }) do
       {:ok, response}
     else
-      {:error, %Error{} = error} -> {:error, error}
-      {:error, _reason} -> {:error, Error.invalid_response()}
+      {:error, %Error{} = error} ->
+        {:error, error}
+
+      {:error, reason} ->
+        {:error,
+         Error.invalid_response(
+           "OpenRouter response did not match the hub response shape",
+           ProviderResponseDiagnostics.success_parse_error_metadata(
+             @provider,
+             reason,
+             body,
+             response,
+             request,
+             wall_started_at,
+             elapsed_ms
+           )
+         )}
     end
   end
 

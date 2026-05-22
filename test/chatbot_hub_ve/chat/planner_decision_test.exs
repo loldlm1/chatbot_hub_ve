@@ -308,6 +308,71 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.recommended_final_effort == "medium"
   end
 
+  test "does not let placeholder query strings reach the tool plan" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "ropa formal para evento",
+          "needs_tools" => true,
+          "tool_plan" => [%{"tool" => "search_products", "query" => "nil", "limit" => 5}],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert [%{arguments: %{"query" => "ropa formal para evento"}}] = decision.tool_plan
+    refute inspect(PlannerDecision.safe_metadata(decision)) =~ "nil"
+  end
+
+  test "rejects evidence decisions when both normalized query and tool query are placeholders" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "null",
+          "needs_tools" => true,
+          "tool_plan" => [%{"tool" => "search_products", "query" => "nil", "limit" => 5}],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "query_required"}
+  end
+
   test "deduplicates repeated safe planner tools before enforcing the visible tool ceiling" do
     response = %Response{
       content:

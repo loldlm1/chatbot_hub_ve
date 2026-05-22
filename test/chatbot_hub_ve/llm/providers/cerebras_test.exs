@@ -104,6 +104,35 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
     refute Map.has_key?(response.metadata, "tool_calls")
   end
 
+  test "keeps safe response-shape diagnostics for structured 2xx responses without content", %{
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "chatcmpl_blank",
+        "model" => "gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "stop",
+            "message" => %{"role" => "assistant", "content" => ""}
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10}
+      })
+    end)
+
+    assert {:error, %Error{type: :invalid_response, metadata: metadata}} =
+             Cerebras.complete(request_fixture(), cerebras_opts(bypass))
+
+    assert metadata["contract_failure"] == "missing_message_content"
+    assert metadata["response_parse_error"] == "missing_content"
+    assert metadata["finish_reason"] == "stop"
+    assert metadata["message_content_type"] == "string"
+    assert metadata["message_content_length"] == 0
+    assert metadata["provider_correlation"]["body_id"] == "chatcmpl_blank"
+    refute inspect(metadata) =~ "content\" => \""
+  end
+
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
       conn

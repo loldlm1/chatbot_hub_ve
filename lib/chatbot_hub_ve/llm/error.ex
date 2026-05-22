@@ -72,7 +72,8 @@ defmodule ChatbotHubVe.LLM.Error do
   def retryable?(_error), do: false
 
   def failure_category(%__MODULE__{metadata: metadata} = error) do
-    case metadata["failure_category"] || metadata[:failure_category] do
+    case metadata["failure_category"] || metadata[:failure_category] || metadata["failure_class"] ||
+           metadata[:failure_class] do
       category when is_binary(category) and category != "" ->
         category
 
@@ -133,6 +134,16 @@ defmodule ChatbotHubVe.LLM.Error do
 
   defp do_failure_category(%__MODULE__{type: :temporary_unavailable}),
     do: "provider_unavailable"
+
+  defp do_failure_category(%__MODULE__{metadata: %{"contract_failure" => "invalid_json"}}),
+    do: "invalid_structured_output"
+
+  defp do_failure_category(%__MODULE__{metadata: %{"contract_failure" => "blank_answer_text"}}),
+    do: "blank_structured_answer"
+
+  defp do_failure_category(%__MODULE__{metadata: %{"contract_failure" => failure}})
+       when is_binary(failure) and failure != "",
+       do: "structured_contract_failure"
 
   defp do_failure_category(_error), do: "unknown_provider_failure"
 

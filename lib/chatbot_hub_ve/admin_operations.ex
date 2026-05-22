@@ -251,6 +251,27 @@ defmodule ChatbotHubVe.AdminOperations do
         fragment("?->>?", attempt.metadata, "planner_output_excerpt_redacted"),
       json_error_position: fragment("?->>?", attempt.metadata, "json_error_position"),
       json_error_token: fragment("?->>?", attempt.metadata, "json_error_token"),
+      response_parse_error: fragment("?->>?", attempt.metadata, "response_parse_error"),
+      finish_reason: fragment("?->>?", attempt.metadata, "finish_reason"),
+      choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
+      message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
+      message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      structured_output_requested:
+        fragment("?->>?", attempt.metadata, "structured_output_requested"),
+      structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
+      structured_output_schema_name:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_name"),
+      structured_output_schema_sha256:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_sha256"),
+      structured_output_schema_bytes:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
+      response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
+      provider_require_parameters:
+        fragment("?->>?", attempt.metadata, "provider_require_parameters"),
+      reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
+      reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
+      reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
       status: attempt.status,
       error_type: attempt.error_type,
       latency_ms: attempt.latency_ms,
@@ -513,6 +534,27 @@ defmodule ChatbotHubVe.AdminOperations do
         fragment("?->>?", attempt.metadata, "planner_output_excerpt_redacted"),
       json_error_position: fragment("?->>?", attempt.metadata, "json_error_position"),
       json_error_token: fragment("?->>?", attempt.metadata, "json_error_token"),
+      response_parse_error: fragment("?->>?", attempt.metadata, "response_parse_error"),
+      finish_reason: fragment("?->>?", attempt.metadata, "finish_reason"),
+      choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
+      message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
+      message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      structured_output_requested:
+        fragment("?->>?", attempt.metadata, "structured_output_requested"),
+      structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
+      structured_output_schema_name:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_name"),
+      structured_output_schema_sha256:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_sha256"),
+      structured_output_schema_bytes:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
+      response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
+      provider_require_parameters:
+        fragment("?->>?", attempt.metadata, "provider_require_parameters"),
+      reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
+      reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
+      reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
       attempt_number: attempt.attempt_number,
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,
@@ -683,6 +725,12 @@ defmodule ChatbotHubVe.AdminOperations do
   defp failure_category(%{error_type: "timeout"}), do: "receive_timeout"
   defp failure_category(%{error_type: "rate_limited"}), do: "rate_limited"
   defp failure_category(%{error_type: "provider_unavailable"}), do: "provider_unavailable"
+  defp failure_category(%{contract_failure: "invalid_json"}), do: "invalid_structured_output"
+  defp failure_category(%{contract_failure: "blank_answer_text"}), do: "blank_structured_answer"
+
+  defp failure_category(%{contract_failure: failure}) when is_binary(failure) and failure != "",
+    do: "structured_contract_failure"
+
   defp failure_category(%{error_type: nil}), do: "none"
   defp failure_category(_attempt), do: "unknown_provider_failure"
 
@@ -1026,6 +1074,27 @@ defmodule ChatbotHubVe.AdminOperations do
         fragment("?->>?", attempt.metadata, "planner_output_excerpt_redacted"),
       json_error_position: fragment("?->>?", attempt.metadata, "json_error_position"),
       json_error_token: fragment("?->>?", attempt.metadata, "json_error_token"),
+      response_parse_error: fragment("?->>?", attempt.metadata, "response_parse_error"),
+      finish_reason: fragment("?->>?", attempt.metadata, "finish_reason"),
+      choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
+      message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
+      message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      structured_output_requested:
+        fragment("?->>?", attempt.metadata, "structured_output_requested"),
+      structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
+      structured_output_schema_name:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_name"),
+      structured_output_schema_sha256:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_sha256"),
+      structured_output_schema_bytes:
+        fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
+      response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
+      provider_require_parameters:
+        fragment("?->>?", attempt.metadata, "provider_require_parameters"),
+      reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
+      reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
+      reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
       attempt_number: attempt.attempt_number,
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,

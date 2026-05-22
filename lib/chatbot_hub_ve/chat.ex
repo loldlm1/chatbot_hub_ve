@@ -38,6 +38,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.LLM.RetryPolicy
   alias ChatbotHubVe.LLM.StreamEvent
+  alias ChatbotHubVe.LLM.StructuredOutputContract
   alias ChatbotHubVe.LLM.ToolExecutor
   alias ChatbotHubVe.LLM.ToolLoop
   alias ChatbotHubVe.RAG
@@ -1409,10 +1410,11 @@ defmodule ChatbotHubVe.Chat do
            append_assistant_message(scope, session, response.content,
              metadata: assistant_metadata(response, %{})
            ) do
-      complete_workflow_step(scope, step, "succeeded", planner_attempt, %{
+      complete_workflow_step(scope, step, "skipped", nil, %{
         "answer_source" => answer_source,
         "completion_mode" => planner_state.decision.completion_mode,
-        "final_effort" => "planner_only"
+        "final_effort" => "planner_only",
+        "reason" => "planner_only"
       })
 
       runtime_warnings =
@@ -1861,7 +1863,8 @@ defmodule ChatbotHubVe.Chat do
           route,
           1,
           grounding_context,
-          retrieval_trace
+          retrieval_trace,
+          llm_opts
         )
 
       case stream_with_capacity(scope, route, llm_opts) do
@@ -1978,7 +1981,8 @@ defmodule ChatbotHubVe.Chat do
         route,
         attempt_number,
         grounding_context,
-        retrieval_trace
+        retrieval_trace,
+        llm_opts
       )
 
     case complete_with_capacity(scope, route, llm_opts) do
@@ -2053,7 +2057,8 @@ defmodule ChatbotHubVe.Chat do
          route,
          attempt_number,
          grounding_context,
-         retrieval_trace
+         retrieval_trace,
+         route_opts \\ []
        ) do
     with {:ok, attempt} <-
            Attempts.create_started(scope, %{
@@ -2074,6 +2079,7 @@ defmodule ChatbotHubVe.Chat do
                  "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
                  "route_id" => route.request.metadata["route_id"]
                }
+               |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
                |> Map.merge(grounding_attempt_metadata(grounding_context))
            }) do
       _ignored =
@@ -2611,7 +2617,8 @@ defmodule ChatbotHubVe.Chat do
              route,
              attempt_number,
              grounding_context,
-             retrieval_trace
+             retrieval_trace,
+             route_opts
            ) do
       case complete_with_capacity(scope, route, route_opts) do
         {:ok, response} ->
@@ -2825,18 +2832,30 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp fail_workflow_step(scope, step, error, attempt) do
+    metadata =
+      ((attempt && attempt.metadata) || %{})
+      |> Map.merge(error.metadata || %{})
+
     complete_workflow_step(
       scope,
       step,
       "failed",
       attempt,
-      (error.metadata || %{})
+      metadata
       |> Map.take([
         "contract_failure",
         "planner_output_length",
         "planner_output_sha256",
         "json_error_position",
-        "json_error_token"
+        "json_error_token",
+        "structured_output_requested",
+        "structured_output_strict",
+        "structured_output_schema_name",
+        "structured_output_schema_sha256",
+        "structured_output_schema_bytes",
+        "response_format_sent",
+        "tools_sent",
+        "provider_require_parameters"
       ])
       |> Map.put("error_type", Atom.to_string(error.type))
     )
@@ -2884,6 +2903,14 @@ defmodule ChatbotHubVe.Chat do
       "planner_output_sha256",
       "json_error_position",
       "json_error_token",
+      "structured_output_requested",
+      "structured_output_strict",
+      "structured_output_schema_name",
+      "structured_output_schema_sha256",
+      "structured_output_schema_bytes",
+      "response_format_sent",
+      "tools_sent",
+      "provider_require_parameters",
       "tool_name",
       "reason",
       "final_effort",

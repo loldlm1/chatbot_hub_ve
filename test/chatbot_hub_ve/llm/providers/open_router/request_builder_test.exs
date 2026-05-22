@@ -136,7 +136,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["provider"] == provider_policy
   end
 
-  test "serializes the strict response format provided by the chat layer" do
+  test "serializes strict response format and omits tools for structured outputs" do
     request =
       Request.new!(scope_fixture(), %{
         session_public_id: "chat_sess_public",
@@ -144,9 +144,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
         metadata: %{"response_format" => RecommendationPresentation.response_format()}
       })
 
-    assert {:ok, body} = RequestBuilder.build(request)
+    assert {:ok, body} = RequestBuilder.build(request, tools_enabled: true)
     assert body["response_format"]["type"] == "json_schema"
     assert body["response_format"]["json_schema"]["strict"] == true
+    refute Map.has_key?(body, "tools")
+    refute Map.has_key?(body, "tool_choice")
 
     assert body["response_format"]["json_schema"]["schema"]["required"] == [
              "answer_text",

@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Providers.OpenRouter
@@ -137,6 +138,35 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     refute Map.has_key?(response.metadata, "tool_calls")
   end
 
+  test "keeps safe response-shape diagnostics for structured 2xx responses without content", %{
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "gen_blank",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "stop",
+            "message" => %{"role" => "assistant", "content" => ""}
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10}
+      })
+    end)
+
+    assert {:error, %Error{type: :invalid_response, metadata: metadata}} =
+             OpenRouter.complete(structured_request_fixture(), openrouter_opts(bypass))
+
+    assert metadata["contract_failure"] == "missing_message_content"
+    assert metadata["response_parse_error"] == "missing_content"
+    assert metadata["finish_reason"] == "stop"
+    assert metadata["message_content_type"] == "string"
+    assert metadata["message_content_length"] == 0
+    assert metadata["provider_correlation"]["body_id"] == "gen_blank"
+    refute inspect(metadata) =~ "content\" => \""
+  end
+
   test "streams deltas and completion events", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
       assert {:ok, body, conn} = Plug.Conn.read_body(conn)
@@ -181,6 +211,15 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       session_public_id: "chat_sess_public",
       model: "openai/gpt-oss-120b",
       messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")]
+    })
+  end
+
+  defp structured_request_fixture do
+    Request.new!(scope_fixture(), %{
+      session_public_id: "chat_sess_public",
+      model: "openai/gpt-oss-120b",
+      messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")],
+      metadata: %{"response_format" => RecommendationPresentation.response_format()}
     })
   end
 

@@ -181,8 +181,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
                 <td>{step.route_id || "-"}</td>
                 <td>{step.model || "-"}</td>
                 <td>{step_label(step.metadata)}</td>
-                <td>{(step.input_tokens || 0) + (step.output_tokens || 0)}</td>
-                <td>{step.latency_ms || "-"} ms</td>
+                <td>{workflow_step_tokens(step)}</td>
+                <td>{workflow_step_latency(step)}</td>
               </tr>
               <tr :if={@audit.workflow_steps == []}>
                 <td colspan="8" class="text-base-content/60">
@@ -451,6 +451,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
       metadata["normalized_query"],
       tool_plan_summary(metadata["tool_plan"] || metadata["tool_goal"]),
       metadata["final_effort"],
+      metadata["reason"],
       metadata["error_type"]
     ]
     |> Enum.reject(&is_nil/1)
@@ -463,6 +464,32 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   end
 
   defp step_label(_metadata), do: "-"
+
+  defp workflow_step_tokens(%{metadata: metadata} = step) when is_map(metadata) do
+    if planner_only_step?(metadata) do
+      "skipped"
+    else
+      (step.input_tokens || 0) + (step.output_tokens || 0)
+    end
+  end
+
+  defp workflow_step_tokens(%{input_tokens: input, output_tokens: output}),
+    do: (input || 0) + (output || 0)
+
+  defp workflow_step_tokens(_step), do: "-"
+
+  defp workflow_step_latency(%{metadata: metadata} = step) when is_map(metadata) do
+    if planner_only_step?(metadata), do: "skipped", else: "#{step.latency_ms || "-"} ms"
+  end
+
+  defp workflow_step_latency(%{latency_ms: latency_ms}), do: "#{latency_ms || "-"} ms"
+  defp workflow_step_latency(_step), do: "-"
+
+  defp planner_only_step?(metadata) when is_map(metadata) do
+    metadata["reason"] == "planner_only" or metadata["final_effort"] == "planner_only"
+  end
+
+  defp planner_only_step?(_metadata), do: false
 
   defp tool_plan_summary(nil), do: "-"
   defp tool_plan_summary(""), do: "-"
@@ -516,20 +543,38 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
     ])
   end
 
-  defp attempt_contract_diagnostics(%{contract_failure: failure} = attempt)
-       when is_binary(failure) and failure != "" do
+  defp attempt_contract_diagnostics(attempt) do
     [
-      "contract=#{failure}",
+      contract_failure_label(attempt),
       diagnostic_item("pos", Map.get(attempt, :json_error_position)),
       diagnostic_item("token", Map.get(attempt, :json_error_token)),
       diagnostic_item("len", Map.get(attempt, :planner_output_length)),
-      diagnostic_item("sha", short_planner_output_hash(attempt))
+      diagnostic_item("sha", short_planner_output_hash(attempt)),
+      diagnostic_item("parse", Map.get(attempt, :response_parse_error)),
+      diagnostic_item("finish", Map.get(attempt, :finish_reason)),
+      diagnostic_item("choices", Map.get(attempt, :choice_count)),
+      diagnostic_item("content", message_content_label(attempt)),
+      structured_contract_label(attempt),
+      diagnostic_item("schema", structured_schema_label(attempt)),
+      diagnostic_item("bytes", Map.get(attempt, :structured_output_schema_bytes)),
+      diagnostic_item("response_format", Map.get(attempt, :response_format_sent)),
+      diagnostic_item("tools", Map.get(attempt, :tools_sent)),
+      diagnostic_item("require_params", Map.get(attempt, :provider_require_parameters)),
+      diagnostic_item("reasoning", structured_reasoning_label(attempt))
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" · ")
+    |> case do
+      "" -> "-"
+      value -> value
+    end
   end
 
-  defp attempt_contract_diagnostics(_attempt), do: "-"
+  defp contract_failure_label(%{contract_failure: failure})
+       when is_binary(failure) and failure != "",
+       do: "contract=#{failure}"
+
+  defp contract_failure_label(_attempt), do: nil
 
   defp attempt_contract_excerpt(%{planner_output_excerpt_redacted: excerpt})
        when is_binary(excerpt) and excerpt != "",
@@ -545,6 +590,65 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
        do: String.slice(sha, 0, 12)
 
   defp short_planner_output_hash(_attempt), do: nil
+
+  defp structured_contract_label(%{structured_output_requested: requested} = attempt) do
+    if requested in [nil, ""] do
+      nil
+    else
+      case {truthy?(requested), truthy?(Map.get(attempt, :structured_output_strict))} do
+        {true, true} -> "structured=strict"
+        {true, false} -> "structured=non_strict"
+        {false, _strict?} -> "structured=false"
+      end
+    end
+  end
+
+  defp structured_contract_label(_attempt), do: nil
+
+  defp structured_schema_label(%{
+         structured_output_schema_name: name,
+         structured_output_schema_sha256: sha
+       }) do
+    short = short_sha(sha)
+
+    cond do
+      is_binary(name) and name != "" and is_binary(short) -> "#{name}@#{short}"
+      is_binary(name) and name != "" -> name
+      is_binary(short) -> short
+      true -> nil
+    end
+  end
+
+  defp structured_schema_label(_attempt), do: nil
+
+  defp structured_reasoning_label(%{reasoning_effort: effort, reasoning_format: format}) do
+    [effort, format]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> nil
+      values -> Enum.join(values, "/")
+    end
+  end
+
+  defp structured_reasoning_label(_attempt), do: nil
+
+  defp message_content_label(%{
+         message_content_type: type,
+         message_content_length: length
+       }) do
+    cond do
+      type in [nil, ""] -> nil
+      length in [nil, ""] -> type
+      true -> "#{type}:#{length}"
+    end
+  end
+
+  defp message_content_label(_attempt), do: nil
+
+  defp short_sha(sha) when is_binary(sha) and sha != "", do: String.slice(sha, 0, 12)
+  defp short_sha(_sha), do: nil
+
+  defp truthy?(value), do: value in [true, "true"]
 
   defp runtime_response_mode(audit) do
     if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"

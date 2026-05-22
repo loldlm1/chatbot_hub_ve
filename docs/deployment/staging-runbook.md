@@ -140,6 +140,40 @@ Only run `--execute-probe` when the operator has reserved quota. The command
 prints safe status, token counts, error type, and safe failure class only. It
 must never print prompts, response text, keys, or provider payloads.
 
+## Phase 33 Structured Output Audit QA
+
+For strict structured-output failures, first inspect the admin attempt row
+instead of guessing from the model text. A healthy strict attempt should show
+safe diagnostics like:
+
+- `structured=strict`
+- `schema=<name>@<short_hash>`
+- `response_format=true`
+- `tools=false`
+- OpenRouter `require_params=true` when the route depends on provider parameter
+  support
+
+If `contract=invalid_json` or `contract=blank_answer_text` appears with strict
+proof present, classify it as a provider/schema conformance issue for that
+route/settings combination. If strict proof is absent, fix request construction
+or route policy first.
+
+Use the bounded probe before larger live-widget QA:
+
+```bash
+mix assistant.structured_probe --provider cerebras --schema planner
+mix assistant.structured_probe --provider cerebras --schema planner --execute
+mix assistant.structured_probe --provider cerebras --schema planner --no-reasoning --execute
+mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
+mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b --execute
+```
+
+Cerebras manual QA must stay at or below `5 RPM`; do not run probes in parallel.
+The probe prints safe route metadata, schema hash, token counts, response hash,
+latency, and failure labels only. It must never print raw prompts, raw response
+text, provider payloads, provider keys, widget tokens, customer messages, or
+hidden reasoning.
+
 ## Phase 20 Cerebras Strict QA
 
 When OpenRouter Free routes do not satisfy the strict runtime contract, use

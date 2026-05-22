@@ -117,13 +117,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   defp maybe_put_tools(body, opts) do
     tools = opts[:tools] || request_tools(opts)
 
-    if is_list(tools) and tools != [] do
-      body
-      |> Map.put("tools", tools)
-      |> Map.put("tool_choice", opts[:tool_choice] || "auto")
-      |> Map.put("parallel_tool_calls", false)
-    else
-      body
+    cond do
+      not (is_list(tools) and tools != []) ->
+        body
+
+      Map.has_key?(body, "response_format") ->
+        body
+
+      true ->
+        body
+        |> Map.put("tools", tools)
+        |> Map.put("tool_choice", opts[:tool_choice] || "auto")
+        |> Map.put("parallel_tool_calls", false)
     end
   end
 

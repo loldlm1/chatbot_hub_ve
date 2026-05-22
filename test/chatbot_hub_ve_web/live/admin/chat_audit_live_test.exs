@@ -100,7 +100,17 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                input_message_count: 8,
                metadata: %{
                  "workflow_phase" => "planner",
-                 "route_id" => "cerebras/gpt-oss-120b"
+                 "route_id" => "cerebras/gpt-oss-120b",
+                 "structured_output_requested" => true,
+                 "structured_output_strict" => true,
+                 "structured_output_schema_name" => "assistant_turn_plan",
+                 "structured_output_schema_sha256" => String.duplicate("f", 64),
+                 "structured_output_schema_bytes" => 2048,
+                 "response_format_sent" => true,
+                 "tools_sent" => false,
+                 "provider_require_parameters" => false,
+                 "reasoning_effort" => "medium",
+                 "reasoning_format" => "hidden"
                }
              })
 
@@ -161,6 +171,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "Retry"
     assert html =~ "30000 ms"
     assert html =~ "contract=invalid_json"
+    assert html =~ "structured=strict"
+    assert html =~ "schema=assistant_turn_plan@ffffffffffff"
+    assert html =~ "response_format=true"
+    assert html =~ "tools=false"
+    assert html =~ "reasoning=medium/hidden"
     assert html =~ "pos=3"
     assert html =~ "sha=abcdef123456"
     assert html =~ "El plan visible no era JSON."
@@ -247,7 +262,15 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                input_message_count: 8,
                metadata: %{
                  "workflow_phase" => "planner",
-                 "route_id" => "cerebras/gpt-oss-120b"
+                 "route_id" => "cerebras/gpt-oss-120b",
+                 "structured_output_requested" => true,
+                 "structured_output_strict" => true,
+                 "structured_output_schema_name" => "assistant_turn_plan",
+                 "structured_output_schema_sha256" => String.duplicate("e", 64),
+                 "structured_output_schema_bytes" => 2048,
+                 "response_format_sent" => true,
+                 "tools_sent" => false,
+                 "provider_require_parameters" => false
                }
              })
 
@@ -275,11 +298,93 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "planner -&gt; server tools -&gt; answer"
     assert html =~ "shopper-visible widget turns"
     assert html =~ "contract=invalid_json"
+    assert html =~ "structured=strict"
+    assert html =~ "schema=assistant_turn_plan@eeeeeeeeeeee"
     assert html =~ "pos=7"
     assert html =~ "sha=123456abcdef"
     assert html =~ "Salida del proveedor no JSON."
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
+  end
+
+  test "turn audit shows planner-only answer step as skipped without duplicated attempt cost", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "planner_only_turn"
+             )
+
+    assert {:ok, planner_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "cerebras",
+               model: "gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "planner prompt"),
+               input_message_count: 3,
+               metadata: %{"workflow_phase" => "planner", "route_id" => "cerebras/gpt-oss-120b"}
+             })
+
+    assert {:ok, planner_attempt} =
+             Attempts.mark_intermediate_succeeded(
+               scope,
+               planner_attempt,
+               %ChatbotHubVe.LLM.Response{
+                 content: "Hola",
+                 provider: "cerebras",
+                 model: "gpt-oss-120b",
+                 latency_ms: 802,
+                 usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 2000, output_tokens: 247})
+               },
+               %{"workflow_phase" => "planner"}
+             )
+
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 1,
+               stage: "planner",
+               status: "succeeded",
+               llm_attempt_id: planner_attempt.id,
+               metadata: %{
+                 "workflow_contract" => "planned_answer",
+                 "answer_kind" => "simple",
+                 "completion_mode" => "answer_now"
+               }
+             })
+             |> Repo.insert()
+
+    assert {:ok, _step} =
+             %WorkflowStep{}
+             |> WorkflowStep.create_changeset(%{
+               tenant_id: scope.tenant_id,
+               chat_turn_id: turn.id,
+               step_index: 2,
+               stage: "answer",
+               status: "skipped",
+               metadata: %{
+                 "workflow_contract" => "planned_answer",
+                 "final_effort" => "planner_only",
+                 "reason" => "planner_only"
+               }
+             })
+             |> Repo.insert()
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-turns/#{turn.public_id}")
+
+    assert html =~ "planner_only"
+    assert html =~ "skipped"
   end
 end

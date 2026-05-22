@@ -1,0 +1,529 @@
+# Phase 33: Structured Output Contract Proof And Planner Audit
+
+**Generated**: 2026-05-22
+**Estimated Complexity**: Medium-High
+**Status**: Active
+
+## Overview
+
+Phase 33 resolves the core issue surfaced by Phase 32 manual staging QA:
+planner and final-answer attempts can still fail with structured-output contract
+errors even though strict `response_format` JSON schema is expected to enforce
+valid JSON and schema conformance at provider level.
+
+The most important lesson is that the admin audit must prove what the backend
+actually sent and what the provider actually accepted. It is not enough to know
+that application code can build a strict schema. For every structured-output
+attempt, the audit must show a safe request-contract proof:
+
+- structured output was requested
+- strict mode was requested
+- schema name and schema hash
+- provider route/model used
+- whether tools were omitted
+- whether provider routing required supported parameters
+- reasoning parameters sent with the structured request
+- provider response/failure category
+
+Phase 33 also fixes audit token confusion from planner-only turns, reduces
+planner prompt/schema duplication, and fixes planner tool-query normalization
+that allowed `"nil"` to become a search query in staging evidence.
+
+Broad decomposition of `lib/chatbot_hub_ve/chat.ex` is intentionally deferred
+to Phase 34. Phase 33 may extract very small modules only where extraction is
+needed to prove the provider contract or make audit behavior testable.
+
+## External Documentation Baseline
+
+- Cerebras structured outputs document that `response_format` with
+  `json_schema.strict=true` uses constrained decoding and should guarantee valid
+  JSON/schema conformance when the schema is supported. It also documents schema
+  requirements and that `tools` cannot be used with `response_format`.
+- OpenRouter structured outputs document the same `json_schema.strict=true`
+  shape for compatible models and recommends `provider.require_parameters=true`
+  so routing does not select a provider/model that lacks required parameters.
+
+Sources:
+
+- <https://inference-docs.cerebras.ai/capabilities/structured-outputs>
+- <https://openrouter.ai/docs/guides/features/structured-outputs>
+
+## Latest Staging QA Input
+
+The latest manually reviewed staging session showed these safe diagnostics:
+
+- Planner-only greeting turn succeeded with one Cerebras planner attempt and no
+  final-answer provider attempt.
+- A planner attempt failed with `receive_timeout`.
+- A final-answer attempt failed with `contract_failure=blank_answer_text`.
+- A planner attempt failed with `contract_failure=invalid_json` even though the
+  workflow intended strict structured output.
+- A later retry succeeded through planner, server evidence, and final answer.
+- One planner/evidence path persisted `tool_plan` query as `"nil"`, causing
+  server evidence to search for the wrong query.
+
+Reports and implementation must continue to keep only safe IDs, metadata,
+redacted excerpts, hashes, lengths, counts, and provider correlation. Do not
+store or copy raw prompts, credentials, tokens, authorization headers, or full
+transcripts.
+
+## Goals
+
+- Prove, in admin audit, whether strict structured outputs were actually sent
+  for each planner/final-answer request.
+- Make Cerebras and OpenRouter structured-output behavior measurable with the
+  exact runtime schema and request settings.
+- Prevent invalid structured outputs from being hidden under
+  `unknown_provider_failure`.
+- Remove misleading duplicated token/latency display for planner-only answer
+  workflow steps.
+- Simplify the planner prompt so the schema owns JSON shape/type rules and the
+  prompt owns generalized intent and safety behavior.
+- Prevent planner tool plans from using placeholder strings such as `"nil"` as
+  retrieval queries.
+- Keep the live widget workflow unchanged from the user's perspective except
+  for clearer retry/failure behavior and better answers.
+
+## Non-Goals
+
+- Do not perform a broad `chat.ex` decomposition in this phase.
+- Do not add cart, checkout, order mutation, product mutation, or support
+  handoff behavior.
+- Do not add a new tenant-facing workflow selector.
+- Do not switch to native provider tool calling for correctness.
+- Do not store raw provider request/response bodies, raw prompts, raw customer
+  messages, or full transcripts.
+- Do not run high-volume live provider QA; Cerebras manual QA must respect the
+  5 RPM constraint.
+
+## Phase 34 Boundary
+
+The large `lib/chatbot_hub_ve/chat.ex` module should be addressed after Phase
+33, not before it. The reason is practical: Phase 33 is debugging a live
+provider contract and audit truthfulness problem. A broad module decomposition
+would increase the diff and make it harder to distinguish provider/runtime
+failures from refactor regressions.
+
+Phase 33 may extract small modules only where needed around stable seams:
+
+- structured-output request contract proof
+- attempt/audit metadata formatting
+- planner schema normalization
+- workflow-step cost presentation
+
+Phase 34 should then handle behavior-preserving decomposition of `chat.ex` with
+characterization tests first.
+
+## Sprint 1: Structured Request Contract Proof
+
+**Goal**: Every structured-output attempt records safe evidence of what the
+backend requested from the provider.
+
+**Demo/Validation**:
+
+- Admin attempt rows show whether strict structured output was requested.
+- Failed planner/final-answer attempts show schema hash and strict-mode flags.
+- No raw prompt or provider request body is stored.
+
+### Task 1.1: Define Safe Structured Contract Metadata
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/request.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - new focused module if useful, such as
+    `lib/chatbot_hub_ve/llm/structured_output_contract.ex`
+  - `test/chatbot_hub_ve/llm/`
+- **Description**: Define a compact metadata shape derived from
+  `response_format` and provider request settings.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Metadata records `structured_output_requested`,
+    `structured_output_strict`, `structured_output_schema_name`,
+    `structured_output_schema_sha256`, `structured_output_schema_bytes`,
+    `structured_output_provider`, and `structured_output_phase`.
+  - Metadata records request-shape booleans such as `tools_sent`,
+    `response_format_sent`, and `stream`.
+  - Metadata records provider-policy facts relevant to strict routing, such as
+    OpenRouter `require_parameters`.
+  - Metadata records reasoning fields as safe values, not raw prompts.
+  - Metadata excludes raw schema bodies when persisted by default; schema hash
+    and byte count are enough for audit.
+- **Validation**:
+  - Unit tests for metadata shape and redaction.
+  - Attempts metadata tests proving sensitive keys are still filtered.
+
+### Task 1.2: Attach Contract Metadata At Attempt Start
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/providers/cerebras/request_builder.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - provider request-builder tests
+- **Description**: Attach safe structured contract metadata before the provider
+  call so both success and failure attempts are auditable.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Planner attempts and final-answer attempts persist strict structured-output
+    metadata.
+  - Cerebras attempts prove `response_format` was sent and `tools` were omitted
+    when structured output is used.
+  - OpenRouter attempts prove `provider.require_parameters=true` for live strict
+    routes when required.
+  - Failure rows keep the same metadata even when provider timeout, invalid
+    JSON, or blank answer happens.
+- **Validation**:
+  - Focused provider request-builder tests.
+  - Focused chat workflow tests for failed planner/final-answer attempts.
+
+### Task 1.3: Render Contract Proof In Admin Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Extend the existing diagnostics column with strict
+  structured-output proof.
+- **Dependencies**: Tasks 1.1 and 1.2.
+- **Acceptance Criteria**:
+  - Admin can distinguish "strict schema was requested and provider still
+    returned invalid JSON" from "strict schema was not requested".
+  - Diagnostics remain compact: schema name, short hash, byte count, strict flag,
+    `response_format=true`, `tools=false`, provider policy flags.
+  - Raw prompt/schema/provider body is not rendered.
+- **Validation**:
+  - LiveView tests for successful and failed structured-output attempts.
+  - Browser smoke for the admin audit page.
+
+## Sprint 2: Provider Conformance Probes
+
+**Goal**: Measure Cerebras and OpenRouter behavior with the exact runtime
+planner/final-answer schemas and request settings.
+
+**Demo/Validation**:
+
+- A small live probe can prove whether each route returns schema-valid output
+  under strict mode.
+- Probe reports are safe to inspect and compare with admin audit attempts.
+
+### Task 2.1: Add Exact-Schema Probe Runner
+
+- **Location**:
+  - `lib/mix/tasks/assistant.structured_probe.ex`
+  - `lib/chatbot_hub_ve/operations/`
+  - `test/mix/tasks/assistant_structured_probe_test.exs`
+- **Description**: Add a bounded operator-invoked probe that sends the exact
+  planner and final-answer response formats through selected routes.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Supports Cerebras and OpenRouter route IDs.
+  - Supports planner schema and final-answer schema probes.
+  - Supports a small matrix of request settings, especially reasoning on/off
+    for Cerebras and `require_parameters=true` for OpenRouter.
+  - Emits safe output: route, schema hash, status, contract failure label,
+    latency, token counts, provider correlation, response hash/length.
+  - Does not print raw prompt text or raw response content by default.
+- **Validation**:
+  - Fake-provider tests.
+  - Local dry-run mode.
+
+### Task 2.2: Probe Cerebras Structured Output Settings
+
+- **Location**:
+  - probe runner
+  - `docs/llm-provider-evaluation.md`
+  - safe staging report under `/tmp/assistant_evaluation/` if needed
+- **Description**: Run bounded staging probes against Cerebras `gpt-oss-120b`
+  using the exact planner schema.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Probe includes current setting: strict schema plus current reasoning policy.
+  - Probe includes candidate setting: strict schema with reasoning disabled if
+    provider behavior suggests reasoning may interfere.
+  - Any invalid JSON under proven strict mode is recorded as provider conformance
+    failure, not prompt failure.
+  - Cerebras 5 RPM limit is respected.
+- **Validation**:
+  - Staging probe summary.
+  - Admin audit cross-check for attempt metadata.
+
+### Task 2.3: Probe OpenRouter Strict Routing
+
+- **Location**:
+  - probe runner
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Verify OpenRouter structured outputs with
+  `provider.require_parameters=true` and compatible models.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - OpenRouter probe request includes `response_format` and strict schema.
+  - Provider policy requires supported parameters for structured-output QA.
+  - Probe records selected route/model when available.
+  - Models that do not reliably support strict structured outputs are removed
+    or demoted from strict live QA.
+- **Validation**:
+  - Staging probe summary.
+  - Request-builder tests for provider policy.
+
+## Sprint 3: Planner Schema And Prompt Cleanup
+
+**Goal**: Make the schema own output shape and make the planner prompt focus on
+generalized assistant judgment.
+
+**Demo/Validation**:
+
+- Planner prompt is shorter and no longer repeats JSON/type mechanics already
+  present in the schema.
+- Planner still returns valid simple-answer, clarification, evidence, and
+  cannot-answer decisions in fake-provider tests.
+
+### Task 3.1: Remove Schema-Duplicated Prompt Rules
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Replace field/type/JSON mechanics in `@planner_prompt` with
+  generalized planning rules.
+- **Dependencies**: Sprint 1 so audit can prove the schema is sent.
+- **Acceptance Criteria**:
+  - Prompt no longer repeats field names/enums unless a field name is needed to
+    explain behavior that cannot live in schema descriptions.
+  - Prompt keeps generalized rules: infer intent, ask only useful
+    clarifications, do not invent facts, use evidence for catalog claims, stay
+    read-only.
+  - Prompt avoids overfitting to manual QA phrases.
+  - Prompt token estimate decreases or remains justified if unchanged.
+- **Validation**:
+  - Prompt source tests.
+  - Prompt manifest comparison in local tests.
+
+### Task 3.2: Simplify Planner Tool Query Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Prevent placeholder strings such as `"nil"` from becoming
+  search queries. Prefer server-owned query selection from `normalized_query`
+  instead of planner-authored tool query text.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Planner tool plan no longer needs a free-form `query` when
+    `normalized_query` already exists.
+  - `nil`, `null`, empty, and placeholder query strings are treated as absent.
+  - Server evidence uses the validated normalized query.
+  - Tool audit never shows `query: "nil"` for valid planner decisions.
+- **Validation**:
+  - Parser tests for placeholder query normalization.
+  - Evidence-builder tests for normalized query usage.
+
+### Task 3.3: Revalidate Price And Clarification Schema Semantics
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+- **Description**: Ensure schema descriptions remain general but complete for
+  ambiguous currency, cannot-answer, and evidence-required decisions.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - No production prompt/schema wording depends on specific examples such as
+    one manual QA phrase.
+  - Ambiguous currency still becomes planner clarification or server validation
+    clarification.
+  - `cannot_answer_safely` still requires planner-authored visible text.
+- **Validation**:
+  - Focused parser tests.
+  - Prompt/source review tests where practical.
+
+## Sprint 4: Token And Failure Audit Truthfulness
+
+**Goal**: Make admin audit distinguish workflow steps from provider attempts
+and classify contract failures accurately.
+
+**Demo/Validation**:
+
+- Planner-only answer steps show `skipped` or `planner_only` without duplicating
+  planner tokens/latency.
+- Contract failures show contract-specific categories instead of
+  `unknown_provider_failure`.
+
+### Task 4.1: De-Duplicate Planner-Only Token Display
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Present synthetic planner-only answer steps as skipped
+  final-answer provider calls.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Workflow step table can show `answer skipped - planner_only`.
+  - Token/latency columns for a skipped answer step show `0`, `-`, or `skipped`
+    instead of duplicating the planner attempt cost.
+  - Attempt tables still show the real planner attempt cost exactly once.
+  - Aggregate usage remains based on attempts, not workflow-step duplication.
+- **Validation**:
+  - LiveView tests for planner-only turns.
+  - Browser smoke for audit readability.
+
+### Task 4.2: Classify Structured Contract Failures
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/error.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/scoring.ex`
+  - tests for LLM errors, attempts, and evaluation scoring
+- **Description**: Stop labeling application-level contract failures as
+  `unknown_provider_failure`.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - `contract_failure=invalid_json` maps to `invalid_structured_output`.
+  - `contract_failure=blank_answer_text` maps to `blank_structured_answer`.
+  - Provider timeouts/rate limits keep provider-specific categories.
+  - Evaluation reports keep provider runtime failures separate from contract
+    validation failures.
+- **Validation**:
+  - LLM error tests.
+  - Attempt metadata tests.
+  - Evaluation scorer tests.
+
+### Task 4.3: Add Admin Contract Failure Drilldown Copy
+
+- **Location**:
+  - Admin chat session/turn LiveViews
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Add concise operator-facing labels that explain what
+  `invalid_json`, `blank_answer_text`, and strict contract proof mean.
+- **Dependencies**: Tasks 4.1 and 4.2.
+- **Acceptance Criteria**:
+  - Admin labels stay technical but clear.
+  - No in-app text exposes raw provider payloads or raw prompts.
+  - Runbook explains how to inspect failed structured-output attempts during
+    manual staging QA.
+- **Validation**:
+  - LiveView tests.
+  - Documentation review.
+
+## Sprint 5: Staging QA And Phase 34 Gate
+
+**Goal**: Prove Phase 33 fixed the contract/audit ambiguity and produce the
+input needed for the next refactor phase.
+
+**Demo/Validation**:
+
+- Manual live-widget QA can tell whether a structured failure is provider,
+  routing, schema, prompt, or validation related.
+- Roadmap clearly gates broad `chat.ex` decomposition to Phase 34.
+
+### Task 5.1: Run Bounded Staging Structured-Output QA
+
+- **Location**:
+  - staging environment
+  - `docs/llm-provider-evaluation.md`
+  - safe reports under `/tmp/assistant_evaluation/`
+- **Description**: Run a small set of live widget and structured probe checks.
+- **Dependencies**: Sprints 1-4.
+- **Acceptance Criteria**:
+  - Cerebras QA respects 5 RPM.
+  - QA includes simple planner-only turn, clarification turn, catalog/evidence
+    turn, and at least one intentional insufficient-evidence turn.
+  - QA records strict request proof for every structured attempt.
+  - QA records whether invalid JSON recurs when strict proof is present.
+- **Validation**:
+  - Staging health check.
+  - Manual live-widget QA by the user.
+  - Safe metadata-only report.
+
+### Task 5.2: Update Provider Route Status
+
+- **Location**:
+  - `docs/llm-provider-evaluation.md`
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex`
+  - provider route config if needed
+- **Description**: Promote, keep, demote, or block routes based on measured
+  structured-output conformance.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Routes that cannot prove strict structured output are not labeled strict
+    approved for planner/final-answer use.
+  - Any provider-specific settings required for strict output are documented.
+  - Rollback route order is clear.
+- **Validation**:
+  - Model catalog tests.
+  - Staging smoke.
+
+### Task 5.3: Create Phase 34 Chat Runtime Decomposition Plan
+
+- **Location**:
+  - new Phase 34 plan
+  - `docs/next-integration-roadmap.md`
+- **Description**: Use Phase 33 outcomes to define a behavior-preserving
+  decomposition of `lib/chatbot_hub_ve/chat.ex`.
+- **Dependencies**: Phase 33 staging QA.
+- **Acceptance Criteria**:
+  - Phase 34 plan starts with characterization tests.
+  - Candidate modules are extracted around stable runtime boundaries:
+    turn lifecycle, planner workflow, evidence workflow, final-answer workflow,
+    compaction, memory, and audit metadata.
+  - Phase 34 explicitly removes legacy direct/planned-tool compatibility only
+    after tests prove no live tenant/widget path still depends on it.
+- **Validation**:
+  - Plan review.
+  - No runtime code changes in this task.
+
+## Testing Strategy
+
+- Unit tests:
+  - structured-output metadata builder
+  - Cerebras/OpenRouter request builders
+  - planner schema and placeholder query normalization
+  - LLM error failure-category mapping
+- Integration tests:
+  - planner-only turn with one real attempt and skipped final-answer step
+  - invalid planner JSON with strict request proof in attempt metadata
+  - final-answer blank answer with contract-specific category
+  - OpenRouter strict routing policy with `require_parameters=true`
+- LiveView tests:
+  - admin session/turn attempts render strict contract proof
+  - planner-only answer workflow row renders skipped token/latency state
+- Staging QA:
+  - bounded Cerebras probes at or below 5 RPM
+  - optional OpenRouter probes only when paid/free route policy is intentional
+  - manual live-widget QA as final answer-quality proof
+
+## Potential Risks And Gotchas
+
+- **Provider docs promise strict JSON but runtime still returns invalid JSON**:
+  Treat this as route conformance failure only if audit proves strict
+  `response_format` was sent and accepted.
+- **Capturing request proof leaks sensitive data**: Store hashes, counts,
+  booleans, names, and safe settings only. Never persist raw prompts, raw
+  customer messages, provider keys, or full provider bodies.
+- **Reasoning parameters may interact with structured output**: Probe reasoning
+  on/off before changing defaults. If reasoning breaks strict output, prefer
+  strict schema correctness for planner/final-answer attempts.
+- **Prompt simplification may reduce planner judgment**: Make prompt changes
+  after request-proof telemetry exists, and validate with fake-provider tests
+  plus staging QA.
+- **Tool-query simplification may change retrieval recall**: Preserve
+  `normalized_query` quality and test representative follow-up/catalog cases.
+- **Admin audit can become noisy**: Keep the table compact and move full safe
+  metadata behind details only if needed.
+- **Large `chat.ex` refactor temptation**: Keep Phase 33 scoped. Broad
+  decomposition waits for Phase 34.
+
+## Rollback Plan
+
+- Revert prompt/schema simplification independently if planner quality drops.
+- Disable or demote a provider route if strict-output probes fail with proof.
+- Hide new admin diagnostic fields behind existing attempt metadata if the UI
+  becomes too noisy; persisted metadata remains safe.
+- Restore previous failure category mapping if reports depend on old labels,
+  while documenting the temporary compatibility layer.
+- If Phase 33 reveals the strict-output issue is provider-side and unresolved,
+  keep the current failed/retry widget behavior and move route replacement or
+  provider fallback policy into a follow-up plan.

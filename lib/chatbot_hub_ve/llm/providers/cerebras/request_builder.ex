@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
   alias ChatbotHubVe.LLM.ModelCatalog
   alias ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig
   alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.StructuredOutputContract
 
   def build(%Request{} = request, opts \\ []) do
     with {:ok, model} <- model(request, opts),
@@ -130,26 +131,14 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
 
   defp maybe_put_response_format(body, %Request{metadata: %{"response_format" => response_format}})
        when is_map(response_format) do
-    Map.put(body, "response_format", cerebras_response_format(response_format))
+    Map.put(
+      body,
+      "response_format",
+      StructuredOutputContract.provider_response_format(:cerebras, response_format)
+    )
   end
 
   defp maybe_put_response_format(body, _request), do: body
-
-  defp cerebras_response_format(response_format) do
-    update_in(response_format, ["json_schema", "schema"], &drop_unsupported_schema_keywords/1)
-  end
-
-  defp drop_unsupported_schema_keywords(%{} = schema) do
-    schema
-    |> Map.drop(["maxItems", "maxLength", "minLength"])
-    |> Map.new(fn {key, value} -> {key, drop_unsupported_schema_keywords(value)} end)
-  end
-
-  defp drop_unsupported_schema_keywords(values) when is_list(values) do
-    Enum.map(values, &drop_unsupported_schema_keywords/1)
-  end
-
-  defp drop_unsupported_schema_keywords(value), do: value
 
   defp request_tools(opts) do
     if Keyword.get(opts, :tools_enabled, false) do

@@ -281,6 +281,62 @@ response healing is a possible non-streaming experiment, not a default behavior,
 until a bounded live matrix shows that it reduces malformed envelopes without
 hiding semantic failures or adding unacceptable latency.
 
+### Phase 33 Structured-Output Contract Probe
+
+Phase 33 adds a bounded probe for strict planner/final-answer schemas. Use it
+when admin audit needs to prove whether a route actually receives
+`response_format` with `json_schema.strict=true`, provider tools omitted, and
+OpenRouter `provider.require_parameters=true`.
+
+Dry-run without spending provider quota:
+
+```bash
+mix assistant.structured_probe --provider cerebras --schema planner
+mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
+```
+
+Spend one live request only when quota is reserved:
+
+```bash
+mix assistant.structured_probe --provider cerebras --schema planner --execute
+mix assistant.structured_probe --provider cerebras --schema planner --no-reasoning --execute
+mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b --execute
+```
+
+The probe output is intentionally safe: status, provider/model, schema
+name/hash/byte size, strict flag, `response_format`, `tools`,
+`require_params`, reasoning settings, token counts, latency, response hash and
+byte count, error type, failure category, and contract failure. It must not
+print prompts, response text, provider payloads, API keys, widget tokens, or
+hidden reasoning.
+
+If a provider returns `invalid_json` or blank structured answer while the audit
+proves strict structured output was requested, treat that route as a measured
+provider conformance failure until a smaller schema/settings matrix proves
+otherwise. If the audit shows `response_format=false`, `strict=false`,
+`tools=true`, or OpenRouter `require_params=false`, fix routing/request
+construction before blaming the model.
+
+Latest Phase 33 local live probe results from 2026-05-22:
+
+- Cerebras `gpt-oss-120b` planner schema with `reasoning=medium/hidden` passed:
+  strict schema proof present, tools omitted, 1,461 input tokens, 164 output
+  tokens, 2,009 ms.
+- Cerebras `gpt-oss-120b` final-answer schema with `reasoning=medium/hidden`
+  passed: strict schema proof present, tools omitted, 790 input tokens, 72
+  output tokens, 1,737 ms.
+- Cerebras `gpt-oss-120b` planner schema with reasoning disabled failed
+  diagnostically: HTTP 200 was received, strict schema proof was present, tools
+  were omitted, but the response had no message content and finished with
+  `length`. The app classifies this as
+  `contract=missing_message_content` / `structured_contract_failure`.
+- OpenRouter `openai/gpt-oss-120b` final-answer schema with
+  `provider.require_parameters=true` failed route admission with HTTP 404 and
+  `route_admission_failed`. This exact route should not be treated as strict
+  approved for the current structured runtime until OpenRouter has a compatible
+  endpoint for the required parameter set; the model catalog now marks it
+  `strict_rejected` for strict route-status reporting.
+
 ## Phase 22 Assistant Evaluation
 
 The default operator harness runs `6` assistant-turn cases:
