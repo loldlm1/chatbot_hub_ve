@@ -45,6 +45,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 31 Measured Model Tuning And Route Selection: complete. Detailed
   implementation plan archived at
   `docs/archive/phase-31-measured-model-tuning-and-route-selection-plan.md`.
+- Phase 32 Evidence-Oriented Planner And Final Answer Hardening: planned.
+  Detailed implementation plan at
+  `docs/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
 
 ## Planning Principles
 
@@ -1176,6 +1179,55 @@ and model routes from Phase 30 measurements instead of isolated manual examples.
   record provider request counts.
 - The remaining boundary is provider reliability/route selection for planned
   workflow under Cerebras rate limits.
+
+## Phase 32: Evidence-Oriented Planner And Final Answer Hardening
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
+
+**Goal:** Keep the current production-like workflow provider-agnostic and
+cost-efficient by improving planner intent, deterministic server evidence,
+structured final answers, and hard validation against incomplete
+action-language answers such as "voy a buscar...".
+
+**Scope:**
+
+- Preserve the existing `planned_answer` workflow and avoid adding a new admin
+  workflow selector.
+- Keep simple non-catalog turns eligible for a one-request planner fast path
+  when the planner returns a validated safe customer answer.
+- Keep normal catalog turns to planner plus structured final answer, with
+  deterministic server evidence in between and no extra LLM request for tools.
+- Make the planner classify catalog intent, evidence needs, price filters,
+  comparison direction, availability needs, ranking strategy, and final-answer
+  effort more granularly.
+- Add a server-owned evidence builder that searches, enriches, normalizes
+  prices/reference prices, filters, ranks, and summarizes compact
+  `tools_evidence` for the final answer.
+- Keep strict structured JSON for product/card final answers so selected cards
+  remain server-validated and auditable.
+- Add final-answer validation and evaluation labels for incomplete internal
+  action language such as "voy a buscar", "dejame buscar", or "estoy revisando".
+- Use medium planner reasoning by default, medium final-answer effort normally,
+  and high final-answer effort for price comparison, best value, sparse
+  evidence, compatibility, weak catalog fit, or long-chat risk.
+- Add a regression corpus case for the manual widget QA prompt asking for only
+  options under 15 USD, with price/currency evidence, no invented products, and
+  no visible internal identifiers.
+
+**Done when:**
+
+- Simple non-catalog turns can complete safely with one planner LLM request.
+- Catalog/evidence turns use planner, deterministic server evidence, and one
+  structured final-answer request.
+- The current widget workflow remains the default surface and no new workflow
+  selector is added.
+- Final answers receive compact `tools_evidence` instead of relying on native
+  provider tool calls.
+- Customer-visible completed answers cannot expose "I will search" style
+  internal action language.
+- Staging QA proves the under-15 USD case through the real widget path with
+  bounded request counts and safe evidence.
 
 ## Phase Planning Rule
 

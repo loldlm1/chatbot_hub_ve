@@ -2,8 +2,9 @@ This is a Phoenix web application.
 
 # ChatbotHubVe Agent Rules
 
-Use this file for local project invariants. Keep reusable Elixir/Phoenix rules in the
-`elixir-phoenix-base` skill, and keep deeper architecture/security rationale in `docs/`.
+Use this file for local project invariants. Keep reusable production-grade
+Elixir/Phoenix rules in the `elixir-phoenix-production-engineering` skill, and
+keep deeper architecture/security rationale in `docs/`.
 
 ## Instruction Precedence
 
@@ -12,7 +13,7 @@ When instructions conflict, use this order:
 1. Explicit user instruction for the current task.
 2. This `AGENTS.md` file.
 3. Project documentation in `docs/`.
-4. The `elixir-phoenix-base` skill and any narrower applicable skill.
+4. The `elixir-phoenix-production-engineering` skill and any narrower applicable skill.
 5. Existing local code conventions.
 6. General framework knowledge.
 
@@ -85,7 +86,7 @@ E-commerce contexts planned for this app:
 
 ## Phoenix And Frontend Rules
 
-- Use Phoenix 1.8 and LiveView conventions from `elixir-phoenix-base` for framework details.
+- Use Phoenix 1.8 and LiveView conventions from `elixir-phoenix-production-engineering` for framework details.
 - Use `typescript-production-engineering` for JavaScript/TypeScript asset work:
   widget loader/frame code, LiveView hooks, browser protocols, frontend tests,
   build tooling, browser security, state/effect cleanup, and behavior-preserving
@@ -129,7 +130,7 @@ E-commerce contexts planned for this app:
 ### UI/UX Skill
 
 - Use `premium-product-ui-builder` for browser-facing UX/UI work: LiveView admin screens, chatbot/widget UI, dashboards, forms, modals, accessibility, responsive behavior, visual polish, theming, and design-system changes.
-- Keep `elixir-phoenix-base` as the Phoenix implementation authority; the UI skill adds product design, state coverage, accessibility, and theming guidance.
+- Keep `elixir-phoenix-production-engineering` as the Phoenix implementation authority; the UI skill adds product design, state coverage, accessibility, and theming guidance.
 - Follow existing Phoenix/HEEx function components, LiveView assigns/events, imported components, Tailwind v4, DaisyUI/vendor assets, and the supported `app.js`/`app.css` bundles.
 - Do not introduce React, shadcn/ui, Radix, or a new frontend runtime unless explicitly planned.
 - For embeddable chatbot or e-commerce widgets, require scoped or isolated styles, mobile-safe behavior, z-index conflict handling, no exposed secrets, and explicit initialization/teardown boundaries.

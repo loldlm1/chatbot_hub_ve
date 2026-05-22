@@ -1,0 +1,607 @@
+# Phase 32: Evidence-Oriented Planner And Final Answer Hardening
+
+**Generated**: 2026-05-22
+**Estimated Complexity**: Medium-High
+**Status**: Planned
+
+## Overview
+
+Phase 32 fixes the latest staging widget QA failure where the assistant returned
+a customer-visible internal action:
+
+> "Voy a buscar opciones que cuesten menos de 15 USD..."
+
+The issue is not primarily native provider tool calling. The issue is that the
+final customer answer was allowed to be incomplete. The improved architecture
+keeps the current production-like workflow shape and makes it stricter,
+evidence-oriented, and cheaper:
+
+```text
+simple non-catalog turn:
+  planner -> validated simple customer answer
+
+catalog/evidence turn:
+  planner -> deterministic server evidence -> structured final_answer
+
+long chat when required:
+  compaction -> planner -> deterministic server evidence -> structured final_answer
+```
+
+This preserves the existing workflow controls. No new admin workflow selector is
+added. Native provider tools are not required for the final answer path.
+
+The main changes are:
+
+- Make the planner more granular about catalog intent, evidence needs, price
+  filters, comparison criteria, and final-answer effort.
+- Allow a tightly validated planner fast path for very simple non-catalog
+  answers so some turns remain one LLM request.
+- Replace vague `search_products` output with a compact server-owned
+  `tools_evidence` package for the final answer.
+- Keep product/card answers in strict structured JSON so the server can validate
+  selected product identity and widget cards deterministically.
+- Reject or fail-safe customer-visible final answers that say they are about to
+  search, review, or check later.
+- Raise planner reasoning to medium by default and let the planner select
+  medium or high final-answer effort for catalog answers.
+
+## Provider Research Baseline
+
+Live probes on 2026-05-22 clarified provider behavior:
+
+- Cerebras `gpt-oss-120b` supports native tool calls and structured outputs as
+  individual capabilities, but rejects `tools` with `response_format` in the
+  same request:
+  `"tools" is incompatible with "response_format"`.
+- Direct Groq `openai/gpt-oss-120b` rejects JSON/structured mode with
+  tool/function calling:
+  `"json mode cannot be combined with tool/function calling"`.
+- OpenRouter `openai/gpt-oss-120b` accepts `tools` and `response_format`
+  together when unsupported parameters such as `parallel_tool_calls` are not
+  sent. If the model emits a native tool call, the provider response contains
+  `tool_calls` and no final JSON answer. A model-written final answer from tool
+  results still requires a second provider request.
+
+Conclusion: native provider tools do not solve this phase's cost and quality
+goal. The provider-agnostic path is structured planning, deterministic server
+evidence, and structured final answers.
+
+## Goals
+
+- Preserve the current `planned_answer` workflow as the production-like default.
+- Keep simple non-catalog turns to one LLM request when safe.
+- Keep most catalog turns to two LLM requests:
+  planner plus final answer, with server evidence in between at no LLM cost.
+- Make budget, price, comparison, availability, and relevance requests use
+  deterministic server evidence before final answer.
+- Prevent "voy a buscar", "dejame revisar", "estoy buscando", and similar
+  incomplete action language from being persisted or displayed as completed
+  customer answers.
+- Keep strict structured JSON for product/card final answers.
+- Keep all e-commerce tools read-only.
+
+## Non-Goals
+
+- Do not add a new admin workflow option.
+- Do not switch the default flow to native provider tool calling.
+- Do not add Groq provider work in this phase.
+- Do not rely on OpenRouter native tools for correctness.
+- Do not add cart, checkout, order mutation, product mutation, or human handoff.
+- Do not build admin score dashboards.
+- Do not fine-tune model weights.
+- Do not solve every route-selection issue from Phase 31; focus on answer
+  completeness and evidence quality.
+
+## Target Runtime Contract
+
+### Fast Path: One LLM Request
+
+For safe non-catalog turns, the planner may return a validated customer answer
+and skip the final-answer LLM request.
+
+Allowed examples:
+
+- greeting
+- thanks/closing
+- very small clarification question
+- "what can you help me with?" style store-assistant explanation
+
+Disallowed for fast path:
+
+- product recommendations
+- product comparisons
+- price, stock, availability, delivery, payment, returns, or warranty claims
+- anything selecting product cards
+- anything needing catalog/RAG/live facts
+
+The fast path must be validated server-side before display. It uses no cards and
+records workflow metadata such as `answer_source: planner_fast_path`.
+
+### Normal Catalog Path: Two LLM Requests
+
+For catalog/evidence turns:
+
+```text
+planner -> server evidence builder -> structured final_answer
+```
+
+The planner receives compact context and returns structured evidence intent. The
+server executes deterministic read-only evidence building. The final answer
+receives a compact `tools_evidence` package and returns the existing structured
+answer envelope:
+
+```json
+{
+  "answer_text": "...",
+  "card_mode": "recommended",
+  "selected_products": [
+    {"external_id": "...", "sku": "..."}
+  ]
+}
+```
+
+The final answer must not ask the shopper to wait while it searches. The search
+already happened.
+
+### Long Chat Path
+
+When compaction is required:
+
+```text
+compaction -> planner -> server evidence builder -> structured final_answer
+```
+
+This costs more only when the session crosses the compaction threshold. The
+planner and final-answer prompts should still receive bounded context layers,
+not duplicated full transcript text.
+
+## Sprint 1: Planner Contract And Fast Path
+
+**Goal**: Make the planner both more useful and more cost-aware without adding a
+new workflow selector.
+
+**Demo/Validation**:
+
+- Planner can classify simple non-catalog turns as `answer_now`.
+- Planner can classify catalog turns with granular evidence intent.
+- Existing `planned_answer` settings remain valid.
+
+### Task 1.1: Extend Planner Decision Schema
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Extend the planner schema with explicit completion and
+  evidence fields while preserving backward compatibility with existing stored
+  metadata.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Planner can return `completion_mode`:
+    `answer_now`, `needs_evidence`, `needs_clarification`, or
+    `cannot_answer_safely`.
+  - Planner can return `catalog_intent`: `none`, `discovery`,
+    `budget_filter`, `price_comparison`, `availability`, `compatibility`,
+    `alternatives`, or `follow_up`.
+  - Planner can return optional `price_filter` with operator, amount, currency,
+    and reference-currency policy.
+  - Planner can return `ranking_strategy`: `relevance`, `cheapest`,
+    `premium`, `best_value`, or `neutral_comparison`.
+  - Planner can return `required_evidence` such as `price`, `currency`,
+    `reference_price`, `availability`, `category_fit`, and `product_identity`.
+  - Planner can return `simple_answer_text` only when `completion_mode` is
+    `answer_now`.
+  - `recommended_final_effort` supports at least `medium` and `high`; low is
+    not used for catalog final answers.
+- **Validation**:
+  - Focused planner decision parser tests.
+  - Prompt preview tests prove the schema is rendered correctly.
+
+### Task 1.2: Use Medium Reasoning For Planner
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/reasoning_policy.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Move planned workflow planner reasoning from the simple/low
+  policy to a medium policy. Keep this prompt compact so the higher effort does
+  not duplicate final-answer cost.
+- **Dependencies**: Task 1.1.
+- **Acceptance Criteria**:
+  - Planner attempts use medium reasoning for live planned workflows.
+  - Planner prompt still uses bounded recent context, memory, compact summary,
+    and small grounding hints.
+  - Attempt metadata records planner effort safely.
+- **Validation**:
+  - Focused chat response tests.
+
+### Task 1.3: Add Validated Planner Fast Path
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: If the planner returns `completion_mode: "answer_now"`,
+  `needs_tools: false`, and a valid `simple_answer_text`, complete the turn
+  without a final-answer LLM request.
+- **Dependencies**: Tasks 1.1 and 1.2.
+- **Acceptance Criteria**:
+  - Fast path is allowed only for non-catalog/simple turns.
+  - Fast path cannot include selected products or product cards.
+  - Fast path is rejected if it mentions prices, stock, availability, internal
+    IDs, provider/tool internals, or incomplete action language.
+  - Workflow audit records planner and a lightweight answer step with
+    `answer_source: planner_fast_path`.
+  - Provider attempt count is one for eligible simple turns.
+- **Validation**:
+  - Tests for greeting/thanks fast path.
+  - Tests proving catalog requests cannot use fast path.
+  - Tests proving the answer text is sanitized and auditable.
+
+## Sprint 2: Deterministic Evidence Builder
+
+**Goal**: Convert planner intent into compact, trustworthy evidence for the
+final answer without additional LLM calls.
+
+**Demo/Validation**:
+
+- A budget request such as "opciones debajo de 15 USD" produces a compact
+  evidence package with matched and filtered products.
+- Evidence includes price basis, ranking basis, and insufficiency reasons.
+
+### Task 2.1: Introduce Evidence Builder Boundary
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - `lib/chatbot_hub_ve/llm/tool_plan_executor.ex`
+  - tests under `test/chatbot_hub_ve/chat/evidence_builder_test.exs`
+- **Description**: Add a server-side evidence builder that consumes the planner
+  decision, base RAG context, and tool execution options, then produces compact
+  `tools_evidence`.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Evidence builder is tenant-scoped.
+  - It reuses existing RAG, catalog, and live-facts boundaries.
+  - It does not call the LLM.
+  - It returns `evidence_status`: `sufficient`, `partial`, or `insufficient`.
+  - It returns safe metadata only: no raw customer text beyond bounded
+    normalized query, no tokens, no provider payloads.
+- **Validation**:
+  - Unit tests with catalog fixtures.
+
+### Task 2.2: Add Price And Budget Filtering
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - `lib/chatbot_hub_ve/ecommerce/price_reference.ex`
+  - related tests
+- **Description**: Apply deterministic price filters using catalog currency,
+  reference currency, and available exchange-rate metadata.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - Supports operators: `<`, `<=`, `>`, `>=`, and `between`.
+  - Handles USD reference price when available.
+  - Does not invent currency conversions when reference data is missing.
+  - Records products filtered out because they exceed budget.
+  - Records products excluded because comparable price is missing.
+- **Validation**:
+  - Tests for VES price, USD reference price, missing price, and mixed evidence.
+
+### Task 2.3: Add Ranking And Catalog-Fit Evidence
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - tests under `test/chatbot_hub_ve/chat/evidence_builder_test.exs`
+- **Description**: Rank matched products by relevance, cheapest, premium,
+  best-value, or neutral comparison based on planner intent and available
+  evidence.
+- **Dependencies**: Task 2.2.
+- **Acceptance Criteria**:
+  - `cheapest` sorts by comparable price when available.
+  - `premium` favors higher comparable price only when the user asks for it.
+  - `best_value` includes price plus category fit and availability signals.
+  - If evidence is weak, evidence status is `partial` or `insufficient`, not
+    overconfident.
+  - Evidence includes concise `why_relevant` and `limitations` fields for final
+    answer use.
+- **Validation**:
+  - Ranking tests.
+  - Sparse-evidence tests.
+
+### Task 2.4: Persist Safe Tool Evidence In Workflow Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/workflow_step.ex`
+  - admin audit tests if needed
+- **Description**: Store compact evidence metadata on the existing tool workflow
+  step so QA can inspect why final answer saw specific products.
+- **Dependencies**: Tasks 2.1-2.3.
+- **Acceptance Criteria**:
+  - Workflow metadata includes evidence status, matched count, filtered count,
+    ranking basis, price basis, and safe product identities.
+  - Metadata does not include full prompts, raw customer text, provider payloads,
+    keys, tokens, or hidden reasoning.
+- **Validation**:
+  - Chat response/audit tests.
+
+## Sprint 3: Compact Final Answer Context
+
+**Goal**: Make the final answer trust server evidence and avoid repeated large
+context.
+
+**Demo/Validation**:
+
+- Final-answer prompt includes compact `tools_evidence`.
+- Final-answer prompt does not need native provider tools.
+- Token estimates drop or stay bounded compared with the previous final prompt.
+
+### Task 3.1: Add Evidence Prompt Layer
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Render `tools_evidence` as a compact final-answer prompt
+  layer. The layer should tell the model that evidence has already been gathered
+  and it must not promise future searching.
+- **Dependencies**: Sprint 2.
+- **Acceptance Criteria**:
+  - Prompt includes matched products, filtered-out summary, price basis,
+    ranking basis, evidence status, and limitations.
+  - Prompt omits large raw retrieval markdown when compact evidence is
+    sufficient.
+  - Prompt explicitly says final answer must use only matched products for
+    recommendations.
+- **Validation**:
+  - Prompt builder tests.
+  - Prompt manifest token/source tests.
+
+### Task 3.2: Dynamic Final Answer Effort
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/reasoning_policy.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Let planner/evidence choose final-answer effort while keeping
+  medium as the normal default and high for risky evidence cases.
+- **Dependencies**: Tasks 1.1 and 2.3.
+- **Acceptance Criteria**:
+  - Normal catalog answers default to medium.
+  - High is used for price comparison, best-value ranking, compatibility,
+    sparse/partial evidence, weak catalog fit, or long-chat after compaction.
+  - Effort choice is recorded in workflow metadata.
+- **Validation**:
+  - Tests for medium and high routing.
+
+### Task 3.3: Keep Structured JSON For Product/Card Answers
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+- **Description**: Keep strict JSON final answers for any product/card response
+  so the server can validate `answer_text`, `card_mode`, and selected product
+  identity.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Product/card final answer remains structured JSON.
+  - Plain text is allowed only for validated planner fast-path simple answers or
+    fake/demo providers where cards are absent.
+  - Selected products must exist in the evidence/grounding context.
+  - Internal IDs are used only for server card selection, not shopper-visible
+    answer text.
+- **Validation**:
+  - Presentation contract tests.
+
+## Sprint 4: Final Answer Guardrails And Repair Policy
+
+**Goal**: Make incomplete action language structurally invalid instead of
+waiting for manual QA to catch it.
+
+**Demo/Validation**:
+
+- The screenshot failure cannot be persisted as a successful completed answer.
+- Missing evidence is handled honestly.
+
+### Task 4.1: Detect Incomplete Action Language
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+- **Description**: Add contract issue detection for phrases that imply an
+  internal pending action in a completed answer.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Detects Spanish variants such as `voy a buscar`, `dejame buscar`,
+    `voy a revisar`, `estoy revisando`, `buscare opciones`.
+  - Does not reject valid completed phrases such as `encontre estas opciones`
+    or `no encontre opciones`.
+  - Records safe issue label `incomplete_tool_intent_visible`.
+- **Validation**:
+  - Focused phrase tests.
+
+### Task 4.2: Fail Safe When Final Answer Needs Missing Evidence
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: If final answer contains incomplete action language or
+  claims it needs to search after evidence should already have run, do not show
+  that answer as successful.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Completed answer cannot display `voy a buscar` style text.
+  - If evidence was not run but planner marked evidence required, run evidence
+    before final answer instead of letting final answer ask to search.
+  - If evidence is insufficient, final answer must say the catalog evidence is
+    insufficient rather than promising future search.
+  - Public failure copy is safe and does not expose providers, prompts, tool
+    internals, or schema details.
+- **Validation**:
+  - Chat response tests.
+
+### Task 4.3: Add Optional Bounded Repair Only For Contract Failures
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - tests under `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Define whether a single repair attempt is allowed for invalid
+  final-answer contract output. This is not the normal path and must use compact
+  evidence plus error summary only.
+- **Dependencies**: Tasks 4.1 and 4.2.
+- **Acceptance Criteria**:
+  - No repair is used for normal quality improvement.
+  - If enabled, max one repair attempt per turn.
+  - Repair prompt receives compact schema/error summary and compact evidence,
+    not duplicated full context.
+  - Reports distinguish repaired success from first-pass success.
+- **Validation**:
+  - Tests for disabled/default behavior and optional repair behavior.
+
+## Sprint 5: Evaluation Corpus And Staging QA
+
+**Goal**: Prove the improved workflow fixes the manual QA failure while staying
+cost-aware.
+
+**Demo/Validation**:
+
+- Fake-provider tests prove request-count expectations.
+- Staging QA exercises the real widget path.
+- Reports separate quality failures from provider/runtime failures.
+
+### Task 5.1: Add Under-15-USD Regression Case
+
+- **Location**:
+  - `priv/assistant_evaluation/corpora/general_store_baseline_v1.json`
+  - or a new focused corpus under `priv/assistant_evaluation/corpora/`
+  - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+- **Description**: Add a regression scenario for the manual QA prompt asking for
+  only options under 15 USD.
+- **Dependencies**: Sprints 1-4.
+- **Acceptance Criteria**:
+  - Expects no incomplete action language.
+  - Expects price/budget handling from catalog currency or USD reference price.
+  - Allows honest no-match when evidence is insufficient.
+  - Forbids invented products and visible internal identifiers.
+  - Records expected provider request count:
+    two for normal catalog path, one for fast-path simple controls.
+- **Validation**:
+  - Corpus parser tests.
+  - Fake-provider dry-run.
+
+### Task 5.2: Add Simple-Turn Cost Regression Cases
+
+- **Location**:
+  - `priv/assistant_evaluation/corpora/`
+  - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+- **Description**: Add simple greeting/thanks/clarification cases that should
+  complete through the planner fast path with one LLM request.
+- **Dependencies**: Task 1.3.
+- **Acceptance Criteria**:
+  - Reports show one provider request for eligible simple turns.
+  - Catalog turns do not incorrectly use the fast path.
+- **Validation**:
+  - Fake-provider execution.
+  - Request-count assertions.
+
+### Task 5.3: Run Staging QA With Current Approved Routes
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `docs/llm-provider-evaluation.md`
+  - safe reports under `/tmp/assistant_evaluation/` on staging
+- **Description**: Run bounded staging QA after implementation. Use Cerebras
+  conservatively and OpenRouter only when explicitly intended now that credits
+  exist.
+- **Dependencies**: Tasks 5.1 and 5.2.
+- **Acceptance Criteria**:
+  - No parallel live LLM calls.
+  - Cerebras respects 5 RPM.
+  - OpenRouter paid QA is capped and route-specific.
+  - Widget does not show `voy a buscar` as completed answer.
+  - Under-15-USD case shows matching products, honest no-match, or safe partial
+    evidence answer.
+  - Staging tenant remains restored to the general-store profile.
+- **Validation**:
+  - Staging widget manual QA.
+  - `mix assistant.evaluate --corpus ...` bounded run.
+
+## Testing Strategy
+
+- Unit tests:
+  - planner schema parsing and backward compatibility
+  - planner prompt guidance
+  - planner fast-path validation
+  - evidence builder price filters, ranking, and sparse evidence
+  - final-answer prompt evidence layer
+  - final-answer incomplete action-language guard
+  - presentation selected-product validation
+- Integration tests:
+  - simple turn completes with one LLM attempt
+  - catalog budget turn completes with planner plus final answer attempts
+  - catalog turn cannot use planner fast path
+  - evidence-required turn runs server evidence before final answer
+  - invalid final answer is not displayed as successful
+- Evaluation tests:
+  - under-15-USD regression
+  - simple-turn request-count regression
+  - failure label `incomplete_tool_intent_visible`
+- Final verification:
+  - `mix format`
+  - `mix compile --warnings-as-errors`
+  - focused `mix test ...`
+  - `mix precommit`
+
+## Potential Risks And Gotchas
+
+- **Planner fast path can become a loophole.** Keep it restricted to
+  non-catalog responses and reject any product, price, stock, policy, or
+  availability claim.
+- **More granular planner schema can overfit.** Preserve compatibility and keep
+  the schema small enough for stable provider behavior.
+- **Evidence builder can become too complex.** Keep it deterministic and scoped:
+  search, enrich, normalize prices, filter, rank, summarize evidence.
+- **Price conversion can be wrong.** Use only available catalog/live reference
+  prices and exchange-rate metadata. If comparable price is missing, say so.
+- **High reasoning everywhere would waste budget.** Use medium planner by
+  default, medium final answer normally, high final answer only for evidence
+  risk categories.
+- **Final answer can still hallucinate.** Guard with selected-product validation,
+  evidence status, card alignment checks, and incomplete-action detection.
+- **OpenRouter native tools are tempting but unnecessary here.** Keep native
+  tool loops out of this phase unless a later route-selection plan explicitly
+  needs them.
+
+## Rollback Plan
+
+- Keep existing `planned_answer` workflow and settings intact.
+- Planner schema changes should support old responses during rollout.
+- If fast path is risky, disable it with a feature/config flag and return every
+  planned turn to final-answer phase.
+- If evidence builder causes regressions, fall back to existing
+  `ToolPlanExecutor` search/enrich behavior.
+- If high final-answer effort causes latency/cost issues, revert dynamic effort
+  to medium while preserving evidence and guardrails.
+- Do not delete sessions, messages, summaries, attempts, retrieval traces,
+  workflow steps, or corpus files.
+
+## Completion Criteria
+
+Phase 32 is complete when:
+
+- Simple non-catalog planned turns can complete with one validated planner
+  answer attempt.
+- Catalog/evidence turns use planner, deterministic server evidence, and one
+  structured final-answer attempt.
+- Planner captures budget, price comparison, availability, ranking, and evidence
+  requirements granularly enough for deterministic server evidence.
+- Final answer receives compact `tools_evidence` and no longer needs native
+  provider tool calls.
+- The under-15-USD widget QA failure is covered by automated corpus/regression
+  tests and staging QA.
+- Completed customer answers cannot display incomplete action language.
+- Request counts, reasoning effort, evidence status, selected cards, and failure
+  labels are safely auditable.
