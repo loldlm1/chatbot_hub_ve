@@ -164,6 +164,7 @@ Use the bounded probe before larger live-widget QA:
 mix assistant.structured_probe --provider cerebras --schema planner
 mix assistant.structured_probe --provider cerebras --schema planner --execute
 mix assistant.structured_probe --provider cerebras --schema planner --no-reasoning --execute
+mix assistant.structured_probe --provider openrouter --schema planner --model openai/gpt-oss-120b --execute
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b --execute
 ```
@@ -173,6 +174,14 @@ The probe prints safe route metadata, schema hash, token counts, response hash,
 latency, and failure labels only. It must never print raw prompts, raw response
 text, provider payloads, provider keys, widget tokens, customer messages, or
 hidden reasoning.
+
+Sprint 6 staging probes on 2026-05-22 showed Cerebras passing planner and
+final-answer strict schemas after the prompt evidence reshaping. Paid
+OpenRouter `openai/gpt-oss-120b` still failed both planner and final-answer
+strict probes with HTTP 404 `route_admission_failed` while
+`response_format=true`, `strict=true`, `tools=false`, and
+`provider.require_parameters=true` were present. Treat that as OpenRouter route
+admission failure, not as a local prompt-format or credit-availability issue.
 
 ## Phase 20 Cerebras Strict QA
 

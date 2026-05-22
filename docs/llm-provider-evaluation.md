@@ -317,25 +317,26 @@ otherwise. If the audit shows `response_format=false`, `strict=false`,
 `tools=true`, or OpenRouter `require_params=false`, fix routing/request
 construction before blaming the model.
 
-Latest Phase 33 local live probe results from 2026-05-22:
+Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
 
 - Cerebras `gpt-oss-120b` planner schema with `reasoning=medium/hidden` passed:
-  strict schema proof present, tools omitted, 1,461 input tokens, 164 output
-  tokens, 2,009 ms.
+  strict schema proof present, tools omitted, 1,461 input tokens, 189 output
+  tokens, 781 ms.
 - Cerebras `gpt-oss-120b` final-answer schema with `reasoning=medium/hidden`
-  passed: strict schema proof present, tools omitted, 790 input tokens, 72
-  output tokens, 1,737 ms.
-- Cerebras `gpt-oss-120b` planner schema with reasoning disabled failed
-  diagnostically: HTTP 200 was received, strict schema proof was present, tools
-  were omitted, but the response had no message content and finished with
-  `length`. The app classifies this as
-  `contract=missing_message_content` / `structured_contract_failure`.
-- OpenRouter `openai/gpt-oss-120b` final-answer schema with
-  `provider.require_parameters=true` failed route admission with HTTP 404 and
-  `route_admission_failed`. This exact route should not be treated as strict
-  approved for the current structured runtime until OpenRouter has a compatible
-  endpoint for the required parameter set; the model catalog now marks it
-  `strict_rejected` for strict route-status reporting.
+  passed: strict schema proof present, tools omitted, 790 input tokens, 167
+  output tokens, 378 ms.
+- A provider 2xx structured response with no message content and
+  `finish_reason=length` is now classified as
+  `contract=structured_output_truncated_no_content` /
+  `structured_output_truncated`, and safe provider usage is copied into the
+  failed attempt token columns when the provider body includes `usage`.
+- Paid OpenRouter `openai/gpt-oss-120b` planner schema with
+  `provider.require_parameters=true`, `response_format=true`, and tools
+  omitted failed route admission with HTTP 404 and `route_admission_failed`.
+- Paid OpenRouter `openai/gpt-oss-120b` final-answer schema failed the same
+  way. Credits are therefore not enough for this exact route/settings
+  combination when OpenRouter has no endpoint that accepts the required
+  structured-output parameters; the model catalog keeps it `strict_rejected`.
 
 ## Phase 22 Assistant Evaluation
 

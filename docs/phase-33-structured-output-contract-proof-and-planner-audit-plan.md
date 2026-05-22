@@ -493,6 +493,17 @@ model spend output budget before emitting the required JSON.
   are available; the result updates route guidance without relying on Free-route
   assumptions.
 
+**Execution Notes**:
+
+- Implemented in commit `d752f88` and deployed to staging on 2026-05-22.
+- `mix precommit` passed locally with 462 tests.
+- Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}` after deploy.
+- Staging Cerebras strict planner and final-answer probes passed with strict
+  proof present and tools omitted.
+- Staging paid OpenRouter `openai/gpt-oss-120b` planner and final-answer probes
+  both failed HTTP 404 `route_admission_failed` with strict proof present,
+  tools omitted, and `provider.require_parameters=true`.
+
 ### Task 6.1: Replace Fenced JSON Prompt Layers
 
 - **Location**:
