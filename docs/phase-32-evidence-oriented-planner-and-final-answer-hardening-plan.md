@@ -17,25 +17,34 @@ keeps the current production-like workflow shape and makes it stricter,
 evidence-oriented, and cheaper:
 
 ```text
-simple non-catalog turn:
-  planner -> validated simple customer answer
+simple non-catalog turn, no RAG:
+  deterministic pre-planner guard or planner -> validated simple customer answer
+
+clarification turn, no RAG:
+  deterministic pre-planner guard or planner -> validated clarification question
 
 catalog/evidence turn:
-  planner -> deterministic server evidence -> structured final_answer
+  planner -> deterministic server evidence/RAG -> structured final_answer
 
 long chat when required:
-  compaction -> planner -> deterministic server evidence -> structured final_answer
+  compaction -> planner -> deterministic server evidence/RAG -> structured final_answer
 ```
 
-This preserves the existing workflow controls. No new admin workflow selector is
-added. Native provider tools are not required for the final answer path.
+This consolidates the runtime around one deterministic public workflow contract:
+`planned_answer`. The old `direct_answer` and `planned_tool_answer` paths should
+be removed from tenant-facing configuration and evaluator workflows during this
+phase, with compatibility handling only as needed for existing stored metadata.
+Native provider tools are not required for the final answer path.
 
 The main changes are:
 
 - Make the planner more granular about catalog intent, evidence needs, price
   filters, comparison criteria, and final-answer effort.
 - Allow a tightly validated planner fast path for very simple non-catalog
-  answers so some turns remain one LLM request.
+  answers so some turns remain one LLM request, with a deterministic
+  pre-planner guard for obvious greetings, parseable price thresholds, and
+  missing compatibility details that are safer and cheaper to handle before the
+  provider.
 - Replace vague `search_products` output with a compact server-owned
   `tools_evidence` package for the final answer.
 - Keep product/card answers in strict structured JSON so the server can validate
@@ -44,6 +53,8 @@ The main changes are:
   search, review, or check later.
 - Raise planner reasoning to medium by default and let the planner select
   medium or high final-answer effort for catalog answers.
+- Avoid RAG before the planner. RAG/search/live facts run only after the planner
+  determines that evidence is actually required.
 
 ## Provider Research Baseline
 
@@ -68,8 +79,13 @@ evidence, and structured final answers.
 
 ## Goals
 
-- Preserve the current `planned_answer` workflow as the production-like default.
-- Keep simple non-catalog turns to one LLM request when safe.
+- Make `planned_answer` the only active production-like workflow contract.
+- Remove tenant-facing and evaluator use of `direct_answer` and
+  `planned_tool_answer`; keep only compatibility normalization for legacy stored
+  settings or historical audits where necessary.
+- Keep simple non-catalog turns to at most one LLM request when safe.
+- Keep clarification-only turns to at most one planner request when missing
+  information blocks safe evidence collection.
 - Keep most catalog turns to two LLM requests:
   planner plus final answer, with server evidence in between at no LLM cost.
 - Make budget, price, comparison, availability, and relevance requests use
@@ -83,6 +99,7 @@ evidence, and structured final answers.
 ## Non-Goals
 
 - Do not add a new admin workflow option.
+- Do not keep multiple live workflow selectors after this phase.
 - Do not switch the default flow to native provider tool calling.
 - Do not add Groq provider work in this phase.
 - Do not rely on OpenRouter native tools for correctness.
@@ -94,10 +111,24 @@ evidence, and structured final answers.
 
 ## Target Runtime Contract
 
-### Fast Path: One LLM Request
+### Planner First
+
+For `planned_answer`, the planner runs before any catalog RAG/search. The planner
+prompt uses bounded recent context, memory, summary, and tenant planning
+guidance, but it does not receive or trigger RAG unless the turn needs evidence.
+This avoids retrieval work for greetings, thanks, closings, general help, and
+clarification-only turns.
+
+### Fast Paths: One LLM Request
 
 For safe non-catalog turns, the planner may return a validated customer answer
-and skip the final-answer LLM request.
+and skip RAG plus the final-answer LLM request.
+
+For turns where evidence cannot be collected safely without one missing detail,
+the planner may return a validated clarification question and skip RAG plus the
+final-answer LLM request. This is allowed only when the missing detail materially
+improves the next evidence search, such as ambiguous currency, unclear product
+category, or a compatibility detail required to avoid hallucination.
 
 Allowed examples:
 
@@ -105,6 +136,7 @@ Allowed examples:
 - thanks/closing
 - very small clarification question
 - "what can you help me with?" style store-assistant explanation
+- "menos de 15" when currency cannot be inferred safely
 
 Disallowed for fast path:
 
@@ -114,21 +146,22 @@ Disallowed for fast path:
 - anything selecting product cards
 - anything needing catalog/RAG/live facts
 
-The fast path must be validated server-side before display. It uses no cards and
-records workflow metadata such as `answer_source: planner_fast_path`.
+Fast paths must be validated server-side before display. They use no cards and
+record workflow metadata such as `answer_source: planner_fast_path` or
+`answer_source: planner_clarification`.
 
 ### Normal Catalog Path: Two LLM Requests
 
 For catalog/evidence turns:
 
 ```text
-planner -> server evidence builder -> structured final_answer
+planner -> server evidence builder/RAG/live facts -> structured final_answer
 ```
 
 The planner receives compact context and returns structured evidence intent. The
-server executes deterministic read-only evidence building. The final answer
-receives a compact `tools_evidence` package and returns the existing structured
-answer envelope:
+server executes deterministic read-only evidence building, including RAG/search
+and live-fact enrichment only when needed. The final answer receives a compact
+`tools_evidence` package and returns the existing structured answer envelope:
 
 ```json
 {
@@ -141,7 +174,10 @@ answer envelope:
 ```
 
 The final answer must not ask the shopper to wait while it searches. The search
-already happened.
+already happened. If evidence is partial or insufficient, the final answer must
+explain the limitation and ask the smallest useful follow-up or suggest what
+detail would make the next search sufficient. It must not invent products,
+prices, stock, policy, delivery, or warranty facts.
 
 ### Long Chat Path
 
@@ -154,6 +190,19 @@ compaction -> planner -> server evidence builder -> structured final_answer
 This costs more only when the session crosses the compaction threshold. The
 planner and final-answer prompts should still receive bounded context layers,
 not duplicated full transcript text.
+
+## Source Of Truth For QA
+
+Staging is the source of truth for answer-quality and widget-path QA. The local
+environment is used for lightweight parser, unit, integration, and fake-provider
+checks only because local data and DB state are not representative enough for
+catalog-quality decisions.
+
+Staging QA may inspect existing staging chat sessions and create new staging
+widget sessions, but reports and docs must keep only safe session/turn/trace IDs,
+aggregate runtime/catalog metadata, failure labels, and bounded redacted
+summaries. Do not copy full customer text, assistant text, prompts, provider
+payloads, tokens, credentials, or raw transcripts into this plan or reports.
 
 ## Sprint 1: Planner Contract And Fast Path
 
@@ -185,38 +234,48 @@ new workflow selector.
     `budget_filter`, `price_comparison`, `availability`, `compatibility`,
     `alternatives`, or `follow_up`.
   - Planner can return optional `price_filter` with operator, amount, currency,
-    and reference-currency policy.
+    currency source, and reference-currency policy.
   - Planner can return `ranking_strategy`: `relevance`, `cheapest`,
     `premium`, `best_value`, or `neutral_comparison`.
   - Planner can return `required_evidence` such as `price`, `currency`,
     `reference_price`, `availability`, `category_fit`, and `product_identity`.
   - Planner can return `simple_answer_text` only when `completion_mode` is
     `answer_now`.
-  - `recommended_final_effort` supports at least `medium` and `high`; low is
-    not used for catalog final answers.
+  - Planner can return `clarification_question` only when `completion_mode` is
+    `needs_clarification`.
+  - `recommended_final_effort` supports `medium` and `high` only in the new
+    schema. Legacy stored or test responses using `low` are accepted only through
+    a backward-compatibility normalizer and should be upgraded to `medium`.
+  - Currency handling records whether the currency was `explicit`, `inferred`,
+    or `ambiguous`.
 - **Validation**:
   - Focused planner decision parser tests.
   - Prompt preview tests prove the schema is rendered correctly.
 
-### Task 1.2: Use Medium Reasoning For Planner
+### Task 1.2: Use Planner-First Medium Reasoning
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat.ex`
   - `lib/chatbot_hub_ve/llm/reasoning_policy.ex`
   - `test/chatbot_hub_ve/chat_response_test.exs`
 - **Description**: Move planned workflow planner reasoning from the simple/low
-  policy to a medium policy. Keep this prompt compact so the higher effort does
-  not duplicate final-answer cost.
+  policy to a medium policy and make `planned_answer` run the planner before
+  RAG/search. Keep this prompt compact so the higher effort does not duplicate
+  final-answer cost.
 - **Dependencies**: Task 1.1.
 - **Acceptance Criteria**:
   - Planner attempts use medium reasoning for live planned workflows.
   - Planner prompt still uses bounded recent context, memory, compact summary,
-    and small grounding hints.
+    and tenant planning context.
+  - Planner prompt does not trigger or require catalog RAG for simple and
+    clarification-only turns.
+  - RAG/search/live facts run only after `completion_mode` indicates evidence is
+    required.
   - Attempt metadata records planner effort safely.
 - **Validation**:
   - Focused chat response tests.
 
-### Task 1.3: Add Validated Planner Fast Path
+### Task 1.3: Add Validated Planner Fast Paths
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat.ex`
@@ -225,20 +284,62 @@ new workflow selector.
   - `test/chatbot_hub_ve/chat_response_test.exs`
 - **Description**: If the planner returns `completion_mode: "answer_now"`,
   `needs_tools: false`, and a valid `simple_answer_text`, complete the turn
-  without a final-answer LLM request.
+  without RAG or a final-answer LLM request. If the planner returns
+  `completion_mode: "needs_clarification"` with a valid
+  `clarification_question`, complete the turn with that question when the
+  missing detail is needed before evidence collection. A narrow deterministic
+  pre-planner guard may produce the same validated decision for obvious
+  greetings/thanks/closings, parseable price thresholds, and missing
+  compatibility details. Ambiguous no-currency thresholds still ask for
+  currency; explicit-currency thresholds continue to deterministic evidence
+  before the final answer.
 - **Dependencies**: Tasks 1.1 and 1.2.
 - **Acceptance Criteria**:
   - Fast path is allowed only for non-catalog/simple turns.
+  - Clarification path is allowed only when a missing detail blocks safe
+    retrieval or filtering.
   - Fast path cannot include selected products or product cards.
   - Fast path is rejected if it mentions prices, stock, availability, internal
     IDs, provider/tool internals, or incomplete action language.
   - Workflow audit records planner and a lightweight answer step with
-    `answer_source: planner_fast_path`.
-  - Provider attempt count is one for eligible simple turns.
+    `answer_source: planner_fast_path` or `planner_clarification`.
+  - Provider attempt count is zero for deterministic guard turns, or one for
+    eligible model-planned simple turns.
+  - No RAG retrieval trace is created for eligible simple or clarification-only
+    turns.
 - **Validation**:
   - Tests for greeting/thanks fast path.
+  - Tests for ambiguous-currency clarification path.
   - Tests proving catalog requests cannot use fast path.
   - Tests proving the answer text is sanitized and auditable.
+
+### Task 1.4: Consolidate To One Workflow Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/workflow.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/corpus.ex`
+  - related tests and docs
+- **Description**: Remove tenant-facing use of `direct_answer` and
+  `planned_tool_answer`; normalize runtime configuration to `planned_answer`.
+- **Dependencies**: Tasks 1.1-1.3.
+- **Acceptance Criteria**:
+  - Admin settings expose only the planned deterministic workflow for live
+    assistant traffic.
+  - Widget runtime defaults to `planned_answer`.
+  - Evaluator workflow comparison options are removed or ignored safely.
+  - Existing stored `direct_answer` and `planned_tool_answer` values are either
+    migrated to `planned_answer` or normalized at the boundary with safe audit
+    metadata.
+  - Historical audits can still render old workflow labels without re-enabling
+    those paths for new traffic.
+- **Validation**:
+  - Focused workflow/settings/admin tests.
+  - Corpus dry-run tests proving only `planned_answer` is planned.
+  - Migration/check-constraint review if database constraints change.
 
 ## Sprint 2: Deterministic Evidence Builder
 
@@ -258,12 +359,14 @@ final answer without additional LLM calls.
   - `lib/chatbot_hub_ve/llm/tool_plan_executor.ex`
   - tests under `test/chatbot_hub_ve/chat/evidence_builder_test.exs`
 - **Description**: Add a server-side evidence builder that consumes the planner
-  decision, base RAG context, and tool execution options, then produces compact
-  `tools_evidence`.
+  decision and tool execution options, then runs only the required RAG/search
+  and live-fact work to produce compact `tools_evidence`.
 - **Dependencies**: Sprint 1.
 - **Acceptance Criteria**:
   - Evidence builder is tenant-scoped.
   - It reuses existing RAG, catalog, and live-facts boundaries.
+  - It owns catalog RAG/search execution for `planned_answer`; there is no
+    pre-planner RAG for ordinary planned turns.
   - It does not call the LLM.
   - It returns `evidence_status`: `sufficient`, `partial`, or `insufficient`.
   - It returns safe metadata only: no raw customer text beyond bounded
@@ -277,12 +380,22 @@ final answer without additional LLM calls.
   - `lib/chatbot_hub_ve/chat/evidence_builder.ex`
   - `lib/chatbot_hub_ve/ecommerce/price_reference.ex`
   - related tests
-- **Description**: Apply deterministic price filters using catalog currency,
-  reference currency, and available exchange-rate metadata.
+- **Description**: Apply deterministic price filters using explicit or safely
+  inferred user currency, catalog currency, reference currency, and available
+  exchange-rate metadata.
 - **Dependencies**: Task 2.1.
 - **Acceptance Criteria**:
   - Supports operators: `<`, `<=`, `>`, `>=`, and `between`.
-  - Handles USD reference price when available.
+  - Explicit USD uses USD reference price when available, and otherwise uses
+    only same-currency catalog evidence.
+  - Explicit VES/bolivares uses VES catalog price when available, and otherwise
+    uses only same-currency reference evidence.
+  - No-currency filters are inferred only when context clearly implies USD or
+    VES, such as `$`, `USD`, `dolares`, `Bs`, `VES`, `bolivares`, or a durable
+    recent user constraint.
+  - Ambiguous no-currency filters such as "menos de 15" produce
+    `completion_mode: needs_clarification` rather than guessing because USD and
+    VES thresholds are not comparable.
   - Does not invent currency conversions when reference data is missing.
   - Records products filtered out because they exceed budget.
   - Records products excluded because comparable price is missing.
@@ -321,7 +434,10 @@ final answer without additional LLM calls.
 - **Dependencies**: Tasks 2.1-2.3.
 - **Acceptance Criteria**:
   - Workflow metadata includes evidence status, matched count, filtered count,
-    ranking basis, price basis, and safe product identities.
+    ranking basis, price basis, currency source, ambiguity status, and safe
+    product identities.
+  - `workflow_step_metadata/1` allowlists the new evidence and fast-path fields
+    so audit metadata is not silently dropped.
   - Metadata does not include full prompts, raw customer text, provider payloads,
     keys, tokens, or hidden reasoning.
 - **Validation**:
@@ -350,11 +466,14 @@ context.
 - **Dependencies**: Sprint 2.
 - **Acceptance Criteria**:
   - Prompt includes matched products, filtered-out summary, price basis,
-    ranking basis, evidence status, and limitations.
+    ranking basis, currency source, evidence status, and limitations.
   - Prompt omits large raw retrieval markdown when compact evidence is
     sufficient.
   - Prompt explicitly says final answer must use only matched products for
     recommendations.
+  - If evidence is partial or insufficient, prompt directs the model to explain
+    the limitation and ask the smallest useful follow-up or suggest what detail
+    would make the next evidence search sufficient.
 - **Validation**:
   - Prompt builder tests.
   - Prompt manifest token/source tests.
@@ -372,6 +491,8 @@ context.
   - Normal catalog answers default to medium.
   - High is used for price comparison, best-value ranking, compatibility,
     sparse/partial evidence, weak catalog fit, or long-chat after compaction.
+  - Low is not emitted by the new planner schema and is not used for planned
+    final answers.
   - Effort choice is recorded in workflow metadata.
 - **Validation**:
   - Tests for medium and high routing.
@@ -437,29 +558,39 @@ waiting for manual QA to catch it.
   - If evidence was not run but planner marked evidence required, run evidence
     before final answer instead of letting final answer ask to search.
   - If evidence is insufficient, final answer must say the catalog evidence is
-    insufficient rather than promising future search.
+    insufficient and ask for the smallest useful missing detail rather than
+    promising future search.
   - Public failure copy is safe and does not expose providers, prompts, tool
     internals, or schema details.
 - **Validation**:
   - Chat response tests.
 
-### Task 4.3: Add Optional Bounded Repair Only For Contract Failures
+### Task 4.3: Use Existing Failed-Turn Retry For Contract Failures
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/turn_stream_controller.ex`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/widget/session_controller.ex`
   - tests under `test/chatbot_hub_ve/chat_response_test.exs`
-- **Description**: Define whether a single repair attempt is allowed for invalid
-  final-answer contract output. This is not the normal path and must use compact
-  evidence plus error summary only.
+- **Description**: Keep repair disabled by default. Invalid final-answer
+  contract output, including incomplete internal action language, marks the
+  final-answer provider attempt and widget turn as failed through the existing
+  safe retry path. No assistant message is persisted for the invalid answer.
 - **Dependencies**: Tasks 4.1 and 4.2.
 - **Acceptance Criteria**:
-  - No repair is used for normal quality improvement.
-  - If enabled, max one repair attempt per turn.
-  - Repair prompt receives compact schema/error summary and compact evidence,
-    not duplicated full context.
-  - Reports distinguish repaired success from first-pass success.
+  - No repair is used for normal quality improvement or by default for contract
+    failures.
+  - The failed final-answer attempt records a safe contract failure label.
+  - The widget turn exposes an existing safe public failed/retry state, not the
+    invalid answer text.
+  - A later explicit retry re-runs the normal planned workflow instead of trying
+    to patch the invalid visible text in place.
+  - If repair is ever enabled later, max one repair attempt per turn and the
+    repair prompt receives only compact schema/error summary plus compact
+    evidence, not duplicated full context.
 - **Validation**:
-  - Tests for disabled/default behavior and optional repair behavior.
+  - Tests for disabled/default behavior.
+  - Widget turn retry tests proving invalid text is not persisted.
 
 ## Sprint 5: Evaluation Corpus And Staging QA
 
@@ -472,22 +603,25 @@ cost-aware.
 - Staging QA exercises the real widget path.
 - Reports separate quality failures from provider/runtime failures.
 
-### Task 5.1: Add Under-15-USD Regression Case
+### Task 5.1: Add Focused Budget Regression Corpus
 
 - **Location**:
-  - `priv/assistant_evaluation/corpora/general_store_baseline_v1.json`
-  - or a new focused corpus under `priv/assistant_evaluation/corpora/`
+  - new focused corpus under `priv/assistant_evaluation/corpora/`
   - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
-- **Description**: Add a regression scenario for the manual QA prompt asking for
-  only options under 15 USD.
+- **Description**: Add focused regression scenarios for budget filters,
+  including under/over `15 USD`, `15 bolivares/VES`, and ambiguous `15` without
+  currency.
 - **Dependencies**: Sprints 1-4.
 - **Acceptance Criteria**:
   - Expects no incomplete action language.
   - Expects price/budget handling from catalog currency or USD reference price.
+  - Expects ambiguous no-currency prompts to ask for currency instead of
+    guessing.
   - Allows honest no-match when evidence is insufficient.
   - Forbids invented products and visible internal identifiers.
-  - Records expected provider request count:
-    two for normal catalog path, one for fast-path simple controls.
+  - Records expected provider request count per scenario:
+    two for normal catalog/evidence path and zero or one for planner-only
+    clarification.
 - **Validation**:
   - Corpus parser tests.
   - Fake-provider dry-run.
@@ -498,11 +632,14 @@ cost-aware.
   - `priv/assistant_evaluation/corpora/`
   - `test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
 - **Description**: Add simple greeting/thanks/clarification cases that should
-  complete through the planner fast path with one LLM request.
+  complete through the planner fast path with zero or one LLM request depending
+  on whether the deterministic guard applies.
 - **Dependencies**: Task 1.3.
 - **Acceptance Criteria**:
-  - Reports show one provider request for eligible simple turns.
+  - Reports show zero or one provider request for eligible simple turns.
   - Catalog turns do not incorrectly use the fast path.
+  - Local dry-runs distinguish planned fast-path request counts from normal
+    planned catalog request counts.
 - **Validation**:
   - Fake-provider execution.
   - Request-count assertions.
@@ -524,6 +661,10 @@ cost-aware.
   - Widget does not show `voy a buscar` as completed answer.
   - Under-15-USD case shows matching products, honest no-match, or safe partial
     evidence answer.
+  - Ambiguous currency case asks for currency clarification.
+  - Staging chat sessions and audits are reviewed as the source of truth for
+    answer quality, request count, evidence status, card alignment, and retry
+    behavior.
   - Staging tenant remains restored to the general-store profile.
 - **Validation**:
   - Staging widget manual QA.
@@ -547,13 +688,15 @@ cost-aware.
   - invalid final answer is not displayed as successful
 - Evaluation tests:
   - under-15-USD regression
+  - ambiguous-currency clarification regression
   - simple-turn request-count regression
   - failure label `incomplete_tool_intent_visible`
 - Final verification:
-  - `mix format`
-  - `mix compile --warnings-as-errors`
-  - focused `mix test ...`
-  - `mix precommit`
+  - Local lightweight: `mix format`, `mix compile --warnings-as-errors`, and
+    focused `mix test ...`.
+  - Run `mix precommit` when the local environment can support it.
+  - Staging source of truth: bounded `mix assistant.evaluate --corpus ...` and
+    real widget manual QA against the deployed staging server.
 
 ## Potential Risks And Gotchas
 
@@ -565,7 +708,8 @@ cost-aware.
 - **Evidence builder can become too complex.** Keep it deterministic and scoped:
   search, enrich, normalize prices, filter, rank, summarize evidence.
 - **Price conversion can be wrong.** Use only available catalog/live reference
-  prices and exchange-rate metadata. If comparable price is missing, say so.
+  prices and exchange-rate metadata. If comparable price is missing or the
+  shopper omitted an ambiguous currency, ask for clarification.
 - **High reasoning everywhere would waste budget.** Use medium planner by
   default, medium final answer normally, high final answer only for evidence
   risk categories.
@@ -574,17 +718,27 @@ cost-aware.
 - **OpenRouter native tools are tempting but unnecessary here.** Keep native
   tool loops out of this phase unless a later route-selection plan explicitly
   needs them.
+- **Removing workflow variants touches many tests and docs.** Normalize legacy
+  data carefully, keep historical audit rendering, and avoid reintroducing a
+  second live path through evaluator options.
+- **Local QA can give false confidence.** Use local tests for contracts and
+  staging for real catalog evidence, widget lifecycle, route behavior, and
+  answer-quality signoff.
 
 ## Rollback Plan
 
-- Keep existing `planned_answer` workflow and settings intact.
-- Planner schema changes should support old responses during rollout.
+- Keep `planned_answer` as the rollback anchor.
+- Planner schema changes should support old responses during rollout, but
+  normalize legacy `low` to `medium`.
 - If fast path is risky, disable it with a feature/config flag and return every
-  planned turn to final-answer phase.
+  planned turn to evidence/final-answer phase as appropriate.
 - If evidence builder causes regressions, fall back to existing
   `ToolPlanExecutor` search/enrich behavior.
 - If high final-answer effort causes latency/cost issues, revert dynamic effort
   to medium while preserving evidence and guardrails.
+- If workflow consolidation causes staging risk, keep compatibility aliases that
+  normalize to `planned_answer` at runtime while removing them from admin and
+  evaluator selection.
 - Do not delete sessions, messages, summaries, attempts, retrieval traces,
   workflow steps, or corpus files.
 
@@ -594,6 +748,8 @@ Phase 32 is complete when:
 
 - Simple non-catalog planned turns can complete with one validated planner
   answer attempt.
+- Clarification-only turns can complete with one validated planner question and
+  no RAG/final-answer call.
 - Catalog/evidence turns use planner, deterministic server evidence, and one
   structured final-answer attempt.
 - Planner captures budget, price comparison, availability, ranking, and evidence
@@ -602,6 +758,8 @@ Phase 32 is complete when:
   provider tool calls.
 - The under-15-USD widget QA failure is covered by automated corpus/regression
   tests and staging QA.
+- Ambiguous no-currency budget prompts ask for currency clarification.
 - Completed customer answers cannot display incomplete action language.
+- New tenant/evaluator traffic uses only `planned_answer`.
 - Request counts, reasoning effort, evidence status, selected cards, and failure
   labels are safely auditable.

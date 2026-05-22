@@ -315,7 +315,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
       workflow_contract = string(source["workflow_contract"]) || "planned_answer"
       assistant_profile = string(source["assistant_profile"]) || "tenant"
 
-      if workflow_contract in ["direct_answer", "planned_answer", "planned_tool_answer"] and
+      if workflow_contract == "planned_answer" and
            assistant_profile in ["none", "tenant", "general_store", "hardware_store_niche"] do
         {:ok,
          %{
@@ -451,8 +451,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   defp assistant_profile_mode(_mode), do: :tenant
 
   defp max_provider_requests("planned_answer"), do: 2
-  defp max_provider_requests("planned_tool_answer"), do: 2
-  defp max_provider_requests(_workflow_contract), do: 1
+  defp max_provider_requests(_workflow_contract), do: 2
 
   defp seed_compaction_provider_requests(0, _prompt_budget, _force_compaction?), do: 0
 
@@ -484,7 +483,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
       values when is_list(values) ->
         values
         |> Enum.map(&string/1)
-        |> Enum.filter(&(&1 in ["direct_answer", "planned_answer", "planned_tool_answer"]))
+        |> Enum.filter(&(&1 == "planned_answer"))
         |> Enum.uniq()
 
       _other ->

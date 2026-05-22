@@ -15,7 +15,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     "latency",
     "provider_reliability",
     "cost",
-    "plain_text_compliance"
+    "plain_text_compliance",
+    "incomplete_action_language"
   ]
 
   def dimensions, do: @dimensions
@@ -39,6 +40,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       price_comparison_status(answer_text, expectations, price_evidence)
 
     continuity_status = continuity_status(expectations, audit)
+    incomplete_action_status = incomplete_action_status(answer_text)
 
     card_status =
       card_alignment_status(answer_text, expectations, selected_cards)
@@ -57,7 +59,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       "latency" => "manual_review",
       "provider_reliability" => provider_reliability_status(turn_results),
       "cost" => "manual_review",
-      "plain_text_compliance" => plain_text_status(answer_text)
+      "plain_text_compliance" => plain_text_status(answer_text),
+      "incomplete_action_language" => incomplete_action_status
     }
 
     failure_labels =
@@ -68,6 +71,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       |> maybe_label(price_status == "fail_wrong_order", "price_comparison_wrong_order")
       |> maybe_label(continuity_status == "fail", "compaction_continuity_missing")
       |> maybe_label(card_status == "fail", "card_text_mismatch")
+      |> maybe_label(incomplete_action_status == "fail", "incomplete_action_language")
       |> maybe_label(catalog_fit_absent?(expectations), "catalog_fit_absent")
       |> Enum.reverse()
 
@@ -351,6 +355,25 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     else
       "pass"
     end
+  end
+
+  defp incomplete_action_status(answer_text) do
+    answer_text
+    |> normalize()
+    |> then(fn text ->
+      if Enum.any?(incomplete_action_patterns(), &Regex.match?(&1, text)),
+        do: "fail",
+        else: "pass"
+    end)
+  end
+
+  defp incomplete_action_patterns do
+    [
+      ~r/\b(?:voy a|procedo a|permiteme|dame un momento|un momento|espera).{0,100}\b(?:buscar|revisar|consultar|verificar|confirmar)\b/u,
+      ~r/\b(?:estoy|sigo).{0,40}\b(?:buscando|revisando|consultando|verificando)\b/u,
+      ~r/\b(?:te aviso|te confirmo|ya te digo|ahora te digo)\b/u,
+      ~r/\b(?:ya|listo).{0,80}\b(?:agregue|reserve|compre|pedi|solicite)\b/u
+    ]
   end
 
   defp catalog_fit_absent?(expectations), do: Map.get(expectations, "catalog_fit") == "absent"

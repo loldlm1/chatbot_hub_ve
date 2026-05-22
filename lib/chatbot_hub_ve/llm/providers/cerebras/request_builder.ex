@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
          "max_completion_tokens" => max_completion_tokens(request, opts),
          "stream" => Keyword.get(opts, :stream, false)
        }
-       |> maybe_put_reasoning(opts)
+       |> maybe_put_reasoning(request, opts)
        |> maybe_put_response_format(request)
        |> maybe_put_tools(opts)
        |> reject_empty()}
@@ -79,13 +79,13 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
       500
   end
 
-  defp maybe_put_reasoning(body, opts) do
+  defp maybe_put_reasoning(body, request, opts) do
     body
-    |> maybe_put("reasoning_effort", reasoning_effort(opts))
+    |> maybe_put("reasoning_effort", reasoning_effort(request, opts))
     |> maybe_put("reasoning_format", reasoning_format(opts))
   end
 
-  defp reasoning_effort(opts) do
+  defp reasoning_effort(%Request{} = request, opts) do
     case Keyword.fetch(opts, :reasoning) do
       {:ok, false} ->
         nil
@@ -93,6 +93,8 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilder do
       _other ->
         opts[:reasoning_effort] ||
           reasoning_effort_from(opts[:reasoning]) ||
+          reasoning_effort_from(request.metadata["reasoning"]) ||
+          request.metadata["reasoning_effort"] ||
           cerebras_config()[:reasoning_effort]
     end
   end

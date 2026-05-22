@@ -201,6 +201,36 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              "customer_identifier_language_removed"
   end
 
+  test "rejects visible incomplete search or verification language" do
+    context = context_fixture()
+
+    assert {:error, error} =
+             RecommendationPresentation.normalize_response(
+               response_fixture(
+                 Jason.encode!(%{
+                   "answer_text" => "Dame un momento y reviso el catalogo para confirmar.",
+                   "card_mode" => "none",
+                   "selected_products" => []
+                 })
+               ),
+               context
+             )
+
+    assert error.type == :invalid_response
+    assert error.metadata == %{"contract_failure" => "incomplete_tool_intent_visible"}
+  end
+
+  test "rejects planner fast paths that make catalog claims" do
+    assert {:error, error} =
+             RecommendationPresentation.validate_planner_fast_path(
+               "Tenemos zapatos deportivos disponibles para entrega.",
+               "planner_simple_answer"
+             )
+
+    assert error.type == :invalid_response
+    assert error.metadata == %{"contract_failure" => "fast_path_catalog_claim"}
+  end
+
   test "classifies malformed OpenRouter answers without storing raw content" do
     context = context_fixture()
 

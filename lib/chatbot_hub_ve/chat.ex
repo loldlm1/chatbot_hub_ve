@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.ContextRecall
+  alias ChatbotHubVe.Chat.EvidenceBuilder
   alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.PlannerDecision
@@ -39,7 +40,6 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.LLM.ToolExecutor
   alias ChatbotHubVe.LLM.ToolLoop
-  alias ChatbotHubVe.LLM.ToolPlanExecutor
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -52,6 +52,23 @@ defmodule ChatbotHubVe.Chat do
 
   @session_collision_attempts 3
   @client_turn_id_pattern ~r/^[A-Za-z0-9_-]+$/
+  @deterministic_planner_greeting_texts [
+    "hola",
+    "buenas",
+    "buen dia",
+    "buenos dias",
+    "buenas tardes",
+    "buenas noches",
+    "hello",
+    "hi",
+    "gracias",
+    "muchas gracias",
+    "ok gracias",
+    "listo gracias",
+    "adios",
+    "chao",
+    "hasta luego"
+  ]
 
   def start_session(%Scope{} = scope, attrs \\ %{}) do
     do_start_session(scope, attrs, @session_collision_attempts)
@@ -136,19 +153,26 @@ defmodule ChatbotHubVe.Chat do
     with {:ok, %{session: session, message: user_message}} <-
            append_user_message(scope, session_or_public_id, content,
              metadata: fetch_attr(attrs, :metadata, %{})
-           ),
-         {:ok, grounding_context, retrieval_trace} <-
-           build_grounding_context(scope, session, user_message, attrs),
-         {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs, user_message) do
-      generate_assistant_response(
-        scope,
-        session,
-        user_message,
-        prompt,
-        attrs,
-        grounding_context,
-        retrieval_trace
-      )
+           ) do
+      attrs = maybe_put_workflow_contract(attrs, workflow_contract_for_attrs(attrs))
+
+      if planned_workflow_attrs?(attrs) do
+        generate_assistant_response(scope, session, user_message, nil, attrs, nil, nil)
+      else
+        with {:ok, grounding_context, retrieval_trace} <-
+               build_grounding_context(scope, session, user_message, attrs),
+             {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs, user_message) do
+          generate_assistant_response(
+            scope,
+            session,
+            user_message,
+            prompt,
+            attrs,
+            grounding_context,
+            retrieval_trace
+          )
+        end
+      end
     end
   end
 
@@ -156,19 +180,26 @@ defmodule ChatbotHubVe.Chat do
     with {:ok, %{session: session, message: user_message}} <-
            append_user_message(scope, session_or_public_id, content,
              metadata: fetch_attr(attrs, :metadata, %{})
-           ),
-         {:ok, grounding_context, retrieval_trace} <-
-           build_grounding_context(scope, session, user_message, attrs),
-         {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs, user_message) do
-      generate_assistant_response_stream(
-        scope,
-        session,
-        user_message,
-        prompt,
-        attrs,
-        grounding_context,
-        retrieval_trace
-      )
+           ) do
+      attrs = maybe_put_workflow_contract(attrs, workflow_contract_for_attrs(attrs))
+
+      if planned_workflow_attrs?(attrs) do
+        generate_planned_response_stream(scope, session, user_message, attrs)
+      else
+        with {:ok, grounding_context, retrieval_trace} <-
+               build_grounding_context(scope, session, user_message, attrs),
+             {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs, user_message) do
+          generate_assistant_response_stream(
+            scope,
+            session,
+            user_message,
+            prompt,
+            attrs,
+            grounding_context,
+            retrieval_trace
+          )
+        end
+      end
     end
   end
 
@@ -256,21 +287,38 @@ defmodule ChatbotHubVe.Chat do
     with {:ok, %Turn{} = turn} <- mark_turn_running(scope, turn),
          {:ok, attrs} <- widget_turn_attrs(scope, turn),
          attrs <- merge_widget_turn_attrs(attrs, attrs_override),
-         {:ok, grounding_context, retrieval_trace} <-
-           build_grounding_context(scope, turn.session, turn.user_message, attrs),
-         {:ok, prompt} <-
-           build_prompt(scope, turn.session, grounding_context, attrs, turn.user_message) do
+         attrs <- maybe_put_workflow_contract(attrs, workflow_contract_for_attrs(attrs)) do
       turn = publish_turn_started(scope, turn)
 
-      case generate_assistant_response(
-             scope,
-             turn.session,
-             turn.user_message,
-             prompt,
-             attrs,
-             grounding_context,
-             retrieval_trace
-           ) do
+      result =
+        if planned_workflow_attrs?(attrs) do
+          generate_assistant_response(
+            scope,
+            turn.session,
+            turn.user_message,
+            nil,
+            attrs,
+            nil,
+            nil
+          )
+        else
+          with {:ok, grounding_context, retrieval_trace} <-
+                 build_grounding_context(scope, turn.session, turn.user_message, attrs),
+               {:ok, prompt} <-
+                 build_prompt(scope, turn.session, grounding_context, attrs, turn.user_message) do
+            generate_assistant_response(
+              scope,
+              turn.session,
+              turn.user_message,
+              prompt,
+              attrs,
+              grounding_context,
+              retrieval_trace
+            )
+          end
+        end
+
+      case result do
         {:ok, result} ->
           with {:ok, turn} <-
                  mark_turn_completed(scope, turn, result.assistant_message,
@@ -986,6 +1034,7 @@ defmodule ChatbotHubVe.Chat do
 
           PromptBuilder.build(scope, session, prompt_messages,
             grounding_context: grounding_context,
+            tools_evidence: fetch_attr(attrs, :tools_evidence),
             prompt_budget: prompt_budget,
             current_summary: current_summary,
             assistant_profile: assistant_profile(scope, attrs),
@@ -1038,30 +1087,27 @@ defmodule ChatbotHubVe.Chat do
          grounding_context,
          retrieval_trace
        ) do
+    workflow_contract = workflow_contract_for_attrs(attrs)
+
+    attrs =
+      if is_nil(workflow_contract),
+        do: attrs,
+        else: put_workflow_contract(attrs, workflow_contract)
+
     llm_opts =
       attrs
       |> fetch_attr(:llm_opts, [])
+      |> Keyword.new()
       |> maybe_enable_live_facts_tool(attrs)
 
-    workflow_contract =
-      fetch_attr(attrs, :workflow_contract) || Keyword.get(llm_opts, :workflow_contract)
+    llm_opts =
+      if is_nil(workflow_contract),
+        do: llm_opts,
+        else: Keyword.put(llm_opts, :workflow_contract, workflow_contract)
 
     cond do
       Workflow.planner?(workflow_contract) ->
         run_planned_workflow(
-          scope,
-          session,
-          user_message,
-          prompt,
-          attrs,
-          grounding_context,
-          retrieval_trace,
-          llm_opts,
-          workflow_contract
-        )
-
-      workflow_contract == "direct_answer" ->
-        run_direct_answer_workflow(
           scope,
           session,
           user_message,
@@ -1084,66 +1130,6 @@ defmodule ChatbotHubVe.Chat do
           retrieval_trace,
           llm_opts
         )
-    end
-  end
-
-  defp run_direct_answer_workflow(
-         scope,
-         session,
-         user_message,
-         prompt,
-         attrs,
-         grounding_context,
-         retrieval_trace,
-         llm_opts,
-         workflow_contract
-       ) do
-    step =
-      start_workflow_step(scope, attrs, "answer", %{"workflow_contract" => workflow_contract})
-
-    request =
-      build_phase_request(
-        scope,
-        session,
-        prompt,
-        attrs,
-        grounding_context,
-        "answer",
-        RecommendationPresentation.response_format(),
-        chat_reasoning_policy(grounding_context)
-      )
-
-    with {:ok, response, started_attempt, failed_attempts} <-
-           complete_phase_with_fallback(
-             scope,
-             session,
-             user_message,
-             request,
-             Keyword.put(llm_opts, :tools_enabled, false),
-             grounding_context,
-             retrieval_trace,
-             1
-           ),
-         {:ok, result} <-
-           handle_successful_llm_response(
-             scope,
-             session,
-             user_message,
-             started_attempt,
-             failed_attempts,
-             response,
-             grounding_context,
-             retrieval_trace
-           ) do
-      complete_workflow_step(scope, step, "succeeded", result.attempt, %{
-        "final_effort" => request.metadata["reasoning_effort"]
-      })
-
-      {:ok, result}
-    else
-      {:error, %{attempts: attempts, reason: %LLMError{} = error} = failure} ->
-        fail_workflow_step(scope, step, error, List.last(attempts))
-        {:error, failure}
     end
   end
 
@@ -1235,59 +1221,513 @@ defmodule ChatbotHubVe.Chat do
          llm_opts,
          workflow_contract
        ) do
-    with {:ok, planner_prompt} <-
-           PromptBuilder.build_planner(scope, session, user_message,
-             grounding_context: grounding_context,
-             assistant_profile: assistant_profile(scope, attrs),
-             memory: get_session_memory(scope, session),
-             prompt_budget: prompt_budget(attrs),
-             recent_messages: planner_recent_messages(scope, session)
-           ),
-         {:ok, planner_state} <-
-           run_planner_phase(
-             scope,
-             session,
-             user_message,
-             planner_prompt,
-             attrs,
-             grounding_context,
-             retrieval_trace,
-             llm_opts,
-             workflow_contract
-           ),
-         {:ok, tool_state} <-
-           maybe_run_planned_tool_phase(
-             scope,
-             session,
-             user_message,
-             attrs,
-             grounding_context,
-             retrieval_trace,
-             llm_opts,
-             workflow_contract,
-             planner_state
-           ),
-         answer_grounding_context <- tool_state.grounding_context || grounding_context,
-         {:ok, answer_prompt} <-
-           build_prompt(scope, session, answer_grounding_context, attrs, user_message) do
-      run_planned_answer_phase(
-        scope,
-        session,
-        user_message,
-        answer_prompt,
-        attrs,
-        answer_grounding_context,
-        retrieval_trace,
-        llm_opts,
-        workflow_contract,
-        planner_state,
-        tool_state
-      )
+    with {:ok, session, planner_messages, current_summary} <-
+           prepare_planner_context(scope, session, attrs, user_message) do
+      case maybe_run_deterministic_planner_phase(scope, attrs, workflow_contract, user_message) do
+        {:ok, planner_state} ->
+          complete_planned_workflow_from_planner(
+            scope,
+            session,
+            user_message,
+            attrs,
+            grounding_context,
+            retrieval_trace,
+            llm_opts,
+            workflow_contract,
+            planner_state
+          )
+
+        :continue ->
+          with {:ok, planner_prompt} <-
+                 PromptBuilder.build_planner(scope, session, user_message,
+                   assistant_profile: assistant_profile(scope, attrs),
+                   memory: get_session_memory(scope, session),
+                   prompt_budget: prompt_budget(attrs),
+                   current_summary: current_summary,
+                   recent_messages: planner_messages
+                 ),
+               {:ok, planner_state} <-
+                 run_planner_phase(
+                   scope,
+                   session,
+                   user_message,
+                   planner_prompt,
+                   attrs,
+                   grounding_context,
+                   retrieval_trace,
+                   llm_opts,
+                   workflow_contract
+                 ) do
+            complete_planned_workflow_from_planner(
+              scope,
+              session,
+              user_message,
+              attrs,
+              grounding_context,
+              retrieval_trace,
+              llm_opts,
+              workflow_contract,
+              planner_state
+            )
+          end
+      end
     else
       {:error, %{session: _session, user_message: _message} = error} -> {:error, error}
       {:error, %LLMError{} = error} -> workflow_error(session, user_message, [], error)
       {:error, reason} -> workflow_error(session, user_message, [], reason)
     end
+  end
+
+  defp complete_planned_workflow_from_planner(
+         scope,
+         session,
+         user_message,
+         attrs,
+         grounding_context,
+         retrieval_trace,
+         llm_opts,
+         workflow_contract,
+         planner_state
+       ) do
+    case maybe_complete_planner_fast_path(
+           scope,
+           session,
+           user_message,
+           attrs,
+           llm_opts,
+           workflow_contract,
+           planner_state
+         ) do
+      {:ok, result} ->
+        {:ok, result}
+
+      :continue ->
+        with {:ok, tool_state} <-
+               maybe_run_planned_tool_phase(
+                 scope,
+                 session,
+                 user_message,
+                 attrs,
+                 grounding_context,
+                 retrieval_trace,
+                 llm_opts,
+                 workflow_contract,
+                 planner_state
+               ),
+             answer_grounding_context <- tool_state.grounding_context || grounding_context,
+             attrs <- put_attr(attrs, :tools_evidence, tool_state.tools_evidence),
+             {:ok, answer_prompt} <-
+               build_prompt(scope, session, answer_grounding_context, attrs, user_message) do
+          run_planned_answer_phase(
+            scope,
+            session,
+            user_message,
+            answer_prompt,
+            attrs,
+            answer_grounding_context,
+            retrieval_trace,
+            llm_opts,
+            workflow_contract,
+            planner_state,
+            tool_state
+          )
+        end
+    end
+  end
+
+  defp prepare_planner_context(%Scope{} = scope, %Session{} = session, attrs, user_message) do
+    case list_recent_messages(scope, session) do
+      messages when is_list(messages) ->
+        prepare_compaction_context(scope, session, messages, attrs, user_message)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp maybe_run_deterministic_planner_phase(scope, attrs, workflow_contract, user_message) do
+    case deterministic_planner_decision(user_message) do
+      {:ok, decision, reason} ->
+        step =
+          start_workflow_step(scope, attrs, "planner", %{
+            "workflow_contract" => workflow_contract,
+            "planner_source" => "deterministic",
+            "reason" => reason
+          })
+
+        complete_workflow_step(
+          scope,
+          step,
+          "succeeded",
+          nil,
+          PlannerDecision.safe_metadata(decision)
+          |> Map.put("planner_source", "deterministic")
+          |> Map.put("reason", reason)
+        )
+
+        {:ok, %{decision: decision, attempts: []}}
+
+      :continue ->
+        :continue
+    end
+  end
+
+  defp deterministic_planner_decision(%Message{content_redacted: content}) do
+    text = deterministic_planner_text(content)
+    compact_text = deterministic_planner_compact_text(text)
+
+    cond do
+      compact_text in @deterministic_planner_greeting_texts ->
+        %{
+          "completion_mode" => "answer_now",
+          "catalog_intent" => "none",
+          "normalized_query" => "",
+          "needs_tools" => false,
+          "tool_plan" => [],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "Hola, dime que necesitas y te ayudo.",
+          "ranking_strategy" => "relevance",
+          "required_evidence" => [],
+          "recommended_final_effort" => "medium"
+        }
+        |> deterministic_decision()
+        |> deterministic_decision_result("deterministic_greeting")
+
+      deterministic_missing_compatibility_detail?(text) or
+          deterministic_missing_evidence_followup?(text) ->
+        %{
+          "completion_mode" => "needs_clarification",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => String.slice(content || "", 0, 180),
+          "needs_tools" => false,
+          "tool_plan" => [],
+          "needs_clarification" => true,
+          "clarification_question" =>
+            "Para confirmarlo con evidencia necesito el modelo exacto, marca y, si lo tienes, SKU o medidas del repuesto.",
+          "simple_answer_text" => "",
+          "ranking_strategy" => "relevance",
+          "required_evidence" => [],
+          "recommended_final_effort" => "medium"
+        }
+        |> deterministic_decision()
+        |> deterministic_decision_result("deterministic_missing_compatibility_detail")
+
+      (price_filter = deterministic_price_filter(text)) != nil and
+          price_filter["currency_source"] == "ambiguous" ->
+        %{
+          "completion_mode" => "needs_clarification",
+          "catalog_intent" => "price_filter",
+          "normalized_query" => String.slice(content || "", 0, 180),
+          "needs_tools" => false,
+          "tool_plan" => [],
+          "needs_clarification" => true,
+          "clarification_question" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
+          "simple_answer_text" => "",
+          "price_filter" => Map.delete(price_filter, "ranking_strategy"),
+          "ranking_strategy" => price_filter["ranking_strategy"],
+          "required_evidence" => [],
+          "recommended_final_effort" => "medium"
+        }
+        |> deterministic_decision()
+        |> deterministic_decision_result("deterministic_ambiguous_currency")
+
+      (price_filter = deterministic_price_filter(text)) != nil ->
+        normalized_query = deterministic_price_query(content, text)
+
+        %{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "price_filter",
+          "normalized_query" => normalized_query,
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => normalized_query, "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => Map.delete(price_filter, "ranking_strategy"),
+          "ranking_strategy" => price_filter["ranking_strategy"],
+          "required_evidence" => ["product_match", "price", "currency"],
+          "recommended_final_effort" => "medium"
+        }
+        |> deterministic_decision()
+        |> deterministic_decision_result("deterministic_price_filter")
+
+      true ->
+        :continue
+    end
+  end
+
+  defp deterministic_planner_decision(_message), do: :continue
+
+  defp deterministic_decision(envelope) do
+    envelope =
+      Map.update(envelope, "ranking_strategy", "relevance", fn
+        nil -> "relevance"
+        ranking_strategy -> ranking_strategy
+      end)
+
+    PlannerDecision.from_response(%ChatbotHubVe.LLM.Response{
+      content: Jason.encode!(envelope),
+      provider: "planner",
+      model: "deterministic_planner",
+      usage: ChatbotHubVe.LLM.Usage.new(%{})
+    })
+  end
+
+  defp deterministic_decision_result({:ok, decision}, reason), do: {:ok, decision, reason}
+  defp deterministic_decision_result(_error, _reason), do: :continue
+
+  defp deterministic_planner_text(content) when is_binary(content) do
+    content
+    |> String.downcase()
+    |> String.normalize(:nfd)
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.replace(~r/[^\p{L}\p{N},.\s]+/u, " ")
+    |> String.replace(~r/\s+/u, " ")
+    |> String.trim()
+  end
+
+  defp deterministic_planner_text(_content), do: ""
+
+  defp deterministic_planner_compact_text(text) do
+    text
+    |> String.replace(~r/[^\p{L}\p{N}\s]+/u, " ")
+    |> String.replace(~r/\s+/u, " ")
+    |> String.trim()
+  end
+
+  defp deterministic_missing_compatibility_detail?(text) do
+    Regex.match?(~r/\bcompatib(?:le|ilidad)\b/u, text) and
+      Regex.match?(~r/\bmodelo\b/u, text) and
+      Regex.match?(
+        ~r/\b(?:no\s+(?:mencione|he\s+mencionado|indique|dije|te\s+di)|sin\s+modelo|falta|todavia)\b/u,
+        text
+      )
+  end
+
+  defp deterministic_missing_evidence_followup?(text) do
+    Regex.match?(~r/\b(?:que\s+dato\s+falta|datos?\s+faltan)\b/u, text) and
+      Regex.match?(~r/\b(?:confirmarlo|evidencia)\b/u, text)
+  end
+
+  defp deterministic_price_filter(text) do
+    currency = deterministic_price_currency(text)
+
+    Enum.find_value(deterministic_price_patterns(), fn {pattern, operator, ranking_strategy} ->
+      case Regex.run(pattern, text) do
+        [_match, amount] ->
+          %{
+            "operator" => operator,
+            "amount" => amount,
+            "currency" => currency || "",
+            "currency_source" => if(currency, do: "explicit", else: "ambiguous"),
+            "ranking_strategy" => ranking_strategy
+          }
+
+        _other ->
+          nil
+      end
+    end)
+  end
+
+  defp deterministic_price_query(content, text) when is_binary(content) do
+    cond do
+      Regex.match?(~r/\b(opcion(?:es)?|producto(?:s)?|articulo(?:s)?|cosas?)\b/u, text) ->
+        content
+
+      true ->
+        "productos #{content}"
+    end
+    |> String.slice(0, 180)
+  end
+
+  defp deterministic_price_query(_content, _text), do: "productos"
+
+  defp deterministic_price_patterns do
+    [
+      {~r/\b(?:menos\s+de|menor(?:es)?\s+(?:a|de|que)|por\s+debajo\s+de)\s+(\d+(?:[,.]\d+)?)/u,
+       "lt", "cheapest"},
+      {~r/\b(?:hasta|maximo)\s+(\d+(?:[,.]\d+)?)/u, "lte", "cheapest"},
+      {~r/\b(?:mas\s+de|mayor(?:es)?\s+(?:a|de|que)|por\s+encima\s+de)\s+(\d+(?:[,.]\d+)?)/u,
+       "gt", "most_expensive"},
+      {~r/\b(?:desde|minimo)\s+(\d+(?:[,.]\d+)?)/u, "gte", "most_expensive"}
+    ]
+  end
+
+  defp deterministic_price_currency(text) do
+    cond do
+      Regex.match?(~r/\b(?:usd|dolar(?:es)?|dolares)\b/u, text) ->
+        "USD"
+
+      Regex.match?(~r/\b(?:ves|bsd|bsf|bolivar(?:es)?|bolivares)\b|\bbs\.?(?:\s|$)/u, text) ->
+        "VES"
+
+      true ->
+        nil
+    end
+  end
+
+  defp maybe_complete_planner_fast_path(
+         scope,
+         session,
+         user_message,
+         attrs,
+         _llm_opts,
+         workflow_contract,
+         %{decision: %{completion_mode: "answer_now"} = decision} = planner_state
+       ) do
+    complete_planner_fast_path(
+      scope,
+      session,
+      user_message,
+      attrs,
+      workflow_contract,
+      planner_state,
+      decision.simple_answer_text,
+      "planner_simple_answer"
+    )
+  end
+
+  defp maybe_complete_planner_fast_path(
+         scope,
+         session,
+         user_message,
+         attrs,
+         _llm_opts,
+         workflow_contract,
+         %{decision: %{completion_mode: "needs_clarification"} = decision} = planner_state
+       ) do
+    complete_planner_fast_path(
+      scope,
+      session,
+      user_message,
+      attrs,
+      workflow_contract,
+      planner_state,
+      decision.clarification_question,
+      "planner_clarification"
+    )
+  end
+
+  defp maybe_complete_planner_fast_path(
+         scope,
+         session,
+         user_message,
+         attrs,
+         _llm_opts,
+         workflow_contract,
+         %{decision: %{completion_mode: "cannot_answer_safely"}} = planner_state
+       ) do
+    complete_planner_fast_path(
+      scope,
+      session,
+      user_message,
+      attrs,
+      workflow_contract,
+      planner_state,
+      "No puedo responder eso con seguridad desde la informacion disponible. Puedo ayudarte si me das una consulta de productos, disponibilidad, precio o una duda concreta de la tienda.",
+      "planner_cannot_answer_safely"
+    )
+  end
+
+  defp maybe_complete_planner_fast_path(
+         _scope,
+         _session,
+         _user_message,
+         _attrs,
+         _llm_opts,
+         _workflow_contract,
+         _planner_state
+       ),
+       do: :continue
+
+  defp complete_planner_fast_path(
+         scope,
+         session,
+         user_message,
+         attrs,
+         workflow_contract,
+         planner_state,
+         answer_text,
+         answer_source
+       ) do
+    step =
+      start_workflow_step(scope, attrs, "answer", %{
+        "workflow_contract" => workflow_contract,
+        "completion_mode" => planner_state.decision.completion_mode,
+        "answer_source" => answer_source
+      })
+
+    with :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
+         planner_attempt <- List.last(planner_state.attempts),
+         response <- planner_fast_path_response(answer_text, planner_attempt, answer_source),
+         {:ok, %{session: session, message: assistant_message}} <-
+           append_assistant_message(scope, session, response.content,
+             metadata: assistant_metadata(response, %{})
+           ) do
+      complete_workflow_step(scope, step, "succeeded", planner_attempt, %{
+        "answer_source" => answer_source,
+        "completion_mode" => planner_state.decision.completion_mode,
+        "final_effort" => "planner_only"
+      })
+
+      runtime_warnings =
+        maybe_update_session_memory(scope, session, user_message, assistant_message, nil)
+
+      {:ok,
+       %{
+         session: session,
+         user_message: user_message,
+         assistant_message: assistant_message,
+         grounding_context: nil,
+         retrieval_trace: nil,
+         attempt: planner_attempt,
+         attempts: planner_state.attempts,
+         runtime_warnings: runtime_warnings
+       }}
+    else
+      {:error, %LLMError{} = error} ->
+        fail_workflow_step(scope, step, error, List.last(planner_state.attempts))
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: planner_state.attempts,
+           reason: error
+         }}
+
+      {:error, reason} ->
+        error =
+          LLMError.invalid_response("Planner fast-path answer could not be stored", %{
+            reason: inspect(reason)
+          })
+
+        fail_workflow_step(scope, step, error, List.last(planner_state.attempts))
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: planner_state.attempts,
+           reason: error
+         }}
+    end
+  end
+
+  defp planner_fast_path_response(answer_text, planner_attempt, answer_source) do
+    %ChatbotHubVe.LLM.Response{
+      content: answer_text,
+      provider: (planner_attempt && planner_attempt.provider) || "planner",
+      model: (planner_attempt && planner_attempt.model) || "planner_fast_path",
+      usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 0, output_tokens: 0}),
+      metadata: %{
+        "planner_fast_path" => true,
+        "answer_source" => answer_source
+      }
+    }
   end
 
   defp run_planner_phase(
@@ -1315,7 +1755,7 @@ defmodule ChatbotHubVe.Chat do
         grounding_context,
         "planner",
         PlannerDecision.response_format(),
-        ReasoningPolicy.for(:simple_chat)
+        ReasoningPolicy.for(:planner)
       )
 
     with {:ok, response, started_attempt, failed_attempts} <-
@@ -1409,6 +1849,7 @@ defmodule ChatbotHubVe.Chat do
          attempts: planner_state.attempts,
          tool_messages: [],
          grounding_context: grounding_context,
+         tools_evidence: nil,
          tool_results: [],
          tool_names: [],
          candidate_count: length((grounding_context && grounding_context.citations) || [])
@@ -1430,10 +1871,10 @@ defmodule ChatbotHubVe.Chat do
     step = start_workflow_step(scope, attrs, "tool", %{"workflow_contract" => workflow_contract})
     _progress = maybe_notify_tool_progress(llm_opts)
 
-    case ToolPlanExecutor.execute(
+    case EvidenceBuilder.build(
            scope,
            grounding_context,
-           planner_state.decision.tool_plan,
+           planner_state.decision,
            tool_execution_opts(scope, attrs, llm_opts)
          ) do
       {:ok, tool_result} ->
@@ -1443,7 +1884,8 @@ defmodule ChatbotHubVe.Chat do
           "failed_tool_count" => tool_result.failed_tool_count,
           "candidate_count" => tool_result.candidate_count,
           "tool_plan" => PlannerDecision.safe_metadata(planner_state.decision)["tool_plan"],
-          "tool_results" => tool_result.tool_results
+          "tool_results" => tool_result.tool_results,
+          "tools_evidence" => tool_result.tools_evidence
         })
 
         {:ok,
@@ -1451,6 +1893,7 @@ defmodule ChatbotHubVe.Chat do
            attempts: planner_state.attempts,
            tool_messages: [],
            grounding_context: tool_result.grounding_context || grounding_context,
+           tools_evidence: tool_result.tools_evidence,
            tool_results: tool_result.tool_results,
            tool_names: tool_result.tool_names,
            candidate_count: tool_result.candidate_count
@@ -1529,7 +1972,11 @@ defmodule ChatbotHubVe.Chat do
              retrieval_trace
            ) do
       complete_workflow_step(scope, step, "succeeded", result.attempt, %{
-        "final_effort" => reasoning.effort
+        "final_effort" => reasoning.effort,
+        "evidence_status" => get_in(tool_state, [:tools_evidence, "evidence_status"]),
+        "matched_count" => get_in(tool_state, [:tools_evidence, "matched_count"]),
+        "filtered_count" => get_in(tool_state, [:tools_evidence, "filtered_count"]),
+        "answer_source" => "final_provider"
       })
 
       {:ok, result}
@@ -1604,6 +2051,42 @@ defmodule ChatbotHubVe.Chat do
         grounding_context,
         retrieval_trace
       )
+    end
+  end
+
+  defp generate_planned_response_stream(
+         %Scope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         attrs
+       ) do
+    case generate_assistant_response(scope, session, user_message, nil, attrs, nil, nil) do
+      {:ok, result} ->
+        response = response_from_assistant(result)
+        tool_progress_events = buffered_tool_progress_events(result.attempts)
+
+        {:ok,
+         %{
+           session: result.session,
+           user_message: result.user_message,
+           grounding_context: result.grounding_context,
+           retrieval_trace: result.retrieval_trace,
+           stream:
+             [StreamEvent.started(%{"mode" => "buffered_planned_answer"})] ++
+               tool_progress_events ++
+               [
+                 StreamEvent.completed(response, %{
+                   "session" => result.session,
+                   "user_message" => result.user_message,
+                   "assistant_message" => result.assistant_message,
+                   "attempt" => result.attempt,
+                   "grounding" => stored_public_grounding(result.assistant_message)
+                 })
+               ]
+         }}
+
+      {:error, error} ->
+        {:error, error}
     end
   end
 
@@ -2518,8 +3001,11 @@ defmodule ChatbotHubVe.Chat do
   defp reasoning_for_planner_decision("medium"),
     do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
 
+  defp reasoning_for_planner_decision("high"),
+    do: ReasoningPolicy.for(:grounded_answer, effort: "high")
+
   defp reasoning_for_planner_decision(_effort),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "low")
+    do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
 
   defp workflow_error(session, user_message, attempts, %LLMError{} = error) do
     {:error, %{session: session, user_message: user_message, attempts: attempts, reason: error}}
@@ -2600,6 +3086,8 @@ defmodule ChatbotHubVe.Chat do
     |> Map.take([
       "workflow_contract",
       "answer_kind",
+      "completion_mode",
+      "catalog_intent",
       "needs_tool",
       "needs_tools",
       "tool_goal",
@@ -2609,9 +3097,24 @@ defmodule ChatbotHubVe.Chat do
       "failed_tool_count",
       "candidate_count",
       "tool_results",
+      "tools_evidence",
       "needs_clarification",
       "recommended_final_effort",
       "normalized_query",
+      "price_filter",
+      "ranking_strategy",
+      "required_evidence",
+      "currency_source",
+      "clarification_required",
+      "simple_answer_available",
+      "evidence_status",
+      "matched_count",
+      "filtered_count",
+      "price_basis",
+      "ranking_basis",
+      "ambiguity_status",
+      "answer_source",
+      "planner_source",
       "tool_name",
       "reason",
       "final_effort",
@@ -2653,7 +3156,15 @@ defmodule ChatbotHubVe.Chat do
 
     case Keyword.fetch(rag_opts, :live_facts) do
       {:ok, live_facts} -> Keyword.put(llm_opts, :live_facts, live_facts)
-      :error -> maybe_put_default_live_facts(scope, llm_opts)
+      :error -> maybe_put_default_live_facts_for_provider(scope, llm_opts)
+    end
+  end
+
+  defp maybe_put_default_live_facts_for_provider(scope, llm_opts) do
+    if Keyword.get(llm_opts, :provider) in [:fake, "fake"] do
+      llm_opts
+    else
+      maybe_put_default_live_facts(scope, llm_opts)
     end
   end
 
@@ -3619,13 +4130,6 @@ defmodule ChatbotHubVe.Chat do
 
   defp safe_assistant_metadata(_metadata), do: %{}
 
-  defp planner_recent_messages(scope, session) do
-    case list_recent_messages(scope, session, limit: 8) do
-      messages when is_list(messages) -> messages
-      _other -> []
-    end
-  end
-
   defp context_recall_enabled?(attrs) do
     attrs
     |> fetch_attr(:context_recall, [])
@@ -3657,6 +4161,41 @@ defmodule ChatbotHubVe.Chat do
     do: Map.get(opts, key, Map.get(opts, to_string(key), default))
 
   defp context_recall_value(_opts, _key, default), do: default
+
+  defp planned_workflow_attrs?(attrs), do: Workflow.planner?(workflow_contract_for_attrs(attrs))
+
+  defp workflow_contract_for_attrs(attrs) do
+    llm_opts =
+      attrs
+      |> fetch_attr(:llm_opts, [])
+      |> Keyword.new()
+
+    case fetch_attr(attrs, :workflow_contract) || Keyword.get(llm_opts, :workflow_contract) do
+      nil -> nil
+      workflow_contract -> Workflow.normalize_contract(workflow_contract)
+    end
+  end
+
+  defp put_workflow_contract(attrs, workflow_contract) do
+    llm_opts =
+      attrs
+      |> fetch_attr(:llm_opts, [])
+      |> Keyword.new()
+      |> Keyword.put(:workflow_contract, workflow_contract)
+
+    attrs
+    |> put_attr(:workflow_contract, workflow_contract)
+    |> put_attr(:llm_opts, llm_opts)
+  end
+
+  defp maybe_put_workflow_contract(attrs, nil), do: attrs
+
+  defp maybe_put_workflow_contract(attrs, workflow_contract),
+    do: put_workflow_contract(attrs, workflow_contract)
+
+  defp put_attr(attrs, key, value) when is_list(attrs), do: Keyword.put(attrs, key, value)
+  defp put_attr(attrs, key, value) when is_map(attrs), do: Map.put(attrs, key, value)
+  defp put_attr(_attrs, key, value), do: [{key, value}]
 
   defp fetch_attr(attrs, key, default \\ nil) do
     attrs = Map.new(attrs)

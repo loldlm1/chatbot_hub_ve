@@ -190,6 +190,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "summary",
              "memory",
              "older_context_recall",
+             "tools_evidence",
              "grounding",
              "recent_transcript",
              "planner_recent_transcript",
@@ -240,7 +241,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
         needs_tools: true,
         tool_plan: [%{tool: "search_products", arguments: %{"query" => "nivel aluminio"}}],
         needs_clarification: false,
-        recommended_final_effort: "low",
+        recommended_final_effort: "medium",
         normalized_query: "herramientas para pared exterior"
       })
 
@@ -249,6 +250,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert planner_state.metadata["context_layer"] == "planner_state"
     assert planner_state.content =~ "# Estado Interno Validado Del Planificador"
     assert planner_state.content =~ "- tipo_respuesta: grounded"
+    assert planner_state.content =~ "- modo_completacion: needs_evidence"
     assert planner_state.content =~ "# Plan De Herramientas"
     assert planner_state.content =~ "```json"
     assert planner_state.content =~ "search_products"

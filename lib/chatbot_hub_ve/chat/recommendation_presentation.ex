@@ -75,7 +75,8 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     do: {:ok, response, none()}
 
   def normalize_response(%Response{} = response, context) do
-    with {:ok, answer_text, requested_presentation} <- answer_parts(response) do
+    with {:ok, answer_text, requested_presentation} <- answer_parts(response),
+         :ok <- reject_incomplete_action_language(answer_text) do
       {presentation, presentation_issue} = validate_presentation(requested_presentation, context)
 
       {answer_text, unsupported_claim_issue} =
@@ -104,6 +105,19 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
        }, presentation}
     end
   end
+
+  def validate_planner_fast_path(answer_text, source) when is_binary(answer_text) do
+    with {:ok, answer_text} <- normalize_answer_text(answer_text),
+         :ok <- reject_incomplete_action_language(answer_text),
+         :ok <- reject_fast_path_catalog_claim(answer_text, source) do
+      :ok
+    end
+  end
+
+  def validate_planner_fast_path(_answer_text, _source),
+    do:
+      {:error,
+       invalid_contract_error("Planner fast-path answer is invalid", "invalid_fast_path_answer")}
 
   def public_grounding_metadata(nil, _presentation), do: %{}
 
@@ -170,6 +184,65 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   defp normalize_answer_text(_content),
     do:
       {:error, invalid_contract_error("Assistant answer text is invalid", "invalid_answer_text")}
+
+  defp reject_incomplete_action_language(answer_text) when is_binary(answer_text) do
+    normalized = normalize_claim_text(answer_text)
+
+    if Enum.any?(incomplete_action_patterns(), &Regex.match?(&1, normalized)) do
+      {:error,
+       invalid_contract_error(
+         "Assistant answer includes incomplete action language",
+         "incomplete_tool_intent_visible"
+       )}
+    else
+      :ok
+    end
+  end
+
+  defp reject_incomplete_action_language(_answer_text), do: :ok
+
+  defp incomplete_action_patterns do
+    [
+      ~r/\b(?:voy a|procedo a|permiteme|dame un momento|un momento|espera).{0,100}\b(?:buscar|revisar|consultar|verificar|confirmar)\b/u,
+      ~r/\b(?:estoy|sigo).{0,40}\b(?:buscando|revisando|consultando|verificando)\b/u,
+      ~r/\b(?:te aviso|te confirmo|ya te digo|ahora te digo)\b/u,
+      ~r/\b(?:ya|listo).{0,80}\b(?:agregue|reserve|compre|pedi|solicite)\b/u
+    ]
+  end
+
+  defp reject_fast_path_catalog_claim(answer_text, source) do
+    normalized = normalize_claim_text(answer_text)
+
+    cond do
+      cart_mutation_claim?(answer_text) ->
+        {:error,
+         invalid_contract_error(
+           "Planner fast-path answer exceeded contract",
+           "fast_path_cart_language"
+         )}
+
+      unsupported_product_claim?(answer_text) ->
+        {:error,
+         invalid_contract_error(
+           "Planner fast-path answer exceeded contract",
+           "fast_path_product_claim"
+         )}
+
+      source == "planner_simple_answer" and
+          Regex.match?(
+            ~r/\b(?:precio|precios|stock|disponible|cuesta|catalogo|producto|opcion|alternativa|recomiendo|tenemos)\b/u,
+            normalized
+          ) ->
+        {:error,
+         invalid_contract_error(
+           "Planner fast-path answer exceeded contract",
+           "fast_path_catalog_claim"
+         )}
+
+      true ->
+        :ok
+    end
+  end
 
   defp decode_envelope(content) when is_binary(content) do
     case Jason.decode(content) do

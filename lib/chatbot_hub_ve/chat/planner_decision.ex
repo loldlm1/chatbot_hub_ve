@@ -1,12 +1,21 @@
 defmodule ChatbotHubVe.Chat.PlannerDecision do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
+
   @answer_kinds ~w(simple grounded comparison clarification)
-  @final_efforts ~w(low medium)
+  @completion_modes ~w(answer_now needs_clarification needs_evidence cannot_answer_safely)
+  @catalog_intents ~w(none product_discovery product_recommendation product_comparison price_filter availability_check follow_up policy_or_store_question other)
+  @ranking_strategies ~w(relevance cheapest most_expensive best_value neutral_comparison)
+  @required_evidence ~w(product_match price availability live_facts comparable_price currency)
+  @price_operators ~w(lt lte gt gte eq between)
+  @currency_sources ~w(explicit inferred ambiguous none)
+  @final_efforts ~w(medium high)
+  @legacy_final_efforts ~w(low medium high)
   @max_product_refs 5
   @planner_tools ~w(search_products)
 
   def answer_kinds, do: @answer_kinds
+  def completion_modes, do: @completion_modes
   def final_efforts, do: @final_efforts
 
   def response_format do
@@ -19,44 +28,62 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
           "type" => "object",
           "additionalProperties" => false,
           "properties" => %{
-            "answer_kind" => %{"type" => "string", "enum" => @answer_kinds},
-            "needs_tools" => %{"type" => "boolean"},
-            "tool_plan" => %{
-              "type" => "array",
-              "maxItems" => length(@planner_tools),
-              "items" => %{
-                "type" => "object",
-                "additionalProperties" => false,
-                "properties" => %{
-                  "tool" => %{"type" => "string", "enum" => @planner_tools},
-                  "query" => %{
-                    "type" => "string",
-                    "description" => "Busqueda corta y corregida para search_products."
-                  },
-                  "limit" => %{
-                    "type" => "integer",
-                    "minimum" => 1,
-                    "maximum" => @max_product_refs
-                  }
-                },
-                "required" => ["tool"]
-              }
+            "completion_mode" => %{
+              "type" => "string",
+              "enum" => @completion_modes,
+              "description" =>
+                "answer_now solo para saludos/cierres/preguntas no-catalogo que no requieren evidencia; needs_clarification si falta un dato que cambia la busqueda; needs_evidence para catalogo; cannot_answer_safely para solicitudes fuera del contrato."
             },
-            "needs_clarification" => %{"type" => "boolean"},
-            "recommended_final_effort" => %{"type" => "string", "enum" => @final_efforts},
+            "catalog_intent" => %{"type" => "string", "enum" => @catalog_intents},
             "normalized_query" => %{
               "type" => "string",
               "description" =>
-                "Consulta corta normalizada en espanol venezolano, corrigiendo errores ortograficos probables sin inventar productos."
-            }
+                "Busqueda corta normalizada en espanol venezolano, corrigiendo errores ortograficos probables sin inventar productos."
+            },
+            "needs_tools" => %{"type" => "boolean"},
+            "tool_plan" => tool_plan_schema(),
+            "needs_clarification" => %{"type" => "boolean"},
+            "clarification_question" => %{
+              "type" => "string",
+              "description" => "Pregunta visible breve si completion_mode es needs_clarification."
+            },
+            "simple_answer_text" => %{
+              "type" => "string",
+              "description" =>
+                "Respuesta visible breve solo si completion_mode es answer_now y no menciona productos, precios, stock, compra ni carrito."
+            },
+            "price_filter" => %{
+              "type" => "object",
+              "additionalProperties" => false,
+              "properties" => %{
+                "operator" => %{"type" => "string", "enum" => @price_operators},
+                "amount" => %{"type" => "string"},
+                "amount_max" => %{"type" => "string"},
+                "currency" => %{"type" => "string", "enum" => ["USD", "VES", ""]},
+                "currency_source" => %{"type" => "string", "enum" => @currency_sources}
+              }
+            },
+            "ranking_strategy" => %{"type" => "string", "enum" => @ranking_strategies},
+            "required_evidence" => %{
+              "type" => "array",
+              "maxItems" => length(@required_evidence),
+              "items" => %{"type" => "string", "enum" => @required_evidence}
+            },
+            "recommended_final_effort" => %{"type" => "string", "enum" => @final_efforts},
+            "answer_kind" => %{"type" => "string", "enum" => @answer_kinds}
           },
           "required" => [
-            "answer_kind",
+            "completion_mode",
+            "catalog_intent",
+            "normalized_query",
             "needs_tools",
             "tool_plan",
             "needs_clarification",
-            "recommended_final_effort",
-            "normalized_query"
+            "clarification_question",
+            "simple_answer_text",
+            "ranking_strategy",
+            "required_evidence",
+            "recommended_final_effort"
           ]
         }
       }
@@ -68,24 +95,41 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   def safe_metadata(decision) when is_map(decision) do
     %{
       "answer_kind" => decision.answer_kind,
+      "completion_mode" => decision.completion_mode,
+      "catalog_intent" => decision.catalog_intent,
       "needs_tool" => decision.needs_tools,
       "needs_tools" => decision.needs_tools,
       "tool_goal" => legacy_tool_goal(decision.tool_plan),
       "tool_plan" => safe_tool_plan(decision.tool_plan),
       "needs_clarification" => decision.needs_clarification,
       "recommended_final_effort" => decision.recommended_final_effort,
-      "normalized_query" => decision.normalized_query
+      "normalized_query" => decision.normalized_query,
+      "price_filter" => safe_price_filter(decision.price_filter),
+      "ranking_strategy" => decision.ranking_strategy,
+      "required_evidence" => decision.required_evidence,
+      "currency_source" => get_in(decision.price_filter || %{}, ["currency_source"]),
+      "clarification_required" => decision.completion_mode == "needs_clarification",
+      "simple_answer_available" => decision.completion_mode == "answer_now"
     }
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == [] or value == %{} end)
+    |> Map.new()
   end
 
   def direct_default do
     %{
       answer_kind: "grounded",
+      completion_mode: "needs_evidence",
+      catalog_intent: "product_discovery",
       needs_tools: false,
       tool_plan: [],
       needs_clarification: false,
-      recommended_final_effort: "low",
-      normalized_query: ""
+      recommended_final_effort: "medium",
+      normalized_query: "",
+      price_filter: nil,
+      ranking_strategy: "relevance",
+      required_evidence: [],
+      simple_answer_text: "",
+      clarification_question: ""
     }
   end
 
@@ -95,7 +139,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       {:ok, decision}
     else
       {:error, %Jason.DecodeError{}} ->
-        invalid_contract_error("invalid_json")
+        decode_embedded_json(content)
 
       {:error, reason} when is_atom(reason) ->
         invalid_contract_error(reason)
@@ -108,6 +152,46 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp decode(_content),
     do: invalid_contract_error("invalid_planner_contract")
 
+  defp decode_embedded_json(content) do
+    content
+    |> embedded_json_candidates()
+    |> Enum.reduce_while(invalid_contract_error("invalid_json"), fn candidate, fallback ->
+      case Jason.decode(candidate) do
+        {:ok, %{} = envelope} ->
+          case validate(envelope) do
+            {:ok, decision} -> {:halt, {:ok, decision}}
+            {:error, reason} -> {:halt, invalid_contract_error(reason)}
+          end
+
+        _other ->
+          {:cont, fallback}
+      end
+    end)
+  end
+
+  defp embedded_json_candidates(content) do
+    trimmed = String.trim(content)
+
+    fenced =
+      Regex.scan(~r/```(?:json)?\s*(\{.*?\})\s*```/s, trimmed)
+      |> Enum.map(fn [_match, json] -> json end)
+
+    bracketed =
+      case {String.split(trimmed, "{", parts: 2), String.split(trimmed, "}")} do
+        {[_prefix, rest], parts} when length(parts) > 1 ->
+          suffix = List.last(parts)
+          [String.replace_suffix("{" <> rest, suffix, "")]
+
+        _other ->
+          []
+      end
+
+    (fenced ++ bracketed)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == "" or &1 == trimmed))
+    |> Enum.uniq()
+  end
+
   defp invalid_contract_error(reason) do
     reason = to_string(reason)
 
@@ -115,6 +199,51 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
      Error.invalid_response("Assistant planner contract is invalid", %{
        "contract_failure" => reason
      })}
+  end
+
+  defp validate(%{"completion_mode" => completion_mode} = envelope)
+       when completion_mode in @completion_modes do
+    normalized_query =
+      envelope
+      |> Map.get("normalized_query")
+      |> string_value()
+      |> String.slice(0, 180)
+
+    final_effort = Map.get(envelope, "recommended_final_effort")
+
+    with true <- final_effort in @final_efforts || {:error, :invalid_final_effort},
+         {:ok, tool_plan} <-
+           normalize_tool_plan(Map.get(envelope, "tool_plan", []), normalized_query),
+         {:ok, price_filter} <- normalize_price_filter(Map.get(envelope, "price_filter")),
+         {:ok, required_evidence} <-
+           normalize_required_evidence(Map.get(envelope, "required_evidence", [])),
+         {:ok, decision} <-
+           new_decision(%{
+             answer_kind: normalize_answer_kind(envelope, completion_mode),
+             completion_mode: completion_mode,
+             catalog_intent:
+               normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode),
+             needs_tools: Map.get(envelope, "needs_tools") == true,
+             tool_plan: tool_plan,
+             needs_clarification: Map.get(envelope, "needs_clarification") == true,
+             recommended_final_effort: final_effort,
+             normalized_query: normalized_query,
+             price_filter: price_filter,
+             ranking_strategy: normalize_ranking_strategy(Map.get(envelope, "ranking_strategy")),
+             required_evidence: required_evidence,
+             simple_answer_text:
+               envelope |> Map.get("simple_answer_text") |> string_value() |> String.slice(0, 700),
+             clarification_question:
+               envelope
+               |> Map.get("clarification_question")
+               |> string_value()
+               |> String.slice(0, 500)
+           }) do
+      {:ok, decision}
+    else
+      false -> {:error, :invalid_final_effort}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp validate(%{
@@ -127,19 +256,18 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
        })
        when answer_kind in @answer_kinds and is_boolean(needs_tools) and
               is_list(tool_plan) and is_boolean(needs_clarification) and
-              recommended_final_effort in @final_efforts and is_binary(normalized_query) do
+              recommended_final_effort in @legacy_final_efforts and
+              is_binary(normalized_query) do
     normalized_query = normalized_query |> String.trim() |> String.slice(0, 180)
 
     with {:ok, tool_plan} <- normalize_tool_plan(tool_plan, normalized_query) do
-      {:ok,
-       %{
-         answer_kind: answer_kind,
-         needs_tools: tool_plan != [],
-         tool_plan: tool_plan,
-         needs_clarification: needs_clarification,
-         recommended_final_effort: recommended_final_effort,
-         normalized_query: normalized_query
-       }}
+      new_legacy_decision(
+        answer_kind,
+        needs_clarification,
+        recommended_final_effort,
+        normalized_query,
+        tool_plan
+      )
     end
   end
 
@@ -153,25 +281,122 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
        })
        when answer_kind in @answer_kinds and is_boolean(needs_tool) and
               is_binary(tool_goal) and is_boolean(needs_clarification) and
-              recommended_final_effort in @final_efforts and is_binary(normalized_query) do
+              recommended_final_effort in @legacy_final_efforts and
+              is_binary(normalized_query) do
     normalized_query = normalized_query |> String.trim() |> String.slice(0, 180)
 
     with {:ok, tool_plan} <- legacy_tool_plan(needs_tool, tool_goal, normalized_query) do
-      {:ok,
-       %{
-         answer_kind: answer_kind,
-         needs_tools: tool_plan != [],
-         tool_plan: tool_plan,
-         needs_clarification: needs_clarification,
-         recommended_final_effort: recommended_final_effort,
-         normalized_query: normalized_query
-       }}
+      new_legacy_decision(
+        answer_kind,
+        needs_clarification,
+        recommended_final_effort,
+        normalized_query,
+        tool_plan
+      )
     end
   end
 
   defp validate(_envelope), do: {:error, :invalid_shape}
 
-  defp normalize_tool_plan(tool_plan, normalized_query) do
+  defp new_legacy_decision(
+         answer_kind,
+         needs_clarification,
+         recommended_final_effort,
+         normalized_query,
+         tool_plan
+       ) do
+    completion_mode =
+      cond do
+        needs_clarification -> "needs_clarification"
+        tool_plan != [] -> "needs_evidence"
+        true -> "needs_evidence"
+      end
+
+    new_decision(%{
+      answer_kind: answer_kind,
+      completion_mode: completion_mode,
+      catalog_intent: legacy_catalog_intent(answer_kind),
+      needs_tools: tool_plan != [],
+      tool_plan: tool_plan,
+      needs_clarification: needs_clarification,
+      recommended_final_effort: normalize_legacy_final_effort(recommended_final_effort),
+      normalized_query: normalized_query,
+      price_filter: nil,
+      ranking_strategy: legacy_ranking_strategy(answer_kind),
+      required_evidence: legacy_required_evidence(answer_kind),
+      simple_answer_text: "",
+      clarification_question: ""
+    })
+  end
+
+  defp new_decision(%{completion_mode: "answer_now", tool_plan: [_ | _]}),
+    do: {:error, :tool_plan_not_allowed}
+
+  defp new_decision(%{completion_mode: "answer_now", simple_answer_text: ""}),
+    do: {:error, :simple_answer_required}
+
+  defp new_decision(%{completion_mode: "answer_now"} = decision) do
+    {:ok,
+     %{
+       decision
+       | needs_tools: false,
+         needs_clarification: false,
+         tool_plan: [],
+         catalog_intent: "none",
+         price_filter: nil,
+         required_evidence: []
+     }}
+  end
+
+  defp new_decision(%{completion_mode: "needs_clarification", tool_plan: [_ | _]}),
+    do: {:error, :tool_plan_not_allowed}
+
+  defp new_decision(%{completion_mode: "needs_clarification", clarification_question: ""}),
+    do: {:error, :clarification_required}
+
+  defp new_decision(%{completion_mode: "needs_clarification"} = decision) do
+    {:ok,
+     %{
+       decision
+       | needs_tools: false,
+         needs_clarification: true,
+         tool_plan: [],
+         price_filter: decision.price_filter,
+         required_evidence: []
+     }}
+  end
+
+  defp new_decision(%{completion_mode: "needs_evidence", tool_plan: [], normalized_query: ""}),
+    do: {:error, :query_required}
+
+  defp new_decision(
+         %{completion_mode: "needs_evidence", tool_plan: [], normalized_query: query} = decision
+       ) do
+    new_decision(%{
+      decision
+      | tool_plan: [
+          %{
+            tool: "search_products",
+            arguments: %{"query" => query, "limit" => @max_product_refs}
+          }
+        ]
+    })
+  end
+
+  defp new_decision(%{completion_mode: "needs_evidence"} = decision) do
+    {:ok, %{decision | needs_tools: true, needs_clarification: false}}
+  end
+
+  defp new_decision(%{completion_mode: "cannot_answer_safely", tool_plan: [_ | _]}),
+    do: {:error, :tool_plan_not_allowed}
+
+  defp new_decision(%{completion_mode: "cannot_answer_safely"} = decision) do
+    {:ok, %{decision | needs_tools: false, needs_clarification: false, tool_plan: []}}
+  end
+
+  defp new_decision(_decision), do: {:error, :invalid_shape}
+
+  defp normalize_tool_plan(tool_plan, normalized_query) when is_list(tool_plan) do
     tool_plan
     |> Enum.reduce_while({:ok, [], MapSet.new()}, fn tool_request, {:ok, acc, seen} ->
       case normalize_tool_request(tool_request, normalized_query) do
@@ -200,6 +425,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         error
     end
   end
+
+  defp normalize_tool_plan(_tool_plan, _normalized_query), do: {:error, :invalid_tool_shape}
 
   defp normalize_tool_request(%{"tool" => "search_products"} = request, normalized_query) do
     query =
@@ -249,6 +476,126 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp legacy_tool_plan(_needs_tool, _tool_goal, _normalized_query),
     do: {:error, :invalid_legacy_tool_plan}
 
+  defp normalize_price_filter(nil), do: {:ok, nil}
+  defp normalize_price_filter(%{} = filter) when map_size(filter) == 0, do: {:ok, nil}
+
+  defp normalize_price_filter(%{} = filter) do
+    operator = filter |> Map.get("operator") |> string_value()
+
+    with true <- operator in @price_operators || {:error, :invalid_price_filter},
+         {:ok, amount} <- normalize_decimal_string(filter["amount"]),
+         {:ok, amount_max} <- normalize_optional_decimal_string(filter["amount_max"]) do
+      currency =
+        filter
+        |> Map.get("currency")
+        |> string_value()
+        |> String.upcase()
+        |> case do
+          value when value in ["USD", "VES"] -> value
+          _other -> nil
+        end
+
+      currency_source =
+        filter
+        |> Map.get("currency_source")
+        |> string_value()
+        |> case do
+          value when value in @currency_sources -> value
+          _other -> if(is_nil(currency), do: "none", else: "explicit")
+        end
+
+      {:ok,
+       %{
+         "operator" => operator,
+         "amount" => amount,
+         "amount_max" => amount_max,
+         "currency" => currency,
+         "currency_source" => currency_source
+       }
+       |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+       |> Map.new()}
+    else
+      false -> {:error, :invalid_price_filter}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_price_filter(_filter), do: {:error, :invalid_price_filter}
+
+  defp normalize_decimal_string(value) do
+    case parse_decimal(value) do
+      %Decimal{} = decimal -> {:ok, Decimal.to_string(decimal, :normal)}
+      nil -> {:error, :invalid_price_filter}
+    end
+  end
+
+  defp normalize_optional_decimal_string(nil), do: {:ok, nil}
+  defp normalize_optional_decimal_string(""), do: {:ok, nil}
+  defp normalize_optional_decimal_string(value), do: normalize_decimal_string(value)
+
+  defp parse_decimal(value) when is_binary(value) do
+    value =
+      value
+      |> String.trim()
+      |> String.replace(~r/[^\d,.]/, "")
+      |> String.replace(",", ".")
+
+    case Decimal.parse(value) do
+      {decimal, ""} -> decimal
+      _other -> nil
+    end
+  end
+
+  defp parse_decimal(value) when is_integer(value), do: Decimal.new(value)
+  defp parse_decimal(value) when is_float(value), do: Decimal.from_float(value)
+  defp parse_decimal(_value), do: nil
+
+  defp normalize_required_evidence(values) when is_list(values) do
+    {:ok,
+     values
+     |> Enum.map(&string_value/1)
+     |> Enum.filter(&(&1 in @required_evidence))
+     |> Enum.uniq()
+     |> Enum.take(length(@required_evidence))}
+  end
+
+  defp normalize_required_evidence(_values), do: {:error, :invalid_required_evidence}
+
+  defp normalize_answer_kind(%{"answer_kind" => kind}, _completion_mode)
+       when kind in @answer_kinds,
+       do: kind
+
+  defp normalize_answer_kind(_envelope, "answer_now"), do: "simple"
+  defp normalize_answer_kind(_envelope, "needs_clarification"), do: "clarification"
+  defp normalize_answer_kind(_envelope, "needs_evidence"), do: "grounded"
+  defp normalize_answer_kind(_envelope, "cannot_answer_safely"), do: "clarification"
+
+  defp normalize_catalog_intent(intent, _completion_mode) when intent in @catalog_intents,
+    do: intent
+
+  defp normalize_catalog_intent(_intent, "answer_now"), do: "none"
+  defp normalize_catalog_intent(_intent, "needs_clarification"), do: "follow_up"
+  defp normalize_catalog_intent(_intent, "needs_evidence"), do: "product_discovery"
+  defp normalize_catalog_intent(_intent, _completion_mode), do: "other"
+
+  defp normalize_ranking_strategy(strategy) when strategy in @ranking_strategies, do: strategy
+  defp normalize_ranking_strategy(_strategy), do: "relevance"
+
+  defp legacy_catalog_intent("simple"), do: "none"
+  defp legacy_catalog_intent("comparison"), do: "product_comparison"
+  defp legacy_catalog_intent("clarification"), do: "follow_up"
+  defp legacy_catalog_intent(_answer_kind), do: "product_discovery"
+
+  defp legacy_ranking_strategy("comparison"), do: "neutral_comparison"
+  defp legacy_ranking_strategy(_answer_kind), do: "relevance"
+
+  defp legacy_required_evidence("comparison"), do: ["product_match", "price"]
+  defp legacy_required_evidence("grounded"), do: ["product_match"]
+  defp legacy_required_evidence(_answer_kind), do: []
+
+  defp normalize_legacy_final_effort("high"), do: "high"
+  defp normalize_legacy_final_effort(_effort), do: "medium"
+
   defp normalize_limit(value) when is_integer(value),
     do: value |> max(1) |> min(@max_product_refs)
 
@@ -262,6 +609,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp normalize_limit(_value), do: @max_product_refs
 
   defp string_value(value) when is_binary(value), do: String.trim(value)
+  defp string_value(value) when is_atom(value), do: Atom.to_string(value)
+  defp string_value(value) when is_integer(value), do: Integer.to_string(value)
+  defp string_value(value) when is_float(value), do: Float.to_string(value)
   defp string_value(_value), do: ""
 
   defp legacy_tool_goal([]), do: "none"
@@ -271,5 +621,32 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     Enum.map(tool_plan, fn %{tool: tool, arguments: arguments} ->
       %{"tool" => tool, "arguments" => arguments}
     end)
+  end
+
+  defp safe_price_filter(nil), do: %{}
+  defp safe_price_filter(price_filter) when is_map(price_filter), do: price_filter
+
+  defp tool_plan_schema do
+    %{
+      "type" => "array",
+      "maxItems" => length(@planner_tools),
+      "items" => %{
+        "type" => "object",
+        "additionalProperties" => false,
+        "properties" => %{
+          "tool" => %{"type" => "string", "enum" => @planner_tools},
+          "query" => %{
+            "type" => "string",
+            "description" => "Busqueda corta y corregida para search_products."
+          },
+          "limit" => %{
+            "type" => "integer",
+            "minimum" => 1,
+            "maximum" => @max_product_refs
+          }
+        },
+        "required" => ["tool"]
+      }
+    }
   end
 end

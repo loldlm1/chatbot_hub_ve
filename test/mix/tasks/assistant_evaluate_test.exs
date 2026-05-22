@@ -22,8 +22,8 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
       end)
 
     assert output =~ "dry_run=true"
-    assert output =~ "planned_cases=6"
-    assert output =~ "max_provider_requests=18"
+    assert output =~ "planned_cases=3"
+    assert output =~ "max_provider_requests=12"
     assert output =~ "prompt_budget_modes=8k"
     assert output =~ "token_budget=420000"
     assert output =~ "pass --execute"
@@ -158,9 +158,9 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
       end)
 
     assert output =~ "evaluation_kind=corpus"
-    assert output =~ "planned_cases=2"
-    assert output =~ "max_provider_requests=8"
-    assert output =~ "workflow=direct_answer"
+    assert output =~ "planned_cases=1"
+    assert output =~ "max_provider_requests=5"
+    refute output =~ "workflow=direct_answer"
     assert output =~ "workflow=planned_answer"
     assert output =~ "expertise=general_store"
     assert output =~ "force_compaction=true"

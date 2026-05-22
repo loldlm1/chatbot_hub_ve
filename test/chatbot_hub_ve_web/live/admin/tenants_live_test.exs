@@ -88,8 +88,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
-    assert html =~ "Workflow contract"
-    assert html =~ "Planned server tools answer"
+    assert html =~ "Workflow"
+    assert html =~ "Planned answer"
     assert html =~ "Assistant expertise"
     assert html =~ "Effective prompt preview"
     assert html =~ "Compaction contract"

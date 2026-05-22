@@ -223,6 +223,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     workflow_contracts
     |> String.split(",", trim: true)
     |> Enum.map(&String.trim/1)
+    |> Enum.filter(&(&1 == "planned_answer"))
   end
 
   defp print_case_plan(%{evaluation_kind: "single_session_context_smoke"}, plan) do

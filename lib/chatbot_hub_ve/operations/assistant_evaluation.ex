@@ -72,12 +72,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
 
   @default_behavior_modes [
     %{
-      id: "generic_baseline",
-      workflow_contract: "direct_answer",
-      assistant_profile: :none
-    },
-    %{
-      id: "niche_planned_server_tools",
+      id: "planned_answer",
       workflow_contract: "planned_answer",
       assistant_profile: :tenant
     }
@@ -1592,7 +1587,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}), do: 2
-  defp max_provider_requests_for_mode(_behavior_mode), do: 1
+  defp max_provider_requests_for_mode(_behavior_mode), do: 2
 
   defp prompt_turns(%{turns: turns}) when is_list(turns) and turns != [], do: turns
   defp prompt_turns(%{prompt: prompt}), do: [prompt]

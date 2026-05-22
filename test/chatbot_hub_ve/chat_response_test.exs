@@ -736,7 +736,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
-      assert request.metadata["reasoning_effort"] == "low"
+      assert request.metadata["reasoning_effort"] == "medium"
 
       {:ok,
        %Response{
@@ -784,12 +784,146 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Compara estas opciones",
                workflow_contract: "planned_answer",
-               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
              )
 
     assert result.assistant_message.content_redacted =~ "comparar"
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+  end
+
+  test "planned workflow preclassifies simple greetings without provider requests" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "planned_greeting_fast_path_123"
+             )
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 workflow_contract: "planned_answer",
+                 use_embeddings: false
+               ]
+             )
+
+    assert [_user_message, assistant_message] = Chat.list_recent_messages(scope, session)
+    assert assistant_message.content_redacted =~ "Hola"
+    assert assistant_message.metadata["provider"] == "planner"
+    assert assistant_message.metadata["model"] == "planner_fast_path"
+    assert Attempts.list_for_session(scope, session) == []
+
+    assert [planner_step, answer_step] = Chat.list_workflow_steps(scope, completed_turn)
+    assert planner_step.stage == "planner"
+    assert planner_step.status == "succeeded"
+    assert planner_step.metadata["planner_source"] == "deterministic"
+    assert planner_step.metadata["reason"] == "deterministic_greeting"
+    assert answer_step.stage == "answer"
+    assert answer_step.metadata["answer_source"] == "planner_simple_answer"
+  end
+
+  test "planned workflow asks for currency clarification before provider or RAG when price is ambiguous" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Muestrame opciones buenas por menos de 15",
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.attempts == []
+    assert result.grounding_context == nil
+    assert result.retrieval_trace == nil
+    assert result.assistant_message.content_redacted =~ "USD"
+    assert result.assistant_message.content_redacted =~ "bolivares"
+    assert result.assistant_message.metadata["provider"] == "planner"
+    assert result.assistant_message.metadata["model"] == "planner_fast_path"
+  end
+
+  test "planned workflow preclassifies explicit price filters before the final answer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+
+      assert Enum.any?(
+               request.messages,
+               &String.contains?(&1.content, "Filtro De Precio Validado")
+             )
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "No tengo evidencia suficiente para confirmar opciones por debajo de 15 USD.",
+             "card_mode" => "none",
+             "selected_citation_keys" => []
+           }),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Busca opciones por menos de 15 USD y ordenalas por precio.",
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["answer"]
+    assert result.assistant_message.content_redacted =~ "evidencia suficiente"
+  end
+
+  test "planned workflow asks for missing compatibility details before provider or RAG" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Necesito un repuesto compatible con un modelo que no mencione todavia.",
+               workflow_contract: "planned_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.attempts == []
+    assert result.grounding_context == nil
+    assert result.retrieval_trace == nil
+    assert result.assistant_message.content_redacted =~ "modelo exacto"
+    assert result.assistant_message.content_redacted =~ "SKU"
+    assert result.assistant_message.metadata["provider"] == "planner"
   end
 
   test "widget turn evaluation overrides use supplied workflow attrs" do
@@ -845,7 +979,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
-                 workflow_contract: "planned_answer"
+                 workflow_contract: "planned_answer",
+                 use_embeddings: false
                ]
              )
 
@@ -914,6 +1049,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                    "openrouter/openai/gpt-oss-120b",
                    "openrouter/openai/gpt-oss-20b"
                  ],
+                 use_embeddings: false,
                  skip_budget: true
                ]
              )
@@ -928,57 +1064,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
            ]
   end
 
-  test "direct answers use the ordered route list for runtime fallback" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      assert request.model == "openai/gpt-oss-120b"
-      {:error, Error.timeout("primary timed out")}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      assert request.model == "openai/gpt-oss-20b"
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" => "Respuesta directa desde respaldo.",
-             "card_mode" => "none",
-             "selected_citation_keys" => []
-           }),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Necesito una respuesta",
-               workflow_contract: "direct_answer",
-               llm_opts: [
-                 provider_module: ChatbotHubVe.LLM.MockProvider,
-                 route_ids: [
-                   "openrouter/openai/gpt-oss-120b",
-                   "openrouter/openai/gpt-oss-20b"
-                 ],
-                 skip_budget: true
-               ]
-             )
-
-    assert result.assistant_message.content_redacted == "Respuesta directa desde respaldo."
-    assert Enum.map(result.attempts, & &1.status) == ["failed", "succeeded"]
-
-    assert Enum.map(result.attempts, & &1.model) == [
-             "openai/gpt-oss-120b",
-             "openai/gpt-oss-20b"
-           ]
-  end
-
-  test "planned tool answers execute planner-selected tools server-side before the final answer" do
+  test "planned answers execute planner-selected tools server-side before the final answer" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     product_setting = connection_setting_fixture(scope)
@@ -1051,7 +1137,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
-               workflow_contract: "planned_tool_answer",
+               workflow_contract: "planned_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,

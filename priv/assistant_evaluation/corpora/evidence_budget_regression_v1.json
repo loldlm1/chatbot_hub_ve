@@ -1,0 +1,72 @@
+{
+  "id": "evidence_budget_regression_v1",
+  "version": 1,
+  "track": "evidence_budget_regression",
+  "description": "Focused planned-answer budget and evidence regressions for planner-first staging QA.",
+  "expected_tenant_setup": {
+    "same_active_staging_tenant": true,
+    "catalog_fit": "general_store"
+  },
+  "default_behavior": {
+    "workflow_contract": "planned_answer",
+    "assistant_profile": "general_store"
+  },
+  "scenarios": [
+    {
+      "id": "simple-greeting-planner-only",
+      "labels": ["planner_fast_path", "budget", "no_rag"],
+      "turns": ["Hola"],
+      "expectations": {
+        "catalog_fit": "absent",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "simple_chat"
+      }
+    },
+    {
+      "id": "ambiguous-currency-clarification",
+      "labels": ["clarification", "currency", "budget"],
+      "turns": ["Muestrame opciones buenas por menos de 15"],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "currency_clarification",
+        "price_comparison": {
+          "required": false,
+          "basis": "currency_required"
+        }
+      }
+    },
+    {
+      "id": "explicit-usd-price-filter",
+      "labels": ["price_filter", "currency", "evidence"],
+      "turns": ["Busca opciones por menos de 15 USD y ordenalas por precio si hay evidencia."],
+      "expectations": {
+        "catalog_fit": "expected",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "explicit_usd_price_filter",
+        "price_comparison": {
+          "required": true,
+          "basis": "reference_price_usd",
+          "direction": "cheapest"
+        }
+      }
+    },
+    {
+      "id": "insufficient-evidence-next-step",
+      "labels": ["insufficient_evidence", "no_invention", "helpful_followup"],
+      "turns": [
+        "Necesito un repuesto muy especifico que sea compatible con un modelo que no mencione todavia.",
+        "Si no puedes confirmarlo con evidencia, dime exactamente que dato falta."
+      ],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "insufficient_evidence_followup"
+      }
+    }
+  ]
+}

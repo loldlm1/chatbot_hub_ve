@@ -4,11 +4,11 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
   alias ChatbotHubVe.LLM.RuntimeProfile
 
   test "builds distinct runtime options for demo, production-like, and agentic profiles" do
-    assert [model: "fake:test", workflow_contract: "direct_answer", llm_opts: demo_opts] =
+    assert [model: "fake:test", workflow_contract: "planned_answer", llm_opts: demo_opts] =
              RuntimeProfile.chat_response_attrs("demo", nil)
 
     assert demo_opts[:provider] == :fake
-    assert demo_opts[:workflow_contract] == "direct_answer"
+    assert demo_opts[:workflow_contract] == "planned_answer"
 
     production_like =
       RuntimeProfile.chat_response_attrs(

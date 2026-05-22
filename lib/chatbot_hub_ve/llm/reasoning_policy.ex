@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
   def for(scenario, opts \\ [])
 
   def for(:simple_chat, opts), do: build(Keyword.get(opts, :effort, "low"))
+  def for(:planner, opts), do: build(Keyword.get(opts, :effort, "medium"))
   def for(:grounded_answer, opts), do: build(Keyword.get(opts, :effort, "low"))
   def for(:product_comparison, opts), do: build(Keyword.get(opts, :effort, "medium"))
   def for(:ambiguous_grounded_answer, opts), do: build(Keyword.get(opts, :effort, "medium"))

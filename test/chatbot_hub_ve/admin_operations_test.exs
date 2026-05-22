@@ -81,14 +81,9 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     summary = AdminOperations.activity_summary(scope)
 
-    assert [
-             %{
-               stage: "answer",
-               status: "succeeded",
-               workflow_contract: "direct_answer",
-               final_effort: "low"
-             }
-           ] = summary.recent_workflow_steps
+    assert Enum.map(summary.recent_workflow_steps, & &1.stage) == ["answer", "planner"]
+    assert Enum.all?(summary.recent_workflow_steps, &(&1.workflow_contract == "planned_answer"))
+    assert hd(summary.recent_workflow_steps).final_effort == "planner_only"
 
     refute inspect(summary.recent_workflow_steps) =~ "private workflow question"
   end
@@ -118,16 +113,14 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert redacted_user =~ "[EMAIL]"
     refute redacted_user =~ "ana@example.com"
 
-    assert [
-             %{
-               stage: "answer",
-               status: "succeeded",
-               route_id: nil,
-               metadata: %{"workflow_contract" => "direct_answer", "final_effort" => "low"}
-             }
-           ] = audit.workflow_steps
+    assert Enum.map(audit.workflow_steps, & &1.stage) == ["planner", "answer"]
 
-    assert [%{provider: "fake", model: "fake:test", workflow_phase: "answer"}] = audit.attempts
+    assert Enum.all?(
+             audit.workflow_steps,
+             &(&1.metadata["workflow_contract"] == "planned_answer")
+           )
+
+    assert [%{provider: "fake", model: "fake:test", workflow_phase: "planner"}] = audit.attempts
     refute inspect(audit) =~ "ana@example.com"
   end
 
@@ -220,7 +213,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
     assert {:ok, audit} = AdminOperations.turn_audit(scope, completed_turn.public_id)
 
-    assert [%{workflow_phase: "answer"} = manifest] = audit.context_manifests
+    assert manifest = Enum.find(audit.context_manifests, &(&1.workflow_phase == "answer"))
     assert manifest.input_token_estimate > 0
     assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
     assert manifest.metadata["prompt_kind"] == "final_answer"

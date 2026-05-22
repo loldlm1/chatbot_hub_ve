@@ -1,55 +1,58 @@
 defmodule ChatbotHubVe.Chat.Workflow do
   alias ChatbotHubVe.LLM.RouteCatalog
 
-  @contracts ~w(direct_answer planned_answer planned_tool_answer)
+  @contracts ~w(planned_answer)
   @legacy_profile_to_contract %{
-    "demo" => "direct_answer",
-    "live_basic" => "direct_answer",
+    "demo" => "planned_answer",
+    "live_basic" => "planned_answer",
     "live_production_like" => "planned_answer",
     "live_agentic" => "planned_answer"
   }
 
   def contracts, do: @contracts
   def valid?(contract), do: contract in @contracts
+  def normalize_contract("planned_answer"), do: "planned_answer"
+  def normalize_contract("direct_answer"), do: "planned_answer"
+  def normalize_contract("planned_tool_answer"), do: "planned_answer"
+  def normalize_contract(_contract), do: "planned_answer"
 
   def from_legacy_profile(profile),
-    do: Map.get(@legacy_profile_to_contract, profile, "direct_answer")
+    do: Map.get(@legacy_profile_to_contract, profile, "planned_answer")
 
-  def legacy_profile("direct_answer"), do: "live_basic"
   def legacy_profile("planned_answer"), do: "live_production_like"
+  def legacy_profile("direct_answer"), do: "live_production_like"
   def legacy_profile("planned_tool_answer"), do: "live_production_like"
-  def legacy_profile(_contract), do: "live_basic"
+  def legacy_profile(_contract), do: "live_production_like"
 
   def planner?("planned_answer"), do: true
-  def planner?("planned_tool_answer"), do: true
   def planner?(_contract), do: false
 
   def tool_phase?("planned_answer"), do: true
-  def tool_phase?("planned_tool_answer"), do: true
   def tool_phase?(_contract), do: false
-
-  def summary("direct_answer"), do: %{planner: false, reasoning: "app policy", tools: false}
 
   def summary("planned_answer"),
     do: %{planner: true, reasoning: "planner bounded", tools: true}
 
+  def summary("direct_answer"),
+    do: summary("planned_answer")
+
   def summary("planned_tool_answer"),
     do: summary("planned_answer")
 
-  def summary(_contract), do: summary("direct_answer")
+  def summary(_contract), do: summary("planned_answer")
 
   def chat_response_attrs(mode, contract, route_ids, opts \\ [])
 
   def chat_response_attrs("demo", _contract, _route_ids, _opts) do
     [
       model: "fake:test",
-      workflow_contract: "direct_answer",
-      llm_opts: [provider: :fake, workflow_contract: "direct_answer"]
+      workflow_contract: "planned_answer",
+      llm_opts: [provider: :fake, workflow_contract: "planned_answer"]
     ]
   end
 
   def chat_response_attrs(_mode, contract, route_ids, opts) do
-    contract = if valid?(contract), do: contract, else: "direct_answer"
+    contract = normalize_contract(contract)
     route_ids = RouteCatalog.normalize_route_ids(route_ids)
 
     case RouteCatalog.first_route_attrs(route_ids,

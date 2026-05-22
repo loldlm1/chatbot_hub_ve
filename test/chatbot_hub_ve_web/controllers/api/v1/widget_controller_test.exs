@@ -427,8 +427,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       assert assistant_json["role"] == "assistant"
       assert assistant_json["sequence"] == 2
-      assert assistant_json["content_redacted"] =~ "Gracias por escribir"
-      assert assistant_json["content_redacted"] =~ "no voy a inventar"
+      assert assistant_json["content_redacted"] =~ "No tengo suficiente informacion"
       assert assistant_json["metadata"]["provider"] == "fake"
       assert assistant_json["metadata"]["model"] == "fake:test"
       refute inspect(assistant_json) =~ raw_token
@@ -463,7 +462,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         |> widget_headers(raw_token, origin)
         |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
           tenant_public_id: tenant.public_id,
-          message: "Hola"
+          message: "Necesito ayuda general"
         })
 
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
@@ -498,7 +497,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
 
       grounding = assistant_json["metadata"]["grounding"]
-      assert grounding["retrieval_mode"] == "lexical"
+      assert grounding["retrieval_mode"] == "server_tools"
 
       assert grounding["presentation"] == %{"mode" => "related"}
 
@@ -530,38 +529,71 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         live_llm_daily_attempt_limit: 10
       )
 
-      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      request_phases = start_supervised!({Agent, fn -> [] end})
+
+      Bypass.expect(bypass, "POST", "/chat/completions", fn conn ->
         assert ["Bearer sk-test"] = Plug.Conn.get_req_header(conn, "authorization")
         assert {:ok, body, conn} = Plug.Conn.read_body(conn)
         payload = Jason.decode!(body)
+        phase = get_in(payload, ["response_format", "json_schema", "name"])
+        Agent.update(request_phases, &(&1 ++ [phase]))
 
         assert payload["stream"] == false
         assert payload["models"] == ["nvidia/nemotron-nano-9b-v2:free"]
         assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
         assert payload["provider"]["require_parameters"] == true
         assert payload["response_format"]["type"] == "json_schema"
-        assert payload["reasoning"] == %{"effort" => "low", "exclude" => true}
         refute Map.has_key?(payload, "tools")
 
-        json(conn, 200, %{
-          "id" => "gen_widget_live",
-          "model" => "nvidia/nemotron-nano-9b-v2:free",
-          "choices" => [
-            %{
-              "finish_reason" => "stop",
-              "message" => %{
-                "role" => "assistant",
-                "content" =>
-                  Jason.encode!(%{
-                    "answer_text" => "Respuesta QA con modelo Free.",
-                    "card_mode" => "none",
-                    "selected_products" => []
-                  })
+        case phase do
+          "assistant_turn_plan" ->
+            assert payload["reasoning"] == %{"effort" => "medium", "exclude" => true}
+
+            json(conn, 200, %{
+              "id" => "gen_widget_live_planner",
+              "model" => "nvidia/nemotron-nano-9b-v2:free",
+              "choices" => [
+                %{
+                  "finish_reason" => "stop",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" => planner_needs_evidence_content("producto para correr")
+                  }
+                }
+              ],
+              "usage" => %{
+                "prompt_tokens" => 42,
+                "completion_tokens" => 16,
+                "total_tokens" => 58
               }
-            }
-          ],
-          "usage" => %{"prompt_tokens" => 42, "completion_tokens" => 8, "total_tokens" => 50}
-        })
+            })
+
+          "assistant_answer" ->
+            assert payload["reasoning"] == %{"effort" => "medium", "exclude" => true}
+
+            json(conn, 200, %{
+              "id" => "gen_widget_live_answer",
+              "model" => "nvidia/nemotron-nano-9b-v2:free",
+              "choices" => [
+                %{
+                  "finish_reason" => "stop",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" =>
+                      Jason.encode!(%{
+                        "answer_text" => "Respuesta QA con modelo Free.",
+                        "card_mode" => "none",
+                        "selected_products" => []
+                      })
+                  }
+                }
+              ],
+              "usage" => %{"prompt_tokens" => 64, "completion_tokens" => 8, "total_tokens" => 72}
+            })
+
+          _other ->
+            flunk("unexpected OpenRouter response format #{inspect(phase)}")
+        end
       end)
 
       conn =
@@ -578,6 +610,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert assistant_json["metadata"]["model"] == "nvidia/nemotron-nano-9b-v2:free"
       assert assistant_json["metadata"]["estimated_cost_micros"] == 0
       refute inspect(assistant_json) =~ raw_token
+      assert Agent.get(request_phases, & &1) == ["assistant_turn_plan", "assistant_answer"]
 
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "openrouter"
@@ -599,43 +632,76 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        workflow_contract: "direct_answer",
+        workflow_contract: "planned_answer",
         live_llm_routes: ["cerebras/gpt-oss-120b"],
         live_llm_daily_attempt_limit: 10
       )
 
-      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      request_phases = start_supervised!({Agent, fn -> [] end})
+
+      Bypass.expect(bypass, "POST", "/chat/completions", fn conn ->
         assert ["Bearer csk-test"] = Plug.Conn.get_req_header(conn, "authorization")
         assert {:ok, body, conn} = Plug.Conn.read_body(conn)
         payload = Jason.decode!(body)
+        phase = get_in(payload, ["response_format", "json_schema", "name"])
+        Agent.update(request_phases, &(&1 ++ [phase]))
 
         assert payload["stream"] == false
         assert payload["model"] == "gpt-oss-120b"
-        assert payload["reasoning_effort"] == "low"
         assert payload["reasoning_format"] == "hidden"
         assert payload["response_format"]["type"] == "json_schema"
         refute Map.has_key?(payload, "provider")
         refute Map.has_key?(payload, "models")
 
-        json(conn, 200, %{
-          "id" => "chatcmpl_widget_cerebras",
-          "model" => "gpt-oss-120b",
-          "choices" => [
-            %{
-              "finish_reason" => "stop",
-              "message" => %{
-                "role" => "assistant",
-                "content" =>
-                  Jason.encode!(%{
-                    "answer_text" => "Respuesta QA con Cerebras.",
-                    "card_mode" => "none",
-                    "selected_products" => []
-                  })
+        case phase do
+          "assistant_turn_plan" ->
+            assert payload["reasoning_effort"] == "medium"
+
+            json(conn, 200, %{
+              "id" => "chatcmpl_widget_cerebras_planner",
+              "model" => "gpt-oss-120b",
+              "choices" => [
+                %{
+                  "finish_reason" => "stop",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" => planner_needs_evidence_content("producto")
+                  }
+                }
+              ],
+              "usage" => %{
+                "prompt_tokens" => 60,
+                "completion_tokens" => 18,
+                "total_tokens" => 78
               }
-            }
-          ],
-          "usage" => %{"prompt_tokens" => 60, "completion_tokens" => 12, "total_tokens" => 72}
-        })
+            })
+
+          "assistant_answer" ->
+            assert payload["reasoning_effort"] == "medium"
+
+            json(conn, 200, %{
+              "id" => "chatcmpl_widget_cerebras_answer",
+              "model" => "gpt-oss-120b",
+              "choices" => [
+                %{
+                  "finish_reason" => "stop",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" =>
+                      Jason.encode!(%{
+                        "answer_text" => "Respuesta QA con Cerebras.",
+                        "card_mode" => "none",
+                        "selected_products" => []
+                      })
+                  }
+                }
+              ],
+              "usage" => %{"prompt_tokens" => 82, "completion_tokens" => 12, "total_tokens" => 94}
+            })
+
+          _other ->
+            flunk("unexpected Cerebras response format #{inspect(phase)}")
+        end
       end)
 
       conn =
@@ -652,6 +718,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert assistant_json["metadata"]["model"] == "gpt-oss-120b"
       assert assistant_json["metadata"]["estimated_cost_micros"] > 0
       refute inspect(assistant_json) =~ raw_token
+      assert Agent.get(request_phases, & &1) == ["assistant_turn_plan", "assistant_answer"]
 
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "cerebras"
@@ -690,7 +757,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         |> widget_headers(raw_token, origin)
         |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
           tenant_public_id: tenant.public_id,
-          message: "Hola"
+          message: "Necesito una recomendacion de productos"
         })
 
       assert %{
@@ -759,7 +826,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         |> widget_headers(raw_token, origin)
         |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
           tenant_public_id: tenant.public_id,
-          message: "Hola"
+          message: "Necesito una recomendacion de productos"
         })
 
       assert %{"error" => %{"code" => "assistant_unavailable"}} = json_response(conn, 503)
@@ -784,7 +851,6 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       body = response(conn, 200)
       assert get_resp_header(conn, "content-type") == ["text/event-stream; charset=utf-8"]
       assert body =~ "event: message_started"
-      assert body =~ "event: delta"
       assert body =~ "event: completed"
       assert body =~ "assistant_response"
       refute body =~ raw_token
@@ -948,5 +1014,23 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
     |> Plug.Conn.resp(status, Jason.encode!(payload))
+  end
+
+  defp planner_needs_evidence_content(normalized_query) do
+    Jason.encode!(%{
+      "completion_mode" => "needs_evidence",
+      "catalog_intent" => "product_recommendation",
+      "normalized_query" => normalized_query,
+      "needs_tools" => true,
+      "tool_plan" => [
+        %{"tool" => "search_products", "query" => normalized_query, "limit" => 5}
+      ],
+      "needs_clarification" => false,
+      "clarification_question" => "",
+      "simple_answer_text" => "",
+      "ranking_strategy" => "relevance",
+      "required_evidence" => ["product_match"],
+      "recommended_final_effort" => "medium"
+    })
   end
 end

@@ -275,11 +275,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "tone",
       "avatar_url",
       "llm_mode",
-      "workflow_contract",
       "prompt_budget_mode",
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
+    |> Map.put("workflow_contract", "planned_answer")
     |> Map.update("suggested_prompts", [], &parse_prompts/1)
     |> Map.update("live_llm_routes", [], &parse_routes/1)
     |> Map.update("avatar_url", nil, fn
@@ -389,15 +389,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> Enum.map(fn
       "bottom_right" -> {"Bottom right", "bottom_right"}
       "bottom_left" -> {"Bottom left", "bottom_left"}
-    end)
-  end
-
-  defp widget_workflow_contract_options do
-    WidgetSettings.workflow_contracts()
-    |> Enum.reject(&(&1 == "planned_tool_answer"))
-    |> Enum.map(fn
-      "direct_answer" -> {"Direct answer", "direct_answer"}
-      "planned_answer" -> {"Planned server tools answer", "planned_answer"}
     end)
   end
 
@@ -727,13 +718,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 options={widget_llm_mode_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
-              <.input
-                field={f[:workflow_contract]}
-                type="select"
-                label="Workflow contract"
-                options={widget_workflow_contract_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
+              <div class="rounded-lg border border-base-300 bg-base-200/50 p-3">
+                <p class="text-xs font-semibold uppercase text-base-content/60">Workflow</p>
+                <p class="mt-1 text-sm font-medium">Planned answer</p>
+              </div>
               <.input
                 field={f[:prompt_budget_mode]}
                 type="select"

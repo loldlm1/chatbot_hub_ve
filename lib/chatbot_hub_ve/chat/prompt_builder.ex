@@ -49,7 +49,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   # Contrato De Salida
   - Clasifica el siguiente turno usando solo el contrato estructurado solicitado.
-  - No redactes una respuesta para el cliente.
+  - Devuelve exclusivamente JSON valido para el esquema solicitado. No escribas texto, Markdown ni cercas ``` fuera del JSON.
+  - Redacta `simple_answer_text` solo cuando `completion_mode=answer_now` y el turno sea saludo, agradecimiento, cierre o una pregunta no-catalogo que no requiera evidencia.
+  - Redacta `clarification_question` solo cuando `completion_mode=needs_clarification` y falte un dato que cambie la busqueda o comparacion.
+  - Si necesitas aclarar, no respondas en texto libre; coloca la pregunta visible solo en `clarification_question`.
   - No incluyas razonamiento oculto ni inventes datos.
 
   # Manejo Del Lenguaje
@@ -57,17 +60,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Escribe `normalized_query` como una busqueda corta y corregida que preserve la intencion real del cliente.
 
   # Planificacion De Herramientas
-  - Para cualquier solicitud de producto, recomendacion, alternativa, comparacion, verificacion o seguimiento de catalogo, usa `needs_tools=true` y agrega `search_products` en `tool_plan`.
-  - Omite herramientas solo si el turno no tiene intencion de catalogo, por ejemplo saludo, agradecimiento o cierre conversacional.
-  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema, es un seguimiento contextual o la recuperacion inicial es debil, la busqueda corregida es obligatoria.
+  - El planificador corre antes de cualquier RAG o busqueda de catalogo.
+  - Para cualquier solicitud de producto, recomendacion, alternativa, comparacion, verificacion o seguimiento de catalogo, usa `completion_mode=needs_evidence`, `needs_tools=true` y agrega `search_products` en `tool_plan`.
+  - Omite herramientas solo si `completion_mode` es `answer_now`, `needs_clarification` o `cannot_answer_safely`.
+  - Si la consulta tiene errores ortograficos, habla coloquial, describe un problema o es un seguimiento contextual, la busqueda corregida es obligatoria.
   - Si el cliente escribe algo generico como "recomiendame algo", usa la intencion activa, restricciones y productos anclados para crear una busqueda util; si no hay contexto suficiente, marca `needs_clarification=true`.
   - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
-  - No pidas herramientas si la evidencia actual ya basta.
 
   # Guia Para La Respuesta
-  - Si no hay evidencia suficiente, usa `needs_clarification=true` o esfuerzo final `medium` para que la respuesta final sea honesta y util.
+  - Si no hay evidencia suficiente para buscar, usa `completion_mode=needs_clarification` con una pregunta corta.
+  - Si hace falta evidencia de catalogo pero puede buscarse, usa `completion_mode=needs_evidence`.
   - Si el cliente pide comparar precios, clasifica la intencion real: mas economico, mas costoso/premium, mejor valor o comparacion neutral.
-  - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas salvo que la evidencia actual ya contenga opciones y precios suficientes.
+  - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas.
+  - Si el cliente da un umbral de precio sin moneda, por ejemplo "menos de 15", pide aclaracion salvo que el historial deje claro si es USD o VES.
+  - Si el cliente dice USD, dolares, $, VES, bolivares o Bs, llena `price_filter.currency` y `currency_source=explicit`.
+  - Usa `recommended_final_effort=medium` por defecto y `high` solo cuando la comparacion, evidencia parcial o politica de seguridad lo amerite.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   """
 
@@ -101,10 +108,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:recall_context)
       |> build_recall_messages()
 
-    grounding_messages =
+    evidence_messages =
       opts
-      |> Keyword.get(:grounding_context)
-      |> build_grounding_messages(
+      |> Keyword.get(:tools_evidence)
+      |> build_tools_evidence_messages(
         max(
           max_characters -
             fixed_character_count([
@@ -114,6 +121,29 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           0
         )
       )
+
+    evidence_characters =
+      evidence_messages
+      |> Enum.map(&String.length(&1.content))
+      |> Enum.sum()
+
+    grounding_messages =
+      if evidence_messages == [] do
+        opts
+        |> Keyword.get(:grounding_context)
+        |> build_grounding_messages(
+          max(
+            max_characters -
+              fixed_character_count([
+                system_message
+                | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
+              ]),
+            0
+          )
+        )
+      else
+        []
+      end
 
     grounding_characters =
       grounding_messages
@@ -129,6 +159,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
               system_message
               | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
             ]) -
+            evidence_characters -
             grounding_characters,
           0
         )
@@ -139,7 +170,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         system_message
         | expertise_messages ++
             summary_messages ++
-            memory_messages ++ recall_messages ++ grounding_messages ++ context_messages
+            memory_messages ++
+            recall_messages ++ evidence_messages ++ grounding_messages ++ context_messages
       ]
 
     messages = trim_to_hard_cap(messages, budget)
@@ -190,6 +222,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           name: "older_context_recall",
           description: "Recuerdo anterior acotado cuando QA lo habilita y resulta relevante."
         },
+        %{
+          name: "tools_evidence",
+          description:
+            "Evidencia compacta y filtrada generada por herramientas deterministicas server-side."
+        },
         %{name: "grounding", description: "Productos recuperados y hechos en vivo disponibles."},
         %{name: "recent_transcript", description: "Mensajes recientes redactados retenidos."},
         %{
@@ -218,6 +255,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         })
       ] ++
         build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
+        build_summary_messages(
+          Keyword.get(opts, :current_summary),
+          session,
+          summary_character_budget(planner_prompt_budget(Keyword.get(opts, :prompt_budget)))
+        ) ++
         planner_memory_messages(Keyword.get(opts, :memory), Keyword.get(opts, :prompt_budget)) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
         planner_recent_messages(
@@ -230,6 +272,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     context_manifest =
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
+        current_summary: Keyword.get(opts, :current_summary),
         transcript_messages: Keyword.get(opts, :recent_messages, []),
         metadata: %{"prompt_kind" => "planner"}
       )
@@ -245,6 +288,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
+    decision = normalize_planner_state(decision)
+
     messages =
       prompt.messages ++
         [
@@ -253,10 +298,19 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             """
             # Estado Interno Validado Del Planificador
             - tipo_respuesta: #{decision.answer_kind}
+            - modo_completacion: #{decision.completion_mode}
+            - intencion_catalogo: #{decision.catalog_intent}
             - necesita_herramientas: #{decision.needs_tools}
             - necesita_aclaracion: #{decision.needs_clarification}
             - esfuerzo_final: #{decision.recommended_final_effort}
             - busqueda_normalizada: #{decision.normalized_query}
+            - estrategia_ranking: #{decision.ranking_strategy}
+            - evidencia_requerida: #{Enum.join(decision.required_evidence || [], ", ")}
+
+            # Filtro De Precio Validado
+            ```json
+            #{planner_json(decision.price_filter || %{})}
+            ```
 
             # Plan De Herramientas
             ```json
@@ -278,6 +332,41 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         input_hash: input_hash(messages),
         input_message_count: length(messages),
         context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)
+    }
+  end
+
+  defp normalize_planner_state(decision) do
+    %{
+      answer_kind: Map.get(decision, :answer_kind, Map.get(decision, "answer_kind", "grounded")),
+      completion_mode:
+        Map.get(
+          decision,
+          :completion_mode,
+          Map.get(decision, "completion_mode", "needs_evidence")
+        ),
+      catalog_intent:
+        Map.get(
+          decision,
+          :catalog_intent,
+          Map.get(decision, "catalog_intent", "product_discovery")
+        ),
+      needs_tools: Map.get(decision, :needs_tools, Map.get(decision, "needs_tools", false)),
+      needs_clarification:
+        Map.get(decision, :needs_clarification, Map.get(decision, "needs_clarification", false)),
+      recommended_final_effort:
+        Map.get(
+          decision,
+          :recommended_final_effort,
+          Map.get(decision, "recommended_final_effort", "medium")
+        ),
+      normalized_query:
+        Map.get(decision, :normalized_query, Map.get(decision, "normalized_query", "")),
+      ranking_strategy:
+        Map.get(decision, :ranking_strategy, Map.get(decision, "ranking_strategy", "relevance")),
+      required_evidence:
+        Map.get(decision, :required_evidence, Map.get(decision, "required_evidence", [])),
+      price_filter: Map.get(decision, :price_filter, Map.get(decision, "price_filter", nil)),
+      tool_plan: Map.get(decision, :tool_plan, Map.get(decision, "tool_plan", []))
     }
   end
 
@@ -401,6 +490,41 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_grounding_messages(_grounding_context, _character_budget), do: []
 
+  defp build_tools_evidence_messages(nil, _character_budget), do: []
+
+  defp build_tools_evidence_messages(%{} = evidence, character_budget)
+       when character_budget > 0 do
+    evidence_json =
+      evidence
+      |> Jason.encode!()
+      |> String.slice(0, character_budget)
+
+    if evidence_json == "{}" do
+      []
+    else
+      [
+        tagged_message(
+          :system,
+          """
+          # Evidencia De Herramientas Server-Side
+          ```json
+          #{evidence_json}
+          ```
+
+          # Uso Permitido
+          - Usa solo productos, precios, monedas, disponibilidad y limitaciones presentes en esta evidencia.
+          - Si `evidence_status` no es `sufficient`, explica la limitacion y pide el dato minimo util para continuar.
+          - No inventes productos filtrados, precios comparables ni moneda cuando la evidencia no lo sostenga.
+          """
+          |> String.trim(),
+          "tools_evidence"
+        )
+      ]
+    end
+  end
+
+  defp build_tools_evidence_messages(_evidence, _character_budget), do: []
+
   defp tool_plan_json(tool_plan) when is_list(tool_plan) do
     tool_plan
     |> Enum.map(fn %{tool: tool, arguments: arguments} ->
@@ -410,6 +534,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   defp tool_plan_json(_tool_plan), do: "[]"
+
+  defp planner_json(value), do: Jason.encode!(value)
 
   defp build_recall_messages(recall_context) do
     case ContextRecall.prompt_text(recall_context) do
@@ -565,6 +691,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
        do: PromptBudget.token_to_character_budget(400)
 
   defp planner_recent_character_budget(_budget), do: PromptBudget.token_to_character_budget(700)
+
+  defp planner_prompt_budget(%PromptBudget{} = budget), do: budget
+  defp planner_prompt_budget(opts) when is_list(opts), do: PromptBudget.new(opts)
+  defp planner_prompt_budget(_budget), do: PromptBudget.new()
 
   defp tagged_message(role, content, layer, metadata \\ %{}) do
     metadata =

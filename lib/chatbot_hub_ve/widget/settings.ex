@@ -36,7 +36,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :llm_mode, :string, default: "fake"
     field :runtime_profile, :string, default: "demo"
     field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
-    field :workflow_contract, :string, default: "direct_answer"
+    field :workflow_contract, :string, default: "planned_answer"
     field :prompt_budget_mode, :string
 
     field :live_llm_routes, {:array, :string},
@@ -74,7 +74,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       llm_mode: "fake",
       runtime_profile: "demo",
       live_llm_model: LiveOpenRouter.default_free_model(),
-      workflow_contract: "direct_answer",
+      workflow_contract: "planned_answer",
       prompt_budget_mode: nil,
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
@@ -241,15 +241,16 @@ defmodule ChatbotHubVe.Widget.Settings do
         |> maybe_put_runtime_profile_from_workflow()
         |> maybe_put_live_model_from_routes()
         |> put_change(:llm_mode, live_mode(changeset))
+        |> maybe_put_live_runtime_profile()
 
       get_change(changeset, :llm_mode) == "live_openrouter" ->
         changeset
-        |> put_change(:workflow_contract, "direct_answer")
-        |> put_change(:runtime_profile, "live_basic")
+        |> put_change(:workflow_contract, "planned_answer")
+        |> put_change(:runtime_profile, "live_production_like")
 
       get_change(changeset, :llm_mode) == "fake" ->
         changeset
-        |> put_change(:workflow_contract, "direct_answer")
+        |> put_change(:workflow_contract, "planned_answer")
         |> put_change(:runtime_profile, "demo")
 
       true ->
@@ -279,6 +280,14 @@ defmodule ChatbotHubVe.Widget.Settings do
   defp maybe_put_live_model_from_routes(changeset) do
     if get_change(changeset, :live_llm_routes) do
       put_change(changeset, :live_llm_model, first_legacy_model(changeset))
+    else
+      changeset
+    end
+  end
+
+  defp maybe_put_live_runtime_profile(changeset) do
+    if get_change(changeset, :llm_mode) == "live_openrouter" do
+      put_change(changeset, :runtime_profile, "live_production_like")
     else
       changeset
     end
