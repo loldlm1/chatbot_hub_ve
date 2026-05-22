@@ -1394,66 +1394,6 @@ defmodule ChatbotHubVe.Chat do
         |> deterministic_decision()
         |> deterministic_decision_result("deterministic_greeting")
 
-      deterministic_missing_compatibility_detail?(text) or
-          deterministic_missing_evidence_followup?(text) ->
-        %{
-          "completion_mode" => "needs_clarification",
-          "catalog_intent" => "product_recommendation",
-          "normalized_query" => String.slice(content || "", 0, 180),
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => true,
-          "clarification_question" =>
-            "Para confirmarlo con evidencia necesito el modelo exacto, marca y, si lo tienes, SKU o medidas del repuesto.",
-          "simple_answer_text" => "",
-          "ranking_strategy" => "relevance",
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
-        }
-        |> deterministic_decision()
-        |> deterministic_decision_result("deterministic_missing_compatibility_detail")
-
-      (price_filter = deterministic_price_filter(text)) != nil and
-          price_filter["currency_source"] == "ambiguous" ->
-        %{
-          "completion_mode" => "needs_clarification",
-          "catalog_intent" => "price_filter",
-          "normalized_query" => String.slice(content || "", 0, 180),
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => true,
-          "clarification_question" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
-          "simple_answer_text" => "",
-          "price_filter" => Map.delete(price_filter, "ranking_strategy"),
-          "ranking_strategy" => price_filter["ranking_strategy"],
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
-        }
-        |> deterministic_decision()
-        |> deterministic_decision_result("deterministic_ambiguous_currency")
-
-      (price_filter = deterministic_price_filter(text)) != nil ->
-        normalized_query = deterministic_price_query(content, text)
-
-        %{
-          "completion_mode" => "needs_evidence",
-          "catalog_intent" => "price_filter",
-          "normalized_query" => normalized_query,
-          "needs_tools" => true,
-          "tool_plan" => [
-            %{"tool" => "search_products", "query" => normalized_query, "limit" => 5}
-          ],
-          "needs_clarification" => false,
-          "clarification_question" => "",
-          "simple_answer_text" => "",
-          "price_filter" => Map.delete(price_filter, "ranking_strategy"),
-          "ranking_strategy" => price_filter["ranking_strategy"],
-          "required_evidence" => ["product_match", "price", "currency"],
-          "recommended_final_effort" => "medium"
-        }
-        |> deterministic_decision()
-        |> deterministic_decision_result("deterministic_price_filter")
-
       true ->
         :continue
     end
@@ -1496,77 +1436,6 @@ defmodule ChatbotHubVe.Chat do
     |> String.replace(~r/[^\p{L}\p{N}\s]+/u, " ")
     |> String.replace(~r/\s+/u, " ")
     |> String.trim()
-  end
-
-  defp deterministic_missing_compatibility_detail?(text) do
-    Regex.match?(~r/\bcompatib(?:le|ilidad)\b/u, text) and
-      Regex.match?(~r/\bmodelo\b/u, text) and
-      Regex.match?(
-        ~r/\b(?:no\s+(?:mencione|he\s+mencionado|indique|dije|te\s+di)|sin\s+modelo|falta|todavia)\b/u,
-        text
-      )
-  end
-
-  defp deterministic_missing_evidence_followup?(text) do
-    Regex.match?(~r/\b(?:que\s+dato\s+falta|datos?\s+faltan)\b/u, text) and
-      Regex.match?(~r/\b(?:confirmarlo|evidencia)\b/u, text)
-  end
-
-  defp deterministic_price_filter(text) do
-    currency = deterministic_price_currency(text)
-
-    Enum.find_value(deterministic_price_patterns(), fn {pattern, operator, ranking_strategy} ->
-      case Regex.run(pattern, text) do
-        [_match, amount] ->
-          %{
-            "operator" => operator,
-            "amount" => amount,
-            "currency" => currency || "",
-            "currency_source" => if(currency, do: "explicit", else: "ambiguous"),
-            "ranking_strategy" => ranking_strategy
-          }
-
-        _other ->
-          nil
-      end
-    end)
-  end
-
-  defp deterministic_price_query(content, text) when is_binary(content) do
-    cond do
-      Regex.match?(~r/\b(opcion(?:es)?|producto(?:s)?|articulo(?:s)?|cosas?)\b/u, text) ->
-        content
-
-      true ->
-        "productos #{content}"
-    end
-    |> String.slice(0, 180)
-  end
-
-  defp deterministic_price_query(_content, _text), do: "productos"
-
-  defp deterministic_price_patterns do
-    [
-      {~r/\b(?:menos\s+de|menor(?:es)?\s+(?:a|de|que)|por\s+debajo\s+de)\s+(\d+(?:[,.]\d+)?)/u,
-       "lt", "cheapest"},
-      {~r/\b(?:hasta|maximo)\s+(\d+(?:[,.]\d+)?)/u, "lte", "cheapest"},
-      {~r/\b(?:mas\s+de|mayor(?:es)?\s+(?:a|de|que)|por\s+encima\s+de)\s+(\d+(?:[,.]\d+)?)/u,
-       "gt", "most_expensive"},
-      {~r/\b(?:desde|minimo)\s+(\d+(?:[,.]\d+)?)/u, "gte", "most_expensive"}
-    ]
-  end
-
-  defp deterministic_price_currency(text) do
-    cond do
-      Regex.match?(~r/\b(?:usd|dolar(?:es)?|dolares)\b/u, text) ->
-        "USD"
-
-      Regex.match?(~r/\b(?:ves|bsd|bsf|bolivar(?:es)?|bolivares)\b|\bbs\.?(?:\s|$)/u, text) ->
-        "VES"
-
-      true ->
-        nil
-    end
   end
 
   defp maybe_complete_planner_fast_path(
@@ -1661,7 +1530,7 @@ defmodule ChatbotHubVe.Chat do
       })
 
     with :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
-         planner_attempt <- List.last(planner_state.attempts),
+         planner_attempt <- planner_fast_path_attempt(planner_state.attempts),
          response <- planner_fast_path_response(answer_text, planner_attempt, answer_source),
          {:ok, %{session: session, message: assistant_message}} <-
            append_assistant_message(scope, session, response.content,
@@ -1730,6 +1599,14 @@ defmodule ChatbotHubVe.Chat do
     }
   end
 
+  defp planner_fast_path_attempt(attempts) when is_list(attempts) do
+    attempts
+    |> Enum.reverse()
+    |> Enum.find(&(&1.status == "succeeded"))
+  end
+
+  defp planner_fast_path_attempt(_attempts), do: nil
+
   defp run_planner_phase(
          scope,
          session,
@@ -1792,15 +1669,35 @@ defmodule ChatbotHubVe.Chat do
 
         {:error, %LLMError{} = error} ->
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-          fail_workflow_step(scope, step, error, failed_attempt)
 
-          {:error,
-           %{
-             session: session,
-             user_message: user_message,
-             attempts: failed_attempts ++ [failed_attempt],
-             reason: error
-           }}
+          case planner_contract_fallback_decision(user_message, error) do
+            {:ok, decision, fallback_metadata} ->
+              complete_workflow_step(
+                scope,
+                step,
+                "succeeded",
+                failed_attempt,
+                PlannerDecision.safe_metadata(decision)
+                |> Map.merge(fallback_metadata)
+              )
+
+              {:ok,
+               %{
+                 decision: decision,
+                 attempts: failed_attempts ++ [failed_attempt]
+               }}
+
+            :error ->
+              fail_workflow_step(scope, step, error, failed_attempt)
+
+              {:error,
+               %{
+                 session: session,
+                 user_message: user_message,
+                 attempts: failed_attempts ++ [failed_attempt],
+                 reason: error
+               }}
+          end
       end
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
@@ -1810,6 +1707,55 @@ defmodule ChatbotHubVe.Chat do
          %{session: session, user_message: user_message, attempts: attempts, reason: error}}
     end
   end
+
+  defp planner_contract_fallback_decision(
+         %Message{content_redacted: content},
+         %LLMError{type: :invalid_response, metadata: %{"contract_failure" => failure}}
+       )
+       when is_binary(failure) do
+    normalized_query =
+      content
+      |> to_string()
+      |> String.trim()
+      |> String.slice(0, 180)
+
+    %{
+      "completion_mode" => "needs_clarification",
+      "catalog_intent" => "follow_up",
+      "normalized_query" => normalized_query,
+      "needs_tools" => false,
+      "tool_plan" => [],
+      "needs_clarification" => true,
+      "clarification_question" =>
+        "Para ayudarte con una recomendacion segura, dime que tipo de producto buscas y cualquier restriccion importante como presupuesto, uso, talla, marca o estilo.",
+      "simple_answer_text" => "",
+      "price_filter" => %{
+        "operator" => "none",
+        "amount" => "",
+        "amount_max" => "",
+        "currency" => "",
+        "currency_source" => "none"
+      },
+      "ranking_strategy" => "relevance",
+      "required_evidence" => [],
+      "recommended_final_effort" => "medium"
+    }
+    |> deterministic_decision()
+    |> case do
+      {:ok, decision} ->
+        {:ok, decision,
+         %{
+           "planner_source" => "fallback",
+           "planner_fallback_reason" => "invalid_contract",
+           "contract_failure" => failure
+         }}
+
+      _error ->
+        :error
+    end
+  end
+
+  defp planner_contract_fallback_decision(_message, _error), do: :error
 
   defp maybe_run_planned_tool_phase(
          scope,
@@ -3115,6 +3061,8 @@ defmodule ChatbotHubVe.Chat do
       "ambiguity_status",
       "answer_source",
       "planner_source",
+      "planner_fallback_reason",
+      "contract_failure",
       "tool_name",
       "reason",
       "final_effort",

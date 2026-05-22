@@ -42,9 +42,10 @@ The main changes are:
   filters, comparison criteria, and final-answer effort.
 - Allow a tightly validated planner fast path for very simple non-catalog
   answers so some turns remain one LLM request, with a deterministic
-  pre-planner guard for obvious greetings, parseable price thresholds, and
-  missing compatibility details that are safer and cheaper to handle before the
-  provider.
+  pre-planner guard only for exact greeting/thanks/closing text. Price,
+  compatibility, recommendation, and other semantic interpretation should come
+  from the model, then be validated and fail-safed by deterministic backend
+  contracts.
 - Replace vague `search_products` output with a compact server-owned
   `tools_evidence` package for the final answer.
 - Keep product/card answers in strict structured JSON so the server can validate
@@ -288,11 +289,10 @@ new workflow selector.
   `completion_mode: "needs_clarification"` with a valid
   `clarification_question`, complete the turn with that question when the
   missing detail is needed before evidence collection. A narrow deterministic
-  pre-planner guard may produce the same validated decision for obvious
-  greetings/thanks/closings, parseable price thresholds, and missing
-  compatibility details. Ambiguous no-currency thresholds still ask for
-  currency; explicit-currency thresholds continue to deterministic evidence
-  before the final answer.
+  pre-planner guard may produce the same validated decision only for exact
+  greetings/thanks/closings. Ambiguous no-currency thresholds still ask for
+  currency, but that semantic classification should come from the planner and
+  backend validation rather than from a broad regex pre-planner path.
 - **Dependencies**: Tasks 1.1 and 1.2.
 - **Acceptance Criteria**:
   - Fast path is allowed only for non-catalog/simple turns.
@@ -669,6 +669,106 @@ cost-aware.
 - **Validation**:
   - Staging widget manual QA.
   - `mix assistant.evaluate --corpus ...` bounded run.
+
+## Sprint 6: Planner Stabilization Before Manual Live-Widget QA
+
+**Goal**: Stabilize the shipped Phase 32 workflow against the latest staging
+planner failure without expanding the scope into the larger `chat.ex` refactor.
+
+**Demo/Validation**:
+
+- Exact greetings still complete without provider requests.
+- Price, compatibility, broad recommendation, and event/use-case prompts go
+  through the planner instead of complex deterministic regex classification.
+- A schema-valid but business-invalid planner response does not fail the public
+  widget turn when a safe clarification is possible.
+- The deployed staging backend is ready for manual live-widget QA.
+
+### Task 6.1: Make Price Filter Absence Explicit In Planner Schema
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+- **Description**: Represent no price threshold explicitly as
+  `price_filter.operator=none` with empty amount/currency fields, while keeping
+  active price filters fully shaped.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - The response schema requires the nested `price_filter` fields.
+  - Non-price planner decisions can include an empty or harmless partial
+    `price_filter` without causing `invalid_price_filter`.
+  - Actual threshold filters still require operator and amount.
+  - Ambiguous threshold currency becomes a clarification before evidence.
+  - System prompt guidance is general and does not encode specific user
+    phrasings as production rules.
+- **Validation**:
+  - Focused planner decision parser tests.
+  - Prompt tests or source review proving generalized wording.
+
+### Task 6.2: Demote Complex Deterministic Regex From Primary Planning
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Keep only the exact greeting/thanks/closing deterministic
+  fast path before the provider. Let the planner infer ambiguous currency,
+  compatibility, broad occasion/use-case recommendations, and other semantic
+  shopping intent.
+- **Dependencies**: Task 6.1.
+- **Acceptance Criteria**:
+  - Exact greetings still produce zero provider attempts.
+  - Ambiguous price/currency prompts use one planner attempt and then a
+    planner clarification.
+  - Explicit price filters use planner, server evidence, and final answer.
+  - Compatibility and broad recommendation prompts are not intercepted by
+    deterministic regex.
+  - No production prompt depends on specific example phrases from manual QA.
+- **Validation**:
+  - Focused chat response tests.
+
+### Task 6.3: Add Safe Planner Contract Fallback
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: If the provider returns an invalid planner contract, record
+  the provider attempt as failed for audit but complete the turn with a safe
+  clarification when possible.
+- **Dependencies**: Task 6.1.
+- **Acceptance Criteria**:
+  - Planner `invalid_response` with a contract failure does not become a failed
+    public widget turn when a generic clarification is safe.
+  - The fallback clarification asks for useful shopping constraints without
+    pretending to have catalog evidence.
+  - Provider timeouts, rate limits, auth failures, and capacity failures still
+    use the existing failed/retry workflow.
+  - Workflow metadata records `planner_source=fallback`, the fallback reason,
+    and the safe contract failure label.
+- **Validation**:
+  - Focused chat response tests for invalid planner contract fallback.
+  - Existing failed-turn retry tests continue to cover runtime provider
+    failures.
+
+### Task 6.4: Local Verification And Staging Handoff
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - staging deployment notes or handoff summary
+- **Description**: Run lightweight local tests and prepare the staging backend
+  for manual live-widget QA.
+- **Dependencies**: Tasks 6.1-6.3.
+- **Acceptance Criteria**:
+  - Focused tests pass locally.
+  - `mix precommit` passes unless the local environment blocks it.
+  - Staging deploy succeeds.
+  - The user performs the final manual live-widget QA before deciding whether
+    to open Phase 33 or another Phase 32 follow-up sprint.
+- **Validation**:
+  - Local Mix checks.
+  - Staging health check.
+  - Manual live-widget QA by the user.
 
 ## Testing Strategy
 

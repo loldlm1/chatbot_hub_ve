@@ -7,7 +7,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   @catalog_intents ~w(none product_discovery product_recommendation product_comparison price_filter availability_check follow_up policy_or_store_question other)
   @ranking_strategies ~w(relevance cheapest most_expensive best_value neutral_comparison)
   @required_evidence ~w(product_match price availability live_facts comparable_price currency)
-  @price_operators ~w(lt lte gt gte eq between)
+  @active_price_operators ~w(lt lte gt gte eq between)
+  @price_operators ["none" | @active_price_operators]
   @currency_sources ~w(explicit inferred ambiguous none)
   @final_efforts ~w(medium high)
   @legacy_final_efforts ~w(low medium high)
@@ -55,13 +56,16 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "price_filter" => %{
               "type" => "object",
               "additionalProperties" => false,
+              "description" =>
+                "Usa operator=none, amount='', amount_max='', currency='' y currency_source=none cuando no hay umbral de precio. No inventes precios ni monedas.",
               "properties" => %{
                 "operator" => %{"type" => "string", "enum" => @price_operators},
                 "amount" => %{"type" => "string"},
                 "amount_max" => %{"type" => "string"},
                 "currency" => %{"type" => "string", "enum" => ["USD", "VES", ""]},
                 "currency_source" => %{"type" => "string", "enum" => @currency_sources}
-              }
+              },
+              "required" => ["operator", "amount", "amount_max", "currency", "currency_source"]
             },
             "ranking_strategy" => %{"type" => "string", "enum" => @ranking_strategies},
             "required_evidence" => %{
@@ -81,6 +85,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "needs_clarification",
             "clarification_question",
             "simple_answer_text",
+            "price_filter",
             "ranking_strategy",
             "required_evidence",
             "recommended_final_effort"
@@ -211,25 +216,33 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
     final_effort = Map.get(envelope, "recommended_final_effort")
 
+    catalog_intent =
+      normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode)
+
+    ranking_strategy = normalize_ranking_strategy(Map.get(envelope, "ranking_strategy"))
+
     with true <- final_effort in @final_efforts || {:error, :invalid_final_effort},
          {:ok, tool_plan} <-
            normalize_tool_plan(Map.get(envelope, "tool_plan", []), normalized_query),
-         {:ok, price_filter} <- normalize_price_filter(Map.get(envelope, "price_filter")),
          {:ok, required_evidence} <-
            normalize_required_evidence(Map.get(envelope, "required_evidence", [])),
+         {:ok, price_filter} <-
+           normalize_price_filter(
+             Map.get(envelope, "price_filter"),
+             price_filter_required?(catalog_intent)
+           ),
          {:ok, decision} <-
            new_decision(%{
              answer_kind: normalize_answer_kind(envelope, completion_mode),
              completion_mode: completion_mode,
-             catalog_intent:
-               normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode),
+             catalog_intent: catalog_intent,
              needs_tools: Map.get(envelope, "needs_tools") == true,
              tool_plan: tool_plan,
              needs_clarification: Map.get(envelope, "needs_clarification") == true,
              recommended_final_effort: final_effort,
              normalized_query: normalized_query,
              price_filter: price_filter,
-             ranking_strategy: normalize_ranking_strategy(Map.get(envelope, "ranking_strategy")),
+             ranking_strategy: ranking_strategy,
              required_evidence: required_evidence,
              simple_answer_text:
                envelope |> Map.get("simple_answer_text") |> string_value() |> String.slice(0, 700),
@@ -369,6 +382,42 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp new_decision(%{completion_mode: "needs_evidence", tool_plan: [], normalized_query: ""}),
     do: {:error, :query_required}
 
+  defp new_decision(%{completion_mode: "needs_evidence", price_filter: %{} = filter} = decision)
+       when map_size(filter) > 0 do
+    if price_filter_currency_ambiguous?(filter) do
+      new_decision(%{
+        decision
+        | completion_mode: "needs_clarification",
+          catalog_intent: "price_filter",
+          needs_tools: false,
+          tool_plan: [],
+          needs_clarification: true,
+          required_evidence: [],
+          clarification_question: currency_clarification_question()
+      })
+    else
+      decision =
+        if decision.tool_plan == [] do
+          %{
+            decision
+            | tool_plan: [
+                %{
+                  tool: "search_products",
+                  arguments: %{
+                    "query" => decision.normalized_query,
+                    "limit" => @max_product_refs
+                  }
+                }
+              ]
+          }
+        else
+          decision
+        end
+
+      {:ok, %{decision | needs_tools: true, needs_clarification: false}}
+    end
+  end
+
   defp new_decision(
          %{completion_mode: "needs_evidence", tool_plan: [], normalized_query: query} = decision
        ) do
@@ -476,15 +525,39 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp legacy_tool_plan(_needs_tool, _tool_goal, _normalized_query),
     do: {:error, :invalid_legacy_tool_plan}
 
-  defp normalize_price_filter(nil), do: {:ok, nil}
-  defp normalize_price_filter(%{} = filter) when map_size(filter) == 0, do: {:ok, nil}
+  defp normalize_price_filter(filter, required?)
+  defp normalize_price_filter(nil, false), do: {:ok, nil}
+  defp normalize_price_filter(nil, true), do: {:error, :invalid_price_filter}
+  defp normalize_price_filter(%{} = filter, false) when map_size(filter) == 0, do: {:ok, nil}
 
-  defp normalize_price_filter(%{} = filter) do
+  defp normalize_price_filter(%{} = filter, true) when map_size(filter) == 0,
+    do: {:error, :invalid_price_filter}
+
+  defp normalize_price_filter(%{} = filter, required?) do
     operator = filter |> Map.get("operator") |> string_value()
 
-    with true <- operator in @price_operators || {:error, :invalid_price_filter},
+    cond do
+      operator in ["", "none"] and required? ->
+        {:error, :invalid_price_filter}
+
+      operator in ["", "none"] ->
+        {:ok, nil}
+
+      operator not in @active_price_operators and not required? ->
+        {:ok, nil}
+
+      true ->
+        normalize_active_price_filter(filter, operator)
+    end
+  end
+
+  defp normalize_price_filter(_filter, false), do: {:ok, nil}
+  defp normalize_price_filter(_filter, true), do: {:error, :invalid_price_filter}
+
+  defp normalize_active_price_filter(filter, operator) do
+    with true <- operator in @active_price_operators || {:error, :invalid_price_filter},
          {:ok, amount} <- normalize_decimal_string(filter["amount"]),
-         {:ok, amount_max} <- normalize_optional_decimal_string(filter["amount_max"]) do
+         {:ok, amount_max} <- normalize_amount_max(operator, filter["amount_max"]) do
       currency =
         filter
         |> Map.get("currency")
@@ -520,7 +593,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     end
   end
 
-  defp normalize_price_filter(_filter), do: {:error, :invalid_price_filter}
+  defp price_filter_required?("price_filter"), do: true
+  defp price_filter_required?(_catalog_intent), do: false
+
+  defp normalize_amount_max("between", value), do: normalize_decimal_string(value)
+  defp normalize_amount_max(_operator, value), do: normalize_optional_decimal_string(value)
+
+  defp price_filter_currency_ambiguous?(filter) do
+    Map.get(filter, "currency_source") in ["ambiguous", "none"] or
+      Map.get(filter, "currency") not in ["USD", "VES"]
+  end
+
+  defp currency_clarification_question do
+    "Para comparar precios con seguridad, confirmame si el monto esta en USD o en bolivares."
+  end
 
   defp normalize_decimal_string(value) do
     case parse_decimal(value) do

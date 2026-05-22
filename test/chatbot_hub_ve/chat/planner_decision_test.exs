@@ -63,11 +63,131 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
+  test "accepts explicit empty price filter shape for non-price planner decisions" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "regalo para evento familiar",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "regalo para evento familiar", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.catalog_intent == "product_recommendation"
+    assert decision.price_filter == nil
+    assert decision.needs_tools
+  end
+
+  test "ignores harmless partial price filter noise for non-price planner decisions" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "regalo para evento familiar",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "regalo para evento familiar", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{"currency_source" => "none"},
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.price_filter == nil
+    assert decision.needs_tools
+  end
+
+  test "turns ambiguous evidence price filters into currency clarification decisions" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "price_filter",
+          "normalized_query" => "productos con presupuesto indicado",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{
+              "tool" => "search_products",
+              "query" => "productos con presupuesto indicado",
+              "limit" => 5
+            }
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "lt",
+            "amount" => "15",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "ambiguous"
+          },
+          "ranking_strategy" => "cheapest",
+          "required_evidence" => ["price", "currency"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "needs_clarification"
+    assert decision.catalog_intent == "price_filter"
+    assert decision.clarification_question =~ "USD"
+    assert decision.clarification_question =~ "bolivares"
+    refute decision.needs_tools
+  end
+
+  test "response format requires a fully shaped price filter object" do
+    schema = PlannerDecision.response_format()["json_schema"]["schema"]
+
+    assert "price_filter" in schema["required"]
+
+    assert schema["properties"]["price_filter"]["required"] == [
+             "operator",
+             "amount",
+             "amount_max",
+             "currency",
+             "currency_source"
+           ]
+
+    assert "none" in schema["properties"]["price_filter"]["properties"]["operator"]["enum"]
+  end
+
   test "recovers a single fenced planner JSON object from provider wrappers" do
     response = %Response{
       content: """
       ```json
-      #{Jason.encode!(%{"completion_mode" => "answer_now", "catalog_intent" => "none", "normalized_query" => "", "needs_tools" => false, "tool_plan" => [], "needs_clarification" => false, "clarification_question" => "", "simple_answer_text" => "Hola, dime que necesitas y te ayudo.", "ranking_strategy" => "relevance", "required_evidence" => [], "recommended_final_effort" => "medium"})}
+      #{Jason.encode!(%{"completion_mode" => "answer_now", "catalog_intent" => "none", "normalized_query" => "", "needs_tools" => false, "tool_plan" => [], "needs_clarification" => false, "clarification_question" => "", "simple_answer_text" => "Hola, dime que necesitas y te ayudo.", "price_filter" => %{"operator" => "none", "amount" => "", "amount_max" => "", "currency" => "", "currency_source" => "none"}, "ranking_strategy" => "relevance", "required_evidence" => [], "recommended_final_effort" => "medium"})}
       ```
       """,
       provider: "mock",

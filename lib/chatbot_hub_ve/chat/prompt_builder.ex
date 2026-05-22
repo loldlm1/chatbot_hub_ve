@@ -72,8 +72,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Si hace falta evidencia de catalogo pero puede buscarse, usa `completion_mode=needs_evidence`.
   - Si el cliente pide comparar precios, clasifica la intencion real: mas economico, mas costoso/premium, mejor valor o comparacion neutral.
   - Para comparaciones por precio o compatibilidad, conserva la consulta normalizada con el criterio de comparacion y pide herramientas.
-  - Si el cliente da un umbral de precio sin moneda, por ejemplo "menos de 15", pide aclaracion salvo que el historial deje claro si es USD o VES.
-  - Si el cliente dice USD, dolares, $, VES, bolivares o Bs, llena `price_filter.currency` y `currency_source=explicit`.
+  - Si el cliente da un umbral de precio sin moneda, pide aclaracion salvo que el historial deje claro si es USD o VES.
+  - Si el cliente expresa la moneda con codigos, simbolos o nombres claros, llena `price_filter.currency` y `currency_source=explicit`.
+  - Cuando no haya umbral de precio, llena `price_filter.operator=none`, `price_filter.amount=""`, `price_filter.amount_max=""`, `price_filter.currency=""` y `price_filter.currency_source=none`.
   - Usa `recommended_final_effort=medium` por defecto y `high` solo cuando la comparacion, evidencia parcial o politica de seguridad lo amerite.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   """
