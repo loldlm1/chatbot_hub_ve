@@ -64,6 +64,8 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
 
     %{
       "response_top_level_keys" => safe_keys(body),
+      "response_provider" => safe_string(body["provider"]),
+      "response_model" => safe_string(body["model"]),
       "choice_count" => body |> Map.get("choices", []) |> list_count(),
       "message_keys" => safe_keys(message),
       "message_content_type" => content_type(content),
@@ -111,6 +113,9 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
 
   defp present?(value) when value in [nil, "", [], %{}], do: false
   defp present?(_value), do: true
+
+  defp safe_string(value) when is_binary(value), do: String.slice(value, 0, 160)
+  defp safe_string(_value), do: nil
 
   defp safe_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 120)

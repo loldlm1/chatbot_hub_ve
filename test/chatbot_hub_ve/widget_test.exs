@@ -189,8 +189,9 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
-      assert attrs[:llm_opts][:provider_policy][:sort] == "throughput"
+      assert attrs[:llm_opts][:provider_policy][:order] == ["cerebras", "deepinfra", "groq"]
       assert attrs[:llm_opts][:provider_policy][:preferred_min_throughput] == %{p90: 50}
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :sort)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
     end
 

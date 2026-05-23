@@ -27,8 +27,8 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              allow_fallbacks: true,
              require_parameters: true,
              data_collection: "deny",
-             sort: "throughput",
-             preferred_min_throughput: %{p90: 50}
+             preferred_min_throughput: %{p90: 50},
+             order: ["cerebras", "deepinfra", "groq"]
            }
 
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)

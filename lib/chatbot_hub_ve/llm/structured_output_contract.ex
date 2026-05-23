@@ -54,7 +54,10 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   def provider_response_format(provider, response_format) when is_map(response_format) do
     case provider_name(provider) do
       "cerebras" ->
-        update_in(response_format, ["json_schema", "schema"], &drop_cerebras_unsupported/1)
+        update_in(response_format, ["json_schema", "schema"], &drop_provider_unsupported/1)
+
+      "openrouter" ->
+        update_in(response_format, ["json_schema", "schema"], &drop_provider_unsupported/1)
 
       _provider ->
         response_format
@@ -173,17 +176,17 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
     end
   end
 
-  defp drop_cerebras_unsupported(%{} = schema) do
+  defp drop_provider_unsupported(%{} = schema) do
     schema
     |> Map.drop(["maxItems", "maxLength", "minLength"])
-    |> Map.new(fn {key, value} -> {key, drop_cerebras_unsupported(value)} end)
+    |> Map.new(fn {key, value} -> {key, drop_provider_unsupported(value)} end)
   end
 
-  defp drop_cerebras_unsupported(values) when is_list(values) do
-    Enum.map(values, &drop_cerebras_unsupported/1)
+  defp drop_provider_unsupported(values) when is_list(values) do
+    Enum.map(values, &drop_provider_unsupported/1)
   end
 
-  defp drop_cerebras_unsupported(value), do: value
+  defp drop_provider_unsupported(value), do: value
 
   defp safe_json(value) when is_map(value) or is_list(value), do: Jason.encode!(value)
   defp safe_json(_value), do: ""

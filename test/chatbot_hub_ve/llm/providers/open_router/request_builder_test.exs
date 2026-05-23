@@ -193,5 +193,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              "card_mode",
              "selected_products"
            ]
+
+    refute inspect(body["response_format"]) =~ "maxItems"
   end
 end

@@ -51,9 +51,9 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
       allow_fallbacks: true,
       require_parameters: true,
       data_collection: "deny",
-      sort: "throughput"
+      preferred_min_throughput: %{p90: throughput_p90}
     }
-    |> maybe_put_preferred_min_throughput(model, throughput_p90)
+    |> maybe_put_strict_provider_order(model)
   end
 
   def llm_opts(model, opts \\ [])
@@ -75,12 +75,11 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
-  defp maybe_put_preferred_min_throughput(policy, "openai/gpt-oss-120b", throughput_p90)
-       when is_integer(throughput_p90) and throughput_p90 > 0 do
-    Map.put(policy, :preferred_min_throughput, %{p90: throughput_p90})
+  defp maybe_put_strict_provider_order(policy, "openai/gpt-oss-120b") do
+    Map.put(policy, :order, ["cerebras", "deepinfra", "groq"])
   end
 
-  defp maybe_put_preferred_min_throughput(policy, _model, _throughput_p90), do: policy
+  defp maybe_put_strict_provider_order(policy, _model), do: Map.put(policy, :sort, "throughput")
 
   defp runtime_preferred_min_throughput_p90 do
     :chatbot_hub_ve

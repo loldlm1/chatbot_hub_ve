@@ -71,6 +71,18 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     refute inspect(metadata) =~ "properties"
   end
 
+  test "normalizes OpenRouter schema for cross-provider strict output compatibility" do
+    response_format = PlannerDecision.response_format()
+    assert inspect(response_format) =~ "maxItems"
+
+    normalized = StructuredOutputContract.provider_response_format(:openrouter, response_format)
+
+    refute inspect(normalized) =~ "maxItems"
+    assert get_in(normalized, ["json_schema", "strict"]) == true
+    assert get_in(normalized, ["json_schema", "schema", "additionalProperties"]) == false
+    assert get_in(normalized, ["json_schema", "schema", "properties", "tool_plan", "items"])
+  end
+
   test "records disabled OpenRouter reasoning for strict structured-output compatibility" do
     request =
       Request.new!(scope_fixture(), %{

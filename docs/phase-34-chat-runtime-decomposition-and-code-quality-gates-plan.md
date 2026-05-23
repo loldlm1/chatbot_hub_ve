@@ -1248,10 +1248,20 @@ workaround, not the desired production end state.
   `reasoning_policy=openrouter_gpt_oss_planner_low` and applies a planner-only
   effort override to `low`; final-answer effort still follows the planner's
   recommendation.
+- Follow-up staging QA proved reasoning effort alone was not enough. Generic
+  OpenRouter `sort=throughput` routing selected backend endpoints that reported
+  `response_format` and `structured_outputs` support but did not reliably
+  enforce the full planner schema. The paid `openai/gpt-oss-120b` route now uses
+  a vetted provider order with fallbacks (`cerebras`, `deepinfra`, `groq`) and a
+  non-blocking preferred throughput floor instead of generic throughput sorting.
+  The OpenRouter request builder also sends the same portable schema shape used
+  for direct Cerebras by removing provider-rejected schema keywords such as
+  `maxItems`; application-side contract validators still enforce those bounds.
 - Added safe OpenRouter response-shape diagnostics for strict structured-output
   attempts:
   - message content type/length
   - reasoning type/length and `reasoning_details` count
+  - selected OpenRouter backend provider/model when returned
   - refusal presence as a boolean only
   - schema hash/strict proof and reasoning policy metadata
 - Added an audited one-time degradation path only for the known provider shape:

@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.StructuredOutputContract
 
   def build(%Request{} = request, opts \\ []) do
     with {:ok, models} <- models(request, opts),
@@ -139,7 +140,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
 
   defp maybe_put_response_format(body, %Request{metadata: %{"response_format" => response_format}})
        when is_map(response_format) do
-    Map.put(body, "response_format", response_format)
+    Map.put(
+      body,
+      "response_format",
+      StructuredOutputContract.provider_response_format(:openrouter, response_format)
+    )
   end
 
   defp maybe_put_response_format(body, _request), do: body
