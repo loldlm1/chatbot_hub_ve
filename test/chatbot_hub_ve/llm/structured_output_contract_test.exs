@@ -46,8 +46,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
         model: "openai/gpt-oss-120b",
         messages: [Message.new!(:user, "Hola")],
         metadata: %{
-          "workflow_phase" => "answer",
-          "reasoning" => %{effort: "low", exclude: true},
+          "workflow_phase" => "planner",
+          "reasoning" => %{effort: "medium", exclude: true},
           "response_format" => PlannerDecision.response_format()
         }
       })
@@ -56,7 +56,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
       StructuredOutputContract.attempt_metadata(
         %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
         tools_enabled: true,
-        reasoning_policy: "request_metadata",
+        reasoning_policy: "openrouter_gpt_oss_planner_low",
+        reasoning_effort_overrides: %{"planner" => "low"},
         provider_policy: %{require_parameters: true}
       )
 
@@ -65,7 +66,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["reasoning_enabled"] == true
     assert metadata["reasoning_effort"] == "low"
     assert metadata["reasoning_exclude"] == true
-    assert metadata["reasoning_policy"] == "request_metadata"
+    assert metadata["reasoning_policy"] == "openrouter_gpt_oss_planner_low"
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
   end

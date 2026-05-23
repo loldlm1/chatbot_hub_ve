@@ -96,6 +96,25 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["reasoning"] == %{effort: "medium", exclude: true}
   end
 
+  test "applies route-level phase reasoning effort overrides" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Planifica la respuesta")],
+        metadata: %{
+          "workflow_phase" => "planner",
+          "reasoning" => %{effort: "medium", exclude: true}
+        }
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               reasoning_effort_overrides: %{"planner" => "low"}
+             )
+
+    assert body["reasoning"] == %{effort: "low", exclude: true}
+  end
+
   test "uses explicit OpenRouter token budget without serializing unsupported aliases" do
     request =
       Request.new!(scope_fixture(), %{

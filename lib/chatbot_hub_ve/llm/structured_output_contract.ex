@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
 
   alias ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig, as: CerebrasRuntimeConfig
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig, as: OpenRouterRuntimeConfig
+  alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Tools
 
@@ -129,7 +130,15 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
         %{enabled?: false, effort: nil, format: nil, exclude: nil}
 
       _other ->
-        reasoning = Keyword.get(opts, :reasoning) || request.metadata["reasoning"] || %{}
+        reasoning =
+          opts
+          |> Keyword.get(:reasoning)
+          |> Kernel.||(request.metadata["reasoning"])
+          |> Kernel.||(%{})
+          |> ReasoningPolicy.apply_effort_override(
+            request.metadata["workflow_phase"],
+            Keyword.get(opts, :reasoning_effort_overrides, %{})
+          )
 
         %{
           enabled?: is_map(reasoning) and map_size(reasoning) > 0,

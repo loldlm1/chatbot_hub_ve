@@ -1241,6 +1241,13 @@ workaround, not the desired production end state.
   policy instead of the Sprint 8 unconditional `reasoning: false` workaround.
   Free OpenRouter compatibility routes still disable reasoning explicitly
   because they remain compatibility-only/live-QA routes.
+- Staging probes showed OpenRouter `openai/gpt-oss-120b` is strict-schema
+  compatible for the planner with `reasoning.effort=low`, while planner
+  `medium` returned a valid JSON object with an invalid shape. The paid
+  `gpt-oss-120b` route therefore records
+  `reasoning_policy=openrouter_gpt_oss_planner_low` and applies a planner-only
+  effort override to `low`; final-answer effort still follows the planner's
+  recommendation.
 - Added safe OpenRouter response-shape diagnostics for strict structured-output
   attempts:
   - message content type/length

@@ -20,7 +20,8 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert attrs.llm_opts[:provider] == :openrouter
     assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
     refute Keyword.has_key?(attrs.llm_opts, :reasoning)
-    assert attrs.llm_opts[:reasoning_policy] == "request_metadata"
+    assert attrs.llm_opts[:reasoning_policy] == "openrouter_gpt_oss_planner_low"
+    assert attrs.llm_opts[:reasoning_effort_overrides] == %{"planner" => "low"}
 
     assert attrs.llm_opts[:provider_policy] == %{
              allow_fallbacks: true,

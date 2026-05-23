@@ -94,6 +94,10 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
         opts[:reasoning]
         |> Kernel.||(request.metadata["reasoning"])
         |> Kernel.||(openrouter_config()[:reasoning])
+        |> ReasoningPolicy.apply_effort_override(
+          request.metadata["workflow_phase"],
+          Keyword.get(opts, :reasoning_effort_overrides, %{})
+        )
         |> ReasoningPolicy.validate()
     end
   end

@@ -25,6 +25,21 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
     {:error, Error.configuration_error("Invalid reasoning policy")}
   end
 
+  def apply_effort_override(reasoning, phase, overrides)
+      when is_map(reasoning) and is_map(overrides) do
+    case override_effort(phase, overrides) do
+      effort when is_binary(effort) and effort != "" ->
+        reasoning
+        |> normalize_policy()
+        |> Map.put(:effort, normalize_effort(effort))
+
+      _other ->
+        reasoning
+    end
+  end
+
+  def apply_effort_override(reasoning, _phase, _overrides), do: reasoning
+
   defp build(effort) do
     %{
       effort: normalize_effort(effort),
@@ -49,4 +64,23 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
 
   defp normalize_effort(effort) when effort in @efforts, do: effort
   defp normalize_effort(_effort), do: "low"
+
+  defp override_effort(phase, overrides) do
+    phase
+    |> phase_keys()
+    |> Enum.find_value(&Map.get(overrides, &1))
+  end
+
+  defp phase_keys(phase) when is_atom(phase), do: [phase, Atom.to_string(phase)]
+
+  defp phase_keys(phase) when is_binary(phase) do
+    case phase do
+      "planner" -> ["planner", :planner]
+      "answer" -> ["answer", :answer]
+      "compaction" -> ["compaction", :compaction]
+      value -> [value]
+    end
+  end
+
+  defp phase_keys(_phase), do: []
 end

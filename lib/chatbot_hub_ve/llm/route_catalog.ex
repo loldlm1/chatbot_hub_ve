@@ -139,7 +139,9 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       |> Keyword.put(:provider_policy, LiveOpenRouter.free_provider_policy(model))
       |> maybe_mark_live_qa(model, opts)
     else
-      Keyword.put(base_opts, :provider_policy, LiveOpenRouter.paid_provider_policy(model))
+      base_opts
+      |> maybe_put_paid_reasoning_policy(model)
+      |> Keyword.put(:provider_policy, LiveOpenRouter.paid_provider_policy(model))
     end
   end
 
@@ -159,4 +161,12 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
 
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+
+  defp maybe_put_paid_reasoning_policy(opts, "openai/gpt-oss-120b") do
+    opts
+    |> Keyword.put(:reasoning_policy, "openrouter_gpt_oss_planner_low")
+    |> Keyword.put(:reasoning_effort_overrides, %{"planner" => "low"})
+  end
+
+  defp maybe_put_paid_reasoning_policy(opts, _model), do: opts
 end
