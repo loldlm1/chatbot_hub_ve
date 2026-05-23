@@ -4,15 +4,13 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.ContextRecall
-  alias ChatbotHubVe.Chat.EvidenceBuilder
   alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.MessageStore
-  alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
-  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.Runtime.PlannerPhase
+  alias ChatbotHubVe.Chat.Runtime.FinalAnswerPhase
+  alias ChatbotHubVe.Chat.Runtime.PlannedWorkflow
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
@@ -755,347 +753,39 @@ defmodule ChatbotHubVe.Chat do
          llm_opts,
          workflow_contract
        ) do
-    with {:ok, session, planner_messages, current_summary} <-
-           prepare_planner_context(scope, session, attrs, user_message),
-         {:ok, planner_prompt} <-
-           PromptBuilder.build_planner(scope, session, user_message,
-             assistant_profile: assistant_profile(scope, attrs),
-             memory: get_session_memory(scope, session),
-             prompt_budget: prompt_budget(attrs),
-             current_summary: current_summary,
-             recent_messages: planner_messages
-           ),
-         {:ok, planner_state} <-
-           PlannerPhase.run(
-             planner_phase_opts(
-               scope,
-               session,
-               user_message,
-               planner_prompt,
-               attrs,
-               grounding_context,
-               retrieval_trace,
-               llm_opts,
-               workflow_contract
-             )
-           ) do
-      complete_planned_workflow_from_planner(
-        scope,
-        session,
-        user_message,
-        attrs,
-        grounding_context,
-        retrieval_trace,
-        llm_opts,
-        workflow_contract,
-        planner_state
-      )
-    else
-      {:error, %{session: _session, user_message: _message} = error} -> {:error, error}
-      {:error, %LLMError{} = error} -> workflow_error(session, user_message, [], error)
-      {:error, reason} -> workflow_error(session, user_message, [], reason)
-    end
-  end
-
-  defp complete_planned_workflow_from_planner(
-         scope,
-         session,
-         user_message,
-         attrs,
-         grounding_context,
-         retrieval_trace,
-         llm_opts,
-         workflow_contract,
-         planner_state
-       ) do
-    case PlannerPhase.maybe_complete_fast_path(
-           planner_fast_path_opts(
-             scope,
-             session,
-             user_message,
-             attrs,
-             workflow_contract,
-             planner_state
-           )
-         ) do
-      {:ok, result} ->
-        {:ok, result}
-
-      :continue ->
-        with {:ok, tool_state} <-
-               maybe_run_planned_tool_phase(
-                 scope,
-                 session,
-                 user_message,
-                 attrs,
-                 grounding_context,
-                 retrieval_trace,
-                 llm_opts,
-                 workflow_contract,
-                 planner_state
-               ),
-             answer_grounding_context <- tool_state.grounding_context || grounding_context,
-             attrs <- put_attr(attrs, :tools_evidence, tool_state.tools_evidence),
-             {:ok, answer_prompt} <-
-               build_prompt(scope, session, answer_grounding_context, attrs, user_message) do
-          run_planned_answer_phase(
-            scope,
-            session,
-            user_message,
-            answer_prompt,
-            attrs,
-            answer_grounding_context,
-            retrieval_trace,
-            llm_opts,
-            workflow_contract,
-            planner_state,
-            tool_state
-          )
-        end
-    end
-  end
-
-  defp prepare_planner_context(%Scope{} = scope, %Session{} = session, attrs, user_message) do
-    case list_recent_messages(scope, session) do
-      messages when is_list(messages) ->
-        prepare_compaction_context(scope, session, messages, attrs, user_message)
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  defp planner_phase_opts(
-         scope,
-         session,
-         user_message,
-         planner_prompt,
-         attrs,
-         grounding_context,
-         retrieval_trace,
-         llm_opts,
-         workflow_contract
-       ) do
-    %{
+    PlannedWorkflow.run(%{
       scope: scope,
       session: session,
       user_message: user_message,
-      planner_prompt: planner_prompt,
       attrs: attrs,
       grounding_context: grounding_context,
       retrieval_trace: retrieval_trace,
       llm_opts: llm_opts,
       workflow_contract: workflow_contract,
-      ops: planner_phase_ops()
-    }
+      ops: planned_workflow_ops()
+    })
   end
 
-  defp planner_fast_path_opts(
-         scope,
-         session,
-         user_message,
-         attrs,
-         workflow_contract,
-         planner_state
-       ) do
-    %{
-      scope: scope,
-      session: session,
-      user_message: user_message,
-      attrs: attrs,
-      workflow_contract: workflow_contract,
-      planner_state: planner_state,
-      ops: planner_phase_ops()
-    }
-  end
-
-  defp planner_phase_ops do
+  defp planned_workflow_ops do
     %{
       append_assistant_message: &append_assistant_message/4,
       assistant_metadata: &assistant_metadata/2,
+      assistant_profile: &assistant_profile/2,
+      build_final_prompt: &build_prompt/5,
       build_phase_request: &build_phase_request/8,
       complete_phase_with_fallback: &complete_phase_with_fallback/8,
       complete_workflow_step: &complete_workflow_step/5,
       fail_workflow_step: &fail_workflow_step/4,
+      get_session_memory: &get_session_memory/2,
+      list_recent_messages: &list_recent_messages/2,
+      maybe_mark_trace_completed: &maybe_mark_trace_completed/4,
+      maybe_notify_tool_progress: &maybe_notify_tool_progress/1,
       maybe_update_session_memory: &maybe_update_session_memory/5,
-      start_workflow_step: &start_workflow_step/4
+      prepare_compaction_context: &prepare_compaction_context/5,
+      prompt_budget: &prompt_budget/1,
+      start_workflow_step: &start_workflow_step/4,
+      tool_execution_opts: &tool_execution_opts/3
     }
-  end
-
-  defp maybe_run_planned_tool_phase(
-         scope,
-         session,
-         user_message,
-         attrs,
-         grounding_context,
-         retrieval_trace,
-         llm_opts,
-         workflow_contract,
-         planner_state
-       ) do
-    decision = planner_state.decision
-
-    if Workflow.tool_phase?(workflow_contract) and decision.needs_tools do
-      run_planned_tool_phase(
-        scope,
-        session,
-        user_message,
-        attrs,
-        grounding_context,
-        retrieval_trace,
-        llm_opts,
-        workflow_contract,
-        planner_state
-      )
-    else
-      step =
-        if Workflow.tool_phase?(workflow_contract) do
-          start_workflow_step(scope, attrs, "tool", %{"workflow_contract" => workflow_contract})
-        end
-
-      complete_workflow_step(scope, step, "skipped", nil, %{"reason" => "planner_not_required"})
-
-      {:ok,
-       %{
-         attempts: planner_state.attempts,
-         tool_messages: [],
-         grounding_context: grounding_context,
-         tools_evidence: nil,
-         tool_results: [],
-         tool_names: [],
-         candidate_count: length((grounding_context && grounding_context.citations) || [])
-       }}
-    end
-  end
-
-  defp run_planned_tool_phase(
-         scope,
-         session,
-         user_message,
-         attrs,
-         grounding_context,
-         _retrieval_trace,
-         llm_opts,
-         workflow_contract,
-         planner_state
-       ) do
-    step = start_workflow_step(scope, attrs, "tool", %{"workflow_contract" => workflow_contract})
-    _progress = maybe_notify_tool_progress(llm_opts)
-
-    case EvidenceBuilder.build(
-           scope,
-           grounding_context,
-           planner_state.decision,
-           tool_execution_opts(scope, attrs, llm_opts)
-         ) do
-      {:ok, tool_result} ->
-        complete_workflow_step(scope, step, "succeeded", nil, %{
-          "tool_names" => tool_result.tool_names,
-          "tool_result_count" => tool_result.tool_result_count,
-          "failed_tool_count" => tool_result.failed_tool_count,
-          "candidate_count" => tool_result.candidate_count,
-          "tool_plan" => PlannerDecision.safe_metadata(planner_state.decision)["tool_plan"],
-          "tool_results" => tool_result.tool_results,
-          "tools_evidence" => tool_result.tools_evidence
-        })
-
-        {:ok,
-         %{
-           attempts: planner_state.attempts,
-           tool_messages: [],
-           grounding_context: tool_result.grounding_context || grounding_context,
-           tools_evidence: tool_result.tools_evidence,
-           tool_results: tool_result.tool_results,
-           tool_names: tool_result.tool_names,
-           candidate_count: tool_result.candidate_count
-         }}
-
-      {:error, %LLMError{} = error} ->
-        fail_workflow_step(scope, step, error, nil)
-
-        {:error,
-         %{
-           session: session,
-           user_message: user_message,
-           attempts: planner_state.attempts,
-           reason: error
-         }}
-    end
-  end
-
-  defp run_planned_answer_phase(
-         scope,
-         session,
-         user_message,
-         final_prompt,
-         attrs,
-         grounding_context,
-         retrieval_trace,
-         llm_opts,
-         workflow_contract,
-         planner_state,
-         tool_state
-       ) do
-    step =
-      start_workflow_step(scope, attrs, "answer", %{"workflow_contract" => workflow_contract})
-
-    final_prompt =
-      final_prompt
-      |> PromptBuilder.append_planner_state(planner_state.decision)
-      |> append_prompt_messages(tool_state.tool_messages)
-
-    reasoning =
-      planner_state.decision.recommended_final_effort
-      |> reasoning_for_planner_decision()
-
-    request =
-      build_phase_request(
-        scope,
-        session,
-        final_prompt,
-        attrs,
-        grounding_context,
-        "answer",
-        RecommendationPresentation.response_format(),
-        reasoning
-      )
-
-    with {:ok, response, started_attempt, failed_attempts} <-
-           complete_phase_with_fallback(
-             scope,
-             session,
-             user_message,
-             request,
-             Keyword.put(llm_opts, :tools_enabled, false),
-             grounding_context,
-             retrieval_trace,
-             length(tool_state.attempts) + 1
-           ),
-         {:ok, result} <-
-           handle_successful_llm_response(
-             scope,
-             session,
-             user_message,
-             started_attempt,
-             tool_state.attempts ++ failed_attempts,
-             response,
-             grounding_context,
-             retrieval_trace
-           ) do
-      complete_workflow_step(scope, step, "succeeded", result.attempt, %{
-        "final_effort" => reasoning.effort,
-        "evidence_status" => get_in(tool_state, [:tools_evidence, "evidence_status"]),
-        "matched_count" => get_in(tool_state, [:tools_evidence, "matched_count"]),
-        "filtered_count" => get_in(tool_state, [:tools_evidence, "filtered_count"]),
-        "answer_source" => "final_provider"
-      })
-
-      {:ok, result}
-    else
-      {:error, %{attempts: attempts, reason: %LLMError{} = error} = failure} ->
-        fail_workflow_step(scope, step, error, List.last(attempts))
-        {:error, failure}
-    end
   end
 
   defp generate_assistant_response_stream(
@@ -1363,16 +1053,17 @@ defmodule ChatbotHubVe.Chat do
             tool_round
           )
         else
-          handle_successful_llm_response(
-            scope,
-            session,
-            user_message,
-            started_attempt,
-            attempts,
-            response,
-            grounding_context,
-            retrieval_trace
-          )
+          FinalAnswerPhase.handle_successful_response(%{
+            scope: scope,
+            session: session,
+            user_message: user_message,
+            started_attempt: started_attempt,
+            attempts: attempts,
+            response: response,
+            grounding_context: grounding_context,
+            retrieval_trace: retrieval_trace,
+            ops: planned_workflow_ops()
+          })
         end
 
       {:error, %LLMError{} = error} ->
@@ -1508,83 +1199,6 @@ defmodule ChatbotHubVe.Chat do
 
         {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
         %{event | type: :failed, error: error, metadata: %{"attempt" => failed_attempt}}
-    end
-  end
-
-  defp handle_successful_llm_response(
-         scope,
-         session,
-         user_message,
-         started_attempt,
-         attempts,
-         response,
-         grounding_context,
-         retrieval_trace
-       ) do
-    with {:ok, response, presentation} <-
-           RecommendationPresentation.normalize_response(response, grounding_context),
-         public_grounding <-
-           RecommendationPresentation.public_grounding_metadata(
-             grounding_context,
-             presentation
-           ),
-         {:ok, %{session: session, message: assistant_message}} <-
-           append_assistant_message(scope, session, response.content,
-             metadata: assistant_metadata(response, public_grounding)
-           ) do
-      {:ok, attempt} =
-        Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
-
-      maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
-
-      runtime_warnings =
-        maybe_update_session_memory(
-          scope,
-          session,
-          user_message,
-          assistant_message,
-          grounding_context
-        )
-
-      {:ok,
-       %{
-         session: session,
-         user_message: user_message,
-         assistant_message: assistant_message,
-         grounding_context: grounding_context,
-         retrieval_trace: retrieval_trace,
-         attempt: attempt,
-         attempts: attempts ++ [attempt],
-         runtime_warnings: runtime_warnings
-       }}
-    else
-      {:error, %LLMError{} = error} ->
-        {:ok, failed_attempt} =
-          Attempts.mark_failed_from_response(scope, started_attempt, error, response)
-
-        {:error,
-         %{
-           session: session,
-           user_message: user_message,
-           attempts: attempts ++ [failed_attempt],
-           reason: error
-         }}
-
-      {:error, reason} ->
-        error =
-          LLMError.invalid_response("Assistant message could not be stored", %{
-            reason: inspect(reason)
-          })
-
-        {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-
-        {:error,
-         %{
-           session: session,
-           user_message: user_message,
-           attempts: attempts ++ [failed_attempt],
-           reason: error
-         }}
     end
   end
 
@@ -1835,21 +1449,6 @@ defmodule ChatbotHubVe.Chat do
         |> Map.put("input_message_count", length(messages))
         |> Map.put("tool_round", Map.get(request.metadata, "tool_round", 0) + 1)
     })
-  end
-
-  defp append_prompt_messages(prompt, []), do: prompt
-
-  defp append_prompt_messages(prompt, messages) when is_list(messages) do
-    messages = prompt.messages ++ messages
-
-    prompt = %{
-      prompt
-      | messages: messages,
-        input_hash: input_hash(messages),
-        input_message_count: length(messages)
-    }
-
-    %{prompt | context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)}
   end
 
   defp response_from_assistant(result) do
@@ -2116,28 +1715,6 @@ defmodule ChatbotHubVe.Chat do
 
   defp maybe_put_response_format(metadata, response_format),
     do: Map.put(metadata, :response_format, response_format)
-
-  defp reasoning_for_planner_decision("medium"),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
-
-  defp reasoning_for_planner_decision("high"),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "high")
-
-  defp reasoning_for_planner_decision(_effort),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
-
-  defp workflow_error(session, user_message, attempts, %LLMError{} = error) do
-    {:error, %{session: session, user_message: user_message, attempts: attempts, reason: error}}
-  end
-
-  defp workflow_error(session, user_message, attempts, reason) do
-    error =
-      LLMError.provider_unavailable("Assistant workflow failed", %{
-        reason: inspect(reason)
-      })
-
-    workflow_error(session, user_message, attempts, error)
-  end
 
   defp start_workflow_step(scope, attrs, stage, metadata) do
     WorkflowStepStore.start(scope, attrs, stage, metadata)
