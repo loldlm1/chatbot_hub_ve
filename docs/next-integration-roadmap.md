@@ -54,9 +54,14 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 34 Chat Runtime Decomposition And Code Quality Gates: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
-- Phase 35 Quality Full Baseline Hardening And Local Agentic Ratchet: active.
+- Phase 35 Quality Full Baseline Hardening And Local Agentic Ratchet:
+  complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
+- Phase 36 OpenRouter Routing, Reasoning, And Structured Output
+  Observability: active.
   Detailed implementation plan at
-  `docs/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
+  `docs/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
 
 ## Planning Principles
 
@@ -1327,8 +1332,8 @@ visible during future work.
 
 ## Phase 35: Quality Full Baseline Hardening And Local Agentic Ratchet
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
 
 **Goal:** Turn the Phase 34 quality-gate visibility work into an actionable,
 passing full quality baseline that agents can run locally before deploy or
@@ -1361,6 +1366,49 @@ release handoff without hiding real production risks.
   alias without mutating files or requiring hidden setup.
 - The roadmap names any remaining quality debt with an owner phase instead of
   leaving it as implicit background risk.
+
+## Phase 36: OpenRouter Routing, Reasoning, And Structured Output Observability
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
+
+**Goal:** Turn the proven paid OpenRouter `openai/gpt-oss-120b` widget workflow
+into a configurable production routing layer with tenant-controlled reasoning
+profiles, explicit OpenRouter model/provider fallback policy, backend turn
+deadline clarity, and safe structured-output audit visibility.
+
+**Scope:**
+
+- Replace the hardcoded OpenRouter GPT-OSS planner-low override with
+  tenant-visible reasoning profiles that are admitted by structured-output
+  probes before production use.
+- Model OpenRouter route groups that can send ordered `models` arrays for
+  gateway-level model fallback while preserving app-owned explicit route
+  fallback for non-OpenRouter or direct-provider backup paths.
+- Build OpenRouter provider policy from hard capability requirements first,
+  then throughput preference and cost-aware ordering, instead of hardcoding an
+  expensive provider order.
+- Clarify and harden widget turn timeout behavior so provider failures complete
+  as soon as the backend knows, while a backend watchdog handles rare stuck
+  running turns before the user waits on an ambiguous state.
+- Store and render sanitized planner/final-answer structured JSON in admin
+  audit without persisting unrestricted raw provider responses, raw prompts,
+  raw customer messages, or credentials.
+- Prove Cerebras and OpenRouter with the same two-turn real widget-path QA
+  after implementation.
+
+**Done when:**
+
+- Tenant admins can choose a safe reasoning profile without editing provider
+  internals.
+- OpenRouter route groups and provider preferences are visible, deterministic,
+  tested, and provider-safe.
+- OpenRouter attempts record selected model/provider metadata when available and
+  can show sanitized structured outputs in admin audit.
+- Stuck widget turns have an explicit backend deadline path and distinct
+  diagnostics.
+- `mix quality.agent`, `mix precommit`, staging health, compact widget smoke,
+  and two-provider real widget-path QA all pass.
 
 ## Phase Planning Rule
 
