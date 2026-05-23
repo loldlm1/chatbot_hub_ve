@@ -1,0 +1,233 @@
+defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
+  @moduledoc """
+  Planned-answer planner phase execution and planner-only answer completion.
+
+  `ChatbotHubVe.Chat` remains the public context facade. Shared provider,
+  attempt, workflow-step, message, and memory operations are injected until the
+  later Phase 34 runtime slices extract those boundaries.
+  """
+
+  alias ChatbotHubVe.Chat.PlannerDecision
+  alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.ReasoningPolicy
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+
+  def run(%{} = opts) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    planner_prompt = Map.fetch!(opts, :planner_prompt)
+    attrs = Map.fetch!(opts, :attrs)
+    grounding_context = Map.fetch!(opts, :grounding_context)
+    retrieval_trace = Map.fetch!(opts, :retrieval_trace)
+    llm_opts = Map.fetch!(opts, :llm_opts)
+    workflow_contract = Map.fetch!(opts, :workflow_contract)
+    ops = Map.fetch!(opts, :ops)
+
+    step =
+      call!(ops, :start_workflow_step).(scope, attrs, "planner", %{
+        "workflow_contract" => workflow_contract
+      })
+
+    request =
+      call!(ops, :build_phase_request).(
+        scope,
+        session,
+        planner_prompt,
+        attrs,
+        grounding_context,
+        "planner",
+        PlannerDecision.response_format(),
+        ReasoningPolicy.for(:planner)
+      )
+
+    with {:ok, response, started_attempt, failed_attempts} <-
+           call!(ops, :complete_phase_with_fallback).(
+             scope,
+             session,
+             user_message,
+             request,
+             llm_opts,
+             grounding_context,
+             retrieval_trace,
+             1
+           ) do
+      case PlannerDecision.from_response(response) do
+        {:ok, decision} ->
+          {:ok, planner_attempt} =
+            Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
+              "workflow_phase" => "planner"
+            })
+
+          call!(ops, :complete_workflow_step).(
+            scope,
+            step,
+            "succeeded",
+            planner_attempt,
+            PlannerDecision.safe_metadata(decision)
+          )
+
+          {:ok,
+           %{
+             decision: decision,
+             attempts: failed_attempts ++ [planner_attempt]
+           }}
+
+        {:error, %LLMError{} = error} ->
+          {:ok, failed_attempt} =
+            Attempts.mark_failed_from_response(scope, started_attempt, error, response)
+
+          call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
+
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: failed_attempts ++ [failed_attempt],
+             reason: error
+           }}
+      end
+    else
+      {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
+        call!(ops, :fail_workflow_step).(scope, step, error, List.last(attempts))
+
+        {:error,
+         %{session: session, user_message: user_message, attempts: attempts, reason: error}}
+    end
+  end
+
+  def maybe_complete_fast_path(
+        %{
+          planner_state: %{decision: %{completion_mode: "answer_now"} = decision}
+        } = opts
+      ) do
+    complete_fast_path(opts, decision.simple_answer_text, "planner_simple_answer")
+  end
+
+  def maybe_complete_fast_path(
+        %{
+          planner_state: %{decision: %{completion_mode: "needs_clarification"} = decision}
+        } = opts
+      ) do
+    complete_fast_path(opts, decision.clarification_question, "planner_clarification")
+  end
+
+  def maybe_complete_fast_path(
+        %{
+          planner_state: %{decision: %{completion_mode: "cannot_answer_safely"} = decision}
+        } = opts
+      ) do
+    complete_fast_path(opts, decision.clarification_question, "planner_cannot_answer_safely")
+  end
+
+  def maybe_complete_fast_path(%{}), do: :continue
+
+  defp complete_fast_path(%{} = opts, answer_text, answer_source) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    attrs = Map.fetch!(opts, :attrs)
+    workflow_contract = Map.fetch!(opts, :workflow_contract)
+    planner_state = Map.fetch!(opts, :planner_state)
+    ops = Map.fetch!(opts, :ops)
+
+    step =
+      call!(ops, :start_workflow_step).(scope, attrs, "answer", %{
+        "workflow_contract" => workflow_contract,
+        "completion_mode" => planner_state.decision.completion_mode,
+        "answer_source" => answer_source
+      })
+
+    with :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
+         planner_attempt <- planner_fast_path_attempt(planner_state.attempts),
+         response <- planner_fast_path_response(answer_text, planner_attempt, answer_source),
+         {:ok, %{session: session, message: assistant_message}} <-
+           call!(ops, :append_assistant_message).(
+             scope,
+             session,
+             response.content,
+             metadata: call!(ops, :assistant_metadata).(response, %{})
+           ) do
+      call!(ops, :complete_workflow_step).(scope, step, "skipped", nil, %{
+        "answer_source" => answer_source,
+        "completion_mode" => planner_state.decision.completion_mode,
+        "final_effort" => "planner_only",
+        "reason" => "planner_only"
+      })
+
+      runtime_warnings =
+        call!(ops, :maybe_update_session_memory).(
+          scope,
+          session,
+          user_message,
+          assistant_message,
+          nil
+        )
+
+      {:ok,
+       %{
+         session: session,
+         user_message: user_message,
+         assistant_message: assistant_message,
+         grounding_context: nil,
+         retrieval_trace: nil,
+         attempt: planner_attempt,
+         attempts: planner_state.attempts,
+         runtime_warnings: runtime_warnings
+       }}
+    else
+      {:error, %LLMError{} = error} ->
+        call!(ops, :fail_workflow_step).(scope, step, error, List.last(planner_state.attempts))
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: planner_state.attempts,
+           reason: error
+         }}
+
+      {:error, reason} ->
+        error =
+          LLMError.invalid_response("Planner fast-path answer could not be stored", %{
+            reason: inspect(reason)
+          })
+
+        call!(ops, :fail_workflow_step).(scope, step, error, List.last(planner_state.attempts))
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: planner_state.attempts,
+           reason: error
+         }}
+    end
+  end
+
+  defp planner_fast_path_response(answer_text, planner_attempt, answer_source) do
+    %Response{
+      content: answer_text,
+      provider: (planner_attempt && planner_attempt.provider) || "planner",
+      model: (planner_attempt && planner_attempt.model) || "planner_fast_path",
+      usage: Usage.new(%{input_tokens: 0, output_tokens: 0}),
+      metadata: %{
+        "planner_fast_path" => true,
+        "answer_source" => answer_source
+      }
+    }
+  end
+
+  defp planner_fast_path_attempt(attempts) when is_list(attempts) do
+    attempts
+    |> Enum.reverse()
+    |> Enum.find(&(&1.status == "succeeded"))
+  end
+
+  defp planner_fast_path_attempt(_attempts), do: nil
+
+  defp call!(ops, name), do: Map.fetch!(ops, name)
+end

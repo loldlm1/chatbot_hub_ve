@@ -12,6 +12,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.Runtime.PlannerPhase
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
@@ -765,16 +766,18 @@ defmodule ChatbotHubVe.Chat do
              recent_messages: planner_messages
            ),
          {:ok, planner_state} <-
-           run_planner_phase(
-             scope,
-             session,
-             user_message,
-             planner_prompt,
-             attrs,
-             grounding_context,
-             retrieval_trace,
-             llm_opts,
-             workflow_contract
+           PlannerPhase.run(
+             planner_phase_opts(
+               scope,
+               session,
+               user_message,
+               planner_prompt,
+               attrs,
+               grounding_context,
+               retrieval_trace,
+               llm_opts,
+               workflow_contract
+             )
            ) do
       complete_planned_workflow_from_planner(
         scope,
@@ -805,14 +808,15 @@ defmodule ChatbotHubVe.Chat do
          workflow_contract,
          planner_state
        ) do
-    case maybe_complete_planner_fast_path(
-           scope,
-           session,
-           user_message,
-           attrs,
-           llm_opts,
-           workflow_contract,
-           planner_state
+    case PlannerPhase.maybe_complete_fast_path(
+           planner_fast_path_opts(
+             scope,
+             session,
+             user_message,
+             attrs,
+             workflow_contract,
+             planner_state
+           )
          ) do
       {:ok, result} ->
         {:ok, result}
@@ -861,177 +865,7 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp maybe_complete_planner_fast_path(
-         scope,
-         session,
-         user_message,
-         attrs,
-         _llm_opts,
-         workflow_contract,
-         %{decision: %{completion_mode: "answer_now"} = decision} = planner_state
-       ) do
-    complete_planner_fast_path(
-      scope,
-      session,
-      user_message,
-      attrs,
-      workflow_contract,
-      planner_state,
-      decision.simple_answer_text,
-      "planner_simple_answer"
-    )
-  end
-
-  defp maybe_complete_planner_fast_path(
-         scope,
-         session,
-         user_message,
-         attrs,
-         _llm_opts,
-         workflow_contract,
-         %{decision: %{completion_mode: "needs_clarification"} = decision} = planner_state
-       ) do
-    complete_planner_fast_path(
-      scope,
-      session,
-      user_message,
-      attrs,
-      workflow_contract,
-      planner_state,
-      decision.clarification_question,
-      "planner_clarification"
-    )
-  end
-
-  defp maybe_complete_planner_fast_path(
-         scope,
-         session,
-         user_message,
-         attrs,
-         _llm_opts,
-         workflow_contract,
-         %{decision: %{completion_mode: "cannot_answer_safely"} = decision} = planner_state
-       ) do
-    complete_planner_fast_path(
-      scope,
-      session,
-      user_message,
-      attrs,
-      workflow_contract,
-      planner_state,
-      decision.clarification_question,
-      "planner_cannot_answer_safely"
-    )
-  end
-
-  defp maybe_complete_planner_fast_path(
-         _scope,
-         _session,
-         _user_message,
-         _attrs,
-         _llm_opts,
-         _workflow_contract,
-         _planner_state
-       ),
-       do: :continue
-
-  defp complete_planner_fast_path(
-         scope,
-         session,
-         user_message,
-         attrs,
-         workflow_contract,
-         planner_state,
-         answer_text,
-         answer_source
-       ) do
-    step =
-      start_workflow_step(scope, attrs, "answer", %{
-        "workflow_contract" => workflow_contract,
-        "completion_mode" => planner_state.decision.completion_mode,
-        "answer_source" => answer_source
-      })
-
-    with :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
-         planner_attempt <- planner_fast_path_attempt(planner_state.attempts),
-         response <- planner_fast_path_response(answer_text, planner_attempt, answer_source),
-         {:ok, %{session: session, message: assistant_message}} <-
-           append_assistant_message(scope, session, response.content,
-             metadata: assistant_metadata(response, %{})
-           ) do
-      complete_workflow_step(scope, step, "skipped", nil, %{
-        "answer_source" => answer_source,
-        "completion_mode" => planner_state.decision.completion_mode,
-        "final_effort" => "planner_only",
-        "reason" => "planner_only"
-      })
-
-      runtime_warnings =
-        maybe_update_session_memory(scope, session, user_message, assistant_message, nil)
-
-      {:ok,
-       %{
-         session: session,
-         user_message: user_message,
-         assistant_message: assistant_message,
-         grounding_context: nil,
-         retrieval_trace: nil,
-         attempt: planner_attempt,
-         attempts: planner_state.attempts,
-         runtime_warnings: runtime_warnings
-       }}
-    else
-      {:error, %LLMError{} = error} ->
-        fail_workflow_step(scope, step, error, List.last(planner_state.attempts))
-
-        {:error,
-         %{
-           session: session,
-           user_message: user_message,
-           attempts: planner_state.attempts,
-           reason: error
-         }}
-
-      {:error, reason} ->
-        error =
-          LLMError.invalid_response("Planner fast-path answer could not be stored", %{
-            reason: inspect(reason)
-          })
-
-        fail_workflow_step(scope, step, error, List.last(planner_state.attempts))
-
-        {:error,
-         %{
-           session: session,
-           user_message: user_message,
-           attempts: planner_state.attempts,
-           reason: error
-         }}
-    end
-  end
-
-  defp planner_fast_path_response(answer_text, planner_attempt, answer_source) do
-    %ChatbotHubVe.LLM.Response{
-      content: answer_text,
-      provider: (planner_attempt && planner_attempt.provider) || "planner",
-      model: (planner_attempt && planner_attempt.model) || "planner_fast_path",
-      usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 0, output_tokens: 0}),
-      metadata: %{
-        "planner_fast_path" => true,
-        "answer_source" => answer_source
-      }
-    }
-  end
-
-  defp planner_fast_path_attempt(attempts) when is_list(attempts) do
-    attempts
-    |> Enum.reverse()
-    |> Enum.find(&(&1.status == "succeeded"))
-  end
-
-  defp planner_fast_path_attempt(_attempts), do: nil
-
-  defp run_planner_phase(
+  defp planner_phase_opts(
          scope,
          session,
          user_message,
@@ -1042,76 +876,50 @@ defmodule ChatbotHubVe.Chat do
          llm_opts,
          workflow_contract
        ) do
-    step =
-      start_workflow_step(scope, attrs, "planner", %{
-        "workflow_contract" => workflow_contract
-      })
+    %{
+      scope: scope,
+      session: session,
+      user_message: user_message,
+      planner_prompt: planner_prompt,
+      attrs: attrs,
+      grounding_context: grounding_context,
+      retrieval_trace: retrieval_trace,
+      llm_opts: llm_opts,
+      workflow_contract: workflow_contract,
+      ops: planner_phase_ops()
+    }
+  end
 
-    request =
-      build_phase_request(
-        scope,
-        session,
-        planner_prompt,
-        attrs,
-        grounding_context,
-        "planner",
-        PlannerDecision.response_format(),
-        ReasoningPolicy.for(:planner)
-      )
+  defp planner_fast_path_opts(
+         scope,
+         session,
+         user_message,
+         attrs,
+         workflow_contract,
+         planner_state
+       ) do
+    %{
+      scope: scope,
+      session: session,
+      user_message: user_message,
+      attrs: attrs,
+      workflow_contract: workflow_contract,
+      planner_state: planner_state,
+      ops: planner_phase_ops()
+    }
+  end
 
-    with {:ok, response, started_attempt, failed_attempts} <-
-           complete_phase_with_fallback(
-             scope,
-             session,
-             user_message,
-             request,
-             llm_opts,
-             grounding_context,
-             retrieval_trace,
-             1
-           ) do
-      case PlannerDecision.from_response(response) do
-        {:ok, decision} ->
-          {:ok, planner_attempt} =
-            Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
-              "workflow_phase" => "planner"
-            })
-
-          complete_workflow_step(
-            scope,
-            step,
-            "succeeded",
-            planner_attempt,
-            PlannerDecision.safe_metadata(decision)
-          )
-
-          {:ok,
-           %{
-             decision: decision,
-             attempts: failed_attempts ++ [planner_attempt]
-           }}
-
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} =
-            Attempts.mark_failed_from_response(scope, started_attempt, error, response)
-
-          fail_workflow_step(scope, step, error, failed_attempt)
-
-          {:error,
-           %{
-             session: session,
-             user_message: user_message,
-             attempts: failed_attempts ++ [failed_attempt],
-             reason: error
-           }}
-      end
-    else
-      {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
-        fail_workflow_step(scope, step, error, List.last(attempts))
-
-        {:error,
-         %{session: session, user_message: user_message, attempts: attempts, reason: error}}
-    end
+  defp planner_phase_ops do
+    %{
+      append_assistant_message: &append_assistant_message/4,
+      assistant_metadata: &assistant_metadata/2,
+      build_phase_request: &build_phase_request/8,
+      complete_phase_with_fallback: &complete_phase_with_fallback/8,
+      complete_workflow_step: &complete_workflow_step/5,
+      fail_workflow_step: &fail_workflow_step/4,
+      maybe_update_session_memory: &maybe_update_session_memory/5,
+      start_workflow_step: &start_workflow_step/4
+    }
   end
 
   defp maybe_run_planned_tool_phase(

@@ -33,7 +33,8 @@ phase. Phase 34 uses its quality-gate policy explicitly:
 ## Current Baseline
 
 - `lib/chatbot_hub_ve/chat.ex`: entered Phase 34 at about `4,041` lines and is
-  now about `3,276` lines after the first store/lifecycle extractions, still
+  now about `3,084` lines after the first store/lifecycle and planner runtime
+  extractions, still
   above the skill's `> 1,500` line blocking threshold for new steady-state
   code.
 - Other warning-level large files exist and should be tracked, but Phase 34
@@ -562,6 +563,23 @@ while preserving the exact backend behavior used by the widget.
   - `chat.ex` owns public facade routing but not phase internals.
 - **Validation**:
   - Full focused chat workflow tests.
+
+### Sprint 4 Execution Notes
+
+#### Task 4.1: Planner Phase Runner
+
+- Added `ChatbotHubVe.Chat.Runtime.PlannerPhase` as the owner for planner phase
+  execution, strict planner decision parsing, planner workflow-step
+  success/failure recording, and planner-only answer completion.
+- `ChatbotHubVe.Chat` still builds the planner context and prompt, then
+  delegates planner execution through explicit runtime operations. This keeps
+  public context behavior stable while Sprint 5 extracts the shared attempt and
+  workflow-step plumbing.
+- Planner-only fast paths keep the existing skipped answer workflow step,
+  planner attempt reuse, assistant message append, and memory update behavior.
+- Added focused runtime coverage for planner fast-path delegation and
+  non-fast-path continuation, while preserving existing end-to-end planned
+  workflow tests.
 
 ## Sprint 5: Extract Attempts, Workflow Steps, And Failure Metadata
 
