@@ -33,15 +33,17 @@ phase. Phase 34 uses its quality-gate policy explicitly:
 ## Current Baseline
 
 - `lib/chatbot_hub_ve/chat.ex`: entered Phase 34 at about `4,041` lines and is
-  now about `1,374` lines after the store/lifecycle, planned workflow,
-  attempt/workflow-step, compaction, and memory extractions. The chat facade is
-  now below the skill's `> 1,500` line blocking threshold for new steady-state
-  code.
+  now about `893` lines after the store/lifecycle, planned workflow,
+  attempt/workflow-step, compaction, memory, and legacy direct-runtime
+  extractions. The chat facade is now below the skill's `> 1,500` line blocking
+  threshold for new steady-state code.
 - Other warning-level large files exist and should be tracked, but Phase 34
   focuses on the chat runtime first:
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: about `1,866`
     lines, also above the failure threshold but outside the current chat
-    runtime scope.
+    runtime scope. Sprint 7 makes this the only documented `quality.size`
+    fail-threshold allowance while it waits for a focused operations/evaluator
+    phase.
   - `test/chatbot_hub_ve/chat_response_test.exs`: about `1,488` lines.
   - `lib/chatbot_hub_ve/admin_operations.ex`: about `1,226` lines.
   - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`: about `1,129`
@@ -800,6 +802,37 @@ tenant/widget behavior.
   - Size gate command.
   - `mix precommit`.
 
+### Sprint 7 Execution Notes
+
+- Call-site audit:
+  - Live widget settings expose only `planned_answer`; `planned_tool_answer`
+    and `direct_answer` are rejected by widget settings validation.
+  - Evaluator/Mix task workflow-comparison inputs still accept legacy names, but
+    normalize them to `planned_answer` before cases execute.
+  - Historical admin/audit reads use persisted workflow metadata and are not
+    dependent on direct-answer runtime branches.
+  - The public `ChatbotHubVe.Chat.respond_to_user_message/4` and streaming
+    helpers still have characterization coverage for older non-widget callers
+    that pass no workflow contract.
+- Isolated the remaining one-step direct/provider tool-loop compatibility path
+  in `ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow`.
+- Removed explicit `direct_answer` and `planned_tool_answer` clauses from
+  `ChatbotHubVe.Chat.Workflow`; unsupported contracts still normalize through
+  the single `planned_answer` fallback.
+- Ratcheted `mix quality.size` to fail mode with one documented allowance:
+  `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`.
+- Added `mix quality.size` to `mix precommit`, so new over-1,500-line files now
+  block local handoff unless they are deliberately documented.
+- Size status after Sprint 7:
+  - `lib/chatbot_hub_ve/chat.ex`: `893` lines.
+  - `lib/chatbot_hub_ve/chat/runtime/legacy_direct_workflow.ex`: `568` lines.
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: `1,866` lines,
+    allowed temporarily for a later operations/evaluator decomposition phase.
+- Focused validation:
+  - `mix test test/mix/tasks/quality_module_size_test.exs`
+  - `mix test test/chatbot_hub_ve/chat_response_test.exs test/chatbot_hub_ve/widget_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/mix/tasks/assistant_evaluate_test.exs`
+  - `mix quality.size`
+
 ## Sprint 8: Final Review, Browser/Admin Smoke, And Staging Handoff
 
 **Goal**: Prove the refactor preserved runtime behavior and leave staging ready
@@ -1020,8 +1053,9 @@ metadata runtime, and compaction/memory orchestration are extracted.
 - **Description**: Move report-only checks toward blocking mode after existing
   debt is reduced or explicitly waived.
 - **Acceptance Criteria**:
-  - `quality.size` can run in fail mode once `chat.ex` is below the active
-    threshold or has an explicit temporary exception.
+  - `quality.size` remains in fail mode and the temporary evaluator allowance
+    is removed after `assistant_evaluation.ex` is decomposed below the active
+    threshold.
   - `credo --strict`, `sobelow`, `deps.audit`, `dialyzer`, and
     `doctor --raise` are assigned to either fast handoff or slower CI with clear
     expected runtime.
@@ -1063,15 +1097,18 @@ metadata runtime, and compaction/memory orchestration are extracted.
   supported xref gate is added.
 - Optional quality tools should be added only in dedicated tooling tasks with
   clear runtime cost and CI impact.
-- `precommit` stays focused and fast; `quality.full` is the place for broader
+- `precommit` stays focused and fast; after Sprint 7 it includes the enforced
+  `quality.size` gate. `quality.full` remains the place for broader
   report-first checks and later CI enforcement.
-- Module-size policy should start as report-only because the repo has existing
-  debt, then ratchet:
+- Module-size policy started as report-only because the repo has existing debt
+  and is now ratcheted for new fail-threshold files:
   - `> 1,500` lines: not acceptable as steady state except documented generated
     or temporary Phase 34 exceptions
   - `> 800` lines: warning and review justification
   - `300-600` lines: acceptable for complex domain modules
   - `100-250` lines: ideal for focused runtime/use-case modules
+  - current temporary allowance:
+    `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
 
 ## Potential Risks And Gotchas
 

@@ -12,16 +12,12 @@ defmodule ChatbotHubVe.Chat.Workflow do
   def contracts, do: @contracts
   def valid?(contract), do: contract in @contracts
   def normalize_contract("planned_answer"), do: "planned_answer"
-  def normalize_contract("direct_answer"), do: "planned_answer"
-  def normalize_contract("planned_tool_answer"), do: "planned_answer"
   def normalize_contract(_contract), do: "planned_answer"
 
   def from_legacy_profile(profile),
     do: Map.get(@legacy_profile_to_contract, profile, "planned_answer")
 
   def legacy_profile("planned_answer"), do: "live_production_like"
-  def legacy_profile("direct_answer"), do: "live_production_like"
-  def legacy_profile("planned_tool_answer"), do: "live_production_like"
   def legacy_profile(_contract), do: "live_production_like"
 
   def planner?("planned_answer"), do: true
@@ -32,12 +28,6 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
   def summary("planned_answer"),
     do: %{planner: true, reasoning: "planner bounded", tools: true}
-
-  def summary("direct_answer"),
-    do: summary("planned_answer")
-
-  def summary("planned_tool_answer"),
-    do: summary("planned_answer")
 
   def summary(_contract), do: summary("planned_answer")
 

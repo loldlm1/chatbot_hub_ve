@@ -119,7 +119,9 @@ defmodule ChatbotHubVe.MixProject do
         "esbuild chatbot_hub_ve --minify",
         "phx.digest"
       ],
-      "quality.size": ["quality.module_size --mode report --warn 800 --fail 1500"],
+      "quality.size": [
+        "quality.module_size --mode fail --warn 800 --fail 1500 --allow-over lib/chatbot_hub_ve/operations/assistant_evaluation.ex"
+      ],
       "quality.credo": ["credo --strict"],
       "quality.security": ["sobelow --exit low"],
       "quality.deps": ["deps.audit"],
@@ -130,6 +132,7 @@ defmodule ChatbotHubVe.MixProject do
         "compile --warnings-as-errors",
         "deps.unlock --unused",
         "xref graph --format stats --label compile-connected",
+        "quality.size",
         "test"
       ]
     ]
