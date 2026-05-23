@@ -65,6 +65,42 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
   end
 
+  defmodule BlankAnswerThenSuccessProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      case Process.get(:blank_answer_retry_seen?) do
+        true ->
+          {:ok,
+           %Response{
+             content:
+               Jason.encode!(%{
+                 "answer_text" => "Respuesta estructurada despues de reintentar.",
+                 "card_mode" => "none",
+                 "selected_products" => []
+               }),
+             provider: "cerebras",
+             model: request.model,
+             latency_ms: 21,
+             usage: Usage.new(%{input_tokens: 13, output_tokens: 9}),
+             metadata: %{"finish_reason" => "stop"}
+           }}
+
+        _other ->
+          Process.put(:blank_answer_retry_seen?, true)
+
+          {:error,
+           Error.invalid_response("Assistant answer text is missing", %{
+             "contract_failure" => "blank_answer_text"
+           })}
+      end
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
   test "degrades OpenRouter strict structured output once when reasoning returns no content" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -151,6 +187,46 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert failed_attempt.attempt_number == 1
   end
 
+  test "retries blank structured answer once on the same strict route" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+    request = strict_cerebras_request(scope, session)
+
+    llm_opts = [
+      provider: :cerebras,
+      provider_module: BlankAnswerThenSuccessProvider,
+      model: "gpt-oss-120b",
+      skip_budget: true,
+      provider_pacing: false
+    ]
+
+    Process.delete(:blank_answer_retry_seen?)
+
+    assert {:ok, response, retry_attempt, [failed_attempt]} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert response.content =~ "Respuesta estructurada"
+    assert failed_attempt.status == "failed"
+    assert failed_attempt.metadata["contract_failure"] == "blank_answer_text"
+
+    assert retry_attempt.status == "started"
+    assert retry_attempt.attempt_number == 2
+    assert retry_attempt.metadata["retry_attempt"] == true
+    assert retry_attempt.metadata["retry_policy"] == "blank_structured_answer_retry"
+  after
+    Process.delete(:blank_answer_retry_seen?)
+  end
+
   defp strict_openrouter_request(scope, session) do
     Request.new!(scope, %{
       session_public_id: session.public_id,
@@ -161,6 +237,21 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
         "input_message_count" => 1,
         "workflow_phase" => "answer",
         "reasoning" => %{effort: "medium", exclude: true},
+        "response_format" => RecommendationPresentation.response_format()
+      }
+    })
+  end
+
+  defp strict_cerebras_request(scope, session) do
+    Request.new!(scope, %{
+      session_public_id: session.public_id,
+      model: "gpt-oss-120b",
+      messages: [LLMMessage.new!(:user, "Dame una recomendacion")],
+      metadata: %{
+        "input_hash" => :crypto.hash(:sha256, "prompt"),
+        "input_message_count" => 1,
+        "workflow_phase" => "answer",
+        "reasoning_effort" => "medium",
         "response_format" => RecommendationPresentation.response_format()
       }
     })
