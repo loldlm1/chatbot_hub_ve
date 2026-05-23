@@ -45,7 +45,6 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Rubric do
   end
 
   defp markdown_like?(content) do
-    String.contains?(content, ["**", "`", "###", "```"]) or
-      Regex.match?(~r/(^|\n)\s*(?:[-*]|\d+\.)\s+/u, content)
+    String.contains?(content, ["**", "`", "###", "```"])
   end
 end

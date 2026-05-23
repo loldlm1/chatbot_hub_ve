@@ -444,6 +444,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              "plain_text_compliance"
            ] == "fail"
 
+    assert AssistantEvaluation.rubric_flags("catalog", "Opciones:\n- Martillo\n- Cinta")[
+             "plain_text_compliance"
+           ] == "pass"
+
     assert AssistantEvaluation.rubric_flags("fallback", "Hola")["helpful_fallback"] ==
              "manual_review"
   end
