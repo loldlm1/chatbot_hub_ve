@@ -23,6 +23,10 @@ defmodule ChatbotHubVe.LLM.Attempts do
     message_keys
     message_content_type
     message_content_length
+    message_reasoning_type
+    message_reasoning_length
+    message_reasoning_details_count
+    message_refusal_present
     structured_output_contract_version
     structured_output_requested
     structured_output_strict

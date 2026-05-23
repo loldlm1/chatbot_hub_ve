@@ -167,12 +167,14 @@ mix assistant.structured_probe --provider cerebras --schema planner --no-reasoni
 mix assistant.structured_probe --provider openrouter --schema planner --model openai/gpt-oss-120b --execute
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b --execute
+mix assistant.structured_probe --provider openrouter --schema all --model openai/gpt-oss-120b --matrix
 ```
 
 Cerebras manual QA must stay at or below `5 RPM`; do not run probes in parallel.
 The probe prints safe route metadata, schema hash, token counts, response hash,
-latency, and failure labels only. It must never print raw prompts, raw response
-text, provider payloads, provider keys, widget tokens, customer messages, or
+latency, content/reasoning/refusal shape, and failure labels only. It must
+never print raw prompts, raw response text, provider payloads, provider keys,
+widget tokens, customer messages, or
 hidden reasoning.
 
 Sprint 6 staging probes on 2026-05-22 showed Cerebras passing planner and

@@ -15,6 +15,7 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
           schema: :string,
           model: :string,
           execute: :boolean,
+          matrix: :boolean,
           reasoning: :boolean,
           reasoning_effort: :string,
           max_output_tokens: :integer
@@ -24,8 +25,9 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
     provider = Keyword.get(opts, :provider) || Mix.raise("Pass --provider cerebras|openrouter")
     schema = Keyword.get(opts, :schema, "planner")
     execute? = Keyword.get(opts, :execute, false)
+    matrix? = Keyword.get(opts, :matrix, false)
 
-    probe_opts =
+    base_probe_opts =
       [
         provider: provider,
         schema: schema,
@@ -36,69 +38,156 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
       ]
       |> Enum.reject(fn {_key, value} -> is_nil(value) end)
 
-    result =
-      if execute? do
-        StructuredOutputProbe.run(probe_opts)
+    reports =
+      if matrix? do
+        base_probe_opts
+        |> matrix_probe_opts()
+        |> Enum.map(&run_probe(&1, execute?))
       else
-        StructuredOutputProbe.dry_run(probe_opts)
+        [run_probe(base_probe_opts, execute?)]
       end
 
-    case result do
-      {:ok, report} ->
-        print_report(report)
+    Enum.each(reports, fn
+      {:ok, report} -> print_report(report)
+      {:error, reason} -> Mix.raise("structured probe failed: #{inspect(reason)}")
+    end)
 
-        unless execute? do
-          Mix.shell().info("pass --execute to spend one live provider request")
-        end
-
-      {:error, reason} ->
-        Mix.raise("structured probe failed: #{inspect(reason)}")
+    unless execute? do
+      Mix.shell().info("pass --execute to spend live provider requests")
     end
   end
 
-  defp print_report(report) do
+  defp run_probe(probe_opts, true), do: StructuredOutputProbe.run(probe_opts)
+  defp run_probe(probe_opts, false), do: StructuredOutputProbe.dry_run(probe_opts)
+
+  defp matrix_probe_opts(base_opts) do
+    provider = Keyword.fetch!(base_opts, :provider)
+
+    schemas =
+      case Keyword.get(base_opts, :schema, "planner") do
+        schema when schema in ["all", "matrix"] -> ["planner", "final_answer"]
+        schema -> [schema]
+      end
+
+    reasoning_variants(provider)
+    |> Enum.flat_map(fn reasoning_opts ->
+      Enum.map(schemas, fn schema ->
+        base_opts
+        |> Keyword.put(:schema, schema)
+        |> Keyword.drop([:reasoning, :reasoning_effort])
+        |> Keyword.merge(reasoning_opts)
+      end)
+    end)
+  end
+
+  defp reasoning_variants("openrouter") do
     [
-      "status=#{report.status}",
-      "provider=#{report.provider}",
-      "model=#{report.model || "-"}",
-      "selected_model=#{report.selected_model || "-"}",
-      "schema=#{report.schema}",
-      "schema_name=#{report.schema_name || "-"}",
-      "schema_sha=#{short_sha(report.schema_sha256)}",
-      "schema_bytes=#{report.schema_bytes || 0}",
-      "strict=#{report.strict}",
-      "response_format=#{report.response_format_sent}",
-      "tools=#{report.tools_sent}",
-      "require_params=#{report.provider_require_parameters}",
-      "reasoning=#{reasoning_label(report)}",
-      "http_status=#{report.provider_http_status || "-"}",
-      "error_type=#{report.error_type || "-"}",
-      "failure=#{report.failure_category || "-"}",
-      "contract=#{report.contract_failure || "-"}",
-      "parse=#{report.response_parse_error || "-"}",
-      "finish=#{report.finish_reason || "-"}",
-      "choices=#{report.choice_count || "-"}",
-      "content=#{content_shape(report)}",
-      "input_tokens=#{report.input_tokens || 0}",
-      "output_tokens=#{report.output_tokens || 0}",
-      "response_sha=#{short_sha(report.response_sha256)}",
-      "response_bytes=#{report.response_bytes || 0}",
-      "latency_ms=#{report.latency_ms || "-"}"
+      [reasoning: false],
+      [reasoning: %{effort: "low", exclude: true}],
+      [reasoning: %{effort: "medium", exclude: true}],
+      [reasoning: %{effort: "high", exclude: true}]
     ]
+  end
+
+  defp reasoning_variants("cerebras") do
+    [
+      [reasoning: false],
+      [reasoning: true, reasoning_effort: "low"],
+      [reasoning: true, reasoning_effort: "medium"],
+      [reasoning: true, reasoning_effort: "high"]
+    ]
+  end
+
+  defp reasoning_variants(_provider), do: [[]]
+
+  defp print_report(report) do
+    report
+    |> report_fields()
+    |> Enum.map(fn {label, value} -> "#{label}=#{display_value(value)}" end)
     |> Enum.join(" ")
     |> Mix.shell().info()
   end
 
-  defp reasoning_label(%{reasoning_enabled: false}), do: "disabled"
+  defp report_fields(report) do
+    [
+      {"status", report.status},
+      {"provider", report.provider},
+      {"model", report.model},
+      {"selected_model", report.selected_model},
+      {"schema", report.schema},
+      {"schema_name", report.schema_name},
+      {"schema_sha", short_sha(report.schema_sha256)},
+      {"schema_bytes", value_or(report.schema_bytes, 0)},
+      {"strict", report.strict},
+      {"response_format", report.response_format_sent},
+      {"tools", report.tools_sent},
+      {"require_params", report.provider_require_parameters},
+      {"reasoning", reasoning_label(report)},
+      {"reasoning_shape", reasoning_shape(report)},
+      {"refusal", Map.get(report, :message_refusal_present)},
+      {"http_status", report.provider_http_status},
+      {"error_type", report.error_type},
+      {"failure", report.failure_category},
+      {"contract", report.contract_failure},
+      {"parse", report.response_parse_error},
+      {"finish", report.finish_reason},
+      {"choices", report.choice_count},
+      {"content", content_shape(report)},
+      {"input_tokens", value_or(report.input_tokens, 0)},
+      {"output_tokens", value_or(report.output_tokens, 0)},
+      {"response_sha", short_sha(report.response_sha256)},
+      {"response_bytes", value_or(report.response_bytes, 0)},
+      {"latency_ms", report.latency_ms}
+    ]
+  end
+
+  defp display_value(value) when value in [nil, ""], do: "-"
+  defp display_value(value), do: value
+
+  defp value_or(value, default) when value in [nil, ""], do: default
+  defp value_or(value, _default), do: value
+
+  defp reasoning_label(%{reasoning_enabled: false} = report) do
+    ["disabled", Map.get(report, :reasoning_policy)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("/")
+  end
 
   defp reasoning_label(report) do
-    [report.reasoning_effort, report.reasoning_format]
+    [
+      report.reasoning_effort,
+      report.reasoning_format,
+      reasoning_exclude_label(Map.get(report, :reasoning_exclude)),
+      Map.get(report, :reasoning_policy)
+    ]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> case do
       [] -> "-"
       values -> Enum.join(values, "/")
     end
   end
+
+  defp reasoning_shape(report) do
+    [
+      content_shape(%{
+        message_content_type: Map.get(report, :message_reasoning_type),
+        message_content_length: Map.get(report, :message_reasoning_length)
+      }),
+      reasoning_details_label(Map.get(report, :message_reasoning_details_count))
+    ]
+    |> Enum.reject(&(&1 in [nil, "-", ""]))
+    |> case do
+      [] -> "-"
+      values -> Enum.join(values, "/")
+    end
+  end
+
+  defp reasoning_exclude_label(true), do: "exclude"
+  defp reasoning_exclude_label("true"), do: "exclude"
+  defp reasoning_exclude_label(_value), do: nil
+
+  defp reasoning_details_label(count) when count in [nil, "", "0", 0], do: nil
+  defp reasoning_details_label(count), do: "details:#{count}"
 
   defp short_sha(nil), do: "-"
   defp short_sha(sha) when is_binary(sha), do: String.slice(sha, 0, 12)

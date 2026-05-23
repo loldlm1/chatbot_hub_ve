@@ -282,25 +282,41 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         {:error, %LLMError{} = error} ->
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
 
-          if fallbackable_route_error?(error) and rest != [] do
-            do_complete_phase_with_fallback(
-              rest,
-              scope,
-              session,
-              user_message,
-              grounding_context,
-              retrieval_trace,
-              attempt_number + 1,
-              failed_attempts ++ [failed_attempt]
-            )
-          else
-            {:error,
-             %{
-               session: session,
-               user_message: user_message,
-               attempts: failed_attempts ++ [failed_attempt],
-               reason: error
-             }}
+          cond do
+            openrouter_strict_reasoning_degradation?(route, route_opts, error) ->
+              complete_openrouter_without_reasoning(
+                route,
+                route_opts,
+                scope,
+                session,
+                user_message,
+                grounding_context,
+                retrieval_trace,
+                attempt_number + 1,
+                failed_attempts ++ [failed_attempt],
+                rest
+              )
+
+            fallbackable_route_error?(error) and rest != [] ->
+              do_complete_phase_with_fallback(
+                rest,
+                scope,
+                session,
+                user_message,
+                grounding_context,
+                retrieval_trace,
+                attempt_number + 1,
+                failed_attempts ++ [failed_attempt]
+              )
+
+            true ->
+              {:error,
+               %{
+                 session: session,
+                 user_message: user_message,
+                 attempts: failed_attempts ++ [failed_attempt],
+                 reason: error
+               }}
           end
       end
     else
@@ -308,6 +324,89 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         if fallbackable_route_error?(error) and rest != [] do
           do_complete_phase_with_fallback(
             rest,
+            scope,
+            session,
+            user_message,
+            grounding_context,
+            retrieval_trace,
+            attempt_number,
+            failed_attempts
+          )
+        else
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: failed_attempts,
+             reason: error
+           }}
+        end
+    end
+  end
+
+  defp complete_openrouter_without_reasoning(
+         route,
+         route_opts,
+         scope,
+         session,
+         user_message,
+         grounding_context,
+         retrieval_trace,
+         attempt_number,
+         failed_attempts,
+         remaining_candidates
+       ) do
+    route_opts =
+      route_opts
+      |> Keyword.put(:reasoning, false)
+      |> Keyword.put(:reasoning_policy, "disabled_after_openrouter_missing_content")
+
+    with :ok <- check_budget(scope, route, route_opts),
+         {:ok, started_attempt} <-
+           create_started(
+             scope,
+             session,
+             user_message,
+             route,
+             attempt_number,
+             grounding_context,
+             retrieval_trace,
+             route_opts
+           ) do
+      case complete_with_capacity(scope, route, route_opts) do
+        {:ok, response} ->
+          {:ok, response, started_attempt, failed_attempts}
+
+        {:error, %LLMError{} = error} ->
+          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+          failed_attempts = failed_attempts ++ [failed_attempt]
+
+          if fallbackable_route_error?(error) and remaining_candidates != [] do
+            do_complete_phase_with_fallback(
+              remaining_candidates,
+              scope,
+              session,
+              user_message,
+              grounding_context,
+              retrieval_trace,
+              attempt_number + 1,
+              failed_attempts
+            )
+          else
+            {:error,
+             %{
+               session: session,
+               user_message: user_message,
+               attempts: failed_attempts,
+               reason: error
+             }}
+          end
+      end
+    else
+      {:error, %LLMError{} = error} ->
+        if fallbackable_route_error?(error) and remaining_candidates != [] do
+          do_complete_phase_with_fallback(
+            remaining_candidates,
             scope,
             session,
             user_message,
@@ -422,6 +521,20 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       ]
 
   def fallbackable_route_error?(_error), do: false
+
+  defp openrouter_strict_reasoning_degradation?(
+         %{provider_name: "openrouter", request: request},
+         route_opts,
+         %LLMError{type: :invalid_response, metadata: metadata}
+       ) do
+    Keyword.get(route_opts, :reasoning) != false and
+      StructuredOutputContract.structured_response_format?(request.metadata["response_format"]) and
+      metadata["contract_failure"] == "missing_message_content" and
+      metadata["response_parse_error"] == "missing_content" and
+      metadata["message_refusal_present"] not in [true, "true"]
+  end
+
+  defp openrouter_strict_reasoning_degradation?(_route, _route_opts, _error), do: false
 
   defp merge_route_opts(base_opts, route_opts) do
     base_opts

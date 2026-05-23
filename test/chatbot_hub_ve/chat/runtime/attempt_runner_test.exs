@@ -1,0 +1,180 @@
+defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.Runtime.AttemptRunner
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Message, as: LLMMessage
+  alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+
+  defmodule OpenRouterMissingContentThenNoReasoningProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, opts) do
+      if Keyword.get(opts, :reasoning) == false do
+        {:ok,
+         %Response{
+           content:
+             Jason.encode!(%{
+               "answer_text" => "Respuesta estructurada sin razonamiento visible.",
+               "card_mode" => "none",
+               "selected_products" => []
+             }),
+           provider: "openrouter",
+           model: request.model,
+           latency_ms: 14,
+           usage: Usage.new(%{input_tokens: 11, output_tokens: 7}),
+           metadata: %{"finish_reason" => "stop"}
+         }}
+      else
+        {:error,
+         Error.invalid_response("OpenRouter response did not match the hub response shape", %{
+           "contract_failure" => "missing_message_content",
+           "response_parse_error" => "missing_content",
+           "finish_reason" => "stop",
+           "message_content_type" => "string",
+           "message_content_length" => 0,
+           "provider_usage_input_tokens" => 9,
+           "provider_usage_output_tokens" => 3
+         })}
+      end
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
+  defmodule OpenRouterRefusalProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(_request, _opts) do
+      {:error,
+       Error.invalid_response("OpenRouter response did not match the hub response shape", %{
+         "contract_failure" => "missing_message_content",
+         "response_parse_error" => "missing_content",
+         "finish_reason" => "stop",
+         "message_refusal_present" => true
+       })}
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
+  test "degrades OpenRouter strict structured output once when reasoning returns no content" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+
+    request =
+      Request.new!(scope, %{
+        session_public_id: session.public_id,
+        model: "openai/gpt-oss-120b",
+        messages: [LLMMessage.new!(:user, "Dame una recomendacion")],
+        metadata: %{
+          "input_hash" => :crypto.hash(:sha256, "prompt"),
+          "input_message_count" => 1,
+          "workflow_phase" => "answer",
+          "reasoning" => %{effort: "medium", exclude: true},
+          "response_format" => RecommendationPresentation.response_format()
+        }
+      })
+
+    llm_opts = [
+      provider: :openrouter,
+      provider_module: OpenRouterMissingContentThenNoReasoningProvider,
+      model: "openai/gpt-oss-120b",
+      models: ["openai/gpt-oss-120b"],
+      provider_policy: %{require_parameters: true},
+      reasoning_policy: "request_metadata",
+      skip_budget: true,
+      provider_pacing: false
+    ]
+
+    assert {:ok, response, fallback_attempt, [failed_attempt]} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert response.content =~ "Respuesta estructurada"
+    assert failed_attempt.status == "failed"
+    assert failed_attempt.attempt_number == 1
+    assert failed_attempt.metadata["reasoning_enabled"] == true
+    assert failed_attempt.metadata["reasoning_policy"] == "request_metadata"
+    assert failed_attempt.metadata["contract_failure"] == "missing_message_content"
+
+    assert fallback_attempt.status == "started"
+    assert fallback_attempt.attempt_number == 2
+    assert fallback_attempt.metadata["reasoning_enabled"] == false
+
+    assert fallback_attempt.metadata["reasoning_policy"] ==
+             "disabled_after_openrouter_missing_content"
+  end
+
+  test "does not degrade OpenRouter strict structured output when refusal is present" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Contenido sensible")
+    request = strict_openrouter_request(scope, session)
+
+    llm_opts =
+      openrouter_opts(
+        provider_module: OpenRouterRefusalProvider,
+        reasoning_policy: "request_metadata"
+      )
+
+    assert {:error, %{attempts: [failed_attempt], reason: error}} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert error.metadata["message_refusal_present"] == true
+    assert failed_attempt.metadata["reasoning_enabled"] == true
+    assert failed_attempt.attempt_number == 1
+  end
+
+  defp strict_openrouter_request(scope, session) do
+    Request.new!(scope, %{
+      session_public_id: session.public_id,
+      model: "openai/gpt-oss-120b",
+      messages: [LLMMessage.new!(:user, "Dame una recomendacion")],
+      metadata: %{
+        "input_hash" => :crypto.hash(:sha256, "prompt"),
+        "input_message_count" => 1,
+        "workflow_phase" => "answer",
+        "reasoning" => %{effort: "medium", exclude: true},
+        "response_format" => RecommendationPresentation.response_format()
+      }
+    })
+  end
+
+  defp openrouter_opts(extra_opts) do
+    [
+      provider: :openrouter,
+      model: "openai/gpt-oss-120b",
+      models: ["openai/gpt-oss-120b"],
+      provider_policy: %{require_parameters: true},
+      skip_budget: true,
+      provider_pacing: false
+    ]
+    |> Keyword.merge(extra_opts)
+  end
+end

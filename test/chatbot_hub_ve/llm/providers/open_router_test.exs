@@ -39,7 +39,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
         "id" => "gen_123",
         "model" => "openai/gpt-oss-120b",
         "choices" => [
-          %{"finish_reason" => "stop", "message" => %{"role" => "assistant", "content" => "Hola"}}
+          %{
+            "finish_reason" => "stop",
+            "message" => %{
+              "role" => "assistant",
+              "content" => "Hola",
+              "reasoning_details" => [%{"type" => "summary"}]
+            }
+          }
         ],
         "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 20, "total_tokens" => 120}
       })
@@ -57,6 +64,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert response.metadata["id"] == "gen_123"
     assert response.metadata["generation_id"] == "gen_header_123"
     assert response.metadata["provider_correlation"]["generation_id"] == "gen_header_123"
+    assert response.metadata["message_keys"] == ["content", "reasoning_details", "role"]
+    assert response.metadata["message_content_type"] == "string"
+    assert response.metadata["message_content_length"] == 4
+    assert response.metadata["message_reasoning_details_count"] == 1
+    assert response.metadata["message_refusal_present"] == false
   end
 
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
@@ -152,7 +164,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
         "choices" => [
           %{
             "finish_reason" => "stop",
-            "message" => %{"role" => "assistant", "content" => ""}
+            "message" => %{
+              "role" => "assistant",
+              "content" => "",
+              "reasoning" => "hidden internally",
+              "reasoning_details" => [%{"type" => "summary"}]
+            }
           }
         ],
         "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10}
@@ -167,6 +184,10 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["finish_reason"] == "stop"
     assert metadata["message_content_type"] == "string"
     assert metadata["message_content_length"] == 0
+    assert metadata["message_reasoning_type"] == "string"
+    assert metadata["message_reasoning_length"] == 17
+    assert metadata["message_reasoning_details_count"] == 1
+    assert metadata["message_refusal_present"] == false
     assert metadata["provider_usage_input_tokens"] == 10
     assert metadata["provider_usage_output_tokens"] == 0
     assert metadata["provider_usage_total_tokens"] == 10

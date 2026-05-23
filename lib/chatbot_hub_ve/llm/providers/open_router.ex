@@ -365,6 +365,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
       "generation_id" => response |> Req.Response.get_header("x-generation-id") |> List.first(),
       "openrouter" => safe_openrouter_metadata(body["openrouter_metadata"])
     }
+    |> Map.merge(ProviderResponseDiagnostics.response_shape_metadata(body))
     |> Map.merge(
       ProviderCorrelation.success(@provider, body, response, wall_started_at, elapsed_ms)
     )

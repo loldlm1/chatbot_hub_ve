@@ -560,6 +560,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
       diagnostic_item("finish", Map.get(attempt, :finish_reason)),
       diagnostic_item("choices", Map.get(attempt, :choice_count)),
       diagnostic_item("content", message_content_label(attempt)),
+      diagnostic_item("reasoning_shape", message_reasoning_label(attempt)),
+      diagnostic_item("refusal", refusal_label(attempt)),
       structured_contract_label(attempt),
       diagnostic_item("schema", structured_schema_label(attempt)),
       diagnostic_item("bytes", Map.get(attempt, :structured_output_schema_bytes)),
@@ -627,16 +629,20 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
   defp structured_schema_label(_attempt), do: nil
 
-  defp structured_reasoning_label(%{reasoning_effort: effort, reasoning_format: format}) do
-    [effort, format]
+  defp structured_reasoning_label(attempt) do
+    [
+      reasoning_enabled_label(Map.get(attempt, :reasoning_enabled)),
+      Map.get(attempt, :reasoning_effort),
+      Map.get(attempt, :reasoning_format),
+      reasoning_exclude_label(Map.get(attempt, :reasoning_exclude)),
+      Map.get(attempt, :reasoning_policy)
+    ]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> case do
       [] -> nil
       values -> Enum.join(values, "/")
     end
   end
-
-  defp structured_reasoning_label(_attempt), do: nil
 
   defp message_content_label(%{
          message_content_type: type,
@@ -650,6 +656,47 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   end
 
   defp message_content_label(_attempt), do: nil
+
+  defp message_reasoning_label(%{
+         message_reasoning_type: type,
+         message_reasoning_length: length,
+         message_reasoning_details_count: details_count
+       }) do
+    [
+      content_shape_label(type, length),
+      reasoning_details_label(details_count)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      values -> Enum.join(values, "/")
+    end
+  end
+
+  defp message_reasoning_label(_attempt), do: nil
+
+  defp content_shape_label(type, length) do
+    cond do
+      type in [nil, ""] -> nil
+      length in [nil, ""] -> type
+      true -> "#{type}:#{length}"
+    end
+  end
+
+  defp reasoning_details_label(count) when count in [nil, "", "0", 0], do: nil
+  defp reasoning_details_label(count), do: "details:#{count}"
+
+  defp reasoning_enabled_label(value) when value in [true, "true"], do: "enabled"
+  defp reasoning_enabled_label(value) when value in [false, "false"], do: "disabled"
+  defp reasoning_enabled_label(_value), do: nil
+
+  defp reasoning_exclude_label(value) when value in [true, "true"], do: "exclude"
+  defp reasoning_exclude_label(_value), do: nil
+
+  defp refusal_label(%{message_refusal_present: value}) when value in [true, "true"],
+    do: "present"
+
+  defp refusal_label(_attempt), do: nil
 
   defp short_sha(sha) when is_binary(sha) and sha != "", do: String.slice(sha, 0, 12)
   defp short_sha(_sha), do: nil

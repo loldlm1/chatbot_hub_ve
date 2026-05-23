@@ -293,6 +293,7 @@ Dry-run without spending provider quota:
 ```bash
 mix assistant.structured_probe --provider cerebras --schema planner
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
+mix assistant.structured_probe --provider openrouter --schema all --model openai/gpt-oss-120b --matrix
 ```
 
 Spend one live request only when quota is reserved:
@@ -305,8 +306,9 @@ mix assistant.structured_probe --provider openrouter --schema final_answer --mod
 
 The probe output is intentionally safe: status, provider/model, schema
 name/hash/byte size, strict flag, `response_format`, `tools`,
-`require_params`, reasoning settings, token counts, latency, response hash and
-byte count, error type, failure category, and contract failure. It must not
+`require_params`, reasoning settings, safe content/reasoning/refusal shape,
+token counts, latency, response hash and byte count, error type, failure
+category, and contract failure. It must not
 print prompts, response text, provider payloads, API keys, widget tokens, or
 hidden reasoning.
 

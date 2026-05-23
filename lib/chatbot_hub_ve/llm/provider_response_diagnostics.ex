@@ -24,7 +24,7 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
         "response_parse_error" => safe_reason(reason),
         "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"])
       }
-      |> Map.merge(response_shape(body))
+      |> Map.merge(response_shape_metadata(body))
       |> Map.merge(usage_shape(body))
       |> maybe_put_contract_failure(request, reason)
       |> ProviderCorrelation.merge_metadata(
@@ -34,6 +34,9 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
     Enum.reject(metadata, fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
   end
+
+  def response_shape_metadata(%{} = body), do: response_shape(body)
+  def response_shape_metadata(_body), do: %{"response_body_type" => "non_object"}
 
   defp maybe_put_contract_failure(metadata, %Request{} = request, reason) do
     if structured_request?(request) and reason in [:missing_content, :invalid_response] do
@@ -55,17 +58,22 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
   defp response_shape(%{} = body) do
     message = get_in(body, ["choices", Access.at(0), "message"])
     content = if is_map(message), do: message["content"], else: nil
+    reasoning = if is_map(message), do: message["reasoning"], else: nil
+    reasoning_details = if is_map(message), do: message["reasoning_details"], else: nil
+    refusal = if is_map(message), do: message["refusal"], else: nil
 
     %{
       "response_top_level_keys" => safe_keys(body),
       "choice_count" => body |> Map.get("choices", []) |> list_count(),
       "message_keys" => safe_keys(message),
       "message_content_type" => content_type(content),
-      "message_content_length" => content_length(content)
+      "message_content_length" => content_length(content),
+      "message_reasoning_type" => content_type(reasoning),
+      "message_reasoning_length" => content_length(reasoning),
+      "message_reasoning_details_count" => list_count(reasoning_details),
+      "message_refusal_present" => present?(refusal)
     }
   end
-
-  defp response_shape(_body), do: %{"response_body_type" => "non_object"}
 
   defp usage_shape(%{"usage" => usage}) when is_map(usage) do
     %{
@@ -100,6 +108,9 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
   defp content_length(content) when is_binary(content), do: String.length(content)
   defp content_length(content) when is_list(content), do: length(content)
   defp content_length(_content), do: nil
+
+  defp present?(value) when value in [nil, "", [], %{}], do: false
+  defp present?(_value), do: true
 
   defp safe_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 120)

@@ -56,6 +56,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
       StructuredOutputContract.attempt_metadata(
         %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
         tools_enabled: true,
+        reasoning_policy: "request_metadata",
         provider_policy: %{require_parameters: true}
       )
 
@@ -64,6 +65,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["reasoning_enabled"] == true
     assert metadata["reasoning_effort"] == "low"
     assert metadata["reasoning_exclude"] == true
+    assert metadata["reasoning_policy"] == "request_metadata"
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
   end
@@ -85,12 +87,14 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
       StructuredOutputContract.attempt_metadata(
         %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
         reasoning: false,
+        reasoning_policy: "disabled_after_openrouter_missing_content",
         provider_policy: %{require_parameters: true}
       )
 
     assert metadata["provider_require_parameters"] == true
     assert metadata["response_format_sent"] == true
     assert metadata["reasoning_enabled"] == false
+    assert metadata["reasoning_policy"] == "disabled_after_openrouter_missing_content"
     refute Map.has_key?(metadata, "reasoning_effort")
     refute Map.has_key?(metadata, "reasoning_exclude")
   end

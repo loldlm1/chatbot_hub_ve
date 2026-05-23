@@ -86,6 +86,8 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       reasoning_enabled: contract["reasoning_enabled"],
       reasoning_effort: contract["reasoning_effort"],
       reasoning_format: contract["reasoning_format"],
+      reasoning_exclude: contract["reasoning_exclude"],
+      reasoning_policy: contract["reasoning_policy"],
       error_type: nil,
       failure_category: nil,
       contract_failure: nil,
@@ -94,6 +96,10 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       choice_count: nil,
       message_content_type: nil,
       message_content_length: nil,
+      message_reasoning_type: nil,
+      message_reasoning_length: nil,
+      message_reasoning_details_count: nil,
+      message_refusal_present: nil,
       provider_http_status: nil,
       input_tokens: 0,
       output_tokens: 0,
@@ -125,6 +131,8 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       reasoning_enabled: nil,
       reasoning_effort: nil,
       reasoning_format: nil,
+      reasoning_exclude: nil,
+      reasoning_policy: nil,
       input_tokens: 0,
       output_tokens: 0,
       response_sha256: nil,
@@ -142,6 +150,12 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       response_sha256: sha256(response.content),
       response_bytes: byte_size(response.content || ""),
       finish_reason: response.metadata["finish_reason"],
+      message_content_type: response.metadata["message_content_type"],
+      message_content_length: response.metadata["message_content_length"],
+      message_reasoning_type: response.metadata["message_reasoning_type"],
+      message_reasoning_length: response.metadata["message_reasoning_length"],
+      message_reasoning_details_count: response.metadata["message_reasoning_details_count"],
+      message_refusal_present: response.metadata["message_refusal_present"],
       provider_http_status: get_in(response.metadata, ["provider_correlation", "http_status"]),
       latency_ms: response.latency_ms || elapsed_ms(started_at)
     }
@@ -157,6 +171,10 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       choice_count: error.metadata["choice_count"],
       message_content_type: error.metadata["message_content_type"],
       message_content_length: error.metadata["message_content_length"],
+      message_reasoning_type: error.metadata["message_reasoning_type"],
+      message_reasoning_length: error.metadata["message_reasoning_length"],
+      message_reasoning_details_count: error.metadata["message_reasoning_details_count"],
+      message_refusal_present: error.metadata["message_refusal_present"],
       provider_http_status:
         error.metadata["status"] ||
           get_in(error.metadata, ["provider_correlation", "http_status"])

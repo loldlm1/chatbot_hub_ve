@@ -1235,6 +1235,42 @@ workaround, not the desired production end state.
   - Two-turn OpenRouter staging QA.
   - Focused Cerebras parity smoke only if shared runtime code changed.
 
+### Sprint 11 Execution Notes
+
+- Restored paid OpenRouter production routes to the request-level reasoning
+  policy instead of the Sprint 8 unconditional `reasoning: false` workaround.
+  Free OpenRouter compatibility routes still disable reasoning explicitly
+  because they remain compatibility-only/live-QA routes.
+- Added safe OpenRouter response-shape diagnostics for strict structured-output
+  attempts:
+  - message content type/length
+  - reasoning type/length and `reasoning_details` count
+  - refusal presence as a boolean only
+  - schema hash/strict proof and reasoning policy metadata
+- Added an audited one-time degradation path only for the known provider shape:
+  OpenRouter strict structured output with reasoning enabled returns HTTP 2xx
+  but no usable `message.content`, no refusal, and
+  `contract_failure=missing_message_content`. The retry disables reasoning and
+  records `reasoning_policy=disabled_after_openrouter_missing_content`.
+  Production-green status still requires the reasoning-enabled path to pass
+  without this degradation.
+- Extended `mix assistant.structured_probe` with `--matrix` so planner and
+  final-answer schemas can be checked across OpenRouter reasoning variants in
+  dry-run mode before spending live provider quota.
+- Local verification before staging:
+  - focused provider/runtime/widget/admin tests passed.
+  - `mix assistant.structured_probe --provider openrouter --schema all --model openai/gpt-oss-120b --matrix`
+    passed in dry-run mode.
+  - `mix precommit` passed with `484` tests.
+  - `mix quality.full` remains report-mode only: size has warning-level debt,
+    while dependency audit, Sobelow, Credo strict, Dialyzer, and Doctor still
+    report broad baseline findings.
+- Quality baseline recommendation: make the `quality.full` cleanup a new Phase
+  35 rather than a Phase 34 Sprint 12. The baseline spans dependency/security
+  decisions, CSP/header policy, broad Credo refactors, Dialyzer type cleanup,
+  and documentation/spec coverage across many contexts; grouping that work into
+  a dedicated phase is safer than attaching it to the chat-runtime phase.
+
 ## Testing Strategy
 
 - Development checks:

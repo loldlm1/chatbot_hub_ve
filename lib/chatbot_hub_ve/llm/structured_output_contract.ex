@@ -41,7 +41,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       "reasoning_enabled" => reasoning.enabled?,
       "reasoning_effort" => reasoning.effort,
       "reasoning_format" => reasoning.format,
-      "reasoning_exclude" => reasoning.exclude
+      "reasoning_exclude" => reasoning.exclude,
+      "reasoning_policy" => reasoning_policy(provider, reasoning, opts)
     }
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
     |> Map.new()
@@ -155,6 +156,13 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   end
 
   defp map_value(_map, _key), do: nil
+
+  defp reasoning_policy(_provider, _reasoning, opts) do
+    case Keyword.get(opts, :reasoning_policy) do
+      policy when is_binary(policy) and policy != "" -> policy
+      _other -> nil
+    end
+  end
 
   defp drop_cerebras_unsupported(%{} = schema) do
     schema

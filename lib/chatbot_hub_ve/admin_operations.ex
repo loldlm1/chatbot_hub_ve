@@ -256,6 +256,11 @@ defmodule ChatbotHubVe.AdminOperations do
       choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
       message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
       message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      message_reasoning_type: fragment("?->>?", attempt.metadata, "message_reasoning_type"),
+      message_reasoning_length: fragment("?->>?", attempt.metadata, "message_reasoning_length"),
+      message_reasoning_details_count:
+        fragment("?->>?", attempt.metadata, "message_reasoning_details_count"),
+      message_refusal_present: fragment("?->>?", attempt.metadata, "message_refusal_present"),
       structured_output_requested:
         fragment("?->>?", attempt.metadata, "structured_output_requested"),
       structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
@@ -272,6 +277,8 @@ defmodule ChatbotHubVe.AdminOperations do
       reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
       reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
       reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
+      reasoning_exclude: fragment("?->>?", attempt.metadata, "reasoning_exclude"),
+      reasoning_policy: fragment("?->>?", attempt.metadata, "reasoning_policy"),
       status: attempt.status,
       error_type: attempt.error_type,
       latency_ms: attempt.latency_ms,
@@ -539,6 +546,11 @@ defmodule ChatbotHubVe.AdminOperations do
       choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
       message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
       message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      message_reasoning_type: fragment("?->>?", attempt.metadata, "message_reasoning_type"),
+      message_reasoning_length: fragment("?->>?", attempt.metadata, "message_reasoning_length"),
+      message_reasoning_details_count:
+        fragment("?->>?", attempt.metadata, "message_reasoning_details_count"),
+      message_refusal_present: fragment("?->>?", attempt.metadata, "message_refusal_present"),
       structured_output_requested:
         fragment("?->>?", attempt.metadata, "structured_output_requested"),
       structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
@@ -555,6 +567,8 @@ defmodule ChatbotHubVe.AdminOperations do
       reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
       reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
       reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
+      reasoning_exclude: fragment("?->>?", attempt.metadata, "reasoning_exclude"),
+      reasoning_policy: fragment("?->>?", attempt.metadata, "reasoning_policy"),
       attempt_number: attempt.attempt_number,
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,
@@ -1082,6 +1096,11 @@ defmodule ChatbotHubVe.AdminOperations do
       choice_count: fragment("?->>?", attempt.metadata, "choice_count"),
       message_content_type: fragment("?->>?", attempt.metadata, "message_content_type"),
       message_content_length: fragment("?->>?", attempt.metadata, "message_content_length"),
+      message_reasoning_type: fragment("?->>?", attempt.metadata, "message_reasoning_type"),
+      message_reasoning_length: fragment("?->>?", attempt.metadata, "message_reasoning_length"),
+      message_reasoning_details_count:
+        fragment("?->>?", attempt.metadata, "message_reasoning_details_count"),
+      message_refusal_present: fragment("?->>?", attempt.metadata, "message_refusal_present"),
       structured_output_requested:
         fragment("?->>?", attempt.metadata, "structured_output_requested"),
       structured_output_strict: fragment("?->>?", attempt.metadata, "structured_output_strict"),
@@ -1098,6 +1117,8 @@ defmodule ChatbotHubVe.AdminOperations do
       reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),
       reasoning_effort: fragment("?->>?", attempt.metadata, "reasoning_effort"),
       reasoning_format: fragment("?->>?", attempt.metadata, "reasoning_format"),
+      reasoning_exclude: fragment("?->>?", attempt.metadata, "reasoning_exclude"),
+      reasoning_policy: fragment("?->>?", attempt.metadata, "reasoning_policy"),
       attempt_number: attempt.attempt_number,
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,

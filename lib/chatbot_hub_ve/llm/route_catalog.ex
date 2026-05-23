@@ -129,11 +129,13 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       provider: :openrouter,
       model: model,
       models: [model],
-      reasoning: false
+      reasoning_policy: "request_metadata"
     ]
 
     if String.ends_with?(model, ":free") do
       base_opts
+      |> Keyword.put(:reasoning, false)
+      |> Keyword.put(:reasoning_policy, "disabled_free_route_compatibility")
       |> Keyword.put(:provider_policy, LiveOpenRouter.free_provider_policy(model))
       |> maybe_mark_live_qa(model, opts)
     else

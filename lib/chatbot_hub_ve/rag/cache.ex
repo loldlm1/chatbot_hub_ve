@@ -75,7 +75,11 @@ defmodule ChatbotHubVe.RAG.Cache do
       cache_config()[:ttl_ms] || 60_000
   end
 
-  defp table(opts), do: Keyword.get(opts, :cache_table, cache_config()[:table] || @default_table)
+  defp table(opts) do
+    Keyword.get(opts, :cache_table) || Keyword.get(opts, :table) ||
+      cache_config()[:table] || @default_table
+  end
+
   defp table_exists?(table), do: :ets.whereis(table) != :undefined
   defp monotonic_ms, do: System.monotonic_time(:millisecond)
 
