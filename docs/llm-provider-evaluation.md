@@ -347,6 +347,19 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
   and 2,044 ms. Final answer used 862 input tokens, 76 output tokens, and
   2,240 ms. The model is now strict-approved in the catalog for the planned
   answer workflow.
+- Sprint 7 final staging QA raised the normal LLM/provider output budget from
+  the old `500` diagnostic ceiling to `2,000` tokens after the first real
+  complex catalog turn proved both providers could otherwise hit the cap. After
+  deploying `eb0b3fe`, the same widget-turn backend workflow passed on both
+  providers:
+  - Cerebras `gpt-oss-120b`: greeting planner-only attempt `572`; catalog
+    planner attempt `573`, tool evidence count `5`, final-answer attempt `574`.
+  - OpenRouter `openai/gpt-oss-120b`: greeting planner-only attempt `575`;
+    catalog planner attempt `576`, tool evidence count `5`, final-answer
+    attempt `577`.
+  - All attempts succeeded with strict structured-output proof. OpenRouter
+    attempts kept `provider.require_parameters=true`; no retries or failed
+    attempts were observed.
 
 ## Phase 22 Assistant Evaluation
 

@@ -187,7 +187,11 @@ compatibility: the app must send OpenRouter `max_tokens` instead of
 carry default `max_price` blockers. After the Sprint 7 adapter/policy patch,
 staging app-level probes passed on paid OpenRouter `openai/gpt-oss-120b` for
 both planner and final-answer schemas with strict structured output and
-low/excluded reasoning.
+low/excluded reasoning. The first four-turn dual-provider widget workflow QA
+then exposed the old normal `500` output-token ceiling on complex catalog
+turns. `eb0b3fe` raises the configurable LLM/provider/probe output budget to
+`2,000`; the follow-up staging QA passed for Cerebras and OpenRouter with
+planner-only greetings plus catalog planner/tool/final-answer turns.
 
 ## Phase 20 Cerebras Strict QA
 

@@ -748,6 +748,18 @@ already passes.
   follow-up patch raises the configurable LLM/provider/probe output budget to
   `2_000` so normal planned-answer turns are not blocked by the old diagnostic
   ceiling.
+- Final staging QA after `eb0b3fe` passed:
+  - OpenRouter structured probes passed for planner and final-answer schemas
+    with strict output, `tools=false`, `provider.require_parameters=true`, and
+    low/excluded reasoning.
+  - Cerebras session `chat_sess_yDhrbM0py77HInCSTn-d1KHZ`: greeting completed
+    planner-only with attempt `572`; catalog request completed with planner
+    attempt `573`, tool evidence count `5`, and final-answer attempt `574`.
+  - OpenRouter session `chat_sess_3mDITuayNhRcGWOqYs02sRlB`: greeting completed
+    planner-only with attempt `575`; catalog request completed with planner
+    attempt `576`, tool evidence count `5`, and final-answer attempt `577`.
+  - All four turns completed, all five LLM attempts succeeded, no retries were
+    used, and widget settings were restored after the QA script.
 
 ## Testing Strategy
 
