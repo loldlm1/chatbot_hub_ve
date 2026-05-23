@@ -69,6 +69,23 @@ defmodule ChatbotHubVe.ChatTest do
       assert resumed.public_id == session.public_id
     end
 
+    test "resume_widget_session/3 preserves widget origin isolation" do
+      scope = scope_fixture()
+      session = chat_session_fixture(scope, origin: "https://store.example.com")
+
+      assert {:ok, %Session{} = resumed} =
+               Chat.resume_widget_session(
+                 scope,
+                 session.public_id,
+                 "https://store.example.com"
+               )
+
+      assert resumed.id == session.id
+
+      assert {:error, :not_found} =
+               Chat.resume_widget_session(scope, session.public_id, "https://evil.example.com")
+    end
+
     test "context functions do not expose sessions across tenants" do
       scope_a = scope_fixture()
       scope_b = scope_fixture()
@@ -151,6 +168,40 @@ defmodule ChatbotHubVe.ChatTest do
 
       assert {:error, :message_too_long} =
                Chat.append_user_message(scope, session, String.duplicate("a", 1_501))
+    end
+
+    test "append_assistant_message/4 normalizes display markdown and stores safe metadata only" do
+      scope = scope_fixture()
+      session = chat_session_fixture(scope)
+
+      assert {:ok, %{message: %Message{} = message}} =
+               Chat.append_assistant_message(
+                 scope,
+                 session,
+                 "**Hola** [P2] `codigo`",
+                 metadata: %{
+                   provider: "mock",
+                   model: "fake:test",
+                   input_tokens: 10,
+                   output_tokens: 4,
+                   estimated_cost_micros: 25,
+                   grounding: %{"citation_count" => 0},
+                   unsafe: "not stored"
+                 }
+               )
+
+      assert message.role == "assistant"
+      assert message.sequence == 1
+      assert message.content_redacted == "Hola codigo"
+
+      assert message.metadata == %{
+               "provider" => "mock",
+               "model" => "fake:test",
+               "input_tokens" => 10,
+               "output_tokens" => 4,
+               "estimated_cost_micros" => 25,
+               "grounding" => %{"citation_count" => 0}
+             }
     end
 
     test "message changeset validates role, retention, and sequence" do

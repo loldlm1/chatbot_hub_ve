@@ -108,7 +108,14 @@ defmodule ChatbotHubVe.MixProject do
         "esbuild chatbot_hub_ve --minify",
         "phx.digest"
       ],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
+      "quality.size": ["quality.module_size --mode report --warn 800 --fail 1500"],
+      precommit: [
+        "format --check-formatted",
+        "compile --warnings-as-errors",
+        "deps.unlock --unused",
+        "xref graph --format stats --label compile-connected",
+        "test"
+      ]
     ]
   end
 end

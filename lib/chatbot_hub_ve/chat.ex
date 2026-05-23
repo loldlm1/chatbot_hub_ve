@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.EvidenceBuilder
   alias ChatbotHubVe.Chat.LocalCompactor
   alias ChatbotHubVe.Chat.Memory
+  alias ChatbotHubVe.Chat.MessageStore
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
@@ -15,13 +16,14 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionMemory
+  alias ChatbotHubVe.Chat.SessionStore
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.Workflow
-  alias ChatbotHubVe.Chat.WorkflowStep
+  alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.Chat.Workers.TurnWorker
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.LLM
@@ -51,86 +53,57 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Usage
   alias ChatbotHubVe.Widget
 
-  @session_collision_attempts 3
   @client_turn_id_pattern ~r/^[A-Za-z0-9_-]+$/
 
   def start_session(%Scope{} = scope, attrs \\ %{}) do
-    do_start_session(scope, attrs, @session_collision_attempts)
+    SessionStore.start_session(scope, attrs)
   end
 
   def get_session(%Scope{} = scope, id) do
-    Repo.get_by(Session, id: id, tenant_id: scope.tenant_id)
+    SessionStore.get(scope, id)
   end
 
   def get_session_by_public_id(%Scope{} = scope, public_id) when is_binary(public_id) do
-    Repo.get_by(Session, public_id: public_id, tenant_id: scope.tenant_id)
+    SessionStore.get_by_public_id(scope, public_id)
   end
 
   def get_session_by_public_id(%Scope{}, _public_id), do: nil
 
   def resume_session(%Scope{} = scope, public_id, attrs \\ %{}) when is_binary(public_id) do
-    case get_session_by_public_id(scope, public_id) do
-      %Session{} = session -> touch_session(session, attrs)
-      nil -> {:error, :not_found}
-    end
+    SessionStore.resume(scope, public_id, attrs)
   end
 
   def resume_widget_session(%Scope{} = scope, public_id, origin)
       when is_binary(public_id) and is_binary(origin) do
-    with {:ok, %Session{} = session} <- resume_session(scope, public_id),
-         :ok <- ensure_session_origin(session, origin) do
-      {:ok, session}
-    end
+    SessionStore.resume_widget(scope, public_id, origin)
   end
 
   def resume_widget_session(%Scope{}, _public_id, _origin), do: {:error, :not_found}
 
   def close_session(%Scope{} = scope, public_id) do
-    case get_session_by_public_id(scope, public_id) do
-      %Session{} = session ->
-        session
-        |> Session.update_changeset(%{status: "closed"})
-        |> Repo.update()
-
-      nil ->
-        {:error, :not_found}
-    end
+    SessionStore.close(scope, public_id)
   end
 
   def append_user_message(scope, session_or_public_id, content, attrs \\ [])
 
   def append_user_message(%Scope{} = scope, %Session{} = session, content, attrs) do
-    with :ok <- ensure_session_tenant(scope, session),
-         {:ok, session} <- ensure_session_active(session),
-         {:ok, content} <- validate_user_message(content) do
-      do_append_message(scope, session, "user", content, attrs)
-    end
+    MessageStore.append_user(scope, session, content, attrs)
   end
 
   def append_user_message(%Scope{} = scope, session_public_id, content, attrs)
       when is_binary(session_public_id) do
-    case get_session_by_public_id(scope, session_public_id) do
-      %Session{} = session -> append_user_message(scope, session, content, attrs)
-      nil -> {:error, :not_found}
-    end
+    MessageStore.append_user(scope, session_public_id, content, attrs)
   end
 
   def append_assistant_message(scope, session_or_public_id, content, attrs \\ [])
 
   def append_assistant_message(%Scope{} = scope, %Session{} = session, content, attrs) do
-    with :ok <- ensure_session_tenant(scope, session),
-         {:ok, session} <- ensure_session_active(session),
-         {:ok, content} <- validate_assistant_message(normalize_assistant_output(content)) do
-      do_append_message(scope, session, "assistant", content, attrs)
-    end
+    MessageStore.append_assistant(scope, session, content, attrs)
   end
 
   def append_assistant_message(%Scope{} = scope, session_public_id, content, attrs)
       when is_binary(session_public_id) do
-    case get_session_by_public_id(scope, session_public_id) do
-      %Session{} = session -> append_assistant_message(scope, session, content, attrs)
-      nil -> {:error, :not_found}
-    end
+    MessageStore.append_assistant(scope, session_public_id, content, attrs)
   end
 
   def respond_to_user_message(%Scope{} = scope, session_or_public_id, content, attrs \\ []) do
@@ -193,7 +166,7 @@ defmodule ChatbotHubVe.Chat do
       when is_binary(session_public_id) do
     with %Session{} = session <- get_session_by_public_id(scope, session_public_id),
          {:ok, client_turn_id} <- validate_client_turn_id(fetch_attr(attrs, :client_turn_id)),
-         {:ok, content} <- validate_user_message(content) do
+         {:ok, content} <- MessageStore.validate_user_message(content) do
       create_or_get_widget_turn(scope, session, content, client_turn_id, attrs)
     else
       nil -> {:error, :not_found}
@@ -255,12 +228,7 @@ defmodule ChatbotHubVe.Chat do
   end
 
   def list_workflow_steps(%Scope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_turn_tenant(scope, turn) do
-      WorkflowStep
-      |> where([step], step.tenant_id == ^scope.tenant_id and step.chat_turn_id == ^turn.id)
-      |> order_by([step], asc: step.step_index, asc: step.id)
-      |> Repo.all()
-    end
+    WorkflowStepStore.list(scope, turn)
   end
 
   def stream_widget_turn(%Turn{} = turn) do
@@ -339,26 +307,7 @@ defmodule ChatbotHubVe.Chat do
   end
 
   def list_recent_messages(%Scope{} = scope, %Session{} = session, opts \\ []) do
-    with :ok <- ensure_session_tenant(scope, session) do
-      base_query =
-        Message
-        |> where([message], message.tenant_id == ^scope.tenant_id)
-        |> where([message], message.chat_session_id == ^session.id)
-
-      case Keyword.get(opts, :limit) do
-        limit when is_integer(limit) and limit > 0 ->
-          base_query
-          |> order_by([message], desc: message.sequence)
-          |> limit(^limit)
-          |> Repo.all()
-          |> Enum.reverse()
-
-        _other ->
-          base_query
-          |> order_by([message], asc: message.sequence)
-          |> Repo.all()
-      end
-    end
+    MessageStore.list_recent(scope, session, opts)
   end
 
   def get_current_summary(%Scope{} = scope, %Session{} = session) do
@@ -547,100 +496,6 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp do_start_session(%Scope{} = scope, attrs, attempts) when attempts > 0 do
-    now = utc_now()
-
-    %Session{tenant_id: scope.tenant_id}
-    |> Session.create_changeset(%{
-      origin: fetch_attr(attrs, :origin),
-      anonymous_ref: fetch_attr(attrs, :anonymous_ref),
-      metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
-      last_seen_at: now,
-      expires_at: session_expires_at(now)
-    })
-    |> Repo.insert()
-    |> case do
-      {:ok, session} ->
-        {:ok, session}
-
-      {:error, changeset} = error ->
-        if public_id_collision?(changeset) and attempts > 1 do
-          do_start_session(scope, attrs, attempts - 1)
-        else
-          error
-        end
-    end
-  end
-
-  defp do_start_session(_scope, _attrs, 0), do: {:error, :public_id_collision}
-
-  defp touch_session(%Session{} = session, attrs) do
-    with {:ok, session} <- ensure_session_active(session) do
-      now = utc_now()
-
-      session
-      |> Session.touch_changeset(%{
-        status: "active",
-        last_seen_at: now,
-        expires_at: fetch_attr(attrs, :expires_at, session_expires_at(now))
-      })
-      |> Repo.update()
-    end
-  end
-
-  defp do_append_message(%Scope{} = scope, %Session{} = session, role, content, attrs) do
-    Repo.transaction(fn ->
-      session = Repo.get!(Session, session.id)
-
-      case ensure_session_active(session) do
-        {:ok, session} ->
-          sequence = next_sequence(session)
-          {content_redacted, redaction_metadata} = Redactor.redact(content)
-          now = utc_now()
-
-          message_attrs = %{
-            tenant_id: scope.tenant_id,
-            chat_session_id: session.id,
-            role: role,
-            sequence: sequence,
-            content_redacted: content_redacted,
-            content_hash: :crypto.hash(:sha256, content_redacted),
-            redaction_metadata: redaction_metadata,
-            metadata: safe_message_metadata(role, fetch_attr(attrs, :metadata, %{})),
-            retention_until: retention_until(now)
-          }
-
-          with {:ok, message} <-
-                 %Message{}
-                 |> Message.create_changeset(message_attrs)
-                 |> Repo.insert(),
-               {:ok, session} <-
-                 session
-                 |> Session.touch_changeset(%{
-                   status: "active",
-                   last_seen_at: now,
-                   expires_at: session_expires_at(now)
-                 })
-                 |> Repo.update() do
-            %{session: session, message: message}
-          else
-            {:error, error} -> Repo.rollback(error)
-          end
-
-        {:error, reason} ->
-          Repo.rollback(reason)
-      end
-    end)
-    |> case do
-      {:ok, result} ->
-        _ignored = Usage.record_message(scope, result.message)
-        {:ok, result}
-
-      {:error, error} ->
-        {:error, error}
-    end
-  end
-
   defp create_or_get_widget_turn(
          %Scope{} = scope,
          %Session{} = session,
@@ -669,10 +524,10 @@ defmodule ChatbotHubVe.Chat do
             {content_redacted, redaction_metadata} = Redactor.redact(content)
 
             message_attrs =
-              widget_user_message_attrs(
+              MessageStore.widget_user_attrs(
                 scope,
                 session,
-                next_sequence(session),
+                MessageStore.next_sequence(session),
                 content_redacted,
                 redaction_metadata,
                 now,
@@ -698,7 +553,7 @@ defmodule ChatbotHubVe.Chat do
                    |> Session.touch_changeset(%{
                      status: "active",
                      last_seen_at: now,
-                     expires_at: session_expires_at(now)
+                     expires_at: SessionStore.expires_at(now)
                    })
                    |> Repo.update() do
               {:created, preload_turn(turn), session, user_message}
@@ -728,28 +583,6 @@ defmodule ChatbotHubVe.Chat do
       {:error, reason} ->
         {:error, reason}
     end
-  end
-
-  defp widget_user_message_attrs(
-         %Scope{} = scope,
-         %Session{} = session,
-         sequence,
-         content_redacted,
-         redaction_metadata,
-         now,
-         attrs
-       ) do
-    %{
-      tenant_id: scope.tenant_id,
-      chat_session_id: session.id,
-      role: "user",
-      sequence: sequence,
-      content_redacted: content_redacted,
-      content_hash: :crypto.hash(:sha256, content_redacted),
-      redaction_metadata: redaction_metadata,
-      metadata: safe_message_metadata("user", fetch_attr(attrs, :metadata, %{})),
-      retention_until: retention_until(now)
-    }
   end
 
   defp requeue_failed_turn(%Scope{} = scope, %Turn{} = turn) do
@@ -2783,172 +2616,15 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp start_workflow_step(scope, attrs, stage, metadata) do
-    case fetch_attr(attrs, :turn) do
-      %Turn{} = turn ->
-        next_index =
-          WorkflowStep
-          |> where([step], step.chat_turn_id == ^turn.id)
-          |> select([step], coalesce(max(step.step_index), 0))
-          |> Repo.one()
-          |> Kernel.+(1)
-
-        %WorkflowStep{}
-        |> WorkflowStep.create_changeset(%{
-          tenant_id: scope.tenant_id,
-          chat_turn_id: turn.id,
-          step_index: next_index,
-          stage: stage,
-          metadata: workflow_step_metadata(metadata)
-        })
-        |> Repo.insert()
-        |> case do
-          {:ok, step} -> step
-          {:error, _changeset} -> nil
-        end
-
-      _other ->
-        nil
-    end
+    WorkflowStepStore.start(scope, attrs, stage, metadata)
   end
 
-  defp complete_workflow_step(_scope, nil, _status, _attempt, _metadata), do: :ok
-
-  defp complete_workflow_step(scope, %WorkflowStep{} = step, status, attempt, metadata) do
-    attrs = %{
-      status: status,
-      llm_attempt_id: attempt && attempt.id,
-      metadata: Map.merge(step.metadata || %{}, workflow_step_metadata(metadata))
-    }
-
-    case ensure_workflow_step_tenant(scope, step) do
-      :ok ->
-        step
-        |> WorkflowStep.update_changeset(attrs)
-        |> Repo.update()
-        |> case do
-          {:ok, _step} -> :ok
-          {:error, _changeset} -> :ok
-        end
-
-      {:error, _reason} ->
-        :ok
-    end
+  defp complete_workflow_step(scope, step, status, attempt, metadata) do
+    WorkflowStepStore.complete(scope, step, status, attempt, metadata)
   end
 
   defp fail_workflow_step(scope, step, error, attempt) do
-    metadata =
-      ((attempt && attempt.metadata) || %{})
-      |> Map.merge(error.metadata || %{})
-
-    complete_workflow_step(
-      scope,
-      step,
-      "failed",
-      attempt,
-      metadata
-      |> Map.take([
-        "contract_failure",
-        "planner_output_length",
-        "planner_output_sha256",
-        "json_error_position",
-        "json_error_token",
-        "structured_output_requested",
-        "structured_output_strict",
-        "structured_output_schema_name",
-        "structured_output_schema_sha256",
-        "structured_output_schema_bytes",
-        "response_format_sent",
-        "tools_sent",
-        "provider_require_parameters"
-      ])
-      |> Map.put("error_type", Atom.to_string(error.type))
-    )
-  end
-
-  defp workflow_step_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), workflow_step_value(value)} end)
-    |> Map.new()
-    |> Map.take([
-      "workflow_contract",
-      "answer_kind",
-      "completion_mode",
-      "catalog_intent",
-      "needs_tool",
-      "needs_tools",
-      "tool_goal",
-      "tool_plan",
-      "tool_names",
-      "tool_result_count",
-      "failed_tool_count",
-      "candidate_count",
-      "tool_results",
-      "tools_evidence",
-      "needs_clarification",
-      "recommended_final_effort",
-      "normalized_query",
-      "price_filter",
-      "ranking_strategy",
-      "required_evidence",
-      "currency_source",
-      "clarification_required",
-      "simple_answer_available",
-      "evidence_status",
-      "matched_count",
-      "filtered_count",
-      "price_basis",
-      "ranking_basis",
-      "ambiguity_status",
-      "answer_source",
-      "planner_source",
-      "planner_fallback_reason",
-      "contract_failure",
-      "planner_output_length",
-      "planner_output_sha256",
-      "json_error_position",
-      "json_error_token",
-      "structured_output_requested",
-      "structured_output_strict",
-      "structured_output_schema_name",
-      "structured_output_schema_sha256",
-      "structured_output_schema_bytes",
-      "response_format_sent",
-      "tools_sent",
-      "provider_require_parameters",
-      "tool_name",
-      "reason",
-      "final_effort",
-      "error_type",
-      "prompt_budget_mode",
-      "summary_id",
-      "source_start_sequence",
-      "source_end_sequence",
-      "source_token_estimate",
-      "summary_token_estimate",
-      "provider",
-      "model"
-    ])
-  end
-
-  defp workflow_step_metadata(_metadata), do: %{}
-
-  defp workflow_step_value(value) when is_binary(value), do: String.slice(value, 0, 160)
-  defp workflow_step_value(value) when is_boolean(value), do: value
-  defp workflow_step_value(value) when is_integer(value), do: value
-  defp workflow_step_value(value) when is_list(value), do: Enum.map(value, &workflow_step_value/1)
-
-  defp workflow_step_value(value) when is_map(value) do
-    value
-    |> Enum.map(fn {key, value} ->
-      {to_string(key), workflow_step_value(value)}
-    end)
-    |> Map.new()
-  end
-
-  defp workflow_step_value(value), do: value |> inspect() |> String.slice(0, 160)
-
-  defp ensure_workflow_step_tenant(%Scope{} = scope, %WorkflowStep{} = step) do
-    if step.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+    WorkflowStepStore.fail(scope, step, error, attempt)
   end
 
   defp tool_execution_opts(%Scope{} = scope, attrs, llm_opts) do
@@ -3791,16 +3467,6 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp next_sequence(%Session{} = session) do
-    max_sequence =
-      Message
-      |> where([message], message.chat_session_id == ^session.id)
-      |> select([message], max(message.sequence))
-      |> Repo.one()
-
-    (max_sequence || 0) + 1
-  end
-
   defp input_hash(messages) do
     messages
     |> Enum.map(fn message -> {message.role, message.content} end)
@@ -3809,27 +3475,16 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
-    if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+    SessionStore.ensure_tenant(scope, session)
   end
 
   defp ensure_turn_tenant(%Scope{} = scope, %Turn{} = turn) do
     if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
-  defp ensure_session_origin(%Session{origin: session_origin}, request_origin) do
-    if session_origin == request_origin, do: :ok, else: {:error, :not_found}
+  defp ensure_session_active(%Session{} = session) do
+    SessionStore.ensure_active(session)
   end
-
-  defp ensure_session_active(%Session{status: "active"} = session) do
-    if DateTime.compare(session.expires_at, utc_now()) == :gt do
-      {:ok, session}
-    else
-      {:error, :session_expired}
-    end
-  end
-
-  defp ensure_session_active(%Session{status: "closed"}), do: {:error, :session_closed}
-  defp ensure_session_active(%Session{}), do: {:error, :session_expired}
 
   defp validate_client_turn_id(value) when is_binary(value) do
     value = String.trim(value)
@@ -3843,92 +3498,6 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp validate_client_turn_id(_value), do: {:error, :client_turn_id_required}
-
-  defp validate_user_message(content) when is_binary(content) do
-    content = String.trim(content)
-
-    cond do
-      content == "" ->
-        {:error, :message_required}
-
-      String.length(content) > max_user_message_characters() ->
-        {:error, :message_too_long}
-
-      true ->
-        {:ok, content}
-    end
-  end
-
-  defp validate_user_message(_content), do: {:error, :message_required}
-
-  defp validate_assistant_message(content) when is_binary(content) do
-    content = String.trim(content)
-
-    cond do
-      content == "" ->
-        {:error, :assistant_message_required}
-
-      String.length(content) > max_assistant_message_characters() ->
-        {:error, :assistant_message_too_long}
-
-      true ->
-        {:ok, content}
-    end
-  end
-
-  defp validate_assistant_message(_content), do: {:error, :assistant_message_required}
-
-  defp normalize_assistant_output(content) when is_binary(content) do
-    content
-    |> String.replace(~r/\*\*(.*?)\*\*/s, "\\1")
-    |> String.replace(~r/__(.*?)__/s, "\\1")
-    |> String.replace(~r/`([^`]*)`/s, "\\1")
-    |> String.replace(~r/^\s{0,3}[#]{1,6}\s+/m, "")
-    |> String.replace(~r/\[P\d+\]\s*/i, "")
-  end
-
-  defp normalize_assistant_output(content), do: content
-
-  defp safe_message_metadata("assistant", metadata), do: safe_assistant_metadata(metadata)
-  defp safe_message_metadata(_role, metadata), do: safe_metadata(metadata)
-
-  defp safe_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
-    |> Map.new()
-    |> Map.take([
-      "locale",
-      "external_visitor_id",
-      "assistant_evaluation",
-      "evaluation_case_id",
-      "evaluation_kind",
-      "evaluation_runner",
-      "daily_attempt_limit",
-      "prompt_budget_mode"
-    ])
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
-    |> Map.new()
-  end
-
-  defp safe_metadata(_metadata), do: %{}
-
-  defp safe_assistant_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
-    |> Map.new()
-    |> Map.take([
-      "provider",
-      "model",
-      "input_tokens",
-      "output_tokens",
-      "estimated_cost_micros",
-      "grounding"
-    ])
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
-    |> Map.new()
-  end
-
-  defp safe_assistant_metadata(_metadata), do: %{}
 
   defp context_recall_enabled?(attrs) do
     attrs
@@ -4002,29 +3571,6 @@ defmodule ChatbotHubVe.Chat do
     Map.get(attrs, key, Map.get(attrs, to_string(key), default))
   end
 
-  defp public_id_collision?(changeset), do: Keyword.has_key?(changeset.errors, :public_id)
-
-  defp session_expires_at(now), do: DateTime.add(now, recent_message_retention_days(), :day)
-  defp retention_until(now), do: DateTime.add(now, recent_message_retention_days(), :day)
-
-  defp recent_message_retention_days do
-    :chatbot_hub_ve
-    |> Application.get_env(:chat, [])
-    |> Keyword.get(:recent_message_retention_days, 7)
-  end
-
-  defp max_user_message_characters do
-    :chatbot_hub_ve
-    |> Application.get_env(:chat, [])
-    |> Keyword.get(:max_user_message_characters, 1_500)
-  end
-
-  defp max_assistant_message_characters do
-    :chatbot_hub_ve
-    |> Application.get_env(:chat, [])
-    |> Keyword.get(:max_assistant_message_characters, 1_200)
-  end
-
   defp max_output_tokens do
     :chatbot_hub_ve
     |> Application.get_env(:llm, [])
@@ -4037,5 +3583,5 @@ defmodule ChatbotHubVe.Chat do
     |> Keyword.get(:default_model, "unknown")
   end
 
-  defp utc_now, do: DateTime.utc_now(:second)
+  defp utc_now, do: SessionStore.utc_now()
 end

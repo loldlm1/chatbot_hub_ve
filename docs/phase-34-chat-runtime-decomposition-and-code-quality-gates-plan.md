@@ -51,7 +51,7 @@ phase. Phase 34 uses its quality-gate policy explicitly:
   - it runs `deps.unlock --unused`
   - it runs mutating `format`
   - it runs `test`
-  - it does not currently run `format --check-formatted` or `xref warnings`
+  - it does not currently run `format --check-formatted` or xref compile-dependency reporting
   - optional tools such as Credo, Dialyzer, Sobelow, Doctor, and deps audit are
     not currently installed/configured and should not be added casually inside a
     refactor sprint.
@@ -160,7 +160,8 @@ map of `chat.ex` responsibilities before extraction.
   - `precommit` uses `format --check-formatted`, not mutating `format`.
   - `precommit` keeps `compile --warnings-as-errors`.
   - `precommit` keeps `deps.unlock --unused`.
-  - `precommit` adds `xref warnings`.
+  - `precommit` adds the supported xref compile-dependency report for the local
+    Elixir/Mix version.
   - `precommit` keeps `test`.
   - Documentation notes that developers should run `mix format` before
     `mix precommit` when editing files.
@@ -206,6 +207,102 @@ map of `chat.ex` responsibilities before extraction.
   - Checklist includes explicit module/file-size status and remaining debt.
 - **Validation**:
   - Documentation review.
+
+### Sprint 1 Execution Notes
+
+#### Runtime Responsibility Map
+
+`ChatbotHubVe.Chat` remains the public facade for Phase 34. Callers should not
+be moved directly to extracted modules unless a later phase intentionally
+changes the public context contract.
+
+- **Session API**:
+  - public functions: `start_session/2`, `get_session/2`,
+    `get_session_by_public_id/2`, `resume_session/3`,
+    `resume_widget_session/3`, `close_session/2`
+  - planned target: `ChatbotHubVe.Chat.SessionStore`
+  - contract: tenant-scoped session lookup, origin-safe widget resume, active
+    session validation, public-id collision retries, expiry policy
+- **Message API**:
+  - public functions: `append_user_message/4`, `append_assistant_message/4`,
+    `list_recent_messages/3`
+  - planned target: `ChatbotHubVe.Chat.MessageStore`
+  - contract: bounded redacted storage, sequence allocation, safe metadata,
+    retention timestamps, usage event accounting
+- **Widget turn lifecycle**:
+  - public functions: `start_widget_turn/4`, `retry_widget_turn/3`,
+    `get_turn/2`, `get_turn_by_public_id/3`, `list_recent_turns/3`,
+    `stream_widget_turn/1`, `run_widget_turn/3`
+  - planned target: `ChatbotHubVe.Chat.TurnStore` plus
+    `ChatbotHubVe.Chat.WidgetTurnRuntime`
+  - contract: tenant isolation, client-turn idempotency, status/public-status
+    transitions, SSE event payloads, retry metadata, deterministic failure
+    messages
+- **Planned answer workflow**:
+  - private responsibilities: planner context, planner phase, planner-only
+    fast path, deterministic server-side evidence gathering, final-answer phase
+  - planned target: `ChatbotHubVe.Chat.PlannedWorkflowRuntime`
+  - contract: structured-output contracts, provider fallback, tool evidence,
+    workflow-step audit, token/correlation metadata
+- **Attempt and workflow-step audit**:
+  - private responsibilities: started/failed/succeeded attempts, structured
+    contract metadata, workflow-step metadata filtering
+  - planned target: `ChatbotHubVe.Chat.AttemptRuntime` and
+    `ChatbotHubVe.Chat.WorkflowStepStore`
+  - contract: safe provider diagnostics, no raw prompts/messages, tenant-scoped
+    persistence, admin audit compatibility
+- **Compaction and memory**:
+  - public functions: `compact_session/3`, `get_current_summary/2`,
+    `list_session_summaries/2`, `get_session_memory/2`,
+    `get_or_create_session_memory/2`, `update_session_memory/5`,
+    `repair_session_memory/2`
+  - planned target: `ChatbotHubVe.Chat.CompactionRuntime` and existing
+    `ChatbotHubVe.Chat.Memory`
+  - contract: prompt-budget policy, LLM summary contract, local fallback,
+    redacted summaries, bounded memory updates
+- **Runtime helpers**:
+  - private responsibilities: attribute access, retention settings, runtime
+    warnings, failure metadata, prompt input hashing, tenant checks
+  - planned target: small runtime support modules only when multiple extracted
+    modules need the same helper
+  - contract: preserve current behavior and avoid broad utility modules without
+    a real shared boundary
+
+#### Quality Gate Baseline
+
+- `mix precommit` is non-mutating and runs:
+  - `mix format --check-formatted`
+  - `mix compile --warnings-as-errors`
+  - `mix deps.unlock --unused`
+  - `mix xref graph --format stats --label compile-connected`
+  - `mix test`
+- Developers should run `mix format` before `mix precommit` after editing code.
+- `mix quality.module_size --mode report --warn 800 --fail 1500` is the
+  report-only Phase 34 size gate. It intentionally reports existing large-file
+  debt instead of blocking precommit while `chat.ex` is actively decomposed.
+
+#### Phase 34 Review Gate Checklist
+
+- Code patterns and efficiency: extracted modules have cohesive boundaries,
+  avoid duplicated persistence rules, and do not add dependencies.
+- Behavior alignment: `ChatbotHubVe.Chat` public API, widget contracts,
+  provider routing, structured-output handling, and memory/compaction behavior
+  are preserved.
+- Tests: characterization tests exist before extraction, focused tests pass for
+  touched boundaries, and `mix precommit` passes or has an exact blocker.
+- Database safety: no migration is expected; any unexpected schema change must
+  include lock/default/index and rollback review.
+- Security/privacy: tenant scoping remains inside context/runtime functions; no
+  provider keys, widget tokens, raw prompts, or raw customer messages are added
+  to logs, telemetry, LiveView assigns, or errors.
+- Browser/admin QA: required only when widget, HEEx, LiveView, or audit display
+  code changes; otherwise existing controller/LiveView tests plus staging QA are
+  sufficient.
+- Deployment/observability: staging `/up`, running version, LLM attempt audit,
+  workflow steps, token counts, and safe prompt manifests are checked after
+  deploy.
+- Module/file-size status: size report is included in handoff, with explicit
+  remaining debt and next owner if any file remains over threshold.
 
 ## Sprint 2: Characterization Tests Before Extraction
 
@@ -684,7 +781,7 @@ for manual live-widget QA.
   - focused `mix test path/to/test_file.exs` for each extracted module
   - `mix format` before handoff
   - `mix compile --warnings-as-errors`
-  - `mix xref warnings`
+  - `mix xref graph --format stats --label compile-connected`
 - Handoff checks:
   - `mix precommit`
   - size report/gate command in the mode selected by Sprint 1/7
@@ -749,4 +846,3 @@ for manual live-widget QA.
   to the final sprint.
 - If staging fails after deployment, rollback to the previous known-good Kamal
   version and inspect logs before attempting another runtime extraction deploy.
-
