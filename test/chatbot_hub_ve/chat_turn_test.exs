@@ -54,7 +54,12 @@ defmodule ChatbotHubVe.ChatTurnTest do
                status: "failed",
                public_status: "failed",
                error_type: "timeout",
-               error_message: "Provider timed out"
+               error_message: "Provider timed out",
+               metadata: %{
+                 "locale" => "es",
+                 "failure_category" => "provider_unavailable",
+                 "provider_retry" => %{"cooldown_ms" => 1_000}
+               }
              })
              |> Repo.update()
 
@@ -64,7 +69,29 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert retried_turn.status == "queued"
     assert retried_turn.public_status == "searching"
     assert retried_turn.retry_count == 1
+    assert retried_turn.metadata["locale"] == "es"
+    refute Map.has_key?(retried_turn.metadata, "failure_category")
+    refute Map.has_key?(retried_turn.metadata, "provider_retry")
     assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+  end
+
+  test "widget turn reads and retry remain tenant scoped" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_tenant_123",
+               enqueue?: false
+             )
+
+    assert Chat.get_turn(other_scope, turn.id) == nil
+    assert Chat.get_turn_by_public_id(other_scope, session, turn.public_id) == nil
+    assert {:error, :not_found} = Chat.list_recent_turns(other_scope, session)
+
+    assert {:error, :not_found} =
+             Chat.retry_widget_turn(other_scope, session.public_id, turn.public_id)
   end
 
   test "running turns are not executed a second time" do

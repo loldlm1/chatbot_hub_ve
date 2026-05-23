@@ -33,8 +33,9 @@ phase. Phase 34 uses its quality-gate policy explicitly:
 ## Current Baseline
 
 - `lib/chatbot_hub_ve/chat.ex`: entered Phase 34 at about `4,041` lines and is
-  now about `3,587` lines after the first store extractions, still above the
-  skill's `> 1,500` line blocking threshold for new steady-state code.
+  now about `3,276` lines after the first store/lifecycle extractions, still
+  above the skill's `> 1,500` line blocking threshold for new steady-state
+  code.
 - Other warning-level large files exist and should be tracked, but Phase 34
   focuses on the chat runtime first:
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: about `1,866`
@@ -460,6 +461,26 @@ before moving code.
   - Tenant scoping is enforced inside the extracted modules.
 - **Validation**:
   - Turn lifecycle tests.
+
+### Sprint 3 Execution Notes
+
+- `ChatbotHubVe.Chat.SessionStore` owns tenant-scoped session start/resume/get
+  and close behavior.
+- `ChatbotHubVe.Chat.MessageStore` owns bounded user/assistant message
+  persistence, sequencing, validation, redaction, and message usage accounting.
+- `ChatbotHubVe.Chat.WorkflowStepStore` owns tenant-scoped workflow-step
+  listing and status transitions used by the audit UI.
+- `ChatbotHubVe.Chat.TurnStore` now owns widget turn lookup, creation,
+  idempotency by `client_turn_id`, listing, retry entrypoints, safe turn
+  metadata, user-message creation, and durable job enqueueing.
+- `ChatbotHubVe.Chat.TurnLifecycle` now owns tenant-scoped running/completed/
+  failed/requeued turn state transitions and public failure metadata.
+- `ChatbotHubVe.Chat` remains the public facade and keeps widget orchestration,
+  SSE event broadcasting, and planned-answer runtime coordination.
+- Added characterization coverage for cross-tenant widget turn access and retry
+  failure-metadata reset behavior before extraction.
+- `chat.ex` is now about `3,276` lines, down from the Phase 34 starting point
+  of about `4,041`.
 
 ## Sprint 4: Extract Planned Workflow Runtime
 
