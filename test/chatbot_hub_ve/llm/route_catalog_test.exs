@@ -19,6 +19,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
 
     assert attrs.llm_opts[:provider] == :openrouter
     assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
+    assert attrs.llm_opts[:reasoning] == false
 
     assert attrs.llm_opts[:provider_policy] == %{
              allow_fallbacks: true,
@@ -37,6 +38,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert attrs.llm_opts[:provider_policy][:require_parameters] == true
     assert attrs.llm_opts[:provider_policy][:data_collection] == "deny"
     assert attrs.llm_opts[:provider_policy][:max_price] == %{prompt: 0.0, completion: 0.0}
+    assert attrs.llm_opts[:reasoning] == false
     assert attrs.llm_opts[:live_qa] == true
   end
 

@@ -900,6 +900,23 @@ for manual live-widget QA.
   - Staging health check.
   - Safe admin audit spot-check.
 
+### Sprint 8 Execution Notes
+
+- Staging checkpoint `2213dc4` deployed cleanly and `/up` returned healthy.
+- Real widget-turn QA on Cerebras passed the expected two-turn flow:
+  planner-only greeting, then planned catalog/evidence/final-answer turn.
+- Real widget-turn QA on OpenRouter initially failed on the planner attempt with
+  `structured_contract_failure` / `missing_message_content` even though strict
+  structured output was requested and the provider returned HTTP 200.
+- A staging structured-output probe proved the same OpenRouter model and schema
+  returned valid strict JSON when the request sent `reasoning: false`.
+- Follow-up patch: OpenRouter route attrs now explicitly set
+  `reasoning: false` for strict structured-output compatibility; Cerebras keeps
+  its existing reasoning path.
+- Focused validation for the follow-up patch:
+  - `mix test test/chatbot_hub_ve/llm/route_catalog_test.exs test/chatbot_hub_ve/widget_test.exs test/chatbot_hub_ve/llm/structured_output_contract_test.exs test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
+- Full local handoff validation passed with `mix precommit`.
+
 ## Sprint 9: Report-First Quality Tooling Baseline
 
 **Goal**: Add the first practical optional quality tooling layer without making

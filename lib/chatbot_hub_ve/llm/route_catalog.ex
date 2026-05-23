@@ -128,7 +128,8 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
     base_opts = [
       provider: :openrouter,
       model: model,
-      models: [model]
+      models: [model],
+      reasoning: false
     ]
 
     if String.ends_with?(model, ":free") do

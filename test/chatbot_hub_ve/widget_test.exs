@@ -155,6 +155,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:model] == "google/gemma-4-26b-a4b-it:free"
       assert attrs[:llm_opts][:provider] == :openrouter
       assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it:free"]
+      assert attrs[:llm_opts][:reasoning] == false
       assert attrs[:llm_opts][:live_qa] == true
       assert attrs[:llm_opts][:max_attempts] == 1
       assert attrs[:llm_opts][:workflow_contract] == "planned_answer"
@@ -182,6 +183,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:model] == "openai/gpt-oss-120b"
       assert attrs[:llm_opts][:provider] == :openrouter
       assert attrs[:llm_opts][:models] == ["openai/gpt-oss-120b"]
+      assert attrs[:llm_opts][:reasoning] == false
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"

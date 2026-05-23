@@ -67,4 +67,31 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
   end
+
+  test "records disabled OpenRouter reasoning for strict structured-output compatibility" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{
+          "workflow_phase" => "planner",
+          "reasoning" => %{effort: "medium", exclude: true},
+          "response_format" => PlannerDecision.response_format()
+        }
+      })
+
+    metadata =
+      StructuredOutputContract.attempt_metadata(
+        %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
+        reasoning: false,
+        provider_policy: %{require_parameters: true}
+      )
+
+    assert metadata["provider_require_parameters"] == true
+    assert metadata["response_format_sent"] == true
+    assert metadata["reasoning_enabled"] == false
+    refute Map.has_key?(metadata, "reasoning_effort")
+    refute Map.has_key?(metadata, "reasoning_exclude")
+  end
 end

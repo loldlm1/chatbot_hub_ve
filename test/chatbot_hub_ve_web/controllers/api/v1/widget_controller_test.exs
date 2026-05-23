@@ -547,7 +547,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
         case phase do
           "assistant_turn_plan" ->
-            assert payload["reasoning"] == %{"effort" => "medium", "exclude" => true}
+            refute Map.has_key?(payload, "reasoning")
 
             json(conn, 200, %{
               "id" => "gen_widget_live_planner",
@@ -569,7 +569,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
             })
 
           "assistant_answer" ->
-            assert payload["reasoning"] == %{"effort" => "medium", "exclude" => true}
+            refute Map.has_key?(payload, "reasoning")
 
             json(conn, 200, %{
               "id" => "gen_widget_live_answer",
