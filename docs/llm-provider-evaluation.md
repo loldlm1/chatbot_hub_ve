@@ -360,6 +360,13 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
   - All attempts succeeded with strict structured-output proof. OpenRouter
     attempts kept `provider.require_parameters=true`; no retries or failed
     attempts were observed.
+- Sprint 8 changes the production answer-handling policy after manual QA found
+  a useful strict final-answer response could still be rejected by semantic
+  regex as `incomplete_tool_intent_visible`. Structural contract failures remain
+  hard failures, but natural-language answer quality is now controlled by
+  generalized prompt/schema rules and QA/evaluation instead of regex filtering
+  or rewriting on top of `answer_text`. Security/privacy redaction remains
+  allowed for secrets and sensitive operational data.
 
 ## Phase 22 Assistant Evaluation
 

@@ -106,7 +106,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
            }
   end
 
-  test "replaces unsupported product claims when no selected product validates" do
+  test "preserves answer text when no selected product validates" do
     context = context_fixture()
 
     response =
@@ -125,10 +125,10 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
 
     assert normalized.content ==
-             "No encontre un producto adecuado en el catalogo conectado para esa solicitud. Puedo seguir buscando si me das otro nombre, material o uso especifico, o ayudarte con alternativas relacionadas disponibles."
+             "He encontrado un producto ideal para aplicar antes de pintar. Deseas agregarlo a tu compra?"
 
     assert normalized.metadata["recommendation_presentation_issue"] ==
-             "invalid_presentation_products;unsupported_product_claim_without_citations"
+             "invalid_presentation_products"
   end
 
   test "keeps no-match answers card-free even when RAG found candidates" do
@@ -155,7 +155,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
            )
   end
 
-  test "removes cart mutation wording while keeping validated product cards" do
+  test "preserves cart wording while keeping validated product cards" do
     context = context_fixture()
 
     response =
@@ -172,13 +172,14 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              RecommendationPresentation.normalize_response(response, context)
 
     assert presentation.mode == "recommended"
-    assert normalized.content == "La manguera flexible lavamanos es la opcion mas adecuada."
 
-    assert normalized.metadata["recommendation_presentation_issue"] ==
-             "read_only_cart_language_removed"
+    assert normalized.content ==
+             "La manguera flexible lavamanos es la opcion mas adecuada. Deseas agregarla a tu compra?"
+
+    refute Map.has_key?(normalized.metadata, "recommendation_presentation_issue")
   end
 
-  test "removes internal identifiers from customer-visible answer text" do
+  test "preserves answer text that includes internal identifiers" do
     context = context_fixture()
 
     response =
@@ -195,16 +196,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              RecommendationPresentation.normalize_response(response, context)
 
     assert presentation.mode == "recommended"
-    assert normalized.content == "La manguera flexible lavamanos es practica."
 
-    assert normalized.metadata["recommendation_presentation_issue"] ==
-             "customer_identifier_language_removed"
+    assert normalized.content ==
+             "La manguera flexible lavamanos es practica. external_id: prod_manguera SKU: HUB-1 [P3]"
+
+    refute Map.has_key?(normalized.metadata, "recommendation_presentation_issue")
   end
 
-  test "rejects visible incomplete search or verification language" do
+  test "accepts visible search or verification language without semantic regex failure" do
     context = context_fixture()
 
-    assert {:error, error} =
+    assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(
                response_fixture(
                  Jason.encode!(%{
@@ -216,19 +218,16 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
                context
              )
 
-    assert error.type == :invalid_response
-    assert error.metadata == %{"contract_failure" => "incomplete_tool_intent_visible"}
+    assert normalized.content == "Dame un momento y reviso el catalogo para confirmar."
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
   end
 
-  test "rejects planner fast paths that make catalog claims" do
-    assert {:error, error} =
+  test "accepts planner fast paths without semantic regex rejection" do
+    assert :ok =
              RecommendationPresentation.validate_planner_fast_path(
                "Tenemos zapatos deportivos disponibles para entrega.",
                "planner_simple_answer"
              )
-
-    assert error.type == :invalid_response
-    assert error.metadata == %{"contract_failure" => "fast_path_catalog_claim"}
   end
 
   test "classifies malformed OpenRouter answers without storing raw content" do

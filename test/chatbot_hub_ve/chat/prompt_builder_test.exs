@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Tenants
 
   test "builds a Spanish Venezuela e-commerce prompt from redacted recent messages" do
@@ -226,6 +227,39 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
   end
 
+  test "omits memory prior topics when recent transcript is present" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    memory = %SessionMemory{
+      active_intent: "busco un regalo",
+      prior_topics: [%{"intent" => "quiero una camisa formal", "relation" => "shifted"}],
+      metadata: %{}
+    }
+
+    assert {:ok, _message} = Chat.append_user_message(scope, session, "Busco un regalo")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build(scope, session, Chat.list_recent_messages(scope, session),
+               memory: memory
+             )
+
+    memory_message = Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "memory"))
+
+    assert memory_message.content =~ "busco un regalo"
+    refute memory_message.content =~ "Temas Previos"
+    refute memory_message.content =~ "quiero una camisa formal"
+
+    assert {:ok, prompt_without_transcript} =
+             PromptBuilder.build(scope, session, [], memory: memory)
+
+    memory_message =
+      Enum.find(prompt_without_transcript.messages, &(&1.metadata["context_layer"] == "memory"))
+
+    assert memory_message.content =~ "Temas Previos"
+    assert memory_message.content =~ "quiero una camisa formal"
+  end
+
   test "appends planner state as deterministic non-fenced sections" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -248,13 +282,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     planner_state = List.last(prompt.messages)
 
     assert planner_state.metadata["context_layer"] == "planner_state"
-    assert planner_state.content =~ "# Estado Interno Validado Del Planificador"
+    assert planner_state.content =~ "# Capa: Estado Interno Validado Del Planificador"
+    assert planner_state.content =~ "## Decision"
     assert planner_state.content =~ "- tipo_respuesta: grounded"
     assert planner_state.content =~ "- modo_completacion: needs_evidence"
-    assert planner_state.content =~ "# Plan De Herramientas"
-    assert planner_state.content =~ "- paso_1: herramienta=search_products; query=nivel aluminio"
+    assert planner_state.content =~ "## Plan De Herramientas"
+    assert planner_state.content =~ "- paso_1:"
+    assert planner_state.content =~ "- herramienta: search_products"
+    assert planner_state.content =~ "- argumentos: query: nivel aluminio"
     refute planner_state.content =~ "```"
-    assert planner_state.content =~ "# Uso Permitido"
+    assert planner_state.content =~ "## Uso Permitido"
   end
 
   test "renders tool evidence as compact non-fenced facts for final answer prompts" do
@@ -301,16 +338,19 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "tools_evidence"))
 
     assert tools_evidence
-    assert tools_evidence.content =~ "# Evidencia De Herramientas Server-Side"
-    assert tools_evidence.content =~ "estado_evidencia=sufficient"
-    assert tools_evidence.content =~ "busqueda=nivel aluminio"
-    assert tools_evidence.content =~ "herramientas=search_products, get_live_facts"
+    assert tools_evidence.content =~ "# Capa: Evidencia De Herramientas Server-Side"
+    assert tools_evidence.content =~ "## Estado"
+    assert tools_evidence.content =~ "- estado_evidencia: sufficient"
+    assert tools_evidence.content =~ "- busqueda: nivel aluminio"
+    assert tools_evidence.content =~ "- herramientas: search_products, get_live_facts"
 
-    assert tools_evidence.content =~
-             "producto_1; titulo=Set baberos x3; external_id=spree_product_125"
+    assert tools_evidence.content =~ "- producto_1:"
+    assert tools_evidence.content =~ "- titulo: Set baberos x3"
+    assert tools_evidence.content =~ "- external_id: spree_product_125"
 
-    assert tools_evidence.content =~
-             "precio=VES 5216.01; comparable=USD 9.90; stock=stock=true/disponible=true/comprable=true"
+    assert tools_evidence.content =~ "- precio: VES 5216.01"
+    assert tools_evidence.content =~ "- comparable: USD 9.90"
+    assert tools_evidence.content =~ "- stock: stock=true/disponible=true/comprable=true"
 
     refute tools_evidence.content =~ "```"
   end

@@ -193,6 +193,13 @@ turns. `eb0b3fe` raises the configurable LLM/provider/probe output budget to
 `2,000`; the follow-up staging QA passed for Cerebras and OpenRouter with
 planner-only greetings plus catalog planner/tool/final-answer turns.
 
+Sprint 8 removes semantic regex filtering/mutation from production final-answer
+text. Manual QA should now treat structural failures such as `invalid_json`,
+`missing_required_fields`, and `blank_answer_text` as backend/provider contract
+issues, while answer-quality wording issues should be reported as QA findings
+instead of expected `structured_contract_failure` rows. Deterministic
+security/privacy redaction remains in scope.
+
 ## Phase 20 Cerebras Strict QA
 
 When OpenRouter Free routes do not satisfy the strict runtime contract, use

@@ -100,7 +100,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     memory_messages =
       opts
       |> Keyword.get(:memory)
-      |> build_memory_messages(memory_character_budget(budget))
+      |> build_memory_messages(memory_character_budget(budget),
+        include_prior_topics: chat_messages == []
+      )
 
     recall_messages =
       opts
@@ -247,6 +249,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
+    recent_messages = Keyword.get(opts, :recent_messages, [])
+
     messages =
       [
         tagged_message(:system, @planner_prompt, "planner_contract", %{
@@ -259,10 +263,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           session,
           summary_character_budget(planner_prompt_budget(Keyword.get(opts, :prompt_budget)))
         ) ++
-        planner_memory_messages(Keyword.get(opts, :memory), Keyword.get(opts, :prompt_budget)) ++
+        planner_memory_messages(
+          Keyword.get(opts, :memory),
+          Keyword.get(opts, :prompt_budget),
+          include_prior_topics: recent_messages == []
+        ) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
         planner_recent_messages(
-          Keyword.get(opts, :recent_messages, []),
+          recent_messages,
           user_message,
           Keyword.get(opts, :prompt_budget)
         ) ++
@@ -295,7 +303,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tagged_message(
             :system,
             """
-            # Estado Interno Validado Del Planificador
+            # Capa: Estado Interno Validado Del Planificador
+
+            ## Decision
             - tipo_respuesta: #{decision.answer_kind}
             - modo_completacion: #{decision.completion_mode}
             - intencion_catalogo: #{decision.catalog_intent}
@@ -306,13 +316,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             - estrategia_ranking: #{decision.ranking_strategy}
             - evidencia_requerida: #{Enum.join(decision.required_evidence || [], ", ")}
 
-            # Filtro De Precio Validado
+            ## Filtro De Precio
             #{planner_price_filter_lines(decision.price_filter || %{})}
 
-            # Plan De Herramientas
+            ## Plan De Herramientas
             #{planner_tool_plan_lines(decision.tool_plan)}
 
-            # Uso Permitido
+            ## Uso Permitido
             - Usa este estado solo para orientar la respuesta final.
             - No muestres este estado al cliente.
             """
@@ -419,14 +429,19 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_summary_messages(_summary, _session, _character_budget), do: []
 
-  defp build_memory_messages(memory, character_budget) when character_budget > 0 do
-    case Memory.prompt_text(memory, character_budget: character_budget) do
+  defp build_memory_messages(memory, character_budget, opts) when character_budget > 0 do
+    memory_opts =
+      opts
+      |> Keyword.take([:include_prior_topics])
+      |> Keyword.put(:character_budget, character_budget)
+
+    case Memory.prompt_text(memory, memory_opts) do
       text when is_binary(text) and text != "" -> [tagged_message(:system, text, "memory")]
       _other -> []
     end
   end
 
-  defp build_memory_messages(_memory, _character_budget), do: []
+  defp build_memory_messages(_memory, _character_budget, _opts), do: []
 
   defp compact_summary_message(summary, character_budget) do
     summary =
@@ -501,10 +516,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          # Evidencia De Herramientas Server-Side
+          # Capa: Evidencia De Herramientas Server-Side
+
           #{evidence_text}
 
-          # Uso Permitido
+          ## Uso Permitido
           - Usa solo productos, precios, monedas, disponibilidad y limitaciones presentes en esta evidencia.
           - Si estado_evidencia no es sufficient, explica la limitacion y pide el dato minimo util para continuar.
           - Usa external_id y sku solo dentro de selected_products; no los muestres en el texto visible al cliente.
@@ -521,56 +537,52 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp tools_evidence_text(evidence) do
     [
-      evidence_overview_line(evidence),
-      evidence_query_line(evidence),
-      evidence_ranking_line(evidence),
-      evidence_price_line(evidence)
+      markdown_section("Estado", evidence_overview_lines(evidence)),
+      markdown_section("Consulta", evidence_query_lines(evidence)),
+      markdown_section("Ranking", evidence_ranking_lines(evidence)),
+      markdown_section("Precio", evidence_price_lines(evidence)),
+      markdown_section("Limitaciones", evidence_limitations_lines(evidence)),
+      markdown_section("Productos", evidence_product_lines(evidence))
     ]
-    |> Kernel.++(evidence_limitations_lines(evidence))
-    |> Kernel.++(evidence_product_lines(evidence))
     |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join("\n")
+    |> Enum.join("\n\n")
   end
 
-  defp evidence_overview_line(evidence) do
+  defp evidence_overview_lines(evidence) do
     [
-      "estado_evidencia=#{safe_prompt_value(evidence["evidence_status"] || "unknown")}",
-      "candidatos=#{safe_prompt_value(evidence["candidate_count"] || 0)}",
-      "coincidencias=#{safe_prompt_value(evidence["matched_count"] || 0)}",
-      "filtrados=#{safe_prompt_value(evidence["filtered_count"] || 0)}",
-      "resultados_herramienta=#{safe_prompt_value(evidence["tool_result_count"] || 0)}",
-      "fallas_herramienta=#{safe_prompt_value(evidence["failed_tool_count"] || 0)}"
+      "- estado_evidencia: #{safe_prompt_value(evidence["evidence_status"] || "unknown")}",
+      "- candidatos: #{safe_prompt_value(evidence["candidate_count"] || 0)}",
+      "- coincidencias: #{safe_prompt_value(evidence["matched_count"] || 0)}",
+      "- filtrados: #{safe_prompt_value(evidence["filtered_count"] || 0)}",
+      "- resultados_herramienta: #{safe_prompt_value(evidence["tool_result_count"] || 0)}",
+      "- fallas_herramienta: #{safe_prompt_value(evidence["failed_tool_count"] || 0)}"
     ]
-    |> Enum.join("; ")
   end
 
-  defp evidence_query_line(evidence) do
+  defp evidence_query_lines(evidence) do
     [
-      "modo=#{safe_prompt_value(evidence["completion_mode"] || "unknown")}",
-      "intencion=#{safe_prompt_value(evidence["catalog_intent"] || "unknown")}",
-      "busqueda=#{safe_prompt_value(evidence["normalized_query"] || "")}",
-      "herramientas=#{safe_prompt_list(evidence["tool_names"])}"
+      "- modo: #{safe_prompt_value(evidence["completion_mode"] || "unknown")}",
+      "- intencion: #{safe_prompt_value(evidence["catalog_intent"] || "unknown")}",
+      "- busqueda: #{safe_prompt_value(evidence["normalized_query"] || "")}",
+      "- herramientas: #{safe_prompt_list(evidence["tool_names"])}"
     ]
-    |> Enum.join("; ")
   end
 
-  defp evidence_ranking_line(evidence) do
+  defp evidence_ranking_lines(evidence) do
     [
-      "ranking=#{safe_prompt_value(evidence["ranking_strategy"] || "relevance")}",
-      "base_ranking=#{safe_prompt_value(evidence["ranking_basis"] || "retrieval_relevance")}",
-      "evidencia_requerida=#{safe_prompt_list(evidence["required_evidence"])}"
+      "- ranking: #{safe_prompt_value(evidence["ranking_strategy"] || "relevance")}",
+      "- base_ranking: #{safe_prompt_value(evidence["ranking_basis"] || "retrieval_relevance")}",
+      "- evidencia_requerida: #{safe_prompt_list(evidence["required_evidence"])}"
     ]
-    |> Enum.join("; ")
   end
 
-  defp evidence_price_line(evidence) do
+  defp evidence_price_lines(evidence) do
     [
-      "precio=#{price_filter_summary(evidence["price_filter"] || %{})}",
-      "base_precio=#{safe_prompt_value(evidence["price_basis"] || "not_requested")}",
-      "origen_moneda=#{safe_prompt_value(evidence["currency_source"] || "none")}",
-      "ambiguedad=#{safe_prompt_value(evidence["ambiguity_status"] || "resolved")}"
+      "- precio: #{price_filter_summary(evidence["price_filter"] || %{})}",
+      "- base_precio: #{safe_prompt_value(evidence["price_basis"] || "not_requested")}",
+      "- origen_moneda: #{safe_prompt_value(evidence["currency_source"] || "none")}",
+      "- ambiguedad: #{safe_prompt_value(evidence["ambiguity_status"] || "resolved")}"
     ]
-    |> Enum.join("; ")
   end
 
   defp evidence_limitations_lines(%{"limitations" => limitations}) when is_list(limitations) do
@@ -578,7 +590,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Enum.take(4)
     |> Enum.with_index(1)
     |> Enum.map(fn {limitation, index} ->
-      "limitacion_#{index}=#{safe_prompt_value(limitation, 180)}"
+      "- limitacion_#{index}: #{safe_prompt_value(limitation, 180)}"
     end)
   end
 
@@ -590,27 +602,42 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Enum.with_index(1)
     |> Enum.map(fn {product, index} ->
       [
-        "producto_#{index}",
-        "titulo=#{safe_prompt_value(product["title"], 120)}",
-        "external_id=#{safe_prompt_value(product["external_id"], 80)}",
-        "sku=#{safe_prompt_value(product["sku"], 80)}",
-        "precio=#{price_summary(product)}",
-        "comparable=#{comparable_summary(product)}",
-        "stock=#{availability_summary(product)}",
-        "fuente=#{safe_prompt_value(product["facts_source"] || "catalog", 80)}"
+        "- producto_#{index}:",
+        "  - titulo: #{safe_prompt_value(product["title"], 120)}",
+        "  - external_id: #{safe_prompt_value(product["external_id"], 80)}",
+        "  - sku: #{safe_prompt_value(product["sku"], 80)}",
+        "  - precio: #{price_summary(product)}",
+        "  - comparable: #{comparable_summary(product)}",
+        "  - stock: #{availability_summary(product)}",
+        "  - fuente: #{safe_prompt_value(product["facts_source"] || "catalog", 80)}"
       ]
-      |> Enum.reject(&String.ends_with?(&1, "="))
-      |> Enum.join("; ")
+      |> Enum.reject(&String.ends_with?(&1, ": "))
+      |> Enum.join("\n")
     end)
   end
 
-  defp evidence_product_lines(_evidence), do: ["productos=sin_productos_recuperados"]
+  defp evidence_product_lines(_evidence), do: ["- productos: sin_productos_recuperados"]
+
+  defp markdown_section(_title, []), do: nil
+
+  defp markdown_section(title, lines) do
+    """
+    ## #{title}
+    #{Enum.join(lines, "\n")}
+    """
+    |> String.trim()
+  end
 
   defp planner_tool_plan_lines(tool_plan) when is_list(tool_plan) and tool_plan != [] do
     tool_plan
     |> Enum.with_index(1)
     |> Enum.map_join("\n", fn {%{tool: tool, arguments: arguments}, index} ->
-      "- paso_#{index}: herramienta=#{safe_prompt_value(tool)}; #{arguments_summary(arguments)}"
+      """
+      - paso_#{index}:
+        - herramienta: #{safe_prompt_value(tool)}
+        - argumentos: #{arguments_summary(arguments)}
+      """
+      |> String.trim()
     end)
   end
 
@@ -632,9 +659,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp arguments_summary(arguments) when is_map(arguments) and map_size(arguments) > 0 do
     arguments
     |> Enum.map(fn {key, value} ->
-      "#{safe_prompt_value(key, 60)}=#{safe_prompt_value(value)}"
+      "#{safe_prompt_value(key, 60)}: #{safe_prompt_value(value)}"
     end)
-    |> Enum.join("; ")
+    |> Enum.join(", ")
   end
 
   defp arguments_summary(_arguments), do: "argumentos=sin_argumentos"
@@ -767,12 +794,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp planner_grounding_messages(_grounding_context), do: []
 
-  defp planner_memory_messages(memory, %PromptBudget{} = budget) do
-    build_memory_messages(memory, memory_character_budget(budget))
+  defp planner_memory_messages(memory, %PromptBudget{} = budget, opts) do
+    build_memory_messages(memory, memory_character_budget(budget), opts)
   end
 
-  defp planner_memory_messages(memory, _budget) do
-    build_memory_messages(memory, 1_200)
+  defp planner_memory_messages(memory, _budget, opts) do
+    build_memory_messages(memory, 1_200, opts)
   end
 
   defp planner_recent_messages(messages, user_message, %PromptBudget{} = budget) do

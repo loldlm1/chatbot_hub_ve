@@ -160,29 +160,38 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   def prompt_text(%SessionMemory{} = memory, opts) do
     character_budget = Keyword.get(opts, :character_budget, 1_600)
+    include_prior_topics? = Keyword.get(opts, :include_prior_topics, true)
 
     sections =
       [
-        maybe_line("Intencion activa", memory.active_intent || memory.normalized_intent),
-        item_lines("Hechos duraderos", memory.durable_facts, "value"),
-        item_lines("Temas previos", memory.prior_topics, "intent"),
-        item_lines("Restricciones activas", memory.known_constraints, "value"),
-        product_memory_lines(
-          "Productos activos anclados",
+        markdown_section("Estado", [
+          maybe_bullet("intencion_activa", memory.active_intent || memory.normalized_intent),
+          maybe_bullet("aclaraciones_intencion_actual", memory.clarification_count || 0)
+        ]),
+        item_section("Hechos Duraderos", memory.durable_facts, "value"),
+        prior_topic_section(memory.prior_topics, include_prior_topics?),
+        item_section("Restricciones Activas", memory.known_constraints, "value"),
+        product_memory_section(
+          "Productos Activos Anclados",
           memory_product_context(memory, "active_product_context")
         ),
-        product_memory_lines(
-          "Productos previos anclados",
+        product_memory_section(
+          "Productos Previos Anclados",
           memory_product_context(memory, "prior_product_context")
         ),
-        product_lines(memory.products_discussed),
-        item_lines("Hallazgos negativos de catalogo", memory.negative_catalog_findings, "query"),
-        item_lines("Preguntas no resueltas", memory.unresolved_questions, "question"),
-        maybe_line("Ultima recomendacion", memory.last_recommendation_summary),
-        "Aclaraciones pedidas para la intencion actual: #{memory.clarification_count || 0}. Si ya hay una aclaracion y no hay informacion nueva, evita repetirla."
+        product_section("Productos Ya Discutidos", memory.products_discussed),
+        item_section(
+          "Hallazgos Negativos De Catalogo",
+          memory.negative_catalog_findings,
+          "query"
+        ),
+        item_section("Preguntas No Resueltas", memory.unresolved_questions, "question"),
+        markdown_section("Ultima Recomendacion", [
+          maybe_bullet("resumen", memory.last_recommendation_summary)
+        ])
       ]
       |> Enum.reject(&is_nil/1)
-      |> Enum.join("\n")
+      |> Enum.join("\n\n")
       |> String.trim()
       |> String.slice(0, character_budget)
 
@@ -191,11 +200,12 @@ defmodule ChatbotHubVe.Chat.Memory do
     else
       """
       # Estado De Conversacion Validado
+
       #{sections}
 
-      # Uso Permitido
+      ## Uso Permitido
       - Usa este estado para mantener continuidad.
-      - Distingue la intencion activa de temas previos.
+      - Distingue la intencion activa de temas previos cuando esten presentes.
       - Reutiliza productos activos solo si el turno actual sigue relacionado.
       - Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
       - Evita preguntas repetidas si no hay informacion nueva.
@@ -622,46 +632,49 @@ defmodule ChatbotHubVe.Chat.Memory do
     if negative_answer?(text), do: "assistant_no_suitable_product", else: "no_retrieved_products"
   end
 
-  defp item_lines(_label, [], _field), do: nil
+  defp prior_topic_section(_items, false), do: nil
+  defp prior_topic_section(items, true), do: item_section("Temas Previos", items, "intent")
 
-  defp item_lines(label, items, field) do
-    values =
+  defp item_section(_label, [], _field), do: nil
+
+  defp item_section(label, items, field) do
+    lines =
       items
       |> List.wrap()
       |> Enum.map(&Map.get(&1, field))
       |> Enum.reject(&(&1 in [nil, ""]))
       |> Enum.take(6)
-      |> Enum.join(", ")
+      |> Enum.map(&"- #{&1}")
 
-    maybe_line(label, values)
+    markdown_section(label, lines)
   end
 
-  defp product_lines([]), do: nil
+  defp product_section(_label, []), do: nil
 
-  defp product_lines(products) do
-    values =
+  defp product_section(label, products) do
+    lines =
       products
       |> List.wrap()
       |> Enum.map(&Map.get(&1, "title"))
       |> Enum.reject(&(&1 in [nil, ""]))
       |> Enum.take(6)
-      |> Enum.join(", ")
+      |> Enum.map(&"- #{&1}")
 
-    maybe_line("Productos ya discutidos", values)
+    markdown_section(label, lines)
   end
 
-  defp product_memory_lines(_label, []), do: nil
+  defp product_memory_section(_label, []), do: nil
 
-  defp product_memory_lines(label, products) do
-    values =
+  defp product_memory_section(label, products) do
+    lines =
       products
       |> List.wrap()
       |> Enum.map(&product_identity_line/1)
       |> Enum.reject(&(&1 in [nil, ""]))
       |> Enum.take(4)
-      |> Enum.join("; ")
+      |> Enum.map(&"- #{&1}")
 
-    maybe_line(label, values)
+    markdown_section(label, lines)
   end
 
   defp product_identity_line(%{} = product) do
@@ -676,9 +689,28 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   defp product_identity_line(_product), do: nil
 
-  defp maybe_line(_label, nil), do: nil
-  defp maybe_line(_label, ""), do: nil
-  defp maybe_line(label, value), do: "- #{label}: #{value}"
+  defp markdown_section(_label, []), do: nil
+
+  defp markdown_section(label, lines) do
+    lines =
+      lines
+      |> List.wrap()
+      |> Enum.reject(&(&1 in [nil, ""]))
+
+    if lines == [] do
+      nil
+    else
+      """
+      ## #{label}
+      #{Enum.join(lines, "\n")}
+      """
+      |> String.trim()
+    end
+  end
+
+  defp maybe_bullet(_label, nil), do: nil
+  defp maybe_bullet(_label, ""), do: nil
+  defp maybe_bullet(label, value), do: "- #{label}: #{value}"
 
   defp safe_text(value, max_length) when is_binary(value) do
     value

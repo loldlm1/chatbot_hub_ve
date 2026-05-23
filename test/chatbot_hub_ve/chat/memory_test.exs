@@ -100,7 +100,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     assert attrs.metadata["prior_product_context"] == []
 
     prompt_text = Memory.prompt_text(struct(SessionMemory, attrs))
-    assert prompt_text =~ "Productos activos anclados"
+    assert prompt_text =~ "Productos Activos Anclados"
     assert prompt_text =~ "external_id=prod_dados_40"
 
     shifted_attrs =
@@ -119,6 +119,31 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
                "external_id" => "prod_dados_40"
              }
            ] = shifted_attrs.metadata["prior_product_context"]
+  end
+
+  test "omits prior topics from prompt text when recent transcript is present" do
+    memory = %SessionMemory{
+      active_intent: "busco un regalo",
+      prior_topics: [
+        %{"intent" => "quiero una camisa formal", "relation" => "shifted"}
+      ],
+      durable_facts: [],
+      known_constraints: [],
+      products_discussed: [],
+      negative_catalog_findings: [],
+      unresolved_questions: [],
+      metadata: %{}
+    }
+
+    with_prior_topics = Memory.prompt_text(memory, include_prior_topics: true)
+    without_prior_topics = Memory.prompt_text(memory, include_prior_topics: false)
+
+    assert with_prior_topics =~ "## Temas Previos"
+    assert with_prior_topics =~ "quiero una camisa formal"
+    refute without_prior_topics =~ "## Temas Previos"
+    refute without_prior_topics =~ "quiero una camisa formal"
+    assert without_prior_topics =~ "## Estado"
+    assert without_prior_topics =~ "busco un regalo"
   end
 
   test "does not anchor model-visible card titles without catalog identity" do

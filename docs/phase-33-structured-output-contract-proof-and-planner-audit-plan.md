@@ -761,6 +761,140 @@ already passes.
   - All four turns completed, all five LLM attempts succeeded, no retries were
     used, and widget settings were restored after the QA script.
 
+## Sprint 8: Prompt Normalization And Non-Regex Answer Handling
+
+**Goal**: Remove semantic regex filtering/mutation from production LLM answers,
+normalize prompt layers into one consistent Markdown shape, and reduce memory
+duplication with recent transcript context.
+
+**Context**:
+
+- Manual staging QA after Sprint 7 showed a final-answer attempt failing with
+  `contract_failure=incomplete_tool_intent_visible` even though strict
+  structured output was proven and tool evidence was available.
+- That failure was caused by application-side semantic regex over
+  `answer_text`, not by invalid JSON or missing schema conformance.
+- The product direction is that the model should be controlled by generalized
+  prompt/schema rules and evaluated through QA, not by regex filters on top of
+  natural-language answers.
+- Deterministic redaction remains appropriate for secrets and sensitive
+  operational data. The removal applies to semantic answer-quality filtering
+  and rewriting, not to security/privacy redaction.
+
+**Demo/Validation**:
+
+- A final-answer response that contains useful text but wording previously
+  matching `incomplete_tool_intent_visible` is accepted instead of failed.
+- Planner fast-path answers are structurally validated but not rejected because
+  of semantic word matches.
+- Final-answer text is no longer rewritten to remove product/cart/internal-id
+  wording; the schema/prompt/evaluation path owns that behavior.
+- `tools_evidence`, `planner_state`, and memory layers use consistent Markdown
+  headings and bullet lists rather than mixed semicolon-packed lines.
+- Memory suppresses `Temas previos` when recent transcript context is already
+  present.
+
+### Task 8.1: Document Non-Regex Answer Handling Policy
+
+- **Location**:
+  - `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Record the production policy split between structural
+  contract failures and semantic QA/evaluation findings.
+- **Dependencies**: Sprint 7 staging QA.
+- **Acceptance Criteria**:
+  - Structural/schema failures remain hard failures.
+  - Natural-language answer-quality issues are not enforced with regex in the
+    production response path.
+  - Security/privacy redaction remains allowed and explicitly out of scope for
+    this removal.
+- **Validation**:
+  - Documentation review.
+
+### Task 8.2: Remove Semantic Regex Guards From Answer Normalization
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+- **Description**: Keep strict response-envelope parsing and selected-product
+  validation, but stop failing or mutating `answer_text` based on semantic
+  regex matches.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - `invalid_json`, `missing_required_fields`, `blank_answer_text`, invalid
+    answer type, and invalid selected product references keep deterministic
+    behavior.
+  - `incomplete_tool_intent_visible`, `fast_path_catalog_claim`,
+    `fast_path_product_claim`, and `fast_path_cart_language` are removed from
+    production normalization.
+  - Cart/product/internal-id wording is not stripped from the answer text by
+    semantic regex.
+  - Tests assert the original LLM `answer_text` is preserved.
+- **Validation**:
+  - Focused recommendation-presentation tests.
+  - Focused chat workflow tests if fast-path behavior changes.
+
+### Task 8.3: Normalize Prompt Layers To Consistent Markdown
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/memory.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+  - `test/chatbot_hub_ve/chat/memory_test.exs`
+- **Description**: Reshape dynamic prompt layers into predictable Markdown
+  sections with clear headings, bullet lists, and no fenced JSON.
+- **Dependencies**: Task 8.2.
+- **Acceptance Criteria**:
+  - Tool evidence uses headings such as `## Estado`, `## Consulta`,
+    `## Productos`, and `## Uso Permitido`.
+  - Planner state uses headings such as `## Decision`, `## Filtro De Precio`,
+    `## Plan De Herramientas`, and `## Uso Permitido`.
+  - Memory uses headings and bullets consistent with other system layers.
+  - No planner/final-answer prompt layer uses fenced JSON.
+- **Validation**:
+  - PromptBuilder tests for the new shape.
+  - Prompt manifest inspection in focused tests.
+
+### Task 8.4: Deduplicate Memory Against Recent Transcript
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/memory.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+  - `test/chatbot_hub_ve/chat/memory_test.exs`
+- **Description**: Treat memory as durable state, not as a compressed copy of
+  the retained transcript.
+- **Dependencies**: Task 8.3.
+- **Acceptance Criteria**:
+  - `Temas previos` is omitted when recent transcript/planner recent transcript
+    is included.
+  - Other durable memory remains available: active intent, constraints,
+    anchored products, negative findings, unresolved questions, and
+    clarification count.
+  - Prompt manifest token counts reflect the reduced duplicate memory layer.
+- **Validation**:
+  - Memory prompt tests.
+  - PromptBuilder tests for transcript-present and transcript-absent cases.
+
+### Task 8.5: Staging Smoke And Manual-QA Handoff
+
+- **Location**:
+  - staging environment
+  - `docs/deployment/staging-runbook.md`
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Deploy Sprint 8 to staging and leave the environment ready
+  for manual live-widget QA.
+- **Dependencies**: Tasks 8.1-8.4.
+- **Acceptance Criteria**:
+  - Focused tests and `mix precommit` pass before commit.
+  - Staging deploy completes and `/up` is healthy.
+  - Manual QA can verify that final answers are no longer regex-failed or
+    regex-mutated while structured contracts still protect schema shape.
+- **Validation**:
+  - Local focused tests.
+  - `mix precommit`.
+  - Staging health check.
+
 ## Testing Strategy
 
 - Unit tests:

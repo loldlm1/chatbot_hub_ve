@@ -107,7 +107,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert result.assistant_message.content_redacted =~ "- Verifica el nivel."
   end
 
-  test "respond_to_user_message/4 completes obvious dangling assistant openers" do
+  test "respond_to_user_message/4 preserves dangling assistant openers" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -126,11 +126,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
              )
 
-    assert result.assistant_message.content_redacted =~
-             "Ademas del nivel, te sera util contar con."
-
-    assert result.assistant_message.content_redacted =~
-             "Puedo seguir con opciones concretas"
+    assert result.assistant_message.content_redacted ==
+             "Ademas del nivel, te sera util contar con:"
   end
 
   test "completed answers update deterministic session memory and feed it to the next prompt" do
@@ -976,7 +973,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &String.contains?(&1.content, "Filtro De Precio Validado")
+               &String.contains?(&1.content, "## Filtro De Precio")
              )
 
       {:ok,
