@@ -48,11 +48,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 32 Evidence-Oriented Planner And Final Answer Hardening: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-32-evidence-oriented-planner-and-final-answer-hardening-plan.md`.
-- Phase 33 Structured Output Contract Proof And Planner Audit: active.
+- Phase 33 Structured Output Contract Proof And Planner Audit: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
+- Phase 34 Chat Runtime Decomposition And Code Quality Gates: active.
   Detailed implementation plan at
-  `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
-- Phase 34 Chat Runtime Decomposition And Legacy Cleanup: queued after Phase
-  33. Detailed implementation plan pending Phase 33 findings.
+  `docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
 
 ## Planning Principles
 
@@ -1242,8 +1243,8 @@ action-language answers such as "voy a buscar...".
 
 ## Phase 33: Structured Output Contract Proof And Planner Audit
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
 
 **Goal:** Prove and harden strict structured-output behavior for planner and
 final-answer attempts, make admin audit truthful about request contracts and
@@ -1283,19 +1284,25 @@ refactors.
 - Remaining work is clearly separated into Phase 34 chat runtime decomposition
   or provider route replacement/fallback policy.
 
-## Phase 34: Chat Runtime Decomposition And Legacy Cleanup
+## Phase 34: Chat Runtime Decomposition And Code Quality Gates
 
-**Status:** Queued after Phase 33. Detailed implementation plan pending.
+**Status:** Active. Detailed implementation plan at
+`docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
 
 **Goal:** Reduce the size and risk of `lib/chatbot_hub_ve/chat.ex` through
-behavior-preserving decomposition after structured-output correctness and audit
-truthfulness are stable.
+behavior-preserving decomposition while upgrading the local quality gate to make
+module/file size, non-mutating formatting checks, and cross-reference warnings
+visible during future work.
 
 **Scope:**
 
 - Add characterization tests around current widget turn lifecycle, planner
   workflow, evidence workflow, final-answer workflow, compaction, memory, and
   audit metadata behavior.
+- Keep `ChatbotHubVe.Chat` as the public facade while moving cohesive runtime
+  responsibilities into focused internal modules.
+- Improve the no-new-dependency quality gate first: `precommit` should become
+  non-mutating, include `xref warnings`, and report file/module size debt.
 - Extract stable modules around real runtime boundaries rather than aesthetic
   line-count reduction.
 - Remove legacy direct/planned-tool compatibility only after tenant/widget
@@ -1310,7 +1317,10 @@ truthfulness are stable.
 - Characterization tests prove behavior stayed stable across the refactor.
 - Legacy code removal is documented and covered by migration/compatibility
   checks.
-- `mix precommit` and targeted widget/admin QA pass.
+- `mix precommit` is non-mutating, includes cross-reference warnings, and passes.
+- Module-size reporting shows `chat.ex` materially reduced and any remaining
+  warning/failure-size files documented with an owner phase or exception.
+- Targeted widget/admin QA passes when browser-facing or audit surfaces change.
 
 ## Phase Planning Rule
 

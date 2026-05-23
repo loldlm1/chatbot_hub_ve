@@ -1,0 +1,752 @@
+# Phase 34: Chat Runtime Decomposition And Code Quality Gates
+
+**Generated**: 2026-05-23
+**Estimated Complexity**: High
+**Status**: Active
+
+## Overview
+
+Phase 34 is a behavior-preserving maintainability phase. Phase 33 made the
+planned-answer workflow, structured-output proof, provider routing, token audit,
+and semantic answer-handling policy stable enough to address the next major
+risk: `lib/chatbot_hub_ve/chat.ex` has grown to about `4,041` lines and now
+mixes public context APIs, widget turn lifecycle, message persistence, planner
+workflow orchestration, provider attempt handling, compaction, memory updates,
+failure metadata, and admin/audit support.
+
+The goal is not aesthetic line-count reduction. The goal is to make the chat
+runtime easier to reason about, safer to change, and easier to test while
+preserving tenant isolation, widget/API contracts, provider behavior, and
+current staging behavior.
+
+The updated `elixir-phoenix-production-engineering` skill is part of this
+phase. Phase 34 uses its quality-gate policy explicitly:
+
+- characterize behavior before extraction
+- keep `ChatbotHubVe.Chat` as the public facade unless a task explicitly proves
+  a safe public API change
+- extract cohesive modules around stable runtime responsibilities
+- make quality gates non-mutating and reviewable
+- treat module/file size as a maintainability signal with ratcheted gates
+- produce a Review Gate before final handoff
+
+## Current Baseline
+
+- `lib/chatbot_hub_ve/chat.ex`: about `4,041` lines, above the skill's
+  `> 1,500` line blocking threshold for new steady-state code.
+- Other warning-level large files exist and should be tracked, but Phase 34
+  focuses on the chat runtime first:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: about `1,866`
+    lines.
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`: about `1,129`
+    lines.
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`: about `924` lines.
+  - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`: about
+    `846` lines.
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`: about `821`
+    lines.
+- Current `mix precommit` exists and passes, but it is weaker than the new
+  mature-project quality policy:
+  - it runs `compile --warnings-as-errors`
+  - it runs `deps.unlock --unused`
+  - it runs mutating `format`
+  - it runs `test`
+  - it does not currently run `format --check-formatted` or `xref warnings`
+  - optional tools such as Credo, Dialyzer, Sobelow, Doctor, and deps audit are
+    not currently installed/configured and should not be added casually inside a
+    refactor sprint.
+
+## Goals
+
+- Add characterization coverage around the current chat runtime before moving
+  responsibilities out of `chat.ex`.
+- Extract cohesive runtime modules while keeping `ChatbotHubVe.Chat` as the
+  stable public context boundary.
+- Reduce `chat.ex` toward the quality-gate target in measured, reviewable
+  increments.
+- Improve `mix precommit` so local handoff uses non-mutating formatting checks
+  and cross-reference warnings.
+- Add a no-dependency module/file-size report or gate that can start as a
+  warning and ratchet toward enforcement as `chat.ex` shrinks.
+- Preserve widget contracts, admin audit behavior, provider attempt behavior,
+  retry semantics, memory/compaction behavior, and tenant isolation.
+- Remove genuinely unused legacy chat paths only after tests and runtime
+  references prove they are not live tenant/widget behavior.
+
+## Non-Goals
+
+- Do not change the public widget protocol, route paths, SSE event shape,
+  client-turn idempotency, or browser storage contracts.
+- Do not add cart, checkout, order mutation, product mutation, or support
+  handoff behavior.
+- Do not change provider routing defaults, model policy, structured-output
+  schemas, prompt wording, or answer-quality policy unless a characterization
+  test exposes a necessary compatibility fix.
+- Do not add Credo, Dialyzer, Sobelow, Doctor, deps audit, Boundary, or other
+  quality dependencies in the same sprint as runtime extraction. Tooling
+  additions may be planned after the no-dependency gate is stable.
+- Do not split generated Phoenix/auth files mechanically.
+- Do not make database schema changes unless an implementation task proves they
+  are required. None are expected.
+
+## Public Contracts To Preserve
+
+- `ChatbotHubVe.Chat` public functions used by controllers, workers, LiveViews,
+  Mix tasks, evaluation tools, and tests.
+- Widget APIs:
+  - start/retry/run widget turn behavior
+  - turn status and public status transitions
+  - SSE/turn event names and payload shapes
+  - retry behavior and deterministic failure messages
+  - client-turn idempotency
+- Persistence and audit:
+  - tenant-scoped sessions/messages/turns/workflow steps
+  - bounded redacted message storage
+  - prompt manifests and safe structured-output proof
+  - LLM attempt status, token, provider correlation, and failure metadata
+  - usage event accounting
+- LLM workflow:
+  - planner-only answer path
+  - planner plus deterministic tools plus final-answer path
+  - provider fallback/retry behavior
+  - no native provider tool-calling for correctness
+  - no semantic regex filtering on final answer output
+- Memory and compaction:
+  - deterministic memory update semantics
+  - summary compaction and local fallback behavior
+  - prompt budget behavior
+
+## Sprint 1: Quality Gate And Runtime Inventory
+
+**Goal**: Establish a reliable, non-mutating quality baseline and a concrete
+map of `chat.ex` responsibilities before extraction.
+
+**Demo/Validation**:
+
+- The project has a documented quality-gate baseline.
+- `mix precommit` remains fast enough for local handoff and no longer mutates
+  files.
+- A size report identifies current oversized modules without immediately
+  blocking Phase 34 work on pre-existing violations.
+
+### Task 1.1: Capture Chat Runtime Responsibility Map
+
+- **Location**:
+  - `docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`
+  - optional implementation notes under `docs/` if useful
+- **Description**: Map current `chat.ex` responsibilities into planned module
+  boundaries before moving code.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - Public facade functions are listed by caller group.
+  - Private responsibilities are grouped into turn lifecycle, message/session
+    persistence, planned workflow, direct legacy workflow, compaction, memory,
+    attempts, workflow steps, and failure metadata.
+  - Each proposed extraction names the target module and behavior contract.
+- **Validation**:
+  - Documentation review.
+  - `rg` call-site checks for `ChatbotHubVe.Chat.` public API usage.
+
+### Task 1.2: Make `precommit` Non-Mutating And Add Xref
+
+- **Location**:
+  - `mix.exs`
+  - `.formatter.exs`
+  - tests not expected unless alias helper code is added
+- **Description**: Update the existing `precommit` alias to match the skill's
+  local handoff policy without adding new dependencies.
+- **Dependencies**: None.
+- **Acceptance Criteria**:
+  - `precommit` uses `format --check-formatted`, not mutating `format`.
+  - `precommit` keeps `compile --warnings-as-errors`.
+  - `precommit` keeps `deps.unlock --unused`.
+  - `precommit` adds `xref warnings`.
+  - `precommit` keeps `test`.
+  - Documentation notes that developers should run `mix format` before
+    `mix precommit` when editing files.
+- **Validation**:
+  - `mix format --check-formatted`
+  - `mix compile --warnings-as-errors`
+  - `mix xref warnings`
+  - `mix precommit`
+
+### Task 1.3: Add No-Dependency Size Report
+
+- **Location**:
+  - `lib/mix/tasks/quality.module_size.ex` or similarly named Mix task
+  - `test/mix/tasks/quality_module_size_test.exs`
+  - `mix.exs`
+- **Description**: Add a local size report/gate that excludes generated,
+  dependency, build, static, and vendored files.
+- **Dependencies**: Task 1.2.
+- **Acceptance Criteria**:
+  - Reports files over warning threshold, default `800` lines.
+  - Reports files over failure threshold, default `1,500` lines.
+  - Can run in warning/report mode for existing debt.
+  - Can run in fail mode when the codebase is ready to ratchet.
+  - Does not require new dependencies.
+  - Documents temporary Phase 34 exception for `chat.ex` while it is actively
+    decomposed.
+- **Validation**:
+  - Mix task tests.
+  - `mix quality.module_size --warn 800 --fail 1500 --mode report`
+
+### Task 1.4: Define Phase 34 Review Gate Checklist
+
+- **Location**:
+  - `docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`
+  - optionally `docs/next-integration-roadmap.md`
+- **Description**: Convert the skill Review Gate into a Phase 34 exit
+  checklist.
+- **Dependencies**: Tasks 1.1-1.3.
+- **Acceptance Criteria**:
+  - Checklist covers code patterns/efficiency, behavior alignment, tests,
+    database safety, security/privacy, browser QA applicability, deployment,
+    and observability.
+  - Checklist includes explicit module/file-size status and remaining debt.
+- **Validation**:
+  - Documentation review.
+
+## Sprint 2: Characterization Tests Before Extraction
+
+**Goal**: Protect current behavior around the high-risk chat runtime paths
+before moving code.
+
+**Demo/Validation**:
+
+- Tests prove the current behavior for widget turns, planned workflow, failure
+  handling, memory, compaction, and audit metadata.
+- Extraction sprints can rely on these tests as safety rails.
+
+### Task 2.1: Characterize Widget Turn Lifecycle
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat_turn_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - `test/chatbot_hub_ve/chat_stream_response_test.exs`
+  - `lib/chatbot_hub_ve/chat.ex` only if minor test seam is needed
+- **Description**: Add focused tests for queued/running/completed/failed turn
+  transitions and SSE-visible events.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Start turn remains tenant-scoped and idempotent by `client_turn_id`.
+  - Retry only works for retryable failed turns.
+  - Public status transitions stay stable.
+  - Completed turns append exactly one assistant message.
+  - Failed turns do not append assistant messages.
+- **Validation**:
+  - Focused chat turn tests.
+
+### Task 2.2: Characterize Planned-Answer Workflow
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - `test/chatbot_hub_ve/llm/attempts_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Lock planner-only, planner/evidence/final-answer, provider
+  failure, and structured contract failure behavior.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Planner-only greeting has one planner attempt and skipped answer step.
+  - Catalog request has planner attempt, tool step, and final-answer attempt.
+  - Tool evidence count, prompt manifests, strict proof, and token columns
+    remain auditable.
+  - Provider/runtime failures stay separate from structural contract failures.
+- **Validation**:
+  - Focused workflow and admin audit tests.
+
+### Task 2.3: Characterize Memory And Compaction
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat/memory_test.exs`
+  - `test/chatbot_hub_ve/chat/local_compactor_test.exs`
+  - `test/chatbot_hub_ve/chat/compaction_policy_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Protect deterministic memory updates, summary compaction,
+  prompt budget behavior, and local compaction fallback.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Memory update remains bounded and tenant/session scoped.
+  - Recent transcript and memory dedupe from Phase 33 Sprint 8 remains stable.
+  - Compaction attempts record success/failure metadata safely.
+  - Provider compaction failures fall back only where currently intended.
+- **Validation**:
+  - Focused memory and compaction tests.
+
+### Task 2.4: Characterize Security And Tenant Scoping
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+  - `test/chatbot_hub_ve_web/controllers/widget/frame_controller_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+- **Description**: Add tests that would fail if extraction accidentally weakens
+  tenant ownership, token redaction, or admin-safe metadata.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - Tenant A cannot read, mutate, retry, or list Tenant B sessions/turns.
+  - Raw widget/admin/integration tokens are not stored in message, turn,
+    attempt, prompt manifest, or admin-rendered metadata.
+  - Prompt manifests remain safe bounded context, not raw prompt dumps.
+- **Validation**:
+  - Focused security regression tests.
+
+## Sprint 3: Extract Session, Message, And Turn Stores
+
+**Goal**: Move persistence-heavy CRUD and lifecycle operations out of
+`chat.ex` without changing the public `ChatbotHubVe.Chat` facade.
+
+**Demo/Validation**:
+
+- Public callers still use `ChatbotHubVe.Chat`.
+- Extracted modules own clear data access responsibilities with tenant-scoped
+  functions and focused tests.
+
+### Task 3.1: Extract Session Store
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/session_store.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_test.exs`
+- **Description**: Move start/resume/close/get session logic into a focused
+  tenant-scoped module.
+- **Dependencies**: Sprint 2.
+- **Acceptance Criteria**:
+  - Existing public `Chat.start_session/2`, `get_session/2`,
+    `get_session_by_public_id/2`, `resume_session/3`,
+    `resume_widget_session/3`, and `close_session/2` behavior is unchanged.
+  - Collision retry behavior is preserved.
+  - Session metadata remains sanitized.
+- **Validation**:
+  - Session tests.
+  - `mix test test/chatbot_hub_ve/chat_test.exs`
+
+### Task 3.2: Extract Message Store
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/message_store.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_test.exs`
+  - `test/chatbot_hub_ve/chat_response_test.exs`
+- **Description**: Move user/assistant message validation, append, sequencing,
+  recent listing, and safe metadata handling into a focused module.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - Message sequence behavior remains stable.
+  - Redaction and metadata sanitization remain unchanged.
+  - Usage message accounting remains exactly once.
+  - Public facade delegates but does not expose new persistence internals.
+- **Validation**:
+  - Message and response tests.
+
+### Task 3.3: Extract Turn Store And Lifecycle
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/turn_store.ex`
+  - new `lib/chatbot_hub_ve/chat/turn_lifecycle.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `test/chatbot_hub_ve/chat_turn_test.exs`
+- **Description**: Move turn lookup, creation/idempotency, running/completed/
+  failed transitions, public status updates, and retry reset logic into focused
+  modules.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - Turn state transitions and broadcasts remain stable.
+  - Retry count and failure metadata reset behavior remains stable.
+  - Tenant scoping is enforced inside the extracted modules.
+- **Validation**:
+  - Turn lifecycle tests.
+
+## Sprint 4: Extract Planned Workflow Runtime
+
+**Goal**: Move planner/evidence/final-answer orchestration out of `chat.ex`
+while preserving the exact backend behavior used by the widget.
+
+**Demo/Validation**:
+
+- Planned workflow can be tested as a focused runtime module.
+- `chat.ex` delegates orchestration instead of owning every step.
+
+### Task 4.1: Extract Planner Phase Runner
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - planner/workflow tests
+- **Description**: Move planner prompt construction, attempt creation,
+  provider call, strict decision parsing, and planner-only answer handling into
+  a focused runtime module.
+- **Dependencies**: Sprints 2-3.
+- **Acceptance Criteria**:
+  - Planner-only turn behavior remains unchanged.
+  - Planner failures preserve attempt and workflow-step metadata.
+  - Planner decision output remains the same map/struct shape used downstream.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat_response_test.exs`
+  - planner decision tests.
+
+### Task 4.2: Extract Evidence Phase Runner
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/evidence_phase.ex`
+  - existing `lib/chatbot_hub_ve/chat/evidence_builder.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - evidence/workflow tests
+- **Description**: Move deterministic server evidence execution and workflow
+  step recording into a focused module.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - Tool evidence contents remain unchanged for equivalent inputs.
+  - Tool progress events and public status remain stable.
+  - Tool failures remain deterministic and auditable.
+- **Validation**:
+  - Evidence builder and chat response tests.
+
+### Task 4.3: Extract Final Answer Phase Runner
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - final-answer workflow tests
+- **Description**: Move final-answer prompt assembly, attempt execution,
+  structured answer normalization, assistant message append, grounding metadata,
+  and memory update trigger into a focused module.
+- **Dependencies**: Task 4.2.
+- **Acceptance Criteria**:
+  - Final answer attempts keep strict proof and safe diagnostics.
+  - Selected product card metadata remains server-validated.
+  - Assistant message append and memory update remain exactly once.
+  - No semantic regex filtering is reintroduced.
+- **Validation**:
+  - Recommendation presentation tests.
+  - Chat response tests.
+  - Admin audit tests.
+
+### Task 4.4: Introduce Planned Workflow Coordinator
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - workflow tests
+- **Description**: Compose planner, evidence, and final-answer phases behind a
+  single runtime entrypoint used by sync and widget flows.
+- **Dependencies**: Tasks 4.1-4.3.
+- **Acceptance Criteria**:
+  - Sync `respond_to_user_message` and async widget turn behavior stay aligned.
+  - Retry/failure behavior stays stable.
+  - `chat.ex` owns public facade routing but not phase internals.
+- **Validation**:
+  - Full focused chat workflow tests.
+
+## Sprint 5: Extract Attempts, Workflow Steps, And Failure Metadata
+
+**Goal**: Move audit/attempt plumbing out of `chat.ex` so workflow modules can
+record consistent safe diagnostics without duplicating metadata rules.
+
+**Demo/Validation**:
+
+- Attempt metadata and workflow-step rows remain stable before/after
+  extraction.
+- Admin audit tests still pass.
+
+### Task 5.1: Extract Attempt Runner Boundary
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - attempt tests
+- **Description**: Centralize provider request execution, attempt start/success
+  /failure marking, token metadata, route fallback, and safe error mapping.
+- **Dependencies**: Sprint 4.
+- **Acceptance Criteria**:
+  - Attempt rows are byte-for-byte equivalent where practical for the same fake
+    provider scenario.
+  - Provider fallback behavior stays stable.
+  - Safe structured-output proof remains present.
+- **Validation**:
+  - Attempt tests.
+  - Chat response tests.
+
+### Task 5.2: Extract Workflow Step Recorder
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/workflow_step_recorder.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - workflow/admin tests
+- **Description**: Centralize workflow step creation, status updates, skip
+  labels, token/latency display metadata, and phase outcomes.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Planner-only skipped answer steps still do not duplicate token/latency.
+  - Tool, planner, and answer steps keep existing sequence/order.
+  - Admin audit display remains stable.
+- **Validation**:
+  - Admin chat audit LiveView tests.
+
+### Task 5.3: Extract Failure Metadata And Public Error Mapping
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/runtime/failure_metadata.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - failure tests
+- **Description**: Move turn failure metadata, public status/error mapping,
+  retryable labels, and sanitized diagnostics into a focused module.
+- **Dependencies**: Task 5.2.
+- **Acceptance Criteria**:
+  - Public widget failure behavior remains stable.
+  - Admin diagnostics remain safe and useful.
+  - No raw provider response, prompt, token, or customer message is persisted.
+- **Validation**:
+  - Chat turn and admin audit tests.
+
+## Sprint 6: Extract Compaction And Memory Orchestration
+
+**Goal**: Move high-level compaction and memory orchestration out of `chat.ex`
+while keeping existing focused modules such as `Memory`, `LocalCompactor`,
+`CompactionPolicy`, and prompt builders intact.
+
+**Demo/Validation**:
+
+- Context compaction and memory repair/update behavior is testable without
+  reading the full chat facade.
+
+### Task 6.1: Extract Compaction Coordinator
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/compaction_coordinator.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - compaction tests
+- **Description**: Move `compact_session` orchestration, provider compaction
+  attempts, local fallback, and summary persistence into a focused module.
+- **Dependencies**: Sprint 5.
+- **Acceptance Criteria**:
+  - Public `Chat.compact_session/3` behavior remains unchanged.
+  - Attempt metadata and failure handling remain safe.
+  - Local fallback behavior remains stable.
+- **Validation**:
+  - Compaction tests.
+
+### Task 6.2: Extract Memory Coordinator
+
+- **Location**:
+  - new `lib/chatbot_hub_ve/chat/memory_coordinator.ex`
+  - `lib/chatbot_hub_ve/chat.ex`
+  - memory tests
+- **Description**: Move get/create/update/repair session memory orchestration
+  out of `chat.ex` while leaving pure memory logic in `Memory`.
+- **Dependencies**: Task 6.1.
+- **Acceptance Criteria**:
+  - Public memory APIs remain stable.
+  - Repair uses retained messages and retrieval traces as before.
+  - Tenant scoping remains enforced in context/query functions.
+- **Validation**:
+  - Memory tests.
+  - Chat response tests that inspect memory in subsequent prompts.
+
+## Sprint 7: Legacy Path Audit And Removal
+
+**Goal**: Remove genuinely unused compatibility branches only after the
+characterization suite and call-site audit prove they are not part of live
+tenant/widget behavior.
+
+**Demo/Validation**:
+
+- The codebase has fewer legacy branches without changing supported runtime
+  behavior.
+
+### Task 7.1: Audit Legacy Direct/Planned-Tool Paths
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - runtime modules extracted in Sprints 3-6
+  - evaluator and Mix task call sites
+  - tenant/widget settings code
+- **Description**: Identify compatibility paths that survived earlier phases:
+  legacy direct-answer branches, planned-tool aliases, evaluator-only modes, or
+  migration fallback code.
+- **Dependencies**: Sprints 2-6.
+- **Acceptance Criteria**:
+  - Every candidate removal has call-site evidence.
+  - Historical audit/admin compatibility is considered.
+  - Live tenant/widget settings are confirmed to use the supported planned
+    workflow.
+- **Validation**:
+  - `rg` call-site report.
+  - Focused tests for settings/workflow selection.
+
+### Task 7.2: Remove Or Isolate Dead Branches
+
+- **Location**:
+  - runtime modules extracted in Sprints 3-6
+  - `lib/chatbot_hub_ve/chat.ex`
+  - tests affected by removed paths
+- **Description**: Remove dead code or isolate compatibility code behind
+  clearly named private modules when removal would risk historical audit reads.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - No supported widget/admin/API path depends on removed code.
+  - Tests prove current planned workflow behavior remains.
+  - Removed behavior is mentioned in docs if it affects operators.
+- **Validation**:
+  - Focused workflow tests.
+  - `mix precommit`.
+
+### Task 7.3: Ratchet Size Gate
+
+- **Location**:
+  - `mix.exs`
+  - size task/tests
+  - docs
+- **Description**: Move the module-size gate from report-only toward
+  enforcement once `chat.ex` is below the agreed threshold or has a documented
+  temporary exception.
+- **Dependencies**: Tasks 7.1-7.2.
+- **Acceptance Criteria**:
+  - `chat.ex` has a substantial measured reduction.
+  - Remaining files over warning/failure thresholds are documented with an owner
+    phase or explicit exception.
+  - `precommit` or `quality.full` includes the appropriate size check mode.
+- **Validation**:
+  - Size gate command.
+  - `mix precommit`.
+
+## Sprint 8: Final Review, Browser/Admin Smoke, And Staging Handoff
+
+**Goal**: Prove the refactor preserved runtime behavior and leave staging ready
+for manual live-widget QA.
+
+**Demo/Validation**:
+
+- `chat.ex` is materially smaller and delegates to focused modules.
+- Full quality gate passes.
+- Staging smoke and admin audit checks confirm behavior preservation.
+
+### Task 8.1: Run Phase 34 Review Gate
+
+- **Location**:
+  - final implementation diff
+  - docs
+- **Description**: Apply the skill Review Gate to the completed refactor.
+- **Dependencies**: Sprints 1-7.
+- **Acceptance Criteria**:
+  - Code patterns and efficiency: PASS or specific remediation.
+  - Behavior and goal alignment: PASS.
+  - Tests context: PASS with named commands.
+  - Database/data safety: PASS or not applicable.
+  - Security/privacy: PASS.
+  - Browser QA: PASS/not applicable with reason.
+  - Deployment/observability: PASS.
+  - Module/file-size status is explicit.
+- **Validation**:
+  - Review Gate summary.
+
+### Task 8.2: Run Focused Browser/Admin Smoke If UI-Audit Surfaces Changed
+
+- **Location**:
+  - admin chat session/turn audit pages
+  - widget turn path if touched
+- **Description**: Run compact browser QA only if HEEx/LiveView/widget surfaces
+  change or if admin audit data presentation changes.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Admin chat session/turn pages still render attempts, workflow steps,
+    prompt manifests, and safe diagnostics.
+  - Widget can complete a planner-only greeting and planned catalog turn in
+    staging or fake/local mode as appropriate.
+- **Validation**:
+  - Project-native LiveView tests.
+  - Token-efficient browser smoke only if browser-facing code changed.
+
+### Task 8.3: Deploy Staging And Handoff Manual QA
+
+- **Location**:
+  - staging environment
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Deploy after successful checks and provide the user a clear
+  manual QA scope.
+- **Dependencies**: Tasks 8.1-8.2.
+- **Acceptance Criteria**:
+  - Staging `/up` is healthy.
+  - Running staging version matches the Phase 34 commit.
+  - Manual QA scope includes:
+    - one simple planner-only greeting
+    - one planned catalog/evidence/final-answer turn
+    - one retry/failure observation only if a controlled failure test is needed
+  - Any raw-port deploy limitation is documented if encountered again.
+- **Validation**:
+  - Staging health check.
+  - Safe admin audit spot-check.
+
+## Testing Strategy
+
+- Development checks:
+  - focused `mix test path/to/test_file.exs` for each extracted module
+  - `mix format` before handoff
+  - `mix compile --warnings-as-errors`
+  - `mix xref warnings`
+- Handoff checks:
+  - `mix precommit`
+  - size report/gate command in the mode selected by Sprint 1/7
+- Security-sensitive checks:
+  - tenant scoping tests for sessions/messages/turns/workflow steps
+  - token/redaction tests for messages, turns, attempts, prompt manifests, and
+    admin surfaces
+- Browser-facing checks:
+  - existing LiveView/admin tests for audit pages
+  - compact browser QA only if HEEx/JS/CSS/widget surfaces change
+- Staging checks:
+  - `/up` health check
+  - optional bounded provider QA only after local behavior-preserving refactor
+    tests pass
+
+## Quality Gate Policy For Phase 34
+
+- `precommit` should be non-mutating:
+  - use `format --check-formatted`
+  - developers run `mix format` intentionally before handoff
+- `xref warnings` should be part of local handoff once added.
+- Optional quality tools should not be added during extraction unless split into
+  a dedicated tooling task with clear runtime cost and CI impact.
+- Module-size policy should start as report-only because the repo has existing
+  debt, then ratchet:
+  - `> 1,500` lines: not acceptable as steady state except documented generated
+    or temporary Phase 34 exceptions
+  - `> 800` lines: warning and review justification
+  - `300-600` lines: acceptable for complex domain modules
+  - `100-250` lines: ideal for focused runtime/use-case modules
+
+## Potential Risks And Gotchas
+
+- **Refactor changes behavior accidentally**: Mitigate with Sprint 2
+  characterization tests before extraction and small committable steps.
+- **Public facade becomes leaky**: Keep `ChatbotHubVe.Chat` as the public
+  context boundary and hide runtime modules behind explicit internal APIs.
+- **Tenant scoping weakens during extraction**: Every extracted query/context
+  function must receive `Scope` or tenant-derived identity and enforce tenant
+  ownership internally.
+- **Attempt/audit metadata drifts**: Use tests that compare safe metadata
+  labels, strict proof, token counts, provider route/model, and failure
+  category behavior.
+- **Precommit becomes too slow**: Keep local `precommit` focused; reserve
+  optional slow checks for a future `quality.full` or CI phase.
+- **Size gate blocks existing debt too early**: Start report-only, document
+  exceptions, then ratchet after `chat.ex` extraction milestones.
+- **Legacy cleanup removes evaluator or historical admin behavior**: Audit
+  call sites and historical-read paths before deleting compatibility code.
+- **Raw-port staging deploy has short downtime**: The current staging deploy
+  publishes directly on `34160`; plan deploy windows and document any port
+  contention observed.
+
+## Rollback Plan
+
+- Keep each extraction sprint independently committable.
+- If a module extraction regresses behavior, revert that extraction while
+  keeping characterization tests.
+- If the precommit alias change blocks local work unexpectedly, temporarily
+  restore the old alias and keep the improved commands documented until fixed.
+- If the size gate is too noisy, keep report-only mode and postpone enforcement
+  to the final sprint.
+- If staging fails after deployment, rollback to the previous known-good Kamal
+  version and inspect logs before attempting another runtime extraction deploy.
+

@@ -2,7 +2,8 @@
 
 **Generated**: 2026-05-22
 **Estimated Complexity**: Medium-High
-**Status**: Active
+**Status**: Complete
+**Archived**: 2026-05-23
 
 ## Overview
 
@@ -622,7 +623,7 @@ already passes.
 ### Task 7.1: Add OpenRouter Sprint Plan And Guardrails
 
 - **Location**:
-  - `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
+  - `docs/archive/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
   - `docs/llm-provider-evaluation.md`
   - `docs/deployment/staging-runbook.md`
 - **Description**: Document the request-parameter root cause, production
@@ -797,7 +798,7 @@ duplication with recent transcript context.
 ### Task 8.1: Document Non-Regex Answer Handling Policy
 
 - **Location**:
-  - `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
+  - `docs/archive/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
   - `docs/llm-provider-evaluation.md`
 - **Description**: Record the production policy split between structural
   contract failures and semantic QA/evaluation findings.
