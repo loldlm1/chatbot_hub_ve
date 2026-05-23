@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-23
 **Estimated Complexity**: High
-**Status**: Implemented locally; staging deployment/QA pending
+**Status**: Completed and deployed to staging
 
 ## Overview
 
@@ -83,6 +83,37 @@ Local implementation completed on 2026-05-23 before staging deployment:
   existing 9 warning-level large files, but there are no failure-level size
   files.
 - `mix precommit` passes with 488 tests and 0 failures.
+
+## Staging Checkpoint
+
+Completed on 2026-05-23 against runtime commit `e84e6f7`:
+
+- Deployed staging backend version
+  `e84e6f7581629706628f73984abf33a679d48af9`.
+- `/up` returned healthy for `http://82.39.186.26:34160/up`.
+- Chromium staging widget smoke passed 2/2 focused tests for storefront shell
+  rendering and compact cart-overlap behavior.
+- Semantic RAG gate passed for tenant `ten_g6PuNsp2Cjaz4cpT`: Bumblebee
+  serving was running, semantic-ready was true, and active local-hash, pending,
+  and failed chunks were all zero.
+- Cerebras two-turn widget-path QA passed:
+  - Session `chat_sess_DEeNB-Mp0NmVQV-d52aYQpa6`.
+  - Greeting turn completed planner-only with attempt `640` and skipped answer
+    step.
+  - Catalog turn completed planner/tool/final-answer with attempts `641` and
+    `642`.
+  - Strict structured output was recorded, and no contract failures were
+    recorded.
+- OpenRouter paid `openai/gpt-oss-120b` two-turn widget-path QA passed:
+  - Session `chat_sess_7AW-PSvnMmLHX0IVRLiQckcG`.
+  - Greeting turn completed planner-only with attempt `645` and skipped answer
+    step.
+  - Catalog turn completed planner/tool/final-answer with attempts `646` and
+    `647`.
+  - Strict structured output, `provider.require_parameters=true`, and reasoning
+    metadata were recorded, with no contract failures.
+- Staging widget settings were left on the production-like OpenRouter route
+  `openrouter/openai/gpt-oss-120b` with the default prompt-budget behavior.
 
 ## Goals
 
