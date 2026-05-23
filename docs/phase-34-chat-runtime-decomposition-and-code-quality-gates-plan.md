@@ -9,8 +9,8 @@
 Phase 34 is a behavior-preserving maintainability phase. Phase 33 made the
 planned-answer workflow, structured-output proof, provider routing, token audit,
 and semantic answer-handling policy stable enough to address the next major
-risk: `lib/chatbot_hub_ve/chat.ex` has grown to about `4,041` lines and now
-mixes public context APIs, widget turn lifecycle, message persistence, planner
+risk: `lib/chatbot_hub_ve/chat.ex` entered Phase 34 at about `4,041` lines and
+mixed public context APIs, widget turn lifecycle, message persistence, planner
 workflow orchestration, provider attempt handling, compaction, memory updates,
 failure metadata, and admin/audit support.
 
@@ -32,14 +32,20 @@ phase. Phase 34 uses its quality-gate policy explicitly:
 
 ## Current Baseline
 
-- `lib/chatbot_hub_ve/chat.ex`: about `4,041` lines, above the skill's
-  `> 1,500` line blocking threshold for new steady-state code.
+- `lib/chatbot_hub_ve/chat.ex`: entered Phase 34 at about `4,041` lines and is
+  now about `3,587` lines after the first store extractions, still above the
+  skill's `> 1,500` line blocking threshold for new steady-state code.
 - Other warning-level large files exist and should be tracked, but Phase 34
   focuses on the chat runtime first:
   - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: about `1,866`
-    lines.
+    lines, also above the failure threshold but outside the current chat
+    runtime scope.
+  - `test/chatbot_hub_ve/chat_response_test.exs`: about `1,488` lines.
+  - `lib/chatbot_hub_ve/admin_operations.ex`: about `1,226` lines.
   - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`: about `1,129`
     lines.
+  - `test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`:
+    about `1,036` lines.
   - `lib/chatbot_hub_ve/chat/prompt_builder.ex`: about `924` lines.
   - `lib/chatbot_hub_ve_web/live/admin/chat_sessions_live/show.ex`: about
     `846` lines.
@@ -47,14 +53,15 @@ phase. Phase 34 uses its quality-gate policy explicitly:
     lines.
 - Current `mix precommit` exists and passes, but it is weaker than the new
   mature-project quality policy:
-  - it runs `compile --warnings-as-errors`
-  - it runs `deps.unlock --unused`
-  - it runs mutating `format`
-  - it runs `test`
-  - it does not currently run `format --check-formatted` or xref compile-dependency reporting
-  - optional tools such as Credo, Dialyzer, Sobelow, Doctor, and deps audit are
-    not currently installed/configured and should not be added casually inside a
-    refactor sprint.
+  - Sprint 1 made it non-mutating with `format --check-formatted`
+  - Sprint 1 kept `compile --warnings-as-errors`, `deps.unlock --unused`, and
+    `test`
+  - Sprint 1 added the supported local xref compile-dependency report:
+    `xref graph --format stats --label compile-connected`
+  - Sprint 1 added the no-dependency `quality.module_size` report
+  - Credo, Sobelow, MixAudit, Dialyzer, and Doctor remain split into dedicated
+    tooling follow-ups so runtime decomposition is not mixed with broad
+    dependency/tooling adoption.
 
 ## Goals
 
@@ -775,6 +782,167 @@ for manual live-widget QA.
   - Staging health check.
   - Safe admin audit spot-check.
 
+## Sprint 9: Report-First Quality Tooling Baseline
+
+**Goal**: Add the first practical optional quality tooling layer without making
+large legacy debt block the ongoing runtime decomposition.
+
+**Demo/Validation**:
+
+- `mix precommit` remains the fast local handoff gate.
+- `quality.full` exists as an explicit report-first quality command.
+- Credo, Sobelow, and MixAudit run from local aliases with configured
+  dev/test-only dependencies.
+- Existing findings are visible in one command without making the fast
+  `precommit` gate fail on historical debt.
+- Dialyxir and Doctor remain planned for a later slower gate after the major
+  chat runtime boundaries stabilize.
+
+### Task 9.1: Add Quality Tool Dependencies
+
+- **Location**:
+  - `mix.exs`
+  - `mix.lock`
+- **Description**: Add the first quality tool slice as dev/test-only,
+  non-runtime dependencies.
+- **Dependencies**: Sprint 1 quality gate baseline.
+- **Acceptance Criteria**:
+  - `credo` is available for static analysis and style/complexity review.
+  - `sobelow` is available for Phoenix security scanning.
+  - `mix_audit` is available for dependency vulnerability scanning.
+  - Dependencies are not included at runtime.
+  - `dialyxir` and `doctor` are intentionally not added in this sprint.
+- **Validation**:
+  - `mix deps.get`
+  - `mix deps.compile`
+
+### Task 9.2: Add Report-Oriented Quality Aliases
+
+- **Location**:
+  - `mix.exs`
+  - `lib/mix/tasks/quality.baseline.ex`
+  - `test/mix/tasks/quality_baseline_test.exs`
+  - optional tool config files if the default checks are too noisy
+- **Description**: Add aliases that expose the tools without moving them into
+  the fast `precommit` path yet.
+- **Dependencies**: Task 9.1.
+- **Acceptance Criteria**:
+  - `quality.credo` runs Credo in strict mode.
+  - `quality.security` runs Sobelow with an explicit exit threshold.
+  - `quality.deps` runs dependency audit.
+  - `quality.report` runs size, dependency audit, security scan, and Credo in
+    report mode, preserving each tool's exit status in output without failing
+    the aggregate command on pre-existing debt.
+  - `quality.full` points at the current report gate and can be ratcheted to
+    fail mode later.
+  - `precommit` remains focused and fast.
+- **Validation**:
+  - `mix quality.credo`
+  - `mix quality.security`
+  - `mix quality.deps`
+  - `mix quality.report`
+
+### Task 9.3: Record Baseline And Ratchet Policy
+
+- **Location**:
+  - `docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`
+- **Description**: Record which tools are enforced now, which are report-only,
+  and when the team should move them into `precommit` or CI.
+- **Dependencies**: Tasks 9.1-9.2.
+- **Acceptance Criteria**:
+  - Existing large-file debt remains tracked by `quality.size`.
+  - Credo/Sobelow/MixAudit findings are either clean or documented as follow-up
+    debt with an owner sprint.
+  - Dialyxir/Doctor are explicitly assigned to the later quality gate sprint.
+- **Validation**:
+  - Documentation review.
+
+### Sprint 9 Execution Notes
+
+- Added dev/test-only `credo`, `sobelow`, and `mix_audit` dependencies.
+- Added strict individual aliases:
+  - `mix quality.credo`
+  - `mix quality.security`
+  - `mix quality.deps`
+- Added `mix quality.report` and `mix quality.full` through
+  `quality.baseline --mode report`, so the broader gate records existing
+  findings without blocking ordinary Phase 34 work.
+- Dependency audit immediately found patchable advisories in locked runtime
+  dependencies. This sprint updated:
+  - `bandit` from `1.11.0` to `1.11.1`
+  - `cowboy` from `2.14.2` to `2.15.0`
+  - `cowlib` from `2.16.0` to `2.16.1`
+  - `plug` from `1.19.1` to `1.19.2`
+  - `postgrex` from `0.22.1` to `0.22.2`
+  - transitive `db_connection` and `telemetry` patch versions
+- Remaining dependency-audit baseline:
+  - `cowlib 2.16.1` still has a low-severity advisory with no patched version
+    published.
+  - `decimal 2.4.1` has a moderate advisory patched by `decimal 3.0.0`, but
+    the current dependency graph keeps it on `2.x` through
+    `bumblebee -> progress_bar ~> 3.0 -> decimal ~> 2.0`.
+- Remaining Sobelow baseline should be handled in a focused security hardening
+  follow-up:
+  - Content-Security-Policy for browser/admin routes.
+  - secure browser headers for the widget frame pipeline.
+  - review of dynamic file send/read/write findings in admin/evaluation code.
+- Remaining Credo baseline is broad legacy maintainability debt. It should be
+  reduced by the decomposition sprints instead of mass-edited mechanically.
+- `mix quality.report` is confirmed to exit successfully in report mode while
+  preserving the failing child command statuses for review.
+
+## Sprint 10: Slow Quality Gate Ratchet After Decomposition
+
+**Goal**: Add slower, stricter tools only after the main chat runtime extraction
+reduces legacy noise enough for the findings to be actionable.
+
+**Recommended Timing**: After planned workflow runtime, attempt/failure
+metadata runtime, and compaction/memory orchestration are extracted.
+
+### Task 10.1: Add Dialyzer Baseline
+
+- **Location**:
+  - `mix.exs`
+  - `mix.lock`
+  - optional `.dialyzer_ignore.exs`
+- **Description**: Add `dialyxir` and build a documented PLT/type baseline.
+- **Acceptance Criteria**:
+  - Dialyzer runs in `quality.full` or CI, not fast `precommit`.
+  - Any ignores are narrow, justified, and reviewed.
+  - Public extracted runtime modules have enough specs to make results useful.
+- **Validation**:
+  - `mix dialyzer`
+
+### Task 10.2: Add Documentation/Spec Coverage Gate
+
+- **Location**:
+  - `mix.exs`
+  - `.doctor.exs`
+- **Description**: Add `doctor` once public module boundaries are stable enough
+  that missing-doc/spec findings are useful rather than churn.
+- **Acceptance Criteria**:
+  - Public context/domain modules have useful `@doc`/`@spec`.
+  - Internal private helpers are not forced into noisy docs.
+  - `doctor --raise` is reserved for `quality.full` or CI until clean.
+- **Validation**:
+  - `mix doctor --raise`
+
+### Task 10.3: Ratchet Size And Optional Tools Into CI
+
+- **Location**:
+  - `mix.exs`
+  - CI/deployment docs if present
+- **Description**: Move report-only checks toward blocking mode after existing
+  debt is reduced or explicitly waived.
+- **Acceptance Criteria**:
+  - `quality.size` can run in fail mode once `chat.ex` is below the active
+    threshold or has an explicit temporary exception.
+  - `credo --strict`, `sobelow`, `deps.audit`, `dialyzer`, and
+    `doctor --raise` are assigned to either fast handoff or slower CI with clear
+    expected runtime.
+- **Validation**:
+  - `mix quality.full`
+
 ## Testing Strategy
 
 - Development checks:
@@ -784,7 +952,10 @@ for manual live-widget QA.
   - `mix xref graph --format stats --label compile-connected`
 - Handoff checks:
   - `mix precommit`
-  - size report/gate command in the mode selected by Sprint 1/7
+  - size report/gate command in the mode selected by Sprint 1/9
+- Report-first quality checks:
+  - `mix quality.report`
+  - `mix quality.full`
 - Security-sensitive checks:
   - tenant scoping tests for sessions/messages/turns/workflow steps
   - token/redaction tests for messages, turns, attempts, prompt manifests, and
@@ -802,9 +973,13 @@ for manual live-widget QA.
 - `precommit` should be non-mutating:
   - use `format --check-formatted`
   - developers run `mix format` intentionally before handoff
-- `xref warnings` should be part of local handoff once added.
-- Optional quality tools should not be added during extraction unless split into
-  a dedicated tooling task with clear runtime cost and CI impact.
+- The local Elixir/Mix version does not support `mix xref warnings`; use
+  `xref graph --format stats --label compile-connected` until a stricter
+  supported xref gate is added.
+- Optional quality tools should be added only in dedicated tooling tasks with
+  clear runtime cost and CI impact.
+- `precommit` stays focused and fast; `quality.full` is the place for broader
+  report-first checks and later CI enforcement.
 - Module-size policy should start as report-only because the repo has existing
   debt, then ratchet:
   - `> 1,500` lines: not acceptable as steady state except documented generated

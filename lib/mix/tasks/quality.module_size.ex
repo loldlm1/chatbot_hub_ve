@@ -1,6 +1,13 @@
 defmodule Mix.Tasks.Quality.ModuleSize do
   use Mix.Task
 
+  @moduledoc """
+  Reports oversized source files for Phase 34 quality-gate ratcheting.
+
+  The task can run in report mode for existing debt or fail mode once module
+  sizes are ready to become an enforced gate.
+  """
+
   @shortdoc "Reports oversized source files"
 
   @default_dirs ["lib", "test", "config", "priv/repo/migrations"]
