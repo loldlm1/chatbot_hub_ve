@@ -13,9 +13,9 @@ defmodule Mix.Tasks.Quality.Baseline do
 
   @fast_checks [
     {"size", ["quality.module_size", "--mode", "report", "--warn", "800", "--fail", "1500"]},
-    {"deps", ["deps.audit"]},
-    {"security", ["sobelow", "--exit", "low"]},
-    {"credo", ["credo", "--strict"]}
+    {"deps", ["quality.deps"]},
+    {"security", ["quality.security"]},
+    {"credo", ["quality.credo"]}
   ]
 
   @full_checks @fast_checks ++

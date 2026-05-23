@@ -810,7 +810,6 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   defp maybe_put_forced_compaction_budget(attrs, _evaluation_case), do: attrs
 
   defp runner_label(:widget_turn), do: "widget_turn"
-  defp runner_label(_value), do: "widget_turn"
 
   defp run_case_turns(prepared, session, evaluation_case, attrs) do
     evaluation_case.turns

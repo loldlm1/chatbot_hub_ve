@@ -77,10 +77,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
   defp clean_filters(filters) do
     filters
     |> Map.take(["status", "tier"])
-    |> Map.new(fn {key, value} -> {String.to_atom(key), value} end)
+    |> Map.new(fn {key, value} -> {tenant_filter_key(key), value} end)
     |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
     |> Map.new()
   end
+
+  defp tenant_filter_key("status"), do: :status
+  defp tenant_filter_key("tier"), do: :tier
 
   @impl true
   def render(assigns) do

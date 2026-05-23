@@ -489,8 +489,6 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
     metadata["reason"] == "planner_only" or metadata["final_effort"] == "planner_only"
   end
 
-  defp planner_only_step?(_metadata), do: false
-
   defp tool_plan_summary(nil), do: "-"
   defp tool_plan_summary(""), do: "-"
 

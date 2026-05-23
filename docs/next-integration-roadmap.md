@@ -51,9 +51,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 33 Structured Output Contract Proof And Planner Audit: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`.
-- Phase 34 Chat Runtime Decomposition And Code Quality Gates: active.
+- Phase 34 Chat Runtime Decomposition And Code Quality Gates: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
+- Phase 35 Quality Full Baseline Hardening And Local Agentic Ratchet: active.
   Detailed implementation plan at
-  `docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
+  `docs/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
 
 ## Planning Principles
 
@@ -1100,8 +1103,8 @@ before broad answer-quality evaluation begins.
 
 ## Phase 30: Realistic Conversation Evaluation Runner And Reporting
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-30-realistic-conversation-evaluation-runner-and-reporting-plan.md`.
 
 **Goal:** Build the realistic conversation corpus, scoring rubric, widget-turn
 runner, and safe reporting loop without tuning prompts or model defaults yet.
@@ -1286,8 +1289,8 @@ refactors.
 
 ## Phase 34: Chat Runtime Decomposition And Code Quality Gates
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
 
 **Goal:** Reduce the size and risk of `lib/chatbot_hub_ve/chat.ex` through
 behavior-preserving decomposition while upgrading the local quality gate to make
@@ -1321,6 +1324,43 @@ visible during future work.
 - Module-size reporting shows `chat.ex` materially reduced and any remaining
   warning/failure-size files documented with an owner phase or exception.
 - Targeted widget/admin QA passes when browser-facing or audit surfaces change.
+
+## Phase 35: Quality Full Baseline Hardening And Local Agentic Ratchet
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
+
+**Goal:** Turn the Phase 34 quality-gate visibility work into an actionable,
+passing full quality baseline that agents can run locally before deploy or
+release handoff without hiding real production risks.
+
+**Scope:**
+
+- Capture the current `mix quality.full` baseline across size, dependency
+  audit, Sobelow, Credo, Dialyzer, and Doctor.
+- Fix security and dependency findings first, especially browser/widget headers,
+  unsafe file-serving paths, atom conversion, and dependency advisories.
+- Resolve Dialyzer findings by tightening real contracts, types, and provider
+  response shapes instead of suppressing live runtime uncertainty.
+- Burn down Credo warnings and high-signal complexity debt in runtime/provider
+  code without destabilizing the already decomposed chat workflow.
+- Add module docs and specs where they clarify public context, behaviour, task,
+  and provider contracts, while keeping private implementation modules explicit.
+- Reduce or assign warning-level size debt for the remaining largest modules and
+  test files.
+- Add a separate local agent-friendly fail-mode alias while keeping
+  `mix quality.full` report-friendly for discovery.
+
+**Done when:**
+
+- A full quality gate can run in failure mode with no untriaged security,
+  dependency, Dialyzer, Credo warning, or documentation baseline failures.
+- Remaining file-size debt is either reduced below the warning threshold or
+  explicitly owned by a follow-up phase with narrow rationale.
+- Local agentic cleanup or release handoff can call the documented quality
+  alias without mutating files or requiring hidden setup.
+- The roadmap names any remaining quality debt with an owner phase instead of
+  leaving it as implicit background risk.
 
 ## Phase Planning Rule
 

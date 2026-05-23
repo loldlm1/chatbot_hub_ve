@@ -12,14 +12,14 @@ defmodule Mix.Tasks.Quality.ModuleSize do
 
   @default_dirs ["lib", "test", "config", "priv/repo/migrations"]
   @source_extensions [".ex", ".exs", ".heex"]
-  @excluded_segments MapSet.new([
-                       ".git",
-                       "_build",
-                       "deps",
-                       "node_modules",
-                       "priv/static",
-                       "vendor"
-                     ])
+  @excluded_segments [
+    ".git",
+    "_build",
+    "deps",
+    "node_modules",
+    "priv/static",
+    "vendor"
+  ]
 
   @impl Mix.Task
   def run(args) do
@@ -74,7 +74,7 @@ defmodule Mix.Tasks.Quality.ModuleSize do
 
     allowed_over_paths =
       opts
-      |> Keyword.get(:allowed_over_paths, MapSet.new())
+      |> Keyword.get(:allowed_over_paths, [])
       |> normalize_allowed_over_paths()
 
     source_paths =
@@ -141,7 +141,7 @@ defmodule Mix.Tasks.Quality.ModuleSize do
   defp excluded_path?(path) do
     path
     |> Path.split()
-    |> Enum.any?(&MapSet.member?(@excluded_segments, &1))
+    |> Enum.any?(&(&1 in @excluded_segments))
   end
 
   defp source_entry(root, path, warn_threshold, fail_threshold, allowed_over_paths) do
@@ -149,7 +149,7 @@ defmodule Mix.Tasks.Quality.ModuleSize do
     relative_path = Path.relative_to(path, root)
 
     cond do
-      lines >= fail_threshold and MapSet.member?(allowed_over_paths, relative_path) ->
+      lines >= fail_threshold and relative_path in allowed_over_paths ->
         %{path: relative_path, lines: lines, status: :allowed}
 
       lines >= fail_threshold ->
@@ -165,7 +165,7 @@ defmodule Mix.Tasks.Quality.ModuleSize do
 
   defp line_count(path) do
     path
-    |> File.stream!([], :line)
+    |> File.stream!(:line, [])
     |> Enum.count()
   end
 
@@ -175,7 +175,7 @@ defmodule Mix.Tasks.Quality.ModuleSize do
     |> normalize_allowed_over_paths()
   end
 
-  defp normalize_allowed_over_paths(%MapSet{} = paths), do: paths
+  defp normalize_allowed_over_paths(%MapSet{} = paths), do: MapSet.to_list(paths)
 
   defp normalize_allowed_over_paths(paths) do
     paths
@@ -187,6 +187,6 @@ defmodule Mix.Tasks.Quality.ModuleSize do
     end)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
-    |> MapSet.new()
+    |> Enum.uniq()
   end
 end

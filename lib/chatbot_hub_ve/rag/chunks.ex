@@ -189,9 +189,6 @@ defmodule ChatbotHubVe.RAG.Chunks do
         {:error, %Error{} = error} ->
           Enum.each(pending_chunks, &mark_failed(scope, &1, error))
           {:error, error}
-
-        {:error, reason} ->
-          {:error, reason}
       end
     end
   end

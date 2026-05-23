@@ -135,8 +135,6 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     |> maybe_put_metadata("provider_retry", public_provider_retry_metadata(error))
   end
 
-  defp maybe_put_metadata(metadata, _key, value) when value in [nil, "", []], do: metadata
-
   defp maybe_put_metadata(metadata, _key, value) when is_map(value) and map_size(value) == 0,
     do: metadata
 

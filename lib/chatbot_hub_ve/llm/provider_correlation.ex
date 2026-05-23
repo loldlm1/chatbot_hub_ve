@@ -176,11 +176,7 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelation do
   end
 
   defp header_values(%Req.Response{} = http_response, name) do
-    case Req.Response.get_header(http_response, name) do
-      values when is_list(values) -> values
-      value when is_binary(value) -> [value]
-      _other -> []
-    end
+    Req.Response.get_header(http_response, name)
   end
 
   defp retry_after_hint(%Req.Response{} = http_response) do

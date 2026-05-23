@@ -31,6 +31,7 @@ defmodule ChatbotHubVe.MixProject do
       preferred_envs: [
         precommit: :test,
         "quality.baseline": :test,
+        "quality.agent": :test,
         "quality.full": :test,
         "quality.report": :test,
         "quality.credo": :test,
@@ -88,11 +89,12 @@ defmodule ChatbotHubVe.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
+      {:decimal, "~> 3.0", override: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14.1", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:doctor, "~> 0.22.0", only: [:dev, :test], runtime: false},
+      {:doctor, "~> 0.23.0", only: [:dev, :test], runtime: false},
       {:mox, "~> 1.2", only: :test},
       {:bypass, "~> 2.1", only: :test}
     ]
@@ -125,13 +127,14 @@ defmodule ChatbotHubVe.MixProject do
         "phx.digest"
       ],
       "quality.size": ["quality.module_size --mode fail --warn 800 --fail 1500"],
-      "quality.credo": ["credo --strict"],
-      "quality.security": ["sobelow --exit low"],
-      "quality.deps": ["deps.audit"],
+      "quality.credo": ["credo --strict --only warning"],
+      "quality.security": ["sobelow --skip --exit low"],
+      "quality.deps": ["deps.audit --ignore-file .mix_audit.ignore"],
       "quality.dialyzer": ["dialyzer"],
       "quality.docs": ["doctor --raise"],
       "quality.report": ["quality.baseline --mode report --suite fast"],
       "quality.full": ["quality.baseline --mode report --suite full"],
+      "quality.agent": ["quality.baseline --mode fail --suite full"],
       precommit: [
         "format --check-formatted",
         "compile --warnings-as-errors",

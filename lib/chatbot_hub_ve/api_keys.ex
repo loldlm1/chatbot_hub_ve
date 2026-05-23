@@ -1,7 +1,6 @@
 defmodule ChatbotHubVe.ApiKeys do
   import Ecto.Query
 
-  alias Ecto.Multi
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.ApiKeys.TokenCrypto
   alias ChatbotHubVe.Repo
@@ -152,21 +151,26 @@ defmodule ChatbotHubVe.ApiKeys do
         }
         |> ApiKey.create_changeset(attrs)
 
-      Multi.new()
-      |> Multi.insert(:replacement, replacement_changeset)
-      |> Multi.update(:rotated_key, fn %{replacement: replacement} ->
-        ApiKey.lifecycle_changeset(api_key, %{
-          rotated_at: utc_now(),
-          replaced_by_id: replacement.id
-        })
+      Repo.transaction(fn ->
+        with {:ok, replacement} <- Repo.insert(replacement_changeset),
+             {:ok, rotated_key} <-
+               api_key
+               |> ApiKey.lifecycle_changeset(%{
+                 rotated_at: utc_now(),
+                 replaced_by_id: replacement.id
+               })
+               |> Repo.update() do
+          %{replacement: replacement, rotated_key: rotated_key}
+        else
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
       end)
-      |> Repo.transaction()
       |> case do
         {:ok, %{replacement: replacement, rotated_key: rotated_key}} ->
           {:ok,
            %{api_key: replacement, raw_token: token_data.raw_token, replaced_key: rotated_key}}
 
-        {:error, _step, value, _changes} ->
+        {:error, value} ->
           {:error, value}
       end
     end

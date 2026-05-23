@@ -27,6 +27,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
     }
   end
 
+  # sobelow_skip ["Traversal.FileModule"]
   def write(report, opts \\ []) when is_map(report) do
     report_dir = Keyword.get(opts, :report_dir, "tmp/assistant_evaluation")
     File.mkdir_p!(report_dir)

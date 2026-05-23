@@ -265,9 +265,6 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
     ArgumentError -> :unknown
   end
 
-  defp provider_atom(provider) when is_atom(provider), do: provider
-  defp provider_atom(_provider), do: :unknown
-
   defp provider_name(%{provider_name: provider}) when is_binary(provider), do: provider
   defp provider_name(%{provider: provider}) when is_binary(provider), do: provider
   defp provider_name(%{provider: provider}) when is_atom(provider), do: Atom.to_string(provider)

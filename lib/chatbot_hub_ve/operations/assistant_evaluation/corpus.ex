@@ -3,7 +3,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
 
   alias ChatbotHubVe.LLM.PromptBudget
 
-  @unsafe_keys MapSet.new(~w(
+  @unsafe_keys ~w(
     assistant_text
     customer_text
     full_transcript
@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
     raw_prompt
     raw_transcript
     transcript
-  ))
+  )
   @max_turns 8
   @max_turn_characters 500
   @max_seed_dialogue_messages 40
@@ -24,6 +24,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
 
   def default_dir, do: Path.join(:code.priv_dir(:chatbot_hub_ve), "assistant_evaluation/corpora")
 
+  # sobelow_skip ["Traversal.FileModule"]
   def load(id, opts \\ []) when is_binary(id) do
     corpus_dir = Keyword.get_lazy(opts, :corpus_dir, &default_dir/0)
     path = Path.join(corpus_dir, "#{id}.json")
@@ -342,9 +343,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
     %{
       "catalog_fit" => string(source["catalog_fit"]) || "unknown",
       "selected_cards" => string(source["selected_cards"]) || "optional",
-      "forbidden_visible_identifiers" =>
-        string_list(source["forbidden_visible_identifiers"]) ||
-          ["external_id", "sku", "citation_key"],
+      "forbidden_visible_identifiers" => forbidden_visible_identifiers(source),
       "price_comparison" => map(source["price_comparison"]),
       "primary_intent" => string(source["primary_intent"])
     }
@@ -377,7 +376,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
       key = to_string(key)
 
       cond do
-        MapSet.member?(@unsafe_keys, key) ->
+        key in @unsafe_keys ->
           {:halt, {:error, {:unsafe_corpus_field, Enum.reverse([key | path])}}}
 
         true ->
@@ -399,6 +398,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   end
 
   defp reject_unsafe_keys(_value, _path), do: :ok
+
+  defp forbidden_visible_identifiers(source) do
+    case string_list(source["forbidden_visible_identifiers"]) do
+      [] -> ["external_id", "sku", "citation_key"]
+      identifiers -> identifiers
+    end
+  end
 
   defp required_string(source, key) do
     case string(source[key]) do

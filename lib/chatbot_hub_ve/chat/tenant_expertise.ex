@@ -124,8 +124,6 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
     end
   end
 
-  defp build_preview([], budget, warnings), do: empty_preview(budget, warnings)
-
   defp build_preview(lines, budget, warnings) do
     {content, truncated?} = trim_lines(lines, budget)
 

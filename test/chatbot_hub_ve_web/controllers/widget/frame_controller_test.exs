@@ -18,6 +18,9 @@ defmodule ChatbotHubVeWeb.Widget.FrameControllerTest do
     assert csp =~ "frame-ancestors"
     assert csp =~ "https://store.example.com"
     assert csp =~ "img-src 'self' https: data: https://store.example.com"
+    assert get_resp_header(conn, "referrer-policy") == ["no-referrer"]
+    assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+    assert get_resp_header(conn, "x-permitted-cross-domain-policies") == ["none"]
   end
 
   test "keeps inactive tenant origins out of iframe CSP", %{conn: conn} do

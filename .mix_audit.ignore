@@ -1,0 +1,3 @@
+# cowlib has no patched release listed for GHSA-g2wm-735q-3f56 as of 2026-05-23.
+# Keep this narrow advisory ignore until Cowboy/cowlib publish a patched path.
+GHSA-g2wm-735q-3f56

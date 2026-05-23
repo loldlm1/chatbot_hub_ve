@@ -3,13 +3,47 @@ defmodule ChatbotHubVeWeb.Router do
 
   import ChatbotHubVeWeb.AdminAuth
 
+  @browser_security_headers %{
+    "content-security-policy" =>
+      [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https:",
+        "font-src 'self' data:",
+        "connect-src 'self' ws: wss:",
+        "object-src 'none'"
+      ]
+      |> Enum.join("; ")
+  }
+
+  @widget_frame_security_headers %{
+    "content-security-policy" =>
+      [
+        "default-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "connect-src 'self'",
+        "img-src 'self' data: https:",
+        "font-src 'self'",
+        "frame-ancestors *",
+        "object-src 'none'"
+      ]
+      |> Enum.join("; ")
+  }
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
     plug :fetch_live_flash
     plug :put_root_layout, html: {ChatbotHubVeWeb.Layouts, :root}
     plug :protect_from_forgery
-    plug :put_secure_browser_headers
+    plug :put_secure_browser_headers, @browser_security_headers
     plug :fetch_current_operator
   end
 
@@ -19,6 +53,7 @@ defmodule ChatbotHubVeWeb.Router do
 
   pipeline :widget_frame do
     plug :accepts, ["html"]
+    plug :put_secure_browser_headers, @widget_frame_security_headers
   end
 
   pipeline :widget_cors do

@@ -719,8 +719,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     |> then(&(&1 in ["nil", "null", "undefined", "na", "n/a"]))
   end
 
-  defp placeholder_query?(_value), do: false
-
   defp legacy_tool_goal([]), do: "none"
   defp legacy_tool_goal([%{tool: tool} | _rest]), do: tool
 

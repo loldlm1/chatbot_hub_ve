@@ -4,6 +4,11 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
     {"Growth", "growth_monthly_price"},
     {"Pro", "pro_monthly_price"}
   ]
+  @tier_price_atom_fields %{
+    "starter_monthly_price" => :starter_monthly_price,
+    "growth_monthly_price" => :growth_monthly_price,
+    "pro_monthly_price" => :pro_monthly_price
+  }
 
   @default_tier_prices %{
     "Starter" => 150_000_000,
@@ -111,7 +116,7 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
   defp normalize_inputs(attrs) do
     tier_prices =
       Map.new(@tier_price_fields, fn {tier, field} ->
-        {tier, price_micros(attrs[field] || attrs[String.to_atom(field)])}
+        {tier, price_micros(attrs[field] || attrs[tier_price_field_atom(field)])}
       end)
 
     %{
@@ -129,6 +134,10 @@ defmodule ChatbotHubVe.Usage.EconomicsCalculator do
           tier_prices
         )
     }
+  end
+
+  defp tier_price_field_atom(field) do
+    Map.fetch!(@tier_price_atom_fields, field)
   end
 
   defp cost_per_message_micros(attrs) do

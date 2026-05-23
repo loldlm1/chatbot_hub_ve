@@ -309,6 +309,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
+  @spec raise_for(term()) :: no_return()
   defp raise_for(:assistant_profile_not_ready) do
     Mix.raise("assistant expertise profile must be enabled before evaluation")
   end

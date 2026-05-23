@@ -217,8 +217,6 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     |> maybe_put("presentation", presentation)
   end
 
-  defp normalize_public_grounding(_metadata), do: %{}
-
   defp maybe_put(map, _key, nil), do: map
   defp maybe_put(map, _key, []), do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)

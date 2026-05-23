@@ -37,10 +37,13 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
   defp clean_filters(filters) do
     filters
     |> Map.take(["search", "catalog_status"])
-    |> Map.new(fn {key, value} -> {String.to_atom(key), value} end)
+    |> Map.new(fn {key, value} -> {catalog_filter_key(key), value} end)
     |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
     |> Map.new()
   end
+
+  defp catalog_filter_key("search"), do: :search
+  defp catalog_filter_key("catalog_status"), do: :catalog_status
 
   @impl true
   def render(assigns) do

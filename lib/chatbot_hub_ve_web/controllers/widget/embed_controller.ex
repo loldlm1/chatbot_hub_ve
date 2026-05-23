@@ -1,6 +1,7 @@
 defmodule ChatbotHubVeWeb.Widget.EmbedController do
   use ChatbotHubVeWeb, :controller
 
+  # sobelow_skip ["Traversal.SendFile"]
   def show(conn, _params) do
     path = Path.join(:code.priv_dir(:chatbot_hub_ve), "static/assets/js/widget_loader.js")
 

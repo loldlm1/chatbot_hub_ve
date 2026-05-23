@@ -92,7 +92,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       end
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
-        call!(ops, :fail_workflow_step).(scope, step, error, List.last(attempts))
+        failed_attempt = List.last(attempts)
+        call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 
         {:error,
          %{session: session, user_message: user_message, attempts: attempts, reason: error}}
@@ -180,7 +181,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
        }}
     else
       {:error, %LLMError{} = error} ->
-        call!(ops, :fail_workflow_step).(scope, step, error, List.last(planner_state.attempts))
+        failed_attempt = List.last(planner_state.attempts)
+        call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 
         {:error,
          %{
@@ -196,7 +198,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
             reason: inspect(reason)
           })
 
-        call!(ops, :fail_workflow_step).(scope, step, error, List.last(planner_state.attempts))
+        failed_attempt = List.last(planner_state.attempts)
+        call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 
         {:error,
          %{

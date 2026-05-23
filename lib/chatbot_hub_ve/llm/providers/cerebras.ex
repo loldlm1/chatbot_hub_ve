@@ -108,9 +108,6 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
            }) do
       {:ok, response}
     else
-      {:error, %Error{} = error} ->
-        {:error, error}
-
       {:error, reason} ->
         {:error,
          Error.invalid_response(

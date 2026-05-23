@@ -177,13 +177,13 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
   defp normalize_parameters(parameters) when is_list(parameters) do
     parameters
     |> Enum.filter(&is_binary/1)
-    |> MapSet.new()
+    |> Enum.uniq()
   end
 
-  defp normalize_parameters(_parameters), do: MapSet.new()
+  defp normalize_parameters(_parameters), do: []
 
   defp missing(required, supported) do
-    Enum.reject(required, &MapSet.member?(supported, &1))
+    Enum.reject(required, &(&1 in supported))
   end
 
   defp encoded_model_path(model_id) do

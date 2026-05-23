@@ -13,9 +13,9 @@ defmodule Mix.Tasks.QualityBaselineTest do
 
     assert output =~ "Quality baseline mode=report suite=fast"
     assert output =~ "quality.size: mix quality.module_size --mode report --warn 800 --fail 1500"
-    assert output =~ "quality.deps: mix deps.audit"
-    assert output =~ "quality.security: mix sobelow --exit low"
-    assert output =~ "quality.credo: mix credo --strict"
+    assert output =~ "quality.deps: mix quality.deps"
+    assert output =~ "quality.security: mix quality.security"
+    assert output =~ "quality.credo: mix quality.credo"
     refute output =~ "quality.dialyzer"
     refute output =~ "quality.docs"
   end

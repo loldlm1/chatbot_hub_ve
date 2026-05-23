@@ -60,8 +60,8 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       "candidate_count" => 0,
       "matched_count" => 0,
       "filtered_count" => 0,
-      "tool_names" => tool_result.tool_names || [],
-      "failed_tool_count" => tool_result.failed_tool_count || 0,
+      "tool_names" => tool_result.tool_names,
+      "failed_tool_count" => tool_result.failed_tool_count,
       "catalog_intent" => decision.catalog_intent,
       "completion_mode" => decision.completion_mode,
       "limitations" => ["No se recupero contexto de catalogo para este turno."]
@@ -152,20 +152,23 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   defp price_matches?(_price, _filter), do: false
 
   defp evidence_map(%RAGContext{} = original, %RAGContext{} = filtered, decision, tool_result) do
+    original_results = original.results
+    filtered_results = filtered.results
+
     status =
-      evidence_status(original.results || [], filtered.results || [], decision, tool_result)
+      evidence_status(original_results, filtered_results, decision, tool_result)
 
     %{
       "evidence_status" => status,
       "completion_mode" => decision.completion_mode,
       "catalog_intent" => decision.catalog_intent,
       "normalized_query" => decision.normalized_query,
-      "candidate_count" => length(original.results || []),
-      "matched_count" => length(filtered.results || []),
-      "filtered_count" => max(length(original.results || []) - length(filtered.results || []), 0),
-      "tool_names" => tool_result.tool_names || [],
-      "tool_result_count" => tool_result.tool_result_count || 0,
-      "failed_tool_count" => tool_result.failed_tool_count || 0,
+      "candidate_count" => length(original_results),
+      "matched_count" => length(filtered_results),
+      "filtered_count" => max(length(original_results) - length(filtered_results), 0),
+      "tool_names" => tool_result.tool_names,
+      "tool_result_count" => tool_result.tool_result_count,
+      "failed_tool_count" => tool_result.failed_tool_count,
       "required_evidence" => decision.required_evidence || [],
       "ranking_strategy" => decision.ranking_strategy,
       "ranking_basis" => ranking_basis(decision),
@@ -205,17 +208,20 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   defp limitations("sufficient", _decision, _original, _filtered, _tool_result), do: []
 
   defp limitations(_status, decision, original, filtered, tool_result) do
+    original_results = original.results || []
+    filtered_results = filtered.results || []
+
     []
     |> maybe_add_limit(
       ambiguous_currency?(decision),
       "Falta moneda explicita para comparar precios."
     )
     |> maybe_add_limit(
-      length(original.results || []) == 0,
+      original_results == [],
       "No se encontraron productos candidatos en el catalogo conectado."
     )
     |> maybe_add_limit(
-      length(original.results || []) > 0 and length(filtered.results || []) == 0,
+      original_results != [] and filtered_results == [],
       "Los productos recuperados no cumplen el filtro solicitado con evidencia comparable."
     )
     |> maybe_add_limit(

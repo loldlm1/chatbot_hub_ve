@@ -11,10 +11,8 @@ defmodule ChatbotHubVe.Chat.Workers.RetentionWorker do
       |> maybe_put(:limit, args["limit"])
       |> Keyword.put(:dry_run, Map.get(args, "dry_run", false))
 
-    case Retention.run(opts) do
-      {:ok, _result} -> :ok
-      {:error, reason} -> {:error, reason}
-    end
+    {:ok, _result} = Retention.run(opts)
+    :ok
   end
 
   def enqueue(args \\ %{}) do

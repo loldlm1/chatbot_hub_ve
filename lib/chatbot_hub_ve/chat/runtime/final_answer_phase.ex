@@ -88,7 +88,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       {:ok, result}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error} = failure} ->
-        call!(ops, :fail_workflow_step).(scope, step, error, List.last(attempts))
+        failed_attempt = List.last(attempts)
+        call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
         {:error, failure}
     end
   end
