@@ -589,6 +589,139 @@ model spend output budget before emitting the required JSON.
   - One planner and one final-answer probe at low volume.
   - Staging health check after deploy.
 
+## Sprint 7: OpenRouter Production Route Compatibility And Dual-Provider QA
+
+**Goal**: Make OpenRouter `openai/gpt-oss-120b` work as a first-class
+production-capable provider for the same planned-answer workflow that Cerebras
+already passes.
+
+**Context**:
+
+- The raw staging probe proved OpenRouter can route and return strict JSON for
+  `openai/gpt-oss-120b` when the request uses OpenRouter-compatible
+  `max_tokens`.
+- The app-level probe still failed route admission because the OpenRouter
+  adapter sends `max_completion_tokens`, while the live OpenRouter
+  `openai/gpt-oss-120b` endpoint metadata advertises `max_tokens`.
+- `provider.require_parameters=true` must remain enabled; the fix is to send
+  supported parameters, not to weaken route safety.
+- `data_collection: "deny"` is accepted for now.
+
+**Demo/Validation**:
+
+- App-level OpenRouter structured planner and final-answer probes pass with
+  `response_format=true`, `strict=true`, `tools=false`, and
+  `provider.require_parameters=true`.
+- OpenRouter paid route policy does not block future stronger paid models with
+  hardcoded zero/low `max_price` ceilings.
+- OpenRouter provider policy remains fallback-friendly and includes a
+  configurable speed preference for `openai/gpt-oss-120b`.
+- Cerebras and OpenRouter each pass a two-turn real workflow QA session:
+  planner-only greeting, then planned product/catalog answer.
+
+### Task 7.1: Add OpenRouter Sprint Plan And Guardrails
+
+- **Location**:
+  - `docs/phase-33-structured-output-contract-proof-and-planner-audit-plan.md`
+  - `docs/llm-provider-evaluation.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Document the request-parameter root cause, production
+  policy decisions, and dual-provider QA criteria.
+- **Dependencies**: Sprint 6 staging probes.
+- **Acceptance Criteria**:
+  - Plan explicitly keeps `provider.require_parameters=true`.
+  - Plan explicitly avoids hardcoded `80`/`500` output budgets.
+  - Plan explicitly avoids default paid-route `max_price` blockers.
+  - Plan includes two-turn real workflow QA for both Cerebras and OpenRouter.
+- **Validation**:
+  - Documentation review.
+
+### Task 7.2: Serialize OpenRouter-Compatible Token Limit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - `test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
+- **Description**: Send `max_tokens` for OpenRouter chat completions instead
+  of `max_completion_tokens` on the strict runtime path so
+  `provider.require_parameters=true` can admit `openai/gpt-oss-120b` endpoints.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - OpenRouter request bodies include `max_tokens`.
+  - OpenRouter request bodies do not include `max_completion_tokens` unless a
+    future capability-aware implementation proves the selected route supports
+    it.
+  - The output limit remains configurable through the existing request/config
+    budget flow and is not fixed to diagnostic probe values.
+- **Validation**:
+  - Request-builder tests.
+  - Provider tests confirm outbound payload shape.
+
+### Task 7.3: Make Paid OpenRouter Policy Production-Friendly
+
+- **Location**:
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - `config/deploy.yml`
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `lib/chatbot_hub_ve/llm/route_catalog.ex`
+  - route/widget tests
+- **Description**: Keep `data_collection: "deny"`,
+  `require_parameters: true`, and `allow_fallbacks: true`, while removing
+  default paid-route `max_price` blockers and adding configurable provider
+  speed preference.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - Paid OpenRouter route policy omits `max_price` by default.
+  - `OPENROUTER_MAX_PROMPT_PRICE` and `OPENROUTER_MAX_COMPLETION_PRICE` remain
+    optional overrides only when explicitly configured.
+  - Staging clear env includes paid `openai/gpt-oss-120b` for OpenRouter QA
+    instead of only free routes.
+  - Provider policy includes `preferred_min_throughput` for GPT-OSS 120B when
+    configured, while still allowing fallbacks.
+- **Validation**:
+  - RouteCatalog/request-builder/widget tests.
+  - Dry-run structured probe verifies strict request proof.
+
+### Task 7.4: Promote OpenRouter GPT-OSS 120B After App-Level Proof
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex`
+  - `test/chatbot_hub_ve/llm/model_catalog_test.exs`
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Mark `openai/gpt-oss-120b` strict-approved only after the
+  app-level planner and final-answer probes pass with the real adapter.
+- **Dependencies**: Tasks 7.2-7.3.
+- **Acceptance Criteria**:
+  - Model catalog status reflects actual app-level probe result.
+  - Docs record the safe probe result, not raw provider payloads.
+- **Validation**:
+  - Model catalog tests.
+  - Staging structured probes.
+
+### Task 7.5: Dual-Provider Real Workflow QA
+
+- **Location**:
+  - staging chat/backend workflow
+  - admin attempt audit
+  - `docs/llm-provider-evaluation.md`
+- **Description**: Run two real turns on each provider using exact backend
+  behavior: one simple greeting and one complex product/catalog request in the
+  same chat session.
+- **Dependencies**: Task 7.4.
+- **Acceptance Criteria**:
+  - Cerebras session: `Hola` executes planner-only, then complex product
+    request executes planner plus final answer.
+  - OpenRouter session: `Hola` executes planner-only, then complex product
+    request executes planner plus final answer.
+  - Total QA scope is four turns across two sessions.
+  - No failed or retry attempts.
+  - Attempt audit shows strict proof for planner/final-answer calls.
+  - Token/latency display remains clear and not duplicated.
+- **Validation**:
+  - Staging health check.
+  - Four-turn QA report with safe attempt IDs, statuses, routes, token counts,
+    and failure labels only.
+
 ## Testing Strategy
 
 - Unit tests:

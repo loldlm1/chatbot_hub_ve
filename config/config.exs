@@ -98,9 +98,8 @@ config :chatbot_hub_ve, :llm,
       allow_fallbacks: true,
       require_parameters: true,
       data_collection: "deny",
-      sort: "price",
-      preferred_max_latency: %{p90: 3},
-      max_price: %{prompt: 0.15, completion: 0.75}
+      sort: "throughput",
+      preferred_min_throughput: %{p90: 50}
     }
   ],
   cerebras: [

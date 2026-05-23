@@ -33,12 +33,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              %{"role" => "user", "content" => "Hola"}
            ]
 
-    assert body["max_completion_tokens"] == 500
+    assert body["max_tokens"] == 500
+    refute Map.has_key?(body, "max_completion_tokens")
     assert body["reasoning"] == %{effort: "low", exclude: true}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
-    assert body["provider"].sort == "price"
-    assert body["provider"].max_price == %{prompt: 0.15, completion: 0.75}
+    assert body["provider"].sort == "throughput"
+    assert body["provider"].preferred_min_throughput == %{p90: 50}
+    refute Map.has_key?(body["provider"], :max_price)
     assert body["metadata"]["session_public_id"] == "chat_sess_public"
     assert body["metadata"]["tenant_public_id"] == scope.tenant_public_id
     assert body["metadata"]["retrieval_trace_public_id"] == "rag_trace_123"
@@ -92,6 +94,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
 
     assert {:ok, body} = RequestBuilder.build(request)
     assert body["reasoning"] == %{effort: "medium", exclude: true}
+  end
+
+  test "uses explicit OpenRouter token budget without serializing unsupported aliases" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        max_output_tokens: 900,
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} = RequestBuilder.build(request, max_completion_tokens: 700)
+    assert body["max_tokens"] == 700
+    refute Map.has_key?(body, "max_completion_tokens")
+
+    assert {:ok, body} = RequestBuilder.build(request, max_tokens: 1_200)
+    assert body["max_tokens"] == 1_200
+    refute Map.has_key?(body, "max_completion_tokens")
   end
 
   test "omits reasoning when explicitly disabled for compatibility smokes" do

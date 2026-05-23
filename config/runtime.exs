@@ -53,6 +53,17 @@ if config_env() != :test do
       nil
   end
 
+  parse_positive_integer = fn
+    value when is_binary(value) ->
+      case Integer.parse(value) do
+        {integer, ""} when integer > 0 -> integer
+        _other -> nil
+      end
+
+    _value ->
+      nil
+  end
+
   llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
   openrouter_config = Keyword.get(llm_config, :openrouter, [])
   cerebras_config = Keyword.get(llm_config, :cerebras, [])
@@ -85,6 +96,22 @@ if config_env() != :test do
         provider_config = Keyword.get(config, :provider, %{})
         max_price = %{prompt: prompt_price, completion: completion_price}
         Keyword.put(config, :provider, Map.put(provider_config, :max_price, max_price))
+      else
+        config
+      end
+    end)
+    |> then(fn config ->
+      throughput_p90 =
+        parse_positive_integer.(System.get_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90"))
+
+      if is_integer(throughput_p90) do
+        provider_config = Keyword.get(config, :provider, %{})
+
+        Keyword.put(
+          config,
+          :provider,
+          Map.put(provider_config, :preferred_min_throughput, %{p90: throughput_p90})
+        )
       else
         config
       end

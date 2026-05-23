@@ -140,19 +140,23 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
   end
 
   defp strict_provider_policy(model_id) do
-    max_price =
-      case route_type(model_id) do
-        :free -> %{prompt: 0.0, completion: 0.0}
-        _other -> %{prompt: 0.15, completion: 0.75}
-      end
-
-    %{
+    base = %{
       allow_fallbacks: true,
       require_parameters: true,
-      sort: "price",
-      max_price: max_price
+      data_collection: "deny",
+      sort: "throughput"
     }
+
+    case route_type(model_id) do
+      :free -> Map.put(base, :max_price, %{prompt: 0.0, completion: 0.0})
+      _other -> maybe_put_openrouter_throughput(base, model_id)
+    end
   end
+
+  defp maybe_put_openrouter_throughput(policy, "openai/gpt-oss-120b"),
+    do: Map.put(policy, :preferred_min_throughput, %{p90: 50})
+
+  defp maybe_put_openrouter_throughput(policy, _model_id), do: policy
 
   defp probe_scope do
     %Scope{

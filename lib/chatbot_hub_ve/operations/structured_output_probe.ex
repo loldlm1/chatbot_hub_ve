@@ -261,18 +261,23 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   end
 
   defp provider_policy(model_id) do
-    max_price =
-      case ModelCatalog.fetch(model_id) do
-        {:ok, %{route_type: :free}} -> %{prompt: 0.0, completion: 0.0}
-        _other -> %{prompt: 0.15, completion: 0.75}
-      end
-
-    %{
+    base = %{
       allow_fallbacks: true,
       require_parameters: true,
-      sort: "price",
-      max_price: max_price
+      data_collection: "deny",
+      sort: "throughput"
     }
+
+    case ModelCatalog.fetch(model_id) do
+      {:ok, %{route_type: :free}} ->
+        Map.put(base, :max_price, %{prompt: 0.0, completion: 0.0})
+
+      {:ok, %{id: "openai/gpt-oss-120b"}} ->
+        Map.put(base, :preferred_min_throughput, %{p90: 50})
+
+      _other ->
+        base
+    end
   end
 
   defp provider(opts) do

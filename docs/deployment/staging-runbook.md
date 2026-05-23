@@ -181,7 +181,10 @@ OpenRouter `openai/gpt-oss-120b` still failed both planner and final-answer
 strict probes with HTTP 404 `route_admission_failed` while
 `response_format=true`, `strict=true`, `tools=false`, and
 `provider.require_parameters=true` were present. Treat that as OpenRouter route
-admission failure, not as a local prompt-format or credit-availability issue.
+admission failure. Sprint 7 narrowed the issue to request parameter
+compatibility: the app must send OpenRouter `max_tokens` instead of
+`max_completion_tokens` for this route, and paid OpenRouter policy must not
+carry default `max_price` blockers.
 
 ## Phase 20 Cerebras Strict QA
 

@@ -14,6 +14,32 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert cerebras.model == "gpt-oss-120b"
   end
 
+  test "uses production-friendly paid OpenRouter policy" do
+    assert {:ok, attrs} = RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b")
+
+    assert attrs.llm_opts[:provider] == :openrouter
+    assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
+
+    assert attrs.llm_opts[:provider_policy] == %{
+             allow_fallbacks: true,
+             require_parameters: true,
+             data_collection: "deny",
+             sort: "throughput",
+             preferred_min_throughput: %{p90: 50}
+           }
+
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
+  end
+
+  test "keeps free OpenRouter routes capped to free providers" do
+    assert {:ok, attrs} = RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b:free")
+
+    assert attrs.llm_opts[:provider_policy][:require_parameters] == true
+    assert attrs.llm_opts[:provider_policy][:data_collection] == "deny"
+    assert attrs.llm_opts[:provider_policy][:max_price] == %{prompt: 0.0, completion: 0.0}
+    assert attrs.llm_opts[:live_qa] == true
+  end
+
   test "normalizes route lists and rejects ambiguous ids" do
     assert RouteCatalog.normalize_route_ids([
              " openrouter/openai/gpt-oss-120b ",

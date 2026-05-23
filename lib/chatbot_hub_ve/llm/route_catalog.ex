@@ -136,7 +136,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       |> Keyword.put(:provider_policy, LiveOpenRouter.free_provider_policy(model))
       |> maybe_mark_live_qa(model, opts)
     else
-      base_opts
+      Keyword.put(base_opts, :provider_policy, LiveOpenRouter.paid_provider_policy(model))
     end
   end
 

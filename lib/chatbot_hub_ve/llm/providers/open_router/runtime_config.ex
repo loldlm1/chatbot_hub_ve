@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       |> maybe_put_models()
       |> maybe_put_optional_models()
       |> maybe_put_provider_max_price()
+      |> maybe_put_provider_min_throughput()
     else
       config
     end
@@ -64,6 +65,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
     end
   end
 
+  defp maybe_put_provider_min_throughput(config) do
+    throughput_p90 =
+      parse_positive_integer(System.get_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90"))
+
+    if is_integer(throughput_p90) do
+      provider_config = Keyword.get(config, :provider, %{})
+
+      Keyword.put(
+        config,
+        :provider,
+        Map.put(provider_config, :preferred_min_throughput, %{p90: throughput_p90})
+      )
+    else
+      config
+    end
+  end
+
   defp parse_csv(value) do
     value
     |> String.split(",", trim: true)
@@ -79,6 +97,15 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
   end
 
   defp parse_float(_value), do: nil
+
+  defp parse_positive_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer > 0 -> integer
+      _other -> nil
+    end
+  end
+
+  defp parse_positive_integer(_value), do: nil
 
   defp system_env_enabled? do
     Application.get_env(:chatbot_hub_ve, :provider_system_env_enabled, true)

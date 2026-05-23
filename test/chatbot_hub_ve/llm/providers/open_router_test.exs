@@ -21,7 +21,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       payload = Jason.decode!(body)
 
       assert payload["stream"] == false
+      assert payload["max_tokens"] == 500
+      refute Map.has_key?(payload, "max_completion_tokens")
       assert payload["provider"]["data_collection"] == "deny"
+      assert payload["provider"]["require_parameters"] == true
+      assert payload["provider"]["preferred_min_throughput"] == %{"p90" => 50}
 
       assert payload["models"] == [
                "openai/gpt-oss-120b",

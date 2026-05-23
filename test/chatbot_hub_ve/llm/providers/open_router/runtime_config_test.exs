@@ -30,19 +30,21 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     System.put_env("OPENROUTER_MODELS", "openai/gpt-oss-20b:free, google/gemma-4-26b-a4b-it:free")
     System.put_env("OPENROUTER_MAX_PROMPT_PRICE", "0.0")
     System.put_env("OPENROUTER_MAX_COMPLETION_PRICE", "0.0")
+    System.put_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90", "75")
 
     config =
       RuntimeConfig.merge_system_env(
         api_key: nil,
         models: ["openai/gpt-oss-120b"],
         optional_models: ["google/gemma-4-31b-it"],
-        provider: %{data_collection: "deny", max_price: %{prompt: 0.15, completion: 0.75}}
+        provider: %{data_collection: "deny", preferred_min_throughput: %{p90: 50}}
       )
 
     assert config[:api_key] == "sk-runtime-test"
     assert config[:models] == ["openai/gpt-oss-20b:free", "google/gemma-4-26b-a4b-it:free"]
     assert config[:optional_models] == []
     assert config[:provider].max_price == %{prompt: 0.0, completion: 0.0}
+    assert config[:provider].preferred_min_throughput == %{p90: 75}
     assert config[:provider].data_collection == "deny"
   end
 
@@ -63,6 +65,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
       OPENROUTER_OPTIONAL_MODELS
       OPENROUTER_MAX_PROMPT_PRICE
       OPENROUTER_MAX_COMPLETION_PRICE
+      OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90
     )
   end
 

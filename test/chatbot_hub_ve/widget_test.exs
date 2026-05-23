@@ -161,12 +161,33 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+      assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
       assert attrs[:prompt_budget_mode] == "32k"
 
       assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
                prompt: 0.0,
                completion: 0.0
              }
+    end
+
+    test "chat_response_attrs/1 builds paid OpenRouter attrs without price admission caps" do
+      scope = scope_fixture()
+
+      widget_settings_fixture(scope,
+        workflow_contract: "planned_answer",
+        live_llm_routes: ["openrouter/openai/gpt-oss-120b"]
+      )
+
+      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
+      assert attrs[:model] == "openai/gpt-oss-120b"
+      assert attrs[:llm_opts][:provider] == :openrouter
+      assert attrs[:llm_opts][:models] == ["openai/gpt-oss-120b"]
+      assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+      assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
+      assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
+      assert attrs[:llm_opts][:provider_policy][:sort] == "throughput"
+      assert attrs[:llm_opts][:provider_policy][:preferred_min_throughput] == %{p90: 50}
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
     end
 
     test "chat_response_attrs/1 keeps strict routing enabled even for rejected Free probes" do

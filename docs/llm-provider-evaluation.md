@@ -334,9 +334,12 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
   `provider.require_parameters=true`, `response_format=true`, and tools
   omitted failed route admission with HTTP 404 and `route_admission_failed`.
 - Paid OpenRouter `openai/gpt-oss-120b` final-answer schema failed the same
-  way. Credits are therefore not enough for this exact route/settings
-  combination when OpenRouter has no endpoint that accepts the required
-  structured-output parameters; the model catalog keeps it `strict_rejected`.
+  way. Sprint 7 narrowed this from a credit problem to request-parameter route
+  admission: the app sent `max_completion_tokens`, while OpenRouter's live
+  `openai/gpt-oss-120b` endpoints advertise `max_tokens`. The adapter now
+  serializes `max_tokens`, keeps `provider.require_parameters=true`, removes
+  default paid-route `max_price` blockers, and uses a throughput preference for
+  paid GPT-OSS 120B routing.
 
 ## Phase 22 Assistant Evaluation
 

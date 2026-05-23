@@ -14,7 +14,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
        %{
          "models" => models,
          "messages" => messages,
-         "max_completion_tokens" => max_completion_tokens(request, opts),
+         "max_tokens" => max_tokens(request, opts),
          "reasoning" => reasoning,
          "provider" => provider_policy(opts),
          "stream" => Keyword.get(opts, :stream, false),
@@ -76,8 +76,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
 
   defp messages(_messages), do: {:error, Error.invalid_request("LLM messages are required")}
 
-  defp max_completion_tokens(%Request{} = request, opts) do
-    opts[:max_completion_tokens] ||
+  defp max_tokens(%Request{} = request, opts) do
+    opts[:max_tokens] ||
+      opts[:max_completion_tokens] ||
       request.max_output_tokens ||
       openrouter_config()[:max_completion_tokens] ||
       llm_config()[:max_output_tokens] ||
