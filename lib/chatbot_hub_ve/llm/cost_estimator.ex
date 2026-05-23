@@ -79,9 +79,9 @@ defmodule ChatbotHubVe.LLM.CostEstimator do
         llm_config()
         |> Keyword.get(:openrouter, [])
         |> Keyword.get(:max_completion_tokens) ||
-        Keyword.get(llm_config(), :max_output_tokens, 500)
+        Keyword.get(llm_config(), :max_output_tokens, 2_000)
 
-    if is_integer(value) and value > 0, do: value, else: 500
+    if is_integer(value) and value > 0, do: value, else: 2_000
   end
 
   defp normalize_models(models) when is_list(models), do: Enum.filter(models, &is_binary/1)

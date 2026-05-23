@@ -741,6 +741,13 @@ already passes.
   unless `--no-reasoning` is explicitly passed.
 - `openai/gpt-oss-120b` is promoted to `strict_approved` in the model catalog
   only after the app-level planner and final-answer probes passed.
+- The first dual-provider workflow QA after `38b8796` showed both providers
+  passing the planner-only greeting, but the complex catalog turn still hit the
+  app's normal `500` output-token cap. Cerebras truncated the final-answer
+  structured response and OpenRouter failed planner JSON at the same cap. The
+  follow-up patch raises the configurable LLM/provider/probe output budget to
+  `2_000` so normal planned-answer turns are not blocked by the old diagnostic
+  ceiling.
 
 ## Testing Strategy
 

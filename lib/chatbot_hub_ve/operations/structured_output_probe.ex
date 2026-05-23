@@ -317,7 +317,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   defp default_max_output_tokens(_schema_kind) do
     :chatbot_hub_ve
     |> Application.get_env(:llm, [])
-    |> Keyword.get(:max_output_tokens, 500)
+    |> Keyword.get(:max_output_tokens, 2_000)
   end
 
   defp merge_present(report, extra) when is_map(extra) do

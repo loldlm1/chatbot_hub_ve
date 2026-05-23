@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
             summary_target_tokens: 2_000,
             summary_max_tokens: 5_000,
             summary_preserve_latest_messages: 6,
-            max_completion_tokens: 500,
+            max_completion_tokens: 2_000,
             metadata: %{}
 
   def new(opts \\ []) do
@@ -36,7 +36,7 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
       summary_preserve_latest_messages:
         positive_integer(opts[:summary_preserve_latest_messages], 6),
       max_completion_tokens:
-        positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 500),
+        positive_integer(opts[:max_completion_tokens] || llm_config()[:max_output_tokens], 2_000),
       metadata: opts[:metadata] || %{}
     }
     |> normalize_limits()

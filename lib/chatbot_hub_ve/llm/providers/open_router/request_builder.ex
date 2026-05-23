@@ -82,7 +82,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       request.max_output_tokens ||
       openrouter_config()[:max_completion_tokens] ||
       llm_config()[:max_output_tokens] ||
-      500
+      2_000
   end
 
   defp reasoning(%Request{} = request, opts) do

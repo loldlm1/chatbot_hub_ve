@@ -44,7 +44,7 @@ config :chatbot_hub_ve, :llm,
     cerebras: ChatbotHubVe.LLM.Providers.Cerebras
   ],
   max_input_characters: 20_480,
-  max_output_tokens: 500,
+  max_output_tokens: 2_000,
   max_attempts: 2,
   prompt_budget: [
     target_input_tokens: 5_120,
@@ -92,7 +92,7 @@ config :chatbot_hub_ve, :llm,
     optional_models: ["google/gemma-4-31b-it"],
     timeout: 15_000,
     stream_timeout: 45_000,
-    max_completion_tokens: 500,
+    max_completion_tokens: 2_000,
     reasoning: %{effort: "low", exclude: true},
     provider: %{
       allow_fallbacks: true,
@@ -108,7 +108,7 @@ config :chatbot_hub_ve, :llm,
     models: ["gpt-oss-120b"],
     timeout: 90_000,
     stream_timeout: 90_000,
-    max_completion_tokens: 500,
+    max_completion_tokens: 2_000,
     reasoning_effort: "low",
     reasoning_format: "hidden"
   ]
