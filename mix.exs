@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
+      dialyzer: [plt_add_apps: [:mix, :ex_unit]],
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]
@@ -34,7 +35,9 @@ defmodule ChatbotHubVe.MixProject do
         "quality.report": :test,
         "quality.credo": :test,
         "quality.security": :test,
-        "quality.deps": :test
+        "quality.deps": :test,
+        "quality.dialyzer": :test,
+        "quality.docs": :test
       ]
     ]
   end
@@ -88,6 +91,8 @@ defmodule ChatbotHubVe.MixProject do
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14.1", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:doctor, "~> 0.22.0", only: [:dev, :test], runtime: false},
       {:mox, "~> 1.2", only: :test},
       {:bypass, "~> 2.1", only: :test}
     ]
@@ -119,14 +124,14 @@ defmodule ChatbotHubVe.MixProject do
         "esbuild chatbot_hub_ve --minify",
         "phx.digest"
       ],
-      "quality.size": [
-        "quality.module_size --mode fail --warn 800 --fail 1500 --allow-over lib/chatbot_hub_ve/operations/assistant_evaluation.ex"
-      ],
+      "quality.size": ["quality.module_size --mode fail --warn 800 --fail 1500"],
       "quality.credo": ["credo --strict"],
       "quality.security": ["sobelow --exit low"],
       "quality.deps": ["deps.audit"],
-      "quality.report": ["quality.baseline --mode report"],
-      "quality.full": ["quality.baseline --mode report"],
+      "quality.dialyzer": ["dialyzer"],
+      "quality.docs": ["doctor --raise"],
+      "quality.report": ["quality.baseline --mode report --suite fast"],
+      "quality.full": ["quality.baseline --mode report --suite full"],
       precommit: [
         "format --check-formatted",
         "compile --warnings-as-errors",

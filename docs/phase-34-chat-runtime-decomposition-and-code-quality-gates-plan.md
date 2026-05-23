@@ -39,11 +39,10 @@ phase. Phase 34 uses its quality-gate policy explicitly:
   threshold for new steady-state code.
 - Other warning-level large files exist and should be tracked, but Phase 34
   focuses on the chat runtime first:
-  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: about `1,866`
-    lines, also above the failure threshold but outside the current chat
-    runtime scope. Sprint 7 makes this the only documented `quality.size`
-    fail-threshold allowance while it waits for a focused operations/evaluator
-    phase.
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: now about
+    `1,467` lines after Sprint 10 extracted evaluation case planning and rubric
+    helpers. It remains warning-level debt, but no longer needs a
+    `quality.size` fail-threshold allowance.
   - `test/chatbot_hub_ve/chat_response_test.exs`: about `1,488` lines.
   - `lib/chatbot_hub_ve/admin_operations.ex`: about `1,226` lines.
   - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`: about `1,129`
@@ -63,9 +62,9 @@ phase. Phase 34 uses its quality-gate policy explicitly:
   - Sprint 1 added the supported local xref compile-dependency report:
     `xref graph --format stats --label compile-connected`
   - Sprint 1 added the no-dependency `quality.module_size` report
-  - Credo, Sobelow, MixAudit, Dialyzer, and Doctor remain split into dedicated
-    tooling follow-ups so runtime decomposition is not mixed with broad
-    dependency/tooling adoption.
+  - Credo, Sobelow, MixAudit, Dialyzer, and Doctor remain split between the
+    report-first `quality.report` and slower `quality.full` gates so runtime
+    decomposition is not mixed with broad dependency/tooling enforcement.
 
 ## Goals
 
@@ -1025,6 +1024,9 @@ large legacy debt block the ongoing runtime decomposition.
   reduced by the decomposition sprints instead of mass-edited mechanically.
 - `mix quality.report` is confirmed to exit successfully in report mode while
   preserving the failing child command statuses for review.
+- Sprint 10 verification pass kept the fast report suite behavior intact:
+  `mix quality.report` exits successfully in report mode with size passing and
+  existing dependency-audit, Sobelow, and Credo child failures recorded.
 
 ## Sprint 10: Slow Quality Gate Ratchet After Decomposition
 
@@ -1079,6 +1081,160 @@ metadata runtime, and compaction/memory orchestration are extracted.
 - **Validation**:
   - `mix quality.full`
 
+### Sprint 10 Execution Notes
+
+- Added dev/test-only slow-gate dependencies:
+  - `dialyxir ~> 1.4`
+  - `doctor ~> 0.22.0`
+- Doctor `0.23.0` was intentionally not used because it requires Decimal 3.x,
+  while the current ML/RAG dependency graph still keeps the app on Decimal 2.x.
+- Added slow report aliases:
+  - `mix quality.dialyzer`
+  - `mix quality.docs`
+  - `mix quality.full`
+- `mix quality.report` remains the fast report suite: size, dependency audit,
+  Sobelow, and Credo.
+- `mix quality.full` now runs the fast report suite plus Dialyzer and Doctor in
+  report mode through `quality.baseline --mode report --suite full`.
+- Added Dialyzer PLT config for `:mix` and `:ex_unit`, reducing first-run
+  baseline noise from `97` findings to `28` findings.
+- Doctor baseline currently fails as expected on historical doc/spec coverage:
+  about `10.7%` total doc coverage, `19.3%` moduledoc coverage, and `8.8%`
+  spec coverage.
+- Fixed the documented `assistant_evaluation.ex` size debt enough to remove the
+  `quality.size` allowance:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`: `1,467` lines.
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/cases.ex`: `377`
+    lines.
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/rubric.ex`: `51`
+    lines.
+- `mix quality.size` now runs with no `--allow-over` path and reports zero
+  failures.
+- Validation completed:
+  - `mix test test/mix/tasks/quality_baseline_test.exs test/mix/tasks/quality_module_size_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs test/mix/tasks/assistant_evaluate_test.exs`
+  - `mix quality.size`
+  - `mix quality.report`
+  - `mix quality.docs` baseline captured expected historical doc/spec failures.
+  - `mix quality.dialyzer` baseline captured `28` existing findings.
+  - `mix quality.full` exits successfully in report mode while preserving child
+    statuses.
+  - `mix precommit`
+
+## Sprint 11: OpenRouter Reasoning With Strict Structured Outputs
+
+**Goal**: Restore OpenRouter reasoning for the production route while keeping
+the strict structured-output guarantees required by the planner and final answer
+contracts.
+
+**Reason**: OpenRouter is the intended primary production provider. Sprint 8
+temporarily disabled OpenRouter reasoning because staging proved the current
+request shape returned HTTP 200 with `missing_message_content` when strict
+structured output and reasoning were both enabled. That is an availability
+workaround, not the desired production end state.
+
+**Reference Context**:
+
+- OpenRouter structured outputs use `response_format` with `type:
+  json_schema`.
+- OpenRouter reasoning is controlled with the request-level `reasoning`
+  parameter, and reasoning details can appear separately from final content.
+- The production route is only green when both are proven together on the
+  exact widget-turn workflow, not only in isolated provider probes.
+
+### Task 11.1: Build Provider Compatibility Probe Matrix
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/structured_output_probe.ex`
+  - `lib/mix/tasks/assistant.structured_probe.ex`
+  - docs/runbook notes
+- **Description**: Extend the existing probe so it can test OpenRouter strict
+  structured output with reasoning variants against planner and final-answer
+  schemas.
+- **Acceptance Criteria**:
+  - Probe covers OpenRouter `openai/gpt-oss-120b` with:
+    - strict planner schema
+    - strict final-answer schema
+    - reasoning disabled
+    - reasoning enabled with `exclude: true`
+    - reasoning effort levels supported by the model/provider
+  - Probe captures safe diagnostics for:
+    - `message.content`
+    - `message.reasoning`
+    - `message.reasoning_details`
+    - finish reason
+    - selected OpenRouter provider/model
+    - strict schema proof metadata
+  - No raw prompts, raw provider bodies, or reasoning text are persisted.
+- **Validation**:
+  - Focused probe tests.
+  - Staging probe against OpenRouter paid route.
+
+### Task 11.2: Replace Hard-Coded OpenRouter Reasoning Disable With Policy
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/route_catalog.ex`
+  - OpenRouter request builder/contract metadata
+  - tests around widget route attrs and strict contract metadata
+- **Description**: Replace the temporary `reasoning: false` route default with
+  an explicit compatibility policy that can enable reasoning only for
+  provider/model/schema combinations proven by Task 11.1.
+- **Acceptance Criteria**:
+  - OpenRouter route attrs no longer hide the production requirement behind an
+    unconditional `reasoning: false`.
+  - Attempts record whether reasoning was enabled by policy, disabled by
+    policy, or disabled by fallback.
+  - The admin audit remains clear when strict output is requested and reasoning
+    is enabled.
+  - If a provider returns `missing_message_content` with reasoning enabled, the
+    failure is classified with enough safe diagnostics to distinguish provider
+    incompatibility from app parsing bugs.
+- **Validation**:
+  - Route catalog tests.
+  - Request builder tests.
+  - Structured contract tests.
+
+### Task 11.3: Add Controlled Degradation Only After Audit Proof
+
+- **Location**:
+  - OpenRouter provider runtime
+  - planned workflow attempt runner
+  - admin attempt diagnostics
+- **Description**: If OpenRouter intermittently fails strict output with
+  reasoning enabled, allow one audited fallback to strict output without
+  reasoning only when the failure category proves content was missing because of
+  provider behavior.
+- **Acceptance Criteria**:
+  - Fallback never invents an answer from reasoning text.
+  - Fallback is visible in attempt metadata and admin audit.
+  - Production QA can distinguish "reasoning path passed" from "degraded to
+    strict no-reasoning path".
+  - The production-green target remains a passing reasoning-enabled path.
+- **Validation**:
+  - Provider failure tests.
+  - Admin diagnostics tests.
+
+### Task 11.4: Production-Green Staging QA
+
+- **Location**:
+  - staging widget QA
+  - admin attempt audit
+- **Description**: Run the exact two-turn live-widget QA on OpenRouter after the
+  policy work is in place.
+- **Acceptance Criteria**:
+  - Turn 1: simple greeting completes planner-only.
+  - Turn 2: catalog/evidence question completes planner/tool/final-answer.
+  - OpenRouter attempts show:
+    - `response_format_sent=true`
+    - strict schema metadata present
+    - `reasoning_enabled=true` for the production path
+    - no `contract_failure`
+  - If the provider cannot satisfy strict structured output with reasoning,
+    the route is not marked production-green and the blocker is documented with
+    provider-safe diagnostics.
+- **Validation**:
+  - Two-turn OpenRouter staging QA.
+  - Focused Cerebras parity smoke only if shared runtime code changed.
+
 ## Testing Strategy
 
 - Development checks:
@@ -1115,8 +1271,13 @@ metadata runtime, and compaction/memory orchestration are extracted.
 - Optional quality tools should be added only in dedicated tooling tasks with
   clear runtime cost and CI impact.
 - `precommit` stays focused and fast; after Sprint 7 it includes the enforced
-  `quality.size` gate. `quality.full` remains the place for broader
+  `quality.size` gate. `quality.full` remains the place for broader and slower
   report-first checks and later CI enforcement.
+- `quality.report` is the fast report suite. It runs size, dependency audit,
+  Sobelow, and Credo in report mode.
+- `quality.full` is the slow report suite. It adds Dialyzer and Doctor in
+  report mode and is expected to be too slow/noisy for ordinary local
+  precommit use until its baseline is reduced.
 - Module-size policy started as report-only because the repo has existing debt
   and is now ratcheted for new fail-threshold files:
   - `> 1,500` lines: not acceptable as steady state except documented generated
@@ -1124,8 +1285,7 @@ metadata runtime, and compaction/memory orchestration are extracted.
   - `> 800` lines: warning and review justification
   - `300-600` lines: acceptable for complex domain modules
   - `100-250` lines: ideal for focused runtime/use-case modules
-  - current temporary allowance:
-    `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - current temporary allowance: none
 
 ## Potential Risks And Gotchas
 

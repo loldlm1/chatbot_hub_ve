@@ -11,18 +11,24 @@ defmodule Mix.Tasks.Quality.Baseline do
 
   @shortdoc "Runs report-first quality checks"
 
-  @checks [
+  @fast_checks [
     {"size", ["quality.module_size", "--mode", "report", "--warn", "800", "--fail", "1500"]},
     {"deps", ["deps.audit"]},
     {"security", ["sobelow", "--exit", "low"]},
     {"credo", ["credo", "--strict"]}
   ]
 
+  @full_checks @fast_checks ++
+                 [
+                   {"dialyzer", ["dialyzer"]},
+                   {"docs", ["doctor", "--raise"]}
+                 ]
+
   @impl Mix.Task
   def run(args) do
     {opts, _argv, invalid} =
       OptionParser.parse(args,
-        strict: [mode: :string, dry_run: :boolean],
+        strict: [mode: :string, suite: :string, dry_run: :boolean],
         aliases: [m: :mode]
       )
 
@@ -31,30 +37,37 @@ defmodule Mix.Tasks.Quality.Baseline do
     end
 
     mode = Keyword.get(opts, :mode, "report")
+    suite = Keyword.get(opts, :suite, "fast")
 
     unless mode in ["report", "fail"] do
       Mix.raise("--mode must be report or fail")
     end
 
+    unless suite in ["fast", "full"] do
+      Mix.raise("--suite must be fast or full")
+    end
+
+    checks = checks_for_suite(suite)
+
     if Keyword.get(opts, :dry_run, false) do
-      print_dry_run(mode)
+      print_dry_run(mode, suite, checks)
     else
-      run_checks(mode)
+      run_checks(mode, suite, checks)
     end
   end
 
-  defp print_dry_run(mode) do
-    Mix.shell().info("Quality baseline mode=#{mode}")
+  defp print_dry_run(mode, suite, checks) do
+    Mix.shell().info("Quality baseline mode=#{mode} suite=#{suite}")
 
-    Enum.each(@checks, fn {name, args} ->
+    Enum.each(checks, fn {name, args} ->
       Mix.shell().info("quality.#{name}: mix #{Enum.join(args, " ")}")
     end)
   end
 
-  defp run_checks(mode) do
-    Mix.shell().info("Quality baseline mode=#{mode}")
+  defp run_checks(mode, suite, checks) do
+    Mix.shell().info("Quality baseline mode=#{mode} suite=#{suite}")
 
-    results = Enum.map(@checks, &run_check/1)
+    results = Enum.map(checks, &run_check/1)
     failed = Enum.reject(results, &(&1.status == 0))
 
     Mix.shell().info(
@@ -92,6 +105,9 @@ defmodule Mix.Tasks.Quality.Baseline do
     Mix.shell().info("<== quality.#{name}: exit_status=#{status}")
     %{name: name, status: status}
   end
+
+  defp checks_for_suite("full"), do: @full_checks
+  defp checks_for_suite(_suite), do: @fast_checks
 
   defp mix_executable do
     System.find_executable("mix") || Mix.raise("mix executable was not found")
