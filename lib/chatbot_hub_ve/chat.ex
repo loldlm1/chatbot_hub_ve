@@ -1,24 +1,18 @@
 defmodule ChatbotHubVe.Chat do
-  import Ecto.Query
-
-  alias ChatbotHubVe.Chat.CompactionPolicy
-  alias ChatbotHubVe.Chat.ContextManifests
+  alias ChatbotHubVe.Chat.CompactionCoordinator
   alias ChatbotHubVe.Chat.ContextRecall
-  alias ChatbotHubVe.Chat.LocalCompactor
-  alias ChatbotHubVe.Chat.Memory
+  alias ChatbotHubVe.Chat.MemoryCoordinator
   alias ChatbotHubVe.Chat.MessageStore
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.Runtime.AttemptRunner
+  alias ChatbotHubVe.Chat.Runtime.FailureMetadata
   alias ChatbotHubVe.Chat.Runtime.FinalAnswerPhase
   alias ChatbotHubVe.Chat.Runtime.PlannedWorkflow
+  alias ChatbotHubVe.Chat.Runtime.WorkflowStepRecorder
   alias ChatbotHubVe.Chat.Message
-  alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Chat.SessionStore
-  alias ChatbotHubVe.Chat.SessionSummary
-  alias ChatbotHubVe.Chat.SessionSummaryContract
-  alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.TurnLifecycle
@@ -27,27 +21,21 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.LLM
-  alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
-  alias ChatbotHubVe.LLM.ConcurrencyLimiter
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
-  alias ChatbotHubVe.LLM.ProviderPacer
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
-  alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.LLM.RetryPolicy
   alias ChatbotHubVe.LLM.StreamEvent
-  alias ChatbotHubVe.LLM.StructuredOutputContract
   alias ChatbotHubVe.LLM.ToolExecutor
   alias ChatbotHubVe.LLM.ToolLoop
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.RAG.Traces
-  alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Widget
@@ -248,11 +236,7 @@ defmodule ChatbotHubVe.Chat do
           fail_widget_turn(scope, turn, error)
 
         {:error, reason} ->
-          fail_widget_turn(
-            scope,
-            turn,
-            LLMError.provider_unavailable("Assistant turn failed", %{reason: inspect(reason)})
-          )
+          fail_widget_turn(scope, turn, FailureMetadata.assistant_turn_failed(reason))
       end
     else
       {:skip, %Turn{} = turn} ->
@@ -262,11 +246,7 @@ defmodule ChatbotHubVe.Chat do
         fail_widget_turn(scope, turn, error)
 
       {:error, reason} ->
-        fail_widget_turn(
-          scope,
-          turn,
-          LLMError.provider_unavailable("Assistant turn failed", %{reason: inspect(reason)})
-        )
+        fail_widget_turn(scope, turn, FailureMetadata.assistant_turn_failed(reason))
     end
   end
 
@@ -275,64 +255,19 @@ defmodule ChatbotHubVe.Chat do
   end
 
   def get_current_summary(%Scope{} = scope, %Session{} = session) do
-    with :ok <- ensure_session_tenant(scope, session) do
-      SessionSummary
-      |> where([summary], summary.tenant_id == ^scope.tenant_id)
-      |> where([summary], summary.chat_session_id == ^session.id)
-      |> where([summary], summary.status == "current")
-      |> order_by([summary], desc: summary.inserted_at)
-      |> limit(1)
-      |> Repo.one()
-    end
+    CompactionCoordinator.get_current_summary(scope, session)
   end
 
   def list_session_summaries(%Scope{} = scope, %Session{} = session) do
-    with :ok <- ensure_session_tenant(scope, session) do
-      SessionSummary
-      |> where([summary], summary.tenant_id == ^scope.tenant_id)
-      |> where([summary], summary.chat_session_id == ^session.id)
-      |> order_by([summary], desc: summary.inserted_at)
-      |> Repo.all()
-    end
+    CompactionCoordinator.list_session_summaries(scope, session)
   end
 
   def get_session_memory(%Scope{} = scope, %Session{} = session) do
-    with :ok <- ensure_session_tenant(scope, session) do
-      Repo.get_by(SessionMemory, tenant_id: scope.tenant_id, chat_session_id: session.id)
-    end
+    MemoryCoordinator.get(scope, session)
   end
 
   def get_or_create_session_memory(%Scope{} = scope, %Session{} = session) do
-    with :ok <- ensure_session_tenant(scope, session) do
-      case get_session_memory(scope, session) do
-        %SessionMemory{} = memory ->
-          {:ok, memory}
-
-        nil ->
-          %SessionMemory{}
-          |> SessionMemory.create_changeset(
-            Memory.empty_attrs()
-            |> Map.put(:tenant_id, scope.tenant_id)
-            |> Map.put(:chat_session_id, session.id)
-          )
-          |> Repo.insert()
-          |> case do
-            {:ok, memory} ->
-              {:ok, memory}
-
-            {:error, changeset} ->
-              if Keyword.has_key?(changeset.errors, :chat_session_id) do
-                {:ok,
-                 Repo.get_by!(SessionMemory,
-                   tenant_id: scope.tenant_id,
-                   chat_session_id: session.id
-                 )}
-              else
-                {:error, changeset}
-              end
-          end
-      end
-    end
+    MemoryCoordinator.get_or_create(scope, session)
   end
 
   def update_session_memory(
@@ -342,122 +277,17 @@ defmodule ChatbotHubVe.Chat do
         %Message{} = assistant_message,
         opts \\ []
       ) do
-    with {:ok, memory} <- get_or_create_session_memory(scope, session) do
-      attrs = Memory.update_attrs(memory, user_message, assistant_message, opts)
-
-      memory
-      |> SessionMemory.update_changeset(attrs)
-      |> Repo.update()
-    end
+    MemoryCoordinator.update(scope, session, user_message, assistant_message, opts)
   end
 
   def repair_session_memory(%Scope{} = scope, %Session{} = session) do
-    with :ok <- ensure_session_tenant(scope, session),
-         {:ok, memory} <- get_or_create_session_memory(scope, session),
-         messages when is_list(messages) <- list_recent_messages(scope, session) do
-      traces =
-        RetrievalTrace
-        |> where([trace], trace.tenant_id == ^scope.tenant_id)
-        |> where([trace], trace.chat_session_id == ^session.id)
-        |> order_by([trace], asc: trace.inserted_at, asc: trace.id)
-        |> Repo.all()
-
-      attrs = Memory.rebuild_attrs(messages, traces)
-
-      memory
-      |> SessionMemory.update_changeset(attrs)
-      |> Repo.update()
+    with messages when is_list(messages) <- list_recent_messages(scope, session) do
+      MemoryCoordinator.repair(scope, session, messages)
     end
   end
 
   def compact_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
-    with :ok <- ensure_session_tenant(scope, session),
-         messages when is_list(messages) <- list_recent_messages(scope, session) do
-      policy = compaction_policy(opts)
-      current_summary = get_current_summary(scope, session)
-
-      with {:ok, compact_request} <-
-             SummaryPromptBuilder.build(scope, session, messages,
-               policy: policy,
-               current_summary: current_summary
-             ),
-           {:ok, result} <-
-             generate_compact_summary(scope, session, messages, compact_request, policy, opts) do
-        case validate_compact_result(result, policy, opts) do
-          {:ok, summary_text_redacted, structured_summary} ->
-            persist_session_summary(
-              scope,
-              session,
-              compact_request,
-              result,
-              summary_text_redacted,
-              structured_summary,
-              opts
-            )
-
-          {:error, reason} ->
-            error =
-              LLMError.invalid_response("Compaction summary did not match the contract", %{
-                "failure_category" => "invalid_compaction_summary",
-                "reason" => inspect(reason)
-              })
-
-            maybe_mark_compaction_attempt_failed(scope, result, error)
-
-            maybe_fallback_to_local_compaction(
-              scope,
-              session,
-              compact_request,
-              policy,
-              opts,
-              error
-            )
-        end
-      end
-    end
-  end
-
-  defp maybe_fallback_to_local_compaction(
-         %Scope{} = scope,
-         %Session{} = session,
-         compact_request,
-         policy,
-         opts,
-         %LLMError{} = error
-       ) do
-    if Keyword.get(opts, :allow_local_fallback, true) do
-      with {:ok, result} <-
-             LocalCompactor.compact(compact_request.source_messages,
-               policy: policy,
-               source_messages: compact_request.source_messages
-             ) do
-        result =
-          put_in(
-            result.metadata["fallback_reason"],
-            "#{error.type}: #{error.message}"
-          )
-
-        case validate_compact_result(result, policy, opts) do
-          {:ok, summary_text_redacted, structured_summary} ->
-            persist_session_summary(
-              scope,
-              session,
-              compact_request,
-              result,
-              summary_text_redacted,
-              structured_summary,
-              opts
-            )
-
-          {:error, _reason} ->
-            {:error, error}
-        end
-      else
-        {:error, _reason} -> {:error, error}
-      end
-    else
-      {:error, error}
-    end
+    CompactionCoordinator.compact_session(scope, session, opts)
   end
 
   defp publish_turn_started(%Scope{} = scope, %Turn{} = turn) do
@@ -483,10 +313,7 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp fail_widget_turn(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
-    with {:ok, turn} <- TurnLifecycle.fail(scope, turn, error) do
-      TurnEvents.broadcast(turn, TurnEvents.failed_event(turn))
-      {:error, %{turn: turn, reason: error}}
-    end
+    FailureMetadata.fail_widget_turn(scope, turn, error)
   end
 
   defp widget_turn_attrs(%Scope{} = scope, %Turn{} = turn) do
@@ -551,7 +378,13 @@ defmodule ChatbotHubVe.Chat do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
         with {:ok, session, prompt_messages, current_summary} <-
-               prepare_compaction_context(scope, session, messages, attrs, user_message) do
+               CompactionCoordinator.prepare_context(
+                 scope,
+                 session,
+                 messages,
+                 attrs,
+                 user_message
+               ) do
           prompt_budget = prompt_budget(attrs)
           memory = get_session_memory(scope, session)
 
@@ -680,7 +513,7 @@ defmodule ChatbotHubVe.Chat do
 
     case LLM.prepare(request, llm_opts) do
       {:ok, route} ->
-        case maybe_check_llm_budget(scope, route, llm_opts) do
+        case AttemptRunner.check_budget(scope, route, llm_opts) do
           :ok ->
             max_attempts = max_attempts(llm_opts)
 
@@ -701,7 +534,7 @@ defmodule ChatbotHubVe.Chat do
 
           {:error, %LLMError{} = error} ->
             attempt =
-              create_failed_route_attempt(
+              AttemptRunner.create_failed_route(
                 scope,
                 session,
                 user_message,
@@ -722,7 +555,7 @@ defmodule ChatbotHubVe.Chat do
 
       {:error, %LLMError{} = error} ->
         attempt =
-          create_failed_configuration_attempt(
+          AttemptRunner.create_failed_configuration(
             scope,
             session,
             user_message,
@@ -773,17 +606,17 @@ defmodule ChatbotHubVe.Chat do
       assistant_profile: &assistant_profile/2,
       build_final_prompt: &build_prompt/5,
       build_phase_request: &build_phase_request/8,
-      complete_phase_with_fallback: &complete_phase_with_fallback/8,
-      complete_workflow_step: &complete_workflow_step/5,
-      fail_workflow_step: &fail_workflow_step/4,
+      complete_phase_with_fallback: &AttemptRunner.complete_phase_with_fallback/8,
+      complete_workflow_step: &WorkflowStepRecorder.complete/5,
+      fail_workflow_step: &WorkflowStepRecorder.fail/4,
       get_session_memory: &get_session_memory/2,
       list_recent_messages: &list_recent_messages/2,
       maybe_mark_trace_completed: &maybe_mark_trace_completed/4,
       maybe_notify_tool_progress: &maybe_notify_tool_progress/1,
-      maybe_update_session_memory: &maybe_update_session_memory/5,
-      prepare_compaction_context: &prepare_compaction_context/5,
+      maybe_update_session_memory: &MemoryCoordinator.maybe_update/5,
+      prepare_compaction_context: &CompactionCoordinator.prepare_context/5,
       prompt_budget: &prompt_budget/1,
-      start_workflow_step: &start_workflow_step/4,
+      start_workflow_step: &WorkflowStepRecorder.start/4,
       tool_execution_opts: &tool_execution_opts/3
     }
   end
@@ -902,9 +735,9 @@ defmodule ChatbotHubVe.Chat do
          retrieval_trace
        ) do
     with {:ok, route} <- LLM.prepare(request, llm_opts),
-         :ok <- maybe_check_llm_budget(scope, route, llm_opts) do
+         :ok <- AttemptRunner.check_budget(scope, route, llm_opts) do
       {:ok, started_attempt} =
-        create_started_attempt(
+        AttemptRunner.create_started(
           scope,
           session,
           user_message,
@@ -915,7 +748,7 @@ defmodule ChatbotHubVe.Chat do
           llm_opts
         )
 
-      case stream_with_capacity(scope, route, llm_opts) do
+      case AttemptRunner.stream_with_capacity(scope, route, llm_opts) do
         {:ok, provider_stream} ->
           stream =
             Stream.map(provider_stream, fn
@@ -963,7 +796,7 @@ defmodule ChatbotHubVe.Chat do
     else
       {:error, %LLMError{} = error} ->
         attempt =
-          create_failed_route_or_configuration_attempt(
+          AttemptRunner.create_failed_route_or_configuration(
             scope,
             session,
             user_message,
@@ -1022,7 +855,7 @@ defmodule ChatbotHubVe.Chat do
          tool_round
        ) do
     {:ok, started_attempt} =
-      create_started_attempt(
+      AttemptRunner.create_started(
         scope,
         session,
         user_message,
@@ -1033,7 +866,7 @@ defmodule ChatbotHubVe.Chat do
         llm_opts
       )
 
-    case complete_with_capacity(scope, route, llm_opts) do
+    case AttemptRunner.complete_with_capacity(scope, route, llm_opts) do
       {:ok, response} ->
         if ToolLoop.enabled?(llm_opts) and response.tool_calls != [] do
           handle_tool_call_response(
@@ -1099,49 +932,6 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp create_started_attempt(
-         %Scope{} = scope,
-         %Session{} = session,
-         %Message{} = user_message,
-         route,
-         attempt_number,
-         grounding_context,
-         retrieval_trace,
-         route_opts \\ []
-       ) do
-    with {:ok, attempt} <-
-           Attempts.create_started(scope, %{
-             chat_session_id: session.id,
-             user_message_id: user_message.id,
-             provider: route.provider_name,
-             model: route.model,
-             attempt_number: attempt_number,
-             input_hash: route.request.metadata["input_hash"],
-             input_message_count: route.request.metadata["input_message_count"],
-             metadata:
-               %{
-                 "session_public_id" => session.public_id,
-                 "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
-                 "tool_round" => route.request.metadata["tool_round"],
-                 "workflow_phase" => route.request.metadata["workflow_phase"],
-                 "workflow_contract" => route.request.metadata["workflow_contract"],
-                 "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
-                 "route_id" => route.request.metadata["route_id"]
-               }
-               |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
-               |> Map.merge(grounding_attempt_metadata(grounding_context))
-           }) do
-      _ignored =
-        ContextManifests.create_for_attempt(
-          scope,
-          attempt,
-          route.request.metadata["context_manifest"]
-        )
-
-      {:ok, attempt}
-    end
-  end
-
   defp complete_stream_response(
          scope,
          session,
@@ -1169,7 +959,7 @@ defmodule ChatbotHubVe.Chat do
       maybe_mark_trace_completed(scope, retrieval_trace, assistant_message, attempt)
 
       _runtime_warnings =
-        maybe_update_session_memory(
+        MemoryCoordinator.maybe_update(
           scope,
           session,
           user_message,
@@ -1253,7 +1043,7 @@ defmodule ChatbotHubVe.Chat do
              {:ok, follow_up_request} <-
                build_tool_follow_up_request(route.request, response, tool_call, tool_result),
              {:ok, follow_up_route} <- LLM.prepare(follow_up_request, llm_opts),
-             :ok <- maybe_check_llm_budget(scope, follow_up_route, llm_opts),
+             :ok <- AttemptRunner.check_budget(scope, follow_up_route, llm_opts),
              {:ok, intermediate_attempt} <-
                Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
                  "tool_round" => tool_round + 1,
@@ -1286,101 +1076,6 @@ defmodule ChatbotHubVe.Chat do
                reason: error
              }}
         end
-    end
-  end
-
-  defp create_failed_configuration_attempt(
-         scope,
-         session,
-         user_message,
-         request,
-         prompt,
-         grounding_context,
-         error
-       ) do
-    with {:ok, attempt} <-
-           Attempts.create_started(scope, %{
-             chat_session_id: session.id,
-             user_message_id: user_message.id,
-             provider: error.metadata["provider"] || "unknown",
-             model: request.model || default_llm_model(),
-             attempt_number: 1,
-             input_hash: prompt.input_hash,
-             input_message_count: prompt.input_message_count,
-             metadata:
-               %{"session_public_id" => session.public_id}
-               |> Map.merge(grounding_attempt_metadata(grounding_context))
-           }),
-         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
-      failed_attempt
-    else
-      _error -> nil
-    end
-  end
-
-  defp create_failed_route_or_configuration_attempt(
-         scope,
-         session,
-         user_message,
-         request,
-         prompt,
-         grounding_context,
-         retrieval_trace,
-         error
-       ) do
-    case error.metadata["provider"] do
-      provider when is_binary(provider) and provider != "unknown" ->
-        nil
-
-      _other ->
-        create_failed_configuration_attempt(
-          scope,
-          session,
-          user_message,
-          request,
-          prompt,
-          grounding_context,
-          error
-        )
-    end ||
-      create_failed_route_attempt(
-        scope,
-        session,
-        user_message,
-        %{
-          provider_name: error.metadata["provider"] || "unknown",
-          model: error.metadata["model"] || request.model || default_llm_model(),
-          request: request
-        },
-        grounding_context,
-        retrieval_trace,
-        error
-      )
-  end
-
-  defp create_failed_route_attempt(
-         scope,
-         session,
-         user_message,
-         route,
-         grounding_context,
-         retrieval_trace,
-         error
-       ) do
-    with {:ok, attempt} <-
-           create_started_attempt(
-             scope,
-             session,
-             user_message,
-             route,
-             1,
-             grounding_context,
-             retrieval_trace
-           ),
-         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
-      failed_attempt
-    else
-      _error -> nil
     end
   end
 
@@ -1478,29 +1173,6 @@ defmodule ChatbotHubVe.Chat do
     }
   end
 
-  defp grounding_attempt_metadata(nil), do: %{}
-
-  defp grounding_attempt_metadata(%RAGContext{} = context) do
-    %{
-      "retrieval_mode" => context.retrieval_mode,
-      "citation_count" => length(context.citations),
-      "live_facts_status" => context.live_facts_status,
-      "retrieval_trace_public_id" => context.trace_public_id
-    }
-    |> Map.merge(server_tool_attempt_metadata(context.metadata))
-    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
-    |> Map.new()
-  end
-
-  defp server_tool_attempt_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Map.take(["server_tool_names", "server_tool_result_count", "server_tool_failed_count"])
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == [] end)
-    |> Map.new()
-  end
-
-  defp server_tool_attempt_metadata(_metadata), do: %{}
-
   defp internal_grounding_metadata(nil), do: %{}
 
   defp internal_grounding_metadata(%RAGContext{} = context),
@@ -1510,196 +1182,6 @@ defmodule ChatbotHubVe.Chat do
     do: metadata["grounding"] || %{}
 
   defp stored_public_grounding(_message), do: %{}
-
-  defp maybe_check_llm_budget(_scope, %{provider_name: provider}, _llm_opts)
-       when provider != "openrouter",
-       do: :ok
-
-  defp maybe_check_llm_budget(%Scope{} = scope, route, llm_opts) do
-    case BudgetPolicy.check(scope, route.request, openrouter_models(route, llm_opts), llm_opts) do
-      :ok ->
-        :ok
-
-      {:error, %LLMError{} = error} ->
-        {:error,
-         %{
-           error
-           | metadata:
-               error.metadata
-               |> Map.put("provider", route.provider_name)
-               |> Map.put("model", route.model)
-         }}
-    end
-  end
-
-  defp complete_phase_with_fallback(
-         scope,
-         session,
-         user_message,
-         request,
-         llm_opts,
-         grounding_context,
-         retrieval_trace,
-         attempt_number
-       ) do
-    with {:ok, candidates} <- phase_route_candidates(request, llm_opts) do
-      do_complete_phase_with_fallback(
-        candidates,
-        scope,
-        session,
-        user_message,
-        llm_opts,
-        grounding_context,
-        retrieval_trace,
-        attempt_number,
-        []
-      )
-    end
-  end
-
-  defp do_complete_phase_with_fallback(
-         [{route, route_opts} | rest],
-         scope,
-         session,
-         user_message,
-         _base_llm_opts,
-         grounding_context,
-         retrieval_trace,
-         attempt_number,
-         failed_attempts
-       ) do
-    with :ok <- maybe_check_llm_budget(scope, route, route_opts),
-         {:ok, started_attempt} <-
-           create_started_attempt(
-             scope,
-             session,
-             user_message,
-             route,
-             attempt_number,
-             grounding_context,
-             retrieval_trace,
-             route_opts
-           ) do
-      case complete_with_capacity(scope, route, route_opts) do
-        {:ok, response} ->
-          {:ok, response, started_attempt, failed_attempts}
-
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-
-          if fallbackable_route_error?(error) and rest != [] do
-            do_complete_phase_with_fallback(
-              rest,
-              scope,
-              session,
-              user_message,
-              route_opts,
-              grounding_context,
-              retrieval_trace,
-              attempt_number + 1,
-              failed_attempts ++ [failed_attempt]
-            )
-          else
-            {:error,
-             %{
-               session: session,
-               user_message: user_message,
-               attempts: failed_attempts ++ [failed_attempt],
-               reason: error
-             }}
-          end
-      end
-    else
-      {:error, %LLMError{} = error} ->
-        if fallbackable_route_error?(error) and rest != [] do
-          do_complete_phase_with_fallback(
-            rest,
-            scope,
-            session,
-            user_message,
-            [],
-            grounding_context,
-            retrieval_trace,
-            attempt_number,
-            failed_attempts
-          )
-        else
-          {:error,
-           %{
-             session: session,
-             user_message: user_message,
-             attempts: failed_attempts,
-             reason: error
-           }}
-        end
-    end
-  end
-
-  defp phase_route_candidates(request, llm_opts) do
-    case Keyword.get(llm_opts, :route_ids, []) do
-      route_ids when is_list(route_ids) and route_ids != [] ->
-        route_ids
-        |> Enum.reduce_while({:ok, []}, fn route_id, {:ok, candidates} ->
-          case RouteCatalog.route_attrs(route_id,
-                 daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit)
-               ) do
-            {:ok, attrs} ->
-              route_request =
-                %{
-                  request
-                  | model: attrs.model,
-                    metadata: Map.put(request.metadata, "route_id", attrs.route_id)
-                }
-
-              route_opts = merge_route_opts(llm_opts, attrs.llm_opts)
-
-              case LLM.prepare(route_request, route_opts) do
-                {:ok, route} -> {:cont, {:ok, candidates ++ [{route, route_opts}]}}
-                {:error, error} -> {:halt, {:error, error}}
-              end
-
-            {:error, error} ->
-              {:halt, {:error, error}}
-          end
-        end)
-
-      _other ->
-        case LLM.prepare(request, llm_opts) do
-          {:ok, route} -> {:ok, [{route, llm_opts}]}
-          {:error, error} -> {:error, error}
-        end
-    end
-  end
-
-  defp merge_route_opts(base_opts, route_opts) do
-    base_opts
-    |> Keyword.merge(route_opts)
-    |> Keyword.put(:route_ids, Keyword.get(base_opts, :route_ids, []))
-    |> maybe_keep_opt(base_opts, :workflow_contract)
-    |> maybe_keep_opt(base_opts, :tools_enabled)
-    |> maybe_keep_opt(base_opts, :max_tool_rounds)
-    |> maybe_keep_opt(base_opts, :live_facts_enabled)
-    |> maybe_keep_opt(base_opts, :on_tool_progress)
-  end
-
-  defp maybe_keep_opt(opts, source_opts, key) do
-    case Keyword.fetch(source_opts, key) do
-      {:ok, value} -> Keyword.put(opts, key, value)
-      :error -> opts
-    end
-  end
-
-  defp fallbackable_route_error?(%LLMError{type: type}),
-    do:
-      type in [
-        :timeout,
-        :rate_limited,
-        :temporary_unavailable,
-        :provider_unavailable,
-        :capacity_limited
-      ]
-
-  defp fallbackable_route_error?(_error), do: false
 
   defp maybe_enable_live_facts_tool(llm_opts, attrs) do
     rag_opts = fetch_attr(attrs, :rag_opts, [])
@@ -1715,18 +1197,6 @@ defmodule ChatbotHubVe.Chat do
 
   defp maybe_put_response_format(metadata, response_format),
     do: Map.put(metadata, :response_format, response_format)
-
-  defp start_workflow_step(scope, attrs, stage, metadata) do
-    WorkflowStepStore.start(scope, attrs, stage, metadata)
-  end
-
-  defp complete_workflow_step(scope, step, status, attempt, metadata) do
-    WorkflowStepStore.complete(scope, step, status, attempt, metadata)
-  end
-
-  defp fail_workflow_step(scope, step, error, attempt) do
-    WorkflowStepStore.fail(scope, step, error, attempt)
-  end
 
   defp tool_execution_opts(%Scope{} = scope, attrs, llm_opts) do
     rag_opts = fetch_attr(attrs, :rag_opts, [])
@@ -1777,748 +1247,12 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp complete_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
-       when provider in ["openrouter", "cerebras"] do
-    ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
-      ProviderPacer.with_pacing(scope, route, llm_opts, fn ->
-        LLM.complete_prepared(route, llm_opts)
-      end)
-    end)
-  end
-
-  defp complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
-
-  defp stream_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
-       when provider in ["openrouter", "cerebras"] do
-    case ConcurrencyLimiter.acquire(scope, llm_opts) do
-      {:ok, ref} ->
-        with {:ok, pacing_metadata, wait_ms} <- ProviderPacer.reserve(scope, route, llm_opts) do
-          if wait_ms > 0, do: Process.sleep(wait_ms)
-
-          case LLM.stream_prepared(route, llm_opts) do
-            {:ok, stream} ->
-              stream =
-                stream
-                |> merge_pacing_on_terminal_event(scope, route, llm_opts, pacing_metadata)
-                |> release_capacity_on_terminal_event(ref, llm_opts)
-
-              {:ok, stream}
-
-            {:error, error} ->
-              ConcurrencyLimiter.release(ref, llm_opts)
-
-              {:error, error}
-              |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
-              |> ProviderPacer.merge_result_metadata(pacing_metadata)
-          end
-        else
-          {:error, error} ->
-            ConcurrencyLimiter.release(ref, llm_opts)
-            {:error, error}
-        end
-
-      {:error, %LLMError{} = error} ->
-        {:error, error}
-    end
-  end
-
-  defp stream_with_capacity(_scope, route, llm_opts), do: LLM.stream_prepared(route, llm_opts)
-
-  defp merge_pacing_on_terminal_event(stream, scope, route, llm_opts, pacing_metadata) do
-    Stream.map(stream, fn
-      %StreamEvent{type: :completed, response: %ChatbotHubVe.LLM.Response{} = response} = event ->
-        {:ok, response} = ProviderPacer.merge_result_metadata({:ok, response}, pacing_metadata)
-        %{event | response: response}
-
-      %StreamEvent{type: :failed, error: %LLMError{} = error} = event ->
-        {:error, error} =
-          {:error, error}
-          |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
-          |> ProviderPacer.merge_result_metadata(pacing_metadata)
-
-        %{event | error: error}
-
-      event ->
-        event
-    end)
-  end
-
-  defp release_capacity_on_terminal_event(stream, ref, llm_opts) do
-    Stream.transform(
-      stream,
-      ref,
-      fn
-        %StreamEvent{type: type} = event, ref when type in [:completed, :failed] ->
-          ConcurrencyLimiter.release(ref, llm_opts)
-          {[event], nil}
-
-        event, ref ->
-          {[event], ref}
-      end,
-      fn
-        nil -> :ok
-        ref -> ConcurrencyLimiter.release(ref, llm_opts)
-      end
-    )
-  end
-
-  defp openrouter_models(route, llm_opts) do
-    llm_opts[:models] ||
-      :chatbot_hub_ve
-      |> Application.get_env(:llm, [])
-      |> Keyword.get(:openrouter, [])
-      |> Keyword.get(:models, [route.model])
-  end
-
-  defp prepare_compaction_context(
-         %Scope{} = scope,
-         %Session{} = session,
-         messages,
-         attrs,
-         user_message
-       ) do
-    budget = prompt_budget(attrs)
-    budget_mode = prompt_budget_mode(budget, attrs)
-    policy = CompactionPolicy.new(prompt_budget: budget)
-    current_summary = get_current_summary(scope, session)
-    decision = compaction_decision(messages, current_summary, policy, attrs)
-
-    case decision do
-      :not_needed ->
-        {:ok, session, messages_for_prompt(messages, current_summary, policy), current_summary}
-
-      :schedule ->
-        case valid_compaction_summary(current_summary, messages, policy, attrs) ||
-               threshold_llm_summary(scope, session, messages, policy, attrs, user_message,
-                 prompt_budget_mode: budget_mode
-               ) do
-          %SessionSummary{} = summary ->
-            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
-
-          nil ->
-            prompt_messages = messages_for_prompt(messages, current_summary, policy)
-            {:ok, session, prompt_messages, current_summary}
-
-          {:error, %LLMError{} = error} ->
-            {:error, error}
-        end
-
-      :required_before_provider_call ->
-        case valid_compaction_summary(current_summary, messages, policy, attrs) ||
-               required_llm_summary(scope, session, messages, policy, attrs, user_message,
-                 prompt_budget_mode: budget_mode
-               ) do
-          %SessionSummary{} = summary ->
-            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
-
-          {:error, %LLMError{} = error} ->
-            {:error, error}
-        end
-    end
-  end
-
-  defp compaction_decision(messages, %SessionSummary{} = current_summary, policy, attrs) do
-    if summary_provider_compatible?(current_summary, attrs) do
-      CompactionPolicy.active_decision(messages, current_summary, policy: policy)
-    else
-      CompactionPolicy.decision(messages, policy: policy)
-    end
-  end
-
-  defp compaction_decision(messages, _summary, policy, _attrs) do
-    CompactionPolicy.decision(messages, policy: policy)
-  end
-
-  defp messages_for_prompt(messages, %SessionSummary{} = summary, policy) do
-    CompactionPolicy.active_messages(messages, summary, policy: policy)
-  end
-
-  defp messages_for_prompt(messages, _summary, _policy), do: messages
-
-  defp valid_compaction_summary(%SessionSummary{} = summary, messages, policy, attrs) do
-    source_messages = CompactionPolicy.compactable_messages(messages, policy: policy)
-    required_end_sequence = source_sequence(source_messages, :last)
-
-    if is_integer(summary.source_end_sequence) and
-         (is_nil(required_end_sequence) or summary.source_end_sequence >= required_end_sequence) and
-         summary_provider_compatible?(summary, attrs) do
-      summary
-    end
-  end
-
-  defp valid_compaction_summary(_summary, _messages, _policy, _attrs), do: nil
-
-  defp summary_provider_compatible?(%SessionSummary{} = summary, attrs) do
-    expected_providers =
-      attrs
-      |> fetch_attr(:llm_opts, [])
-      |> expected_llm_providers()
-
-    expected_providers == [] or summary.provider in expected_providers
-  end
-
-  defp expected_llm_providers(llm_opts) when is_list(llm_opts) do
-    route_providers =
-      llm_opts
-      |> Keyword.get(:route_ids, [])
-      |> Enum.flat_map(fn route_id ->
-        case RouteCatalog.fetch(route_id) do
-          {:ok, %{provider: provider}} -> [to_string(provider)]
-          {:error, _error} -> []
-        end
-      end)
-
-    provider =
-      case Keyword.get(llm_opts, :provider) do
-        provider when provider in [nil, :fake, "fake"] -> []
-        provider -> [to_string(provider)]
-      end
-
-    (route_providers ++ provider)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
-  end
-
-  defp expected_llm_providers(_llm_opts), do: []
-
-  defp threshold_llm_summary(
-         %Scope{} = scope,
-         %Session{} = session,
-         messages,
-         policy,
-         attrs,
-         user_message,
-         opts
-       ) do
-    if expected_llm_providers(fetch_attr(attrs, :llm_opts, [])) == [] do
-      nil
-    else
-      required_llm_summary(scope, session, messages, policy, attrs, user_message,
-        prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode),
-        compaction_step_reason: "threshold_before_provider_call",
-        summary_reason: "scheduled"
-      )
-    end
-  end
-
-  defp required_llm_summary(
-         %Scope{} = scope,
-         %Session{} = session,
-         _messages,
-         policy,
-         attrs,
-         user_message,
-         opts
-       ) do
-    budget_mode = Keyword.get(opts, :prompt_budget_mode)
-    workflow_contract = fetch_attr(attrs, :workflow_contract)
-    step_reason = Keyword.get(opts, :compaction_step_reason, "required_before_provider_call")
-    summary_reason = Keyword.get(opts, :summary_reason, "forced")
-
-    step =
-      start_workflow_step(scope, attrs, "compaction", %{
-        "workflow_contract" => workflow_contract,
-        "reason" => step_reason,
-        "prompt_budget_mode" => budget_mode
-      })
-
-    case compact_session(scope, session,
-           reason: summary_reason,
-           mode: :llm,
-           policy: policy,
-           prompt_budget_mode: budget_mode,
-           llm_opts: fetch_attr(attrs, :llm_opts, []),
-           user_message: user_message,
-           workflow_contract: workflow_contract,
-           allow_local_fallback: true
-         ) do
-      {:ok, %SessionSummary{} = summary} ->
-        complete_workflow_step(scope, step, "succeeded", nil, %{
-          "summary_id" => summary.id,
-          "source_start_sequence" => summary.source_start_sequence,
-          "source_end_sequence" => summary.source_end_sequence,
-          "source_token_estimate" => summary.source_token_estimate,
-          "summary_token_estimate" => summary.summary_token_estimate,
-          "provider" => summary.provider,
-          "model" => summary.model,
-          "prompt_budget_mode" => budget_mode
-        })
-
-        summary
-
-      {:error, %LLMError{} = error} ->
-        public_error =
-          LLMError.provider_unavailable("Assistant context compaction failed", %{
-            "failure_category" => "context_compaction_failed",
-            "compaction_error_type" => Atom.to_string(error.type)
-          })
-
-        fail_workflow_step(scope, step, public_error, nil)
-        {:error, public_error}
-
-      {:error, reason} ->
-        public_error =
-          LLMError.provider_unavailable("Assistant context compaction failed", %{
-            "failure_category" => "context_compaction_failed",
-            "reason" => inspect(reason)
-          })
-
-        fail_workflow_step(scope, step, public_error, nil)
-        {:error, public_error}
-    end
-  end
-
-  defp generate_compact_summary(
-         %Scope{} = scope,
-         %Session{} = session,
-         messages,
-         compact_request,
-         policy,
-         opts
-       ) do
-    case Keyword.get(opts, :mode, :llm) do
-      :local ->
-        LocalCompactor.compact(messages,
-          policy: policy,
-          source_messages: compact_request.source_messages
-        )
-
-      _mode ->
-        complete_summary_with_llm(scope, session, compact_request, policy, opts)
-    end
-  end
-
-  defp complete_summary_with_llm(
-         %Scope{} = scope,
-         %Session{} = session,
-         compact_request,
-         policy,
-         opts
-       ) do
-    reasoning = ReasoningPolicy.for(:session_compaction)
-
-    request =
-      LLMRequest.new!(scope, %{
-        session_public_id: session.public_id,
-        messages: compact_request.messages,
-        model: fetch_attr(opts, :model, nil),
-        max_output_tokens: policy.summary_target_tokens,
-        metadata: %{
-          task: "session_compaction",
-          input_hash: compact_request.input_hash,
-          input_message_count: length(compact_request.messages),
-          reasoning: reasoning,
-          reasoning_effort: reasoning.effort,
-          workflow_phase: "compaction",
-          workflow_contract: fetch_attr(opts, :workflow_contract),
-          prompt_budget_mode: fetch_attr(opts, :prompt_budget_mode),
-          response_format: compact_request.response_format,
-          summary_contract_version: SessionSummaryContract.version()
-        }
-      })
-
-    llm_opts =
-      opts
-      |> fetch_attr(:llm_opts, [])
-      |> Keyword.put_new(:reasoning, reasoning)
-
-    user_message = Keyword.get(opts, :user_message)
-
-    case complete_compaction_with_fallback(
-           scope,
-           session,
-           user_message,
-           request,
-           llm_opts,
-           policy,
-           compact_request
-         ) do
-      {:ok, response, attempt, failed_attempts} ->
-        {:ok,
-         %{
-           content: response.content,
-           provider: response.provider,
-           model: response.model,
-           usage: response.usage,
-           metadata:
-             response.metadata
-             |> Map.put("attempt_id", attempt && attempt.id)
-             |> Map.put("failed_attempt_count", length(failed_attempts))
-         }}
-
-      {:error, %LLMError{} = error} ->
-        if Keyword.get(opts, :allow_local_fallback, true) do
-          with {:ok, result} <-
-                 LocalCompactor.compact(compact_request.source_messages,
-                   policy: policy,
-                   source_messages: compact_request.source_messages
-                 ) do
-            {:ok,
-             put_in(
-               result.metadata["fallback_reason"],
-               "#{error.type}: #{error.message}"
-             )}
-          end
-        else
-          {:error, error}
-        end
-    end
-  end
-
-  defp validate_compact_result(result, policy, opts) do
-    content = redact_summary(result.content)
-
-    if fetch_attr(opts, :mode, :llm) == :local or result.metadata["local_fallback"] == true do
-      with {:ok, summary_text} <- SummaryPromptBuilder.validate_summary(content, policy: policy) do
-        {:ok, summary_text, nil}
-      end
-    else
-      SummaryPromptBuilder.validate_structured_summary(content, policy: policy)
-    end
-  end
-
-  defp maybe_mark_compaction_attempt_failed(
-         %Scope{} = scope,
-         %{metadata: %{"attempt_id" => attempt_id}},
-         %LLMError{} = error
-       )
-       when is_integer(attempt_id) do
-    case Repo.get_by(Attempt, id: attempt_id, tenant_id: scope.tenant_id) do
-      %Attempt{} = attempt -> Attempts.mark_failed(scope, attempt, error)
-      nil -> :ok
-    end
-  end
-
-  defp maybe_mark_compaction_attempt_failed(_scope, _result, _error), do: :ok
-
-  defp complete_compaction_with_fallback(
-         scope,
-         session,
-         user_message,
-         request,
-         llm_opts,
-         policy,
-         compact_request
-       ) do
-    with {:ok, candidates} <- phase_route_candidates(request, llm_opts) do
-      do_complete_compaction_with_fallback(
-        candidates,
-        scope,
-        session,
-        user_message,
-        request,
-        llm_opts,
-        policy,
-        compact_request,
-        1,
-        []
-      )
-    end
-  end
-
-  defp do_complete_compaction_with_fallback(
-         [{route, route_opts} | rest],
-         scope,
-         session,
-         user_message,
-         request,
-         _base_llm_opts,
-         policy,
-         compact_request,
-         attempt_number,
-         failed_attempts
-       ) do
-    with :ok <- maybe_check_llm_budget(scope, route, route_opts),
-         {:ok, started_attempt} <-
-           create_compaction_started_attempt(
-             scope,
-             session,
-             user_message,
-             route,
-             attempt_number,
-             policy,
-             compact_request
-           ) do
-      case complete_with_capacity(scope, route, route_opts) do
-        {:ok, response} ->
-          {:ok, attempt} =
-            Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
-              "workflow_phase" => "compaction",
-              "summary_contract_version" => SessionSummaryContract.version()
-            })
-
-          {:ok, response, attempt, failed_attempts}
-
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-
-          if fallbackable_route_error?(error) and rest != [] do
-            do_complete_compaction_with_fallback(
-              rest,
-              scope,
-              session,
-              user_message,
-              request,
-              route_opts,
-              policy,
-              compact_request,
-              attempt_number + 1,
-              failed_attempts ++ [failed_attempt]
-            )
-          else
-            {:error, error}
-          end
-      end
-    else
-      {:error, %LLMError{} = error} ->
-        if fallbackable_route_error?(error) and rest != [] do
-          do_complete_compaction_with_fallback(
-            rest,
-            scope,
-            session,
-            user_message,
-            request,
-            [],
-            policy,
-            compact_request,
-            attempt_number,
-            failed_attempts
-          )
-        else
-          {:error, error}
-        end
-    end
-  end
-
-  defp create_compaction_started_attempt(
-         %Scope{} = scope,
-         %Session{} = session,
-         user_message,
-         route,
-         attempt_number,
-         policy,
-         compact_request
-       ) do
-    request = route.request
-
-    with {:ok, attempt} <-
-           Attempts.create_started(scope, %{
-             chat_session_id: session.id,
-             user_message_id: user_message && user_message.id,
-             provider: route.provider_name,
-             model: route.model,
-             attempt_number: attempt_number,
-             input_hash: request.metadata["input_hash"],
-             input_message_count: request.metadata["input_message_count"],
-             metadata: %{
-               "session_public_id" => session.public_id,
-               "workflow_phase" => "compaction",
-               "workflow_contract" => request.metadata["workflow_contract"],
-               "context_budget_mode" => request.metadata["prompt_budget_mode"],
-               "route_id" => request.metadata["route_id"],
-               "summary_contract_version" => SessionSummaryContract.version(),
-               "summary_target_tokens" => policy.summary_target_tokens,
-               "summary_max_tokens" => policy.summary_max_tokens,
-               "source_message_count" => compact_request.source_message_count,
-               "source_token_estimate" => compact_request.source_token_estimate,
-               "source_start_sequence" => compact_request.source_start_sequence,
-               "source_end_sequence" => compact_request.source_end_sequence
-             }
-           }) do
-      _ignored =
-        ContextManifests.create_for_attempt(
-          scope,
-          attempt,
-          route.request.metadata["context_manifest"]
-        )
-
-      {:ok, attempt}
-    end
-  end
-
-  defp persist_session_summary(
-         %Scope{} = scope,
-         %Session{} = session,
-         compact_request,
-         result,
-         summary_text_redacted,
-         structured_summary,
-         opts
-       ) do
-    now = utc_now()
-    reason = opts |> fetch_attr(:reason, "scheduled") |> normalize_summary_reason()
-
-    Repo.transaction(fn ->
-      SessionSummary
-      |> where([summary], summary.tenant_id == ^scope.tenant_id)
-      |> where([summary], summary.chat_session_id == ^session.id)
-      |> where([summary], summary.status == "current")
-      |> Repo.update_all(set: [status: "superseded", updated_at: now])
-
-      attrs = %{
-        tenant_id: scope.tenant_id,
-        chat_session_id: session.id,
-        status: "current",
-        reason: reason,
-        summary_text_redacted: summary_text_redacted,
-        source_message_count: compact_request.source_message_count,
-        source_token_estimate: compact_request.source_token_estimate,
-        summary_token_estimate: PromptBudget.estimate_tokens(summary_text_redacted),
-        source_start_sequence: compact_request.source_start_sequence,
-        source_end_sequence: compact_request.source_end_sequence,
-        source_started_at: compact_request.source_started_at,
-        source_ended_at: compact_request.source_ended_at,
-        provider: result.provider,
-        model: result.model,
-        metadata:
-          safe_summary_metadata(result.metadata)
-          |> maybe_merge_structured_summary_metadata(structured_summary)
-          |> maybe_put_summary_metadata(
-            "prompt_budget_mode",
-            fetch_attr(opts, :prompt_budget_mode)
-          )
-          |> Map.put("reasoning_effort", "medium")
-          |> Map.put("summary_contract_version", summary_contract_version(structured_summary))
-      }
-
-      %SessionSummary{}
-      |> SessionSummary.create_changeset(attrs)
-      |> Repo.insert()
-      |> case do
-        {:ok, summary} -> summary
-        {:error, changeset} -> Repo.rollback(changeset)
-      end
-    end)
-  end
-
-  defp redact_summary(content) do
-    content
-    |> Redactor.redact()
-    |> elem(0)
-  end
-
-  defp normalize_summary_reason(reason)
-       when reason in ["scheduled", "forced", "manual", "repair"],
-       do: reason
-
-  defp normalize_summary_reason(_reason), do: "scheduled"
-
-  defp safe_summary_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
-    |> Map.new()
-    |> Map.take([
-      "deterministic",
-      "local_fallback",
-      "fallback_reason",
-      "attempt_id",
-      "failed_attempt_count"
-    ])
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
-    |> Map.new()
-  end
-
-  defp safe_summary_metadata(_metadata), do: %{}
-
-  defp maybe_merge_structured_summary_metadata(metadata, structured_summary)
-       when is_map(structured_summary) do
-    Map.merge(metadata, SessionSummaryContract.metadata(structured_summary))
-  end
-
-  defp maybe_merge_structured_summary_metadata(metadata, _structured_summary), do: metadata
-
-  defp summary_contract_version(%{}), do: SessionSummaryContract.version()
-  defp summary_contract_version(_structured_summary), do: "legacy_text_v1"
-
   defp prompt_budget(attrs) do
-    case fetch_attr(attrs, :prompt_budget) do
-      %PromptBudget{} = budget ->
-        budget
-
-      opts when is_list(opts) ->
-        PromptBudget.new(opts)
-
-      _other ->
-        PromptBudget.new(mode: fetch_attr(attrs, :prompt_budget_mode, "8k") || "8k")
-    end
+    CompactionCoordinator.prompt_budget(attrs)
   end
 
-  defp compaction_policy(opts) do
-    case Keyword.get(opts, :policy) do
-      %CompactionPolicy{} = policy ->
-        policy
-
-      _other ->
-        opts
-        |> Keyword.put_new(:prompt_budget, prompt_budget_from_opts(opts))
-        |> CompactionPolicy.new()
-    end
-  end
-
-  defp prompt_budget_from_opts(opts) do
-    case Keyword.get(opts, :prompt_budget) do
-      %PromptBudget{} = budget -> budget
-      opts when is_list(opts) -> PromptBudget.new(opts)
-      _other -> PromptBudget.new(mode: Keyword.get(opts, :prompt_budget_mode) || "8k")
-    end
-  end
-
-  defp prompt_budget_mode(%PromptBudget{metadata: metadata}, attrs) do
-    metadata[:budget_mode] || metadata["budget_mode"] || fetch_attr(attrs, :prompt_budget_mode) ||
-      "8k"
-  end
-
-  defp maybe_put_summary_metadata(metadata, _key, nil), do: metadata
-  defp maybe_put_summary_metadata(metadata, _key, ""), do: metadata
-  defp maybe_put_summary_metadata(metadata, key, value), do: Map.put(metadata, key, value)
-
-  defp maybe_update_session_memory(
-         %Scope{} = scope,
-         %Session{} = session,
-         %Message{} = user_message,
-         %Message{} = assistant_message,
-         grounding_context
-       ) do
-    case update_session_memory(scope, session, user_message, assistant_message,
-           grounding_context: grounding_context
-         ) do
-      {:ok, _memory} -> []
-      {:error, reason} -> [runtime_warning("session_memory_update", reason)]
-    end
-  rescue
-    exception -> [runtime_warning("session_memory_update", exception)]
-  catch
-    kind, reason -> [runtime_warning("session_memory_update", {kind, reason})]
-  end
-
-  defp runtime_warning(stage, %Ecto.Changeset{} = changeset) do
-    %{
-      "origin" => "hub_runtime",
-      "stage" => stage,
-      "error_type" => "changeset_error",
-      "message" =>
-        changeset.errors
-        |> Enum.map_join(", ", fn {field, {message, _opts}} -> "#{field} #{message}" end)
-        |> LLMError.sanitize_message()
-    }
-  end
-
-  defp runtime_warning(stage, %{__exception__: true} = exception) do
-    %{
-      "origin" => "hub_runtime",
-      "stage" => stage,
-      "error_type" => exception |> Map.fetch!(:__struct__) |> inspect(),
-      "message" => exception |> Exception.message() |> LLMError.sanitize_message()
-    }
-  end
-
-  defp runtime_warning(stage, reason) do
-    %{
-      "origin" => "hub_runtime",
-      "stage" => stage,
-      "error_type" => "runtime_error",
-      "message" => reason |> inspect() |> LLMError.sanitize_message()
-    }
+  defp prompt_budget_mode(%PromptBudget{} = budget, attrs) do
+    CompactionCoordinator.prompt_budget_mode(budget, attrs)
   end
 
   defp chat_reasoning_policy(%RAGContext{citations: citations}) when length(citations) > 1 do
@@ -2527,15 +1261,6 @@ defmodule ChatbotHubVe.Chat do
 
   defp chat_reasoning_policy(%RAGContext{}), do: ReasoningPolicy.for(:grounded_answer)
   defp chat_reasoning_policy(_grounding_context), do: ReasoningPolicy.for(:simple_chat)
-
-  defp source_sequence([], _position), do: nil
-  defp source_sequence(messages, :last), do: messages |> List.last() |> message_sequence()
-
-  defp message_sequence(%Message{sequence: sequence}), do: sequence
-  defp message_sequence(_message), do: nil
-
-  defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
-  defp trace_public_id(_trace), do: nil
 
   defp maybe_mark_trace_completed(
          %Scope{} = scope,
@@ -2567,10 +1292,6 @@ defmodule ChatbotHubVe.Chat do
     |> Enum.map(fn message -> {message.role, message.content} end)
     |> :erlang.term_to_binary()
     |> then(&:crypto.hash(:sha256, &1))
-  end
-
-  defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
-    SessionStore.ensure_tenant(scope, session)
   end
 
   defp context_recall_enabled?(attrs) do
@@ -2650,12 +1371,4 @@ defmodule ChatbotHubVe.Chat do
     |> Application.get_env(:llm, [])
     |> Keyword.get(:max_output_tokens, 240)
   end
-
-  defp default_llm_model do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:default_model, "unknown")
-  end
-
-  defp utc_now, do: SessionStore.utc_now()
 end

@@ -1,0 +1,521 @@
+defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
+  @moduledoc """
+  Provider attempt execution and audit helpers for chat runtime flows.
+
+  This module centralizes route preparation, budget checks, capacity/pacing,
+  fallback execution, and started/failed attempt creation while preserving the
+  public `ChatbotHubVe.Chat` facade.
+  """
+
+  alias ChatbotHubVe.Chat.ContextManifests
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.SessionSummaryContract
+  alias ChatbotHubVe.LLM
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.BudgetPolicy
+  alias ChatbotHubVe.LLM.ConcurrencyLimiter
+  alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.ProviderPacer
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.RouteCatalog
+  alias ChatbotHubVe.LLM.StreamEvent
+  alias ChatbotHubVe.LLM.StructuredOutputContract
+  alias ChatbotHubVe.RAG.Context, as: RAGContext
+  alias ChatbotHubVe.RAG.RetrievalTrace
+  alias ChatbotHubVe.Tenants.Scope
+
+  def create_started(
+        %Scope{} = scope,
+        %Session{} = session,
+        %Message{} = user_message,
+        route,
+        attempt_number,
+        grounding_context,
+        retrieval_trace,
+        route_opts \\ []
+      ) do
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message.id,
+             provider: route.provider_name,
+             model: route.model,
+             attempt_number: attempt_number,
+             input_hash: route.request.metadata["input_hash"],
+             input_message_count: route.request.metadata["input_message_count"],
+             metadata:
+               %{
+                 "session_public_id" => session.public_id,
+                 "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
+                 "tool_round" => route.request.metadata["tool_round"],
+                 "workflow_phase" => route.request.metadata["workflow_phase"],
+                 "workflow_contract" => route.request.metadata["workflow_contract"],
+                 "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
+                 "route_id" => route.request.metadata["route_id"]
+               }
+               |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
+               |> Map.merge(grounding_attempt_metadata(grounding_context))
+           }) do
+      _ignored =
+        ContextManifests.create_for_attempt(
+          scope,
+          attempt,
+          route.request.metadata["context_manifest"]
+        )
+
+      {:ok, attempt}
+    end
+  end
+
+  def create_failed_configuration(
+        scope,
+        session,
+        user_message,
+        request,
+        prompt,
+        grounding_context,
+        error
+      ) do
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message.id,
+             provider: error.metadata["provider"] || "unknown",
+             model: request.model || default_llm_model(),
+             attempt_number: 1,
+             input_hash: prompt.input_hash,
+             input_message_count: prompt.input_message_count,
+             metadata:
+               %{"session_public_id" => session.public_id}
+               |> Map.merge(grounding_attempt_metadata(grounding_context))
+           }),
+         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
+      failed_attempt
+    else
+      _error -> nil
+    end
+  end
+
+  def create_failed_route_or_configuration(
+        scope,
+        session,
+        user_message,
+        request,
+        prompt,
+        grounding_context,
+        retrieval_trace,
+        error
+      ) do
+    case error.metadata["provider"] do
+      provider when is_binary(provider) and provider != "unknown" ->
+        nil
+
+      _other ->
+        create_failed_configuration(
+          scope,
+          session,
+          user_message,
+          request,
+          prompt,
+          grounding_context,
+          error
+        )
+    end ||
+      create_failed_route(
+        scope,
+        session,
+        user_message,
+        %{
+          provider_name: error.metadata["provider"] || "unknown",
+          model: error.metadata["model"] || request.model || default_llm_model(),
+          request: request
+        },
+        grounding_context,
+        retrieval_trace,
+        error
+      )
+  end
+
+  def create_failed_route(
+        scope,
+        session,
+        user_message,
+        route,
+        grounding_context,
+        retrieval_trace,
+        error
+      ) do
+    with {:ok, attempt} <-
+           create_started(
+             scope,
+             session,
+             user_message,
+             route,
+             1,
+             grounding_context,
+             retrieval_trace
+           ),
+         {:ok, failed_attempt} <- Attempts.mark_failed(scope, attempt, error) do
+      failed_attempt
+    else
+      _error -> nil
+    end
+  end
+
+  def create_compaction_started(
+        %Scope{} = scope,
+        %Session{} = session,
+        user_message,
+        route,
+        attempt_number,
+        policy,
+        compact_request
+      ) do
+    request = route.request
+
+    with {:ok, attempt} <-
+           Attempts.create_started(scope, %{
+             chat_session_id: session.id,
+             user_message_id: user_message && user_message.id,
+             provider: route.provider_name,
+             model: route.model,
+             attempt_number: attempt_number,
+             input_hash: request.metadata["input_hash"],
+             input_message_count: request.metadata["input_message_count"],
+             metadata: %{
+               "session_public_id" => session.public_id,
+               "workflow_phase" => "compaction",
+               "workflow_contract" => request.metadata["workflow_contract"],
+               "context_budget_mode" => request.metadata["prompt_budget_mode"],
+               "route_id" => request.metadata["route_id"],
+               "summary_contract_version" => SessionSummaryContract.version(),
+               "summary_target_tokens" => policy.summary_target_tokens,
+               "summary_max_tokens" => policy.summary_max_tokens,
+               "source_message_count" => compact_request.source_message_count,
+               "source_token_estimate" => compact_request.source_token_estimate,
+               "source_start_sequence" => compact_request.source_start_sequence,
+               "source_end_sequence" => compact_request.source_end_sequence
+             }
+           }) do
+      _ignored =
+        ContextManifests.create_for_attempt(
+          scope,
+          attempt,
+          route.request.metadata["context_manifest"]
+        )
+
+      {:ok, attempt}
+    end
+  end
+
+  def check_budget(_scope, %{provider_name: provider}, _llm_opts) when provider != "openrouter",
+    do: :ok
+
+  def check_budget(%Scope{} = scope, route, llm_opts) do
+    case BudgetPolicy.check(scope, route.request, openrouter_models(route, llm_opts), llm_opts) do
+      :ok ->
+        :ok
+
+      {:error, %LLMError{} = error} ->
+        {:error,
+         %{
+           error
+           | metadata:
+               error.metadata
+               |> Map.put("provider", route.provider_name)
+               |> Map.put("model", route.model)
+         }}
+    end
+  end
+
+  def complete_phase_with_fallback(
+        scope,
+        session,
+        user_message,
+        request,
+        llm_opts,
+        grounding_context,
+        retrieval_trace,
+        attempt_number
+      ) do
+    with {:ok, candidates} <- route_candidates(request, llm_opts) do
+      do_complete_phase_with_fallback(
+        candidates,
+        scope,
+        session,
+        user_message,
+        grounding_context,
+        retrieval_trace,
+        attempt_number,
+        []
+      )
+    end
+  end
+
+  defp do_complete_phase_with_fallback(
+         [{route, route_opts} | rest],
+         scope,
+         session,
+         user_message,
+         grounding_context,
+         retrieval_trace,
+         attempt_number,
+         failed_attempts
+       ) do
+    with :ok <- check_budget(scope, route, route_opts),
+         {:ok, started_attempt} <-
+           create_started(
+             scope,
+             session,
+             user_message,
+             route,
+             attempt_number,
+             grounding_context,
+             retrieval_trace,
+             route_opts
+           ) do
+      case complete_with_capacity(scope, route, route_opts) do
+        {:ok, response} ->
+          {:ok, response, started_attempt, failed_attempts}
+
+        {:error, %LLMError{} = error} ->
+          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
+
+          if fallbackable_route_error?(error) and rest != [] do
+            do_complete_phase_with_fallback(
+              rest,
+              scope,
+              session,
+              user_message,
+              grounding_context,
+              retrieval_trace,
+              attempt_number + 1,
+              failed_attempts ++ [failed_attempt]
+            )
+          else
+            {:error,
+             %{
+               session: session,
+               user_message: user_message,
+               attempts: failed_attempts ++ [failed_attempt],
+               reason: error
+             }}
+          end
+      end
+    else
+      {:error, %LLMError{} = error} ->
+        if fallbackable_route_error?(error) and rest != [] do
+          do_complete_phase_with_fallback(
+            rest,
+            scope,
+            session,
+            user_message,
+            grounding_context,
+            retrieval_trace,
+            attempt_number,
+            failed_attempts
+          )
+        else
+          {:error,
+           %{
+             session: session,
+             user_message: user_message,
+             attempts: failed_attempts,
+             reason: error
+           }}
+        end
+    end
+  end
+
+  def route_candidates(request, llm_opts) do
+    case Keyword.get(llm_opts, :route_ids, []) do
+      route_ids when is_list(route_ids) and route_ids != [] ->
+        route_ids
+        |> Enum.reduce_while({:ok, []}, fn route_id, {:ok, candidates} ->
+          case RouteCatalog.route_attrs(route_id,
+                 daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit)
+               ) do
+            {:ok, attrs} ->
+              route_request =
+                %{
+                  request
+                  | model: attrs.model,
+                    metadata: Map.put(request.metadata, "route_id", attrs.route_id)
+                }
+
+              route_opts = merge_route_opts(llm_opts, attrs.llm_opts)
+
+              case LLM.prepare(route_request, route_opts) do
+                {:ok, route} -> {:cont, {:ok, candidates ++ [{route, route_opts}]}}
+                {:error, error} -> {:halt, {:error, error}}
+              end
+
+            {:error, error} ->
+              {:halt, {:error, error}}
+          end
+        end)
+
+      _other ->
+        case LLM.prepare(request, llm_opts) do
+          {:ok, route} -> {:ok, [{route, llm_opts}]}
+          {:error, error} -> {:error, error}
+        end
+    end
+  end
+
+  def complete_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
+      when provider in ["openrouter", "cerebras"] do
+    ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
+      ProviderPacer.with_pacing(scope, route, llm_opts, fn ->
+        LLM.complete_prepared(route, llm_opts)
+      end)
+    end)
+  end
+
+  def complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
+
+  def stream_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
+      when provider in ["openrouter", "cerebras"] do
+    case ConcurrencyLimiter.acquire(scope, llm_opts) do
+      {:ok, ref} ->
+        with {:ok, pacing_metadata, wait_ms} <- ProviderPacer.reserve(scope, route, llm_opts) do
+          if wait_ms > 0, do: Process.sleep(wait_ms)
+
+          case LLM.stream_prepared(route, llm_opts) do
+            {:ok, stream} ->
+              stream =
+                stream
+                |> merge_pacing_on_terminal_event(scope, route, llm_opts, pacing_metadata)
+                |> release_capacity_on_terminal_event(ref, llm_opts)
+
+              {:ok, stream}
+
+            {:error, error} ->
+              ConcurrencyLimiter.release(ref, llm_opts)
+
+              {:error, error}
+              |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
+              |> ProviderPacer.merge_result_metadata(pacing_metadata)
+          end
+        else
+          {:error, error} ->
+            ConcurrencyLimiter.release(ref, llm_opts)
+            {:error, error}
+        end
+
+      {:error, %LLMError{} = error} ->
+        {:error, error}
+    end
+  end
+
+  def stream_with_capacity(_scope, route, llm_opts), do: LLM.stream_prepared(route, llm_opts)
+
+  def fallbackable_route_error?(%LLMError{type: type}),
+    do:
+      type in [
+        :timeout,
+        :rate_limited,
+        :temporary_unavailable,
+        :provider_unavailable,
+        :capacity_limited
+      ]
+
+  def fallbackable_route_error?(_error), do: false
+
+  defp merge_route_opts(base_opts, route_opts) do
+    base_opts
+    |> Keyword.merge(route_opts)
+    |> Keyword.put(:route_ids, Keyword.get(base_opts, :route_ids, []))
+    |> maybe_keep_opt(base_opts, :workflow_contract)
+    |> maybe_keep_opt(base_opts, :tools_enabled)
+    |> maybe_keep_opt(base_opts, :max_tool_rounds)
+    |> maybe_keep_opt(base_opts, :live_facts_enabled)
+    |> maybe_keep_opt(base_opts, :on_tool_progress)
+  end
+
+  defp maybe_keep_opt(opts, source_opts, key) do
+    case Keyword.fetch(source_opts, key) do
+      {:ok, value} -> Keyword.put(opts, key, value)
+      :error -> opts
+    end
+  end
+
+  defp merge_pacing_on_terminal_event(stream, scope, route, llm_opts, pacing_metadata) do
+    Stream.map(stream, fn
+      %StreamEvent{type: :completed, response: %Response{} = response} = event ->
+        {:ok, response} = ProviderPacer.merge_result_metadata({:ok, response}, pacing_metadata)
+        %{event | response: response}
+
+      %StreamEvent{type: :failed, error: %LLMError{} = error} = event ->
+        {:error, error} =
+          {:error, error}
+          |> ProviderPacer.apply_rate_limit_cooldown(scope, route, llm_opts)
+          |> ProviderPacer.merge_result_metadata(pacing_metadata)
+
+        %{event | error: error}
+
+      event ->
+        event
+    end)
+  end
+
+  defp release_capacity_on_terminal_event(stream, ref, llm_opts) do
+    Stream.transform(
+      stream,
+      ref,
+      fn
+        %StreamEvent{type: type} = event, ref when type in [:completed, :failed] ->
+          ConcurrencyLimiter.release(ref, llm_opts)
+          {[event], nil}
+
+        event, ref ->
+          {[event], ref}
+      end,
+      fn
+        nil -> :ok
+        ref -> ConcurrencyLimiter.release(ref, llm_opts)
+      end
+    )
+  end
+
+  defp grounding_attempt_metadata(nil), do: %{}
+
+  defp grounding_attempt_metadata(%RAGContext{} = context) do
+    %{
+      "retrieval_mode" => context.retrieval_mode,
+      "citation_count" => length(context.citations),
+      "live_facts_status" => context.live_facts_status,
+      "retrieval_trace_public_id" => context.trace_public_id
+    }
+    |> Map.merge(server_tool_attempt_metadata(context.metadata))
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+  end
+
+  defp server_tool_attempt_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Map.take(["server_tool_names", "server_tool_result_count", "server_tool_failed_count"])
+    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == [] end)
+    |> Map.new()
+  end
+
+  defp server_tool_attempt_metadata(_metadata), do: %{}
+
+  defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
+  defp trace_public_id(_trace), do: nil
+
+  defp openrouter_models(route, llm_opts) do
+    llm_opts[:models] ||
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:models, [route.model])
+  end
+
+  defp default_llm_model do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:default_model, "unknown")
+  end
+end

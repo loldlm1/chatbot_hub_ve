@@ -33,9 +33,9 @@ phase. Phase 34 uses its quality-gate policy explicitly:
 ## Current Baseline
 
 - `lib/chatbot_hub_ve/chat.ex`: entered Phase 34 at about `4,041` lines and is
-  now about `2,661` lines after the first store/lifecycle and planned workflow
-  runtime extractions, still
-  above the skill's `> 1,500` line blocking threshold for new steady-state
+  now about `1,374` lines after the store/lifecycle, planned workflow,
+  attempt/workflow-step, compaction, and memory extractions. The chat facade is
+  now below the skill's `> 1,500` line blocking threshold for new steady-state
   code.
 - Other warning-level large files exist and should be tracked, but Phase 34
   focuses on the chat runtime first:
@@ -660,6 +660,20 @@ record consistent safe diagnostics without duplicating metadata rules.
 - **Validation**:
   - Chat turn and admin audit tests.
 
+### Sprint 5 Execution Notes
+
+- Added `ChatbotHubVe.Chat.Runtime.AttemptRunner` for provider route
+  candidates, OpenRouter budget checks, Cerebras/OpenRouter capacity and pacing,
+  fallback execution, started attempts, failed route/configuration attempts,
+  and compaction attempt metadata.
+- Added `ChatbotHubVe.Chat.Runtime.WorkflowStepRecorder` as the runtime wrapper
+  around tenant-scoped workflow-step audit rows.
+- Added `ChatbotHubVe.Chat.Runtime.FailureMetadata` for widget turn failure
+  mapping and public compaction failure mapping.
+- `ChatbotHubVe.Chat` and the planned workflow runtime modules now call these
+  runtime boundaries instead of owning provider attempt and workflow-step
+  plumbing directly.
+
 ## Sprint 6: Extract Compaction And Memory Orchestration
 
 **Goal**: Move high-level compaction and memory orchestration out of `chat.ex`
@@ -703,6 +717,21 @@ while keeping existing focused modules such as `Memory`, `LocalCompactor`,
 - **Validation**:
   - Memory tests.
   - Chat response tests that inspect memory in subsequent prompts.
+
+### Sprint 6 Execution Notes
+
+- Added `ChatbotHubVe.Chat.CompactionCoordinator` for public
+  `compact_session/3`, prompt-window compaction decisions, provider/local
+  summary generation, summary validation, LLM/local fallback, workflow-step
+  metadata, and summary persistence.
+- Added `ChatbotHubVe.Chat.MemoryCoordinator` for public memory
+  get/create/update/repair behavior plus runtime warning conversion for
+  best-effort memory updates.
+- `ChatbotHubVe.Chat` remains the public facade for summaries and memory APIs,
+  but no longer owns the orchestration internals.
+- `lib/chatbot_hub_ve/chat.ex` is now under the Phase 34 module-size target;
+  remaining oversized files are outside the chat facade and should be handled by
+  later targeted phases or ratcheted quality gates.
 
 ## Sprint 7: Legacy Path Audit And Removal
 
