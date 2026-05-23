@@ -11,7 +11,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.capabilities.reasoning
     assert model.capabilities.tools
     assert model.capabilities.response_format
-    assert model.route_status == :strict_rejected
+    assert model.route_status == :strict_approved
 
     assert {:ok, cerebras_model} = ModelCatalog.fetch("gpt-oss-120b")
     assert cerebras_model.prompt_micros_per_million == 250_000
@@ -79,10 +79,11 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
              "gpt-oss-120b",
+             "openai/gpt-oss-120b",
              "openai/gpt-oss-20b"
            ]
 
-    refute ModelCatalog.strict_approved?("openai/gpt-oss-120b")
+    assert ModelCatalog.strict_approved?("openai/gpt-oss-120b")
     assert ModelCatalog.strict_approved?("gpt-oss-120b")
     refute ModelCatalog.strict_approved?("openai/gpt-oss-120b:free")
     assert ModelCatalog.route_status("missing/model") == :unknown

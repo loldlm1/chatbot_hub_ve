@@ -233,7 +233,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       models: [model],
       tools_enabled: false,
       provider_policy: provider_policy(model),
-      reasoning: Keyword.get(opts, :reasoning, false)
+      reasoning: reasoning_opt(opts)
     ]
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
   end
@@ -255,6 +255,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
 
   defp reasoning_opt(opts) do
     case Keyword.fetch(opts, :reasoning) do
+      {:ok, true} -> nil
       {:ok, value} -> value
       :error -> nil
     end

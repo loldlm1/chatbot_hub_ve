@@ -722,6 +722,26 @@ already passes.
   - Four-turn QA report with safe attempt IDs, statuses, routes, token counts,
     and failure labels only.
 
+### Sprint 7 Execution Notes
+
+- Implemented the OpenRouter request/policy patch in commit `0bf5a7c`.
+- Staging deploy completed and `/up` returned healthy after migrations.
+- `mix precommit` passed with `466` tests and `0` failures before the first
+  Sprint 7 staging deploy.
+- App-level OpenRouter `openai/gpt-oss-120b` structured probes passed after the
+  route compatibility fix when using low/excluded reasoning:
+  - planner: strict schema proof present, tools omitted,
+    `provider.require_parameters=true`, 1,735 input tokens, 175 output tokens,
+    2,044 ms.
+  - final answer: strict schema proof present, tools omitted,
+    `provider.require_parameters=true`, 862 input tokens, 76 output tokens,
+    2,240 ms.
+- The structured probe now defaults OpenRouter to the same low/excluded
+  reasoning setting used by the backend route instead of disabling reasoning
+  unless `--no-reasoning` is explicitly passed.
+- `openai/gpt-oss-120b` is promoted to `strict_approved` in the model catalog
+  only after the app-level planner and final-answer probes passed.
+
 ## Testing Strategy
 
 - Unit tests:

@@ -41,7 +41,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       context_length: 131_072,
       max_completion_tokens: nil,
       capabilities: @strict_capabilities,
-      route_status: :strict_rejected,
+      route_status: :strict_approved,
       route_type: :paid
     },
     "gpt-oss-120b" => %{

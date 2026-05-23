@@ -184,7 +184,10 @@ strict probes with HTTP 404 `route_admission_failed` while
 admission failure. Sprint 7 narrowed the issue to request parameter
 compatibility: the app must send OpenRouter `max_tokens` instead of
 `max_completion_tokens` for this route, and paid OpenRouter policy must not
-carry default `max_price` blockers.
+carry default `max_price` blockers. After the Sprint 7 adapter/policy patch,
+staging app-level probes passed on paid OpenRouter `openai/gpt-oss-120b` for
+both planner and final-answer schemas with strict structured output and
+low/excluded reasoning.
 
 ## Phase 20 Cerebras Strict QA
 

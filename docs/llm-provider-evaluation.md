@@ -340,6 +340,13 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
   serializes `max_tokens`, keeps `provider.require_parameters=true`, removes
   default paid-route `max_price` blockers, and uses a throughput preference for
   paid GPT-OSS 120B routing.
+- Sprint 7 staging app-level probes then passed on paid OpenRouter
+  `openai/gpt-oss-120b` with the real adapter, `response_format=true`,
+  `strict=true`, `tools=false`, `provider.require_parameters=true`, and
+  low/excluded reasoning. Planner used 1,735 input tokens, 175 output tokens,
+  and 2,044 ms. Final answer used 862 input tokens, 76 output tokens, and
+  2,240 ms. The model is now strict-approved in the catalog for the planned
+  answer workflow.
 
 ## Phase 22 Assistant Evaluation
 
