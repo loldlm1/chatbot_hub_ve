@@ -64,6 +64,17 @@ if config_env() != :test do
       nil
   end
 
+  parse_nonnegative_integer = fn
+    value when is_binary(value) ->
+      case Integer.parse(value) do
+        {integer, ""} when integer >= 0 -> integer
+        _other -> nil
+      end
+
+    _value ->
+      nil
+  end
+
   valid_provider_strategy = fn
     value when value in ["capability_only", "capability_throughput_price"] -> value
     _value -> nil
@@ -90,6 +101,12 @@ if config_env() != :test do
     |> then(fn config ->
       case System.get_env("OPENROUTER_OPTIONAL_MODELS") do
         value when is_binary(value) -> Keyword.put(config, :optional_models, parse_csv.(value))
+        _other -> config
+      end
+    end)
+    |> then(fn config ->
+      case parse_positive_integer.(System.get_env("OPENROUTER_MAX_COMPLETION_TOKENS")) do
+        value when is_integer(value) -> Keyword.put(config, :max_completion_tokens, value)
         _other -> config
       end
     end)
@@ -177,6 +194,31 @@ if config_env() != :test do
          llm_config
          |> Keyword.put(:openrouter, openrouter_config)
          |> Keyword.put(:cerebras, cerebras_config)
+         |> then(fn config ->
+           budget_config = Keyword.get(config, :budget, [])
+
+           budget_config =
+             case parse_nonnegative_integer.(System.get_env("LLM_MAX_COST_PER_MESSAGE_MICROS")) do
+               value when is_integer(value) ->
+                 Keyword.put(budget_config, :max_cost_per_message_micros, value)
+
+               _other ->
+                 budget_config
+             end
+
+           budget_config =
+             case parse_nonnegative_integer.(
+                    System.get_env("LLM_MAX_DAILY_COST_PER_TENANT_MICROS")
+                  ) do
+               value when is_integer(value) ->
+                 Keyword.put(budget_config, :max_daily_cost_per_tenant_micros, value)
+
+               _other ->
+                 budget_config
+             end
+
+           Keyword.put(config, :budget, budget_config)
+         end)
 end
 
 rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])

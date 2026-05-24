@@ -12,6 +12,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       |> maybe_put_api_key()
       |> maybe_put_models()
       |> maybe_put_optional_models()
+      |> maybe_put_max_completion_tokens()
       |> maybe_put_provider_max_price()
       |> maybe_put_provider_min_throughput()
       |> maybe_put_provider_strategy()
@@ -51,6 +52,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
   defp maybe_put_optional_models(config) do
     case System.get_env("OPENROUTER_OPTIONAL_MODELS") do
       value when is_binary(value) -> Keyword.put(config, :optional_models, parse_csv(value))
+      _other -> config
+    end
+  end
+
+  defp maybe_put_max_completion_tokens(config) do
+    case parse_positive_integer(System.get_env("OPENROUTER_MAX_COMPLETION_TOKENS")) do
+      value when is_integer(value) -> Keyword.put(config, :max_completion_tokens, value)
       _other -> config
     end
   end

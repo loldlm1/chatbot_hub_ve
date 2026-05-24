@@ -58,7 +58,7 @@ config :chatbot_hub_ve, :llm,
     summary_preserve_latest_messages: 6
   ],
   budget: [
-    max_cost_per_message_micros: 1_000,
+    max_cost_per_message_micros: 10_000,
     max_daily_cost_per_tenant_micros: 350_000
   ],
   live_qa: [
@@ -92,7 +92,7 @@ config :chatbot_hub_ve, :llm,
     optional_models: ["google/gemma-4-31b-it"],
     timeout: 15_000,
     stream_timeout: 45_000,
-    max_completion_tokens: 2_000,
+    max_completion_tokens: 4_096,
     reasoning: %{effort: "low", exclude: false},
     provider: %{
       allow_fallbacks: true,

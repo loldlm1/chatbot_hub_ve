@@ -32,6 +32,7 @@ defmodule ChatbotHubVe.LLM.RouterTest do
     assert {:ok, route} = LLM.prepare(request, provider: :openrouter)
     assert route.provider_name == "openrouter"
     assert route.model == "openai/gpt-oss-120b"
+    assert route.request.max_output_tokens == 4_096
   end
 
   test "rejects disallowed OpenRouter models before network calls" do
@@ -47,6 +48,7 @@ defmodule ChatbotHubVe.LLM.RouterTest do
     assert {:ok, route} = LLM.prepare(request, provider: :cerebras)
     assert route.provider_name == "cerebras"
     assert route.model == "gpt-oss-120b"
+    assert route.request.max_output_tokens == 2_000
   end
 
   test "rejects disallowed Cerebras models before network calls" do

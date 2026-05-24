@@ -21,7 +21,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       payload = Jason.decode!(body)
 
       assert payload["stream"] == false
-      assert payload["max_tokens"] == 2_000
+      assert payload["max_tokens"] == 4_096
       refute Map.has_key?(payload, "max_completion_tokens")
       assert payload["provider"]["data_collection"] == "deny"
       assert payload["provider"]["require_parameters"] == true

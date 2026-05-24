@@ -669,7 +669,6 @@ defmodule ChatbotHubVe.Chat do
       session_public_id: session.public_id,
       messages: prompt.messages,
       model: fetch_attr(attrs, :model, nil),
-      max_output_tokens: max_output_tokens(),
       metadata:
         %{
           input_hash: prompt.input_hash,
@@ -889,11 +888,5 @@ defmodule ChatbotHubVe.Chat do
   defp fetch_attr(attrs, key, default \\ nil) do
     attrs = Map.new(attrs)
     Map.get(attrs, key, Map.get(attrs, to_string(key), default))
-  end
-
-  defp max_output_tokens do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:max_output_tokens, 240)
   end
 end

@@ -28,6 +28,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
     System.put_env("OPENROUTER_API_KEY", "sk-runtime-test")
     System.put_env("OPENROUTER_MODELS", "openai/gpt-oss-20b:free, google/gemma-4-26b-a4b-it:free")
+    System.put_env("OPENROUTER_MAX_COMPLETION_TOKENS", "4096")
     System.put_env("OPENROUTER_MAX_PROMPT_PRICE", "0.0")
     System.put_env("OPENROUTER_MAX_COMPLETION_PRICE", "0.0")
     System.put_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90", "75")
@@ -44,6 +45,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     assert config[:api_key] == "sk-runtime-test"
     assert config[:models] == ["openai/gpt-oss-20b:free", "google/gemma-4-26b-a4b-it:free"]
     assert config[:optional_models] == []
+    assert config[:max_completion_tokens] == 4096
     assert config[:provider].max_price == %{prompt: 0.0, completion: 0.0}
     assert config[:provider].preferred_min_throughput == %{p90: 75}
     assert config[:provider].data_collection == "deny"
@@ -65,6 +67,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
       OPENROUTER_API_KEY
       OPENROUTER_MODELS
       OPENROUTER_OPTIONAL_MODELS
+      OPENROUTER_MAX_COMPLETION_TOKENS
       OPENROUTER_MAX_PROMPT_PRICE
       OPENROUTER_MAX_COMPLETION_PRICE
       OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90

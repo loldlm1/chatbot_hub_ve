@@ -33,7 +33,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              %{"role" => "user", "content" => "Hola"}
            ]
 
-    assert body["max_tokens"] == 2_000
+    assert body["max_tokens"] == 4_096
     refute Map.has_key?(body, "max_completion_tokens")
     assert body["reasoning"] == %{effort: "low", exclude: false}
     assert body["provider"].data_collection == "deny"

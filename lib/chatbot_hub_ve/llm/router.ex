@@ -16,7 +16,7 @@ defmodule ChatbotHubVe.LLM.Router do
          request: %{
            request
            | model: model,
-             max_output_tokens: request.max_output_tokens || max_output_tokens()
+             max_output_tokens: request.max_output_tokens || max_output_tokens(provider_name)
          }
        }}
     end
@@ -167,10 +167,25 @@ defmodule ChatbotHubVe.LLM.Router do
     provider in [:cerebras, "cerebras"]
   end
 
-  defp max_output_tokens do
+  defp max_output_tokens("openrouter"), do: provider_max_output_tokens(:openrouter)
+  defp max_output_tokens("cerebras"), do: provider_max_output_tokens(:cerebras)
+  defp max_output_tokens(_provider), do: default_max_output_tokens()
+
+  defp provider_max_output_tokens(provider) do
+    llm_config()
+    |> Keyword.get(provider, [])
+    |> Keyword.get(:max_completion_tokens)
+    |> positive_integer_or(default_max_output_tokens())
+  end
+
+  defp default_max_output_tokens do
     llm_config()
     |> Keyword.get(:max_output_tokens, 240)
+    |> positive_integer_or(240)
   end
+
+  defp positive_integer_or(value, _default) when is_integer(value) and value > 0, do: value
+  defp positive_integer_or(_value, default), do: default
 
   defp provider_to_string(provider) when is_atom(provider), do: Atom.to_string(provider)
   defp provider_to_string(provider) when is_binary(provider), do: provider

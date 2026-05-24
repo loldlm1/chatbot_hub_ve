@@ -16,7 +16,7 @@ defmodule ChatbotHubVe.LLM.BudgetPolicyTest do
 
   test "blocks requests above the per-message cap" do
     scope = scope_fixture()
-    request = request_fixture(scope, String.duplicate("a", 50_000))
+    request = request_fixture(scope, String.duplicate("a", 500_000))
 
     assert {:error, %Error{type: :budget_exceeded, metadata: metadata}} =
              BudgetPolicy.check(scope, request, "google/gemma-4-31b-it")
