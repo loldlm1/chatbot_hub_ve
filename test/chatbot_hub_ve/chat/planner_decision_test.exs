@@ -451,6 +451,44 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.recommended_final_effort == "medium"
   end
 
+  test "reconciles answer_now with a useful tool plan as evidence mode" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "answer_now",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "productos para fiesta",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "productos para fiesta", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "Te ayudo con opciones.",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "needs_evidence"
+    assert decision.needs_tools
+    assert decision.simple_answer_text == ""
+
+    assert [%{arguments: %{"query" => "productos para fiesta", "limit" => 5}}] =
+             decision.tool_plan
+  end
+
   test "does not let placeholder query strings reach the tool plan" do
     response = %Response{
       content:

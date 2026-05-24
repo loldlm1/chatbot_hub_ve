@@ -224,7 +224,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
              price_filter_required?(catalog_intent, completion_mode)
            ),
          {:ok, decision} <-
-           new_decision(%{
+           %{
              answer_kind: normalize_answer_kind(envelope, completion_mode),
              completion_mode: completion_mode,
              catalog_intent: catalog_intent,
@@ -243,7 +243,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
                |> Map.get("clarification_question")
                |> string_value()
                |> String.slice(0, 500)
-           }) do
+           }
+           |> reconcile_tool_completion_mode()
+           |> new_decision() do
       {:ok, decision}
     else
       false -> {:error, :invalid_final_effort}
@@ -458,6 +460,26 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp new_decision(_decision), do: {:error, :invalid_shape}
+
+  defp reconcile_tool_completion_mode(
+         %{completion_mode: "answer_now", tool_plan: [_ | _]} = decision
+       ) do
+    %{
+      decision
+      | completion_mode: "needs_evidence",
+        needs_tools: true,
+        needs_clarification: false,
+        simple_answer_text: "",
+        clarification_question: ""
+    }
+  end
+
+  defp reconcile_tool_completion_mode(%{completion_mode: mode, tool_plan: [_ | _]} = decision)
+       when mode in ["needs_clarification", "cannot_answer_safely"] do
+    %{decision | tool_plan: [], needs_tools: false}
+  end
+
+  defp reconcile_tool_completion_mode(decision), do: decision
 
   defp normalize_tool_plan(tool_plan, normalized_query) when is_list(tool_plan) do
     tool_plan
