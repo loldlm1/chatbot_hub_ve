@@ -35,7 +35,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
 
     assert body["max_tokens"] == 2_000
     refute Map.has_key?(body, "max_completion_tokens")
-    assert body["reasoning"] == %{effort: "low", exclude: true}
+    assert body["reasoning"] == %{effort: "low", exclude: false}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
     assert body["provider"].sort == %{by: "price", partition: "none"}
@@ -91,11 +91,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
       Request.new!(scope_fixture(), %{
         session_public_id: "chat_sess_public",
         messages: [Message.new!(:user, "Compara estos productos")],
-        metadata: %{"reasoning" => %{effort: "medium", exclude: true}}
+        metadata: %{"reasoning" => %{effort: "medium"}}
       })
 
     assert {:ok, body} = RequestBuilder.build(request)
-    assert body["reasoning"] == %{effort: "medium", exclude: true}
+    assert body["reasoning"] == %{effort: "medium", exclude: false}
   end
 
   test "applies route-level phase reasoning effort overrides" do
@@ -105,7 +105,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
         messages: [Message.new!(:user, "Planifica la respuesta")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: true}
+          "reasoning" => %{effort: "medium", exclude: false}
         }
       })
 
@@ -114,7 +114,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
                reasoning_effort_overrides: %{"planner" => "low"}
              )
 
-    assert body["reasoning"] == %{effort: "low", exclude: true}
+    assert body["reasoning"] == %{effort: "low", exclude: false}
   end
 
   test "uses explicit OpenRouter token budget without serializing unsupported aliases" do

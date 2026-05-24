@@ -66,7 +66,7 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
   defp build(effort) do
     %{
       effort: normalize_effort(effort),
-      exclude: true
+      exclude: false
     }
   end
 
@@ -81,7 +81,7 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
   defp normalize_policy(policy) do
     %{
       effort: policy[:effort] || policy["effort"],
-      exclude: Map.get(policy, :exclude, Map.get(policy, "exclude", true))
+      exclude: Map.get(policy, :exclude, Map.get(policy, "exclude", false))
     }
   end
 

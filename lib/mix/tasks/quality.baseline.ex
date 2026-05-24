@@ -12,7 +12,7 @@ defmodule Mix.Tasks.Quality.Baseline do
   @shortdoc "Runs report-first quality checks"
 
   @fast_checks [
-    {"size", ["quality.module_size", "--mode", "report", "--warn", "800", "--fail", "1500"]},
+    {"size", ["quality.module_size", "--mode", "report", "--warn", "1300", "--fail", "2100"]},
     {"deps", ["quality.deps"]},
     {"security", ["quality.security"]},
     {"credo", ["quality.credo"]}

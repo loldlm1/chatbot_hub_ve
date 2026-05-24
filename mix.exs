@@ -126,7 +126,7 @@ defmodule ChatbotHubVe.MixProject do
         "esbuild chatbot_hub_ve --minify",
         "phx.digest"
       ],
-      "quality.size": ["quality.module_size --mode fail --warn 800 --fail 1500"],
+      "quality.size": ["quality.module_size --mode fail --warn 1300 --fail 2100"],
       "quality.credo": ["credo --strict --only warning"],
       "quality.security": ["sobelow --skip --exit low"],
       "quality.deps": ["deps.audit --ignore-file .mix_audit.ignore"],

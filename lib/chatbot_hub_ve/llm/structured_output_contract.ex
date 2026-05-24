@@ -142,6 +142,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
             request.metadata["workflow_phase"],
             Keyword.get(opts, :reasoning_effort_overrides, %{})
           )
+          |> normalize_reasoning_metadata()
 
         %{
           enabled?: is_map(reasoning) and map_size(reasoning) > 0,
@@ -163,8 +164,19 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   defp reasoning_effort_from(%{"effort" => effort}) when is_binary(effort), do: effort
   defp reasoning_effort_from(_reasoning), do: nil
 
+  defp normalize_reasoning_metadata(reasoning) do
+    case ReasoningPolicy.validate(reasoning) do
+      {:ok, normalized} -> normalized
+      {:error, _error} -> reasoning
+    end
+  end
+
   defp map_value(map, key) when is_map(map) do
-    Map.get(map, key) || Map.get(map, to_string(key))
+    cond do
+      Map.has_key?(map, key) -> Map.get(map, key)
+      Map.has_key?(map, to_string(key)) -> Map.get(map, to_string(key))
+      true -> nil
+    end
   end
 
   defp map_value(_map, _key), do: nil

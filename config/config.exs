@@ -93,7 +93,7 @@ config :chatbot_hub_ve, :llm,
     timeout: 15_000,
     stream_timeout: 45_000,
     max_completion_tokens: 2_000,
-    reasoning: %{effort: "low", exclude: true},
+    reasoning: %{effort: "low", exclude: false},
     provider: %{
       allow_fallbacks: true,
       require_parameters: true,

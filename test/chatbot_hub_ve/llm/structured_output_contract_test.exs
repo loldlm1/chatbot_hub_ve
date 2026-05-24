@@ -47,7 +47,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
         messages: [Message.new!(:user, "Hola")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: true},
+          "reasoning" => %{effort: "medium", exclude: false},
           "response_format" => PlannerDecision.response_format()
         }
       })
@@ -65,7 +65,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["tools_sent"] == false
     assert metadata["reasoning_enabled"] == true
     assert metadata["reasoning_effort"] == "high"
-    assert metadata["reasoning_exclude"] == true
+    assert metadata["reasoning_exclude"] == false
     assert metadata["reasoning_policy"] == "tenant_phase_reasoning"
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
@@ -91,7 +91,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
         messages: [Message.new!(:user, "Hola")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: true},
+          "reasoning" => %{effort: "medium", exclude: false},
           "response_format" => PlannerDecision.response_format()
         }
       })

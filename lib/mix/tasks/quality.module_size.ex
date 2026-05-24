@@ -45,8 +45,8 @@ defmodule Mix.Tasks.Quality.ModuleSize do
       Mix.raise("--mode must be report or fail")
     end
 
-    warn_threshold = Keyword.get(opts, :warn, 800)
-    fail_threshold = Keyword.get(opts, :fail, 1_500)
+    warn_threshold = Keyword.get(opts, :warn, 1_300)
+    fail_threshold = Keyword.get(opts, :fail, 2_100)
     root = Keyword.get(opts, :root, File.cwd!())
     dirs = if argv == [], do: @default_dirs, else: argv
     allowed_over_paths = allowed_over_paths(opts)
@@ -69,8 +69,8 @@ defmodule Mix.Tasks.Quality.ModuleSize do
   def scan(root, opts \\ []) do
     root = Path.expand(root)
     dirs = Keyword.get(opts, :dirs, @default_dirs)
-    warn_threshold = Keyword.get(opts, :warn_threshold, 800)
-    fail_threshold = Keyword.get(opts, :fail_threshold, 1_500)
+    warn_threshold = Keyword.get(opts, :warn_threshold, 1_300)
+    fail_threshold = Keyword.get(opts, :fail_threshold, 2_100)
 
     allowed_over_paths =
       opts

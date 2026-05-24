@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-23
 **Estimated Complexity**: High
-**Status**: Local implementation complete; staging redeploy and final live widget QA pending
+**Status**: Implementation in staging QA; OpenRouter reasoning/content parity under final verification
 
 ## Overview
 
@@ -53,6 +53,18 @@ same behavior more clearly.
   price-filter noise when price filtering is not required, while still failing
   malformed required price filters and preserving ambiguous-currency
   clarification behavior for real price comparisons.
+- 2026-05-24 final OpenRouter staging QA then exposed a provider response-shape
+  issue: OpenRouter returned HTTP 200, `finish_reason=stop`, and token usage,
+  but no assistant message content for a strict planner request. The app already
+  recorded this as `contract_failure=missing_message_content` with safe shape
+  diagnostics. The current patch aligns OpenRouter reasoning requests with the
+  documented default by sending `reasoning.exclude=false` unless explicitly
+  overridden, and normalizes audit metadata so `reasoning_exclude=false` remains
+  visible instead of being collapsed to missing.
+- 2026-05-24 the local quality size gate was aligned with the updated agentic
+  code-quality reference: `>2100` lines is blocking, `>1300` requires review,
+  while `800` and `300` remain maintainability guidance for future extraction
+  work.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
@@ -61,33 +73,32 @@ same behavior more clearly.
     tests, `0` failures.
   - fallback-model contract retry focused suite: `5` tests, `0` failures.
   - `mix quality.agent`: passed all six baseline checks.
+  - `mix quality.agent` after the visible-reasoning patch: passed all six
+    baseline checks.
   - planner price-filter normalization focused suite: `23` tests, `0`
     failures.
   - `mix precommit`: `499` tests, `0` failures.
-- Remaining execution items before closing the phase: staging redeploy,
-  compact admin/browser smoke with real audit IDs, and the two-turn real
-  widget-path QA for OpenRouter plus Cerebras parity.
+- Remaining execution items before closing the phase: staging redeploy of the
+  visible-reasoning patch, compact admin/browser smoke with real audit IDs, and
+  the two-turn real widget-path QA for OpenRouter plus Cerebras parity.
 
 ## Current Findings
 
-- OpenRouter is working for the current production-like paid
-  `openai/gpt-oss-120b` route. Staging QA on 2026-05-23 completed:
-  - planner-only greeting with strict structured output and reasoning enabled.
-  - catalog planner/tool/final-answer turn with strict structured output,
-    `provider.require_parameters=true`, and no contract failures.
+- OpenRouter reached the production-like paid `openai/gpt-oss-120b` route and
+  correctly recorded strict-output request metadata, selected provider metadata,
+  token usage, and safe response-shape diagnostics. It is still under final
+  verification for strict-output content parity because staging QA found a
+  `missing_message_content` response when reasoning output was excluded.
 - It is not yet equivalent to Cerebras operationally:
   - Direct Cerebras is one known provider.
   - OpenRouter is a gateway that may route the same model through several
     backend providers; each backend can differ in strict-output enforcement,
     latency, pricing, and reasoning behavior.
-- The current paid OpenRouter GPT-OSS 120B route forces planner effort to
-  `low` because earlier staging probes showed planner `medium` could return
-  valid JSON with the wrong schema shape. This is acceptable only as a temporary
-  compatibility workaround. Phase 36 must identify the root cause and make
-  OpenRouter support reasoning above `low` for production routes, with planner
-  `medium` as the target default after probes prove strict-schema stability.
-  Final-answer effort is still chosen by the planner/runtime and can be
-  `medium` or `high`.
+- The current paid OpenRouter GPT-OSS 120B route now supports tenant-selected
+  planner effort and targets planner `medium` by default. Reasoning stays
+  enabled; the compatibility fix is to keep reasoning output visible to
+  OpenRouter responses (`exclude=false`) while only storing safe shape metadata,
+  not raw reasoning text.
 - OpenRouter supports provider fallback for a model and model fallback through
   the `models` array, but the app currently passes one model per explicit route
   in normal tenant settings. Phase 36 should let admins choose an ordered list
@@ -117,6 +128,11 @@ same behavior more clearly.
   `json_schema.strict=true`; OpenRouter recommends `provider.require_parameters`
   for ensuring the chosen provider supports required parameters:
   `https://openrouter.ai/docs/guides/features/structured-outputs`.
+- OpenRouter reasoning output is controlled by the unified `reasoning` object;
+  its documented default for `exclude` is `false`, and setting `exclude=true`
+  asks OpenRouter to keep reasoning internal while not returning reasoning
+  tokens:
+  `https://openrouter.ai/docs/use-cases/reasoning-tokens`.
 - OpenRouter provider routing supports `sort`, `order`,
   `preferred_min_throughput`, `max_price`, and `require_parameters`:
   `https://openrouter.ai/docs/guides/routing/provider-selection`.

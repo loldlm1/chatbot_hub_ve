@@ -61,7 +61,7 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
         ],
         max_output_tokens: 120,
         metadata: %{
-          "reasoning" => %{effort: "low", exclude: true},
+          "reasoning" => %{effort: "low", exclude: false},
           "response_format" => RecommendationPresentation.response_format()
         }
       })
