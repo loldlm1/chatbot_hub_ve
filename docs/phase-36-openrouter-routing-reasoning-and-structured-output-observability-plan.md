@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-23
 **Estimated Complexity**: High
-**Status**: Implementation in staging QA; OpenRouter reasoning/content parity under final verification
+**Status**: Sprint 7 deployed to staging; OpenRouter and Cerebras widget-path QA passed
 
 ## Overview
 
@@ -103,19 +103,29 @@ same behavior more clearly.
   - planner price-filter normalization focused suite: `23` tests, `0`
     failures.
   - `mix precommit`: `499` tests, `0` failures.
-- Remaining execution items before closing the phase: staging redeploy of the
-  provider-admission patch, compact admin/browser smoke with real audit IDs,
-  and the two-turn real widget-path QA for OpenRouter plus Cerebras parity.
+- 2026-05-24 Sprint 7 deployed to staging through commit `07e2c34`
+  (`Normalize planner-only contradictions`). The final live widget-path QA used
+  one simple greeting turn and one concrete catalog recommendation turn for
+  both direct Cerebras and OpenRouter. Cerebras session
+  `chat_sess_7nRKZaIYZ3yPtrt40BRHdF6Y` completed with planner-only attempt
+  `716`, then planner/final-answer attempts `717` and `718`. OpenRouter session
+  `chat_sess_u_pkD6N_sJyFGsVx2oLU_AHV` completed with planner-only attempt
+  `719`, then planner/final-answer attempts `720` and `721`. All final QA
+  attempts succeeded, OpenRouter kept planner reasoning at `medium`, and the
+  OpenRouter final-answer attempt used `high` within the configured
+  final-answer effort range.
+- Sprint 7 runtime work is complete for staging handoff. Manual admin/widget QA
+  can focus on operator-facing audit clarity and tenant settings ergonomics.
 
 ## Current Findings
 
 - OpenRouter reached the production-like paid `openai/gpt-oss-120b` route and
   correctly recorded strict-output request metadata, selected provider metadata,
-  token usage, and safe response-shape diagnostics. It is still under final
-  verification for strict-output content parity because staging QA found a
-  backend provider returning `missing_message_content` even with reasoning
-  output visible.
-- It is not yet equivalent to Cerebras operationally:
+  token usage, and safe response-shape diagnostics. Sprint 7 staging QA passed
+  the same widget-path greeting and catalog-answer workflow as Cerebras while
+  preserving OpenRouter reasoning.
+- OpenRouter is equivalent to Cerebras for the current staged widget workflow,
+  but it remains operationally different:
   - Direct Cerebras is one known provider.
   - OpenRouter is a gateway that may route the same model through several
     backend providers; each backend can differ in strict-output enforcement,
@@ -134,15 +144,14 @@ same behavior more clearly.
 - OpenRouter provider policy is request-level. That is sufficient when all
   fallback models share one policy, but it cannot express a production desire
   such as `openai/gpt-5.4-nano` with `capability_only`, then other fallback
-  models with `capability_throughput_price`. That requires app-owned route
-  candidates where each candidate owns its model list, provider policy, retry
-  budget, and audit metadata.
+  models with `capability_throughput_price`. The runtime now uses app-owned
+  route candidates so each candidate owns its model list, provider policy,
+  retry budget, and audit metadata.
 - Disabling reasoning after an OpenRouter strict-output missing-content
-  response is currently a compatibility retry, not a production-quality
-  fallback. The target behavior is to keep reasoning enabled, attribute the
-  failure to the selected provider/model path when metadata supports it, and
-  move to another admitted provider/model candidate. Reasoning degradation
-  should be opt-in and auditable, not the default recovery path.
+  response is not the default fallback. The runtime keeps reasoning enabled,
+  attributes the failure to the selected provider/model path when metadata
+  supports it, and moves to another admitted route candidate within the tenant
+  retry budget. Reasoning degradation remains opt-in and auditable.
 - The widget turn stream waits up to 120 seconds only for a terminal PubSub
   event. Normal provider failures do not wait 120 seconds: provider adapters
   return timeout/rate-limit/provider errors earlier and the backend broadcasts
@@ -986,6 +995,14 @@ while fallback candidates use throughput/price-aware routing.
   - captured sanitized OpenRouter selected provider/model metadata from
     `provider_responses` when available without storing raw provider response
     bodies.
+- 2026-05-24 follow-up hardening completed after live QA found OpenRouter can
+  emit `completion_mode=answer_now` with `needs_tools=false` while still
+  filling stale planner-visible tool entries. Planner normalization now trusts
+  the explicit `needs_tools=false` flag and drops those stale tool entries, so a
+  simple greeting remains planner-only instead of being escalated to a final
+  answer call. The same patch normalizes contradictory
+  `answer_now + needs_clarification=true` planner envelopes into explicit
+  planner-only clarification decisions.
 - Local validation passed:
   - `mix test test/chatbot_hub_ve/llm/route_catalog_test.exs
     test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`:
@@ -999,7 +1016,21 @@ while fallback candidates use throughput/price-aware routing.
     remain below fail threshold:
     `test/chatbot_hub_ve/chat_response_test.exs` and
     `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`.
-  - `mix precommit`: `507` tests, `0` failures.
+  - planner contradiction focused suite:
+    `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs
+    test/chatbot_hub_ve/chat/runtime/planner_phase_test.exs`: `24` tests,
+    `0` failures.
+  - Phase 36 focused runtime/provider suite after the final hardening patch:
+    `48` tests, `0` failures.
+  - `mix precommit`: `509` tests, `0` failures.
+- Staging validation passed:
+  - deployed commit: `07e2c34`.
+  - `/up`: `{"status":"ok","app":"chatbot_hub_ve"}`.
+  - final two-turn live widget-path QA:
+    - Cerebras `chat_sess_7nRKZaIYZ3yPtrt40BRHdF6Y`: attempts `716`, `717`,
+      `718`, all succeeded.
+    - OpenRouter `chat_sess_u_pkD6N_sJyFGsVx2oLU_AHV`: attempts `719`, `720`,
+      `721`, all succeeded.
 
 ## Testing Strategy
 
