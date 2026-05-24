@@ -244,6 +244,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
                |> string_value()
                |> String.slice(0, 500)
            }
+           |> reconcile_completion_flags()
            |> reconcile_tool_completion_mode()
            |> new_decision() do
       {:ok, decision}
@@ -460,6 +461,30 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp new_decision(_decision), do: {:error, :invalid_shape}
+
+  defp reconcile_completion_flags(
+         %{
+           completion_mode: "answer_now",
+           needs_clarification: true,
+           clarification_question: clarification_question
+         } = decision
+       )
+       when clarification_question != "" do
+    %{
+      decision
+      | answer_kind: "clarification",
+        completion_mode: "needs_clarification",
+        needs_tools: false,
+        simple_answer_text: "",
+        tool_plan: []
+    }
+  end
+
+  defp reconcile_completion_flags(decision), do: decision
+
+  defp reconcile_tool_completion_mode(%{needs_tools: false, tool_plan: [_ | _]} = decision) do
+    %{decision | tool_plan: []}
+  end
 
   defp reconcile_tool_completion_mode(
          %{completion_mode: "answer_now", tool_plan: [_ | _]} = decision

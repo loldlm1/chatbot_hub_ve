@@ -161,7 +161,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.needs_tools
   end
 
-  test "accepts answer-now planner decisions even when irrelevant price fields contain placeholders" do
+  test "turns contradictory answer-now clarification flags into clarification decisions" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -190,13 +190,17 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     }
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.completion_mode == "answer_now"
-    assert decision.catalog_intent == "none"
+    assert decision.completion_mode == "needs_clarification"
+    assert decision.answer_kind == "clarification"
+    assert decision.clarification_question =~ "ropa formal"
+    assert decision.simple_answer_text == ""
+    assert decision.tool_plan == []
     assert decision.price_filter == nil
+    assert decision.needs_clarification
     refute decision.needs_tools
   end
 
-  test "uses clarification question as visible answer text for answer-now greetings" do
+  test "uses clarification question as visible answer text for answer-now greetings without clarification flag" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -205,7 +209,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
           "normalized_query" => "",
           "needs_tools" => false,
           "tool_plan" => [%{"tool" => "search_products"}],
-          "needs_clarification" => true,
+          "needs_clarification" => false,
           "clarification_question" => "¿En qué puedo ayudarte?",
           "simple_answer_text" => "",
           "price_filter" => %{
@@ -228,6 +232,43 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.simple_answer_text == "¿En qué puedo ayudarte?"
     assert decision.tool_plan == []
     refute decision.needs_clarification
+  end
+
+  test "drops stale planner tool plans when the model explicitly says tools are not needed" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "answer_now",
+          "catalog_intent" => "none",
+          "normalized_query" => "",
+          "needs_tools" => false,
+          "tool_plan" => [
+            %{"tool" => "search_products"},
+            %{"tool" => "search_products"}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "¡Hola! ¿En qué puedo ayudarte?",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => [],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "answer_now"
+    assert decision.simple_answer_text =~ "Hola"
+    assert decision.tool_plan == []
+    refute decision.needs_tools
   end
 
   test "turns ambiguous evidence price filters into currency clarification decisions" do
