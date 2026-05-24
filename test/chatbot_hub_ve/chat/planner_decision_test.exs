@@ -196,6 +196,40 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
+  test "uses clarification question as visible answer text for answer-now greetings" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "answer_now",
+          "catalog_intent" => "none",
+          "normalized_query" => "",
+          "needs_tools" => false,
+          "tool_plan" => [%{"tool" => "search_products"}],
+          "needs_clarification" => true,
+          "clarification_question" => "¿En qué puedo ayudarte?",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "N/A",
+            "amount_max" => "N-",
+            "currency" => "VES",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "most_expensive",
+          "required_evidence" => ["currency"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "answer_now"
+    assert decision.simple_answer_text == "¿En qué puedo ayudarte?"
+    assert decision.tool_plan == []
+    refute decision.needs_clarification
+  end
+
   test "turns ambiguous evidence price filters into currency clarification decisions" do
     response = %Response{
       content:

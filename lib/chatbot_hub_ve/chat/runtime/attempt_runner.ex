@@ -565,12 +565,133 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       when provider in ["openrouter", "cerebras"] do
     ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
       ProviderPacer.with_pacing(scope, route, llm_opts, fn ->
-        LLM.complete_prepared(route, llm_opts)
+        complete_prepared_with_timeout_guard(route, llm_opts)
       end)
     end)
   end
 
   def complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
+
+  defp complete_prepared_with_timeout_guard(route, llm_opts) do
+    case provider_call_timeout_ms(route.provider_name, llm_opts) do
+      timeout_ms when is_integer(timeout_ms) and timeout_ms > 0 ->
+        task = Task.async(fn -> LLM.complete_prepared(route, llm_opts) end)
+
+        case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
+          {:ok, result} ->
+            result
+
+          {:exit, reason} ->
+            {:error,
+             LLMError.provider_unavailable("Provider call crashed", %{
+               "provider" => route.provider_name,
+               "model" => route.model,
+               "timeout_layer" => "provider_call_guard",
+               "reason" => safe_task_reason(reason)
+             })}
+
+          nil ->
+            {:error,
+             LLMError.timeout("#{route.provider_name} request exceeded backend timeout", %{
+               "provider" => route.provider_name,
+               "model" => route.model,
+               "timeout_layer" => "provider_call_guard",
+               "configured_timeout_ms" => timeout_ms
+             })}
+        end
+
+      _other ->
+        LLM.complete_prepared(route, llm_opts)
+    end
+  end
+
+  defp provider_call_timeout_ms(provider, llm_opts) when is_list(llm_opts) do
+    case Keyword.fetch(llm_opts, :provider_call_timeout_ms) do
+      {:ok, timeout_ms} when is_integer(timeout_ms) ->
+        clamp_explicit_provider_timeout_ms(timeout_ms)
+
+      _other ->
+        if Keyword.has_key?(llm_opts, :provider_module) do
+          nil
+        else
+          llm_opts
+          |> Keyword.get(:timeout)
+          |> configured_or_default_provider_timeout(provider)
+          |> clamp_provider_timeout_ms()
+        end
+    end
+  end
+
+  defp provider_call_timeout_ms(_provider, _llm_opts), do: nil
+
+  defp configured_or_default_provider_timeout(timeout, _provider)
+       when is_integer(timeout) and timeout > 0,
+       do: timeout
+
+  defp configured_or_default_provider_timeout(_timeout, provider) do
+    case provider do
+      "openrouter" -> configured_openrouter_timeout_ms()
+      "cerebras" -> configured_cerebras_timeout_ms()
+      _other -> nil
+    end
+  end
+
+  defp configured_openrouter_timeout_ms do
+    config = openrouter_config()
+
+    config
+    |> Keyword.get(:completion_timeout)
+    |> Kernel.||(Keyword.get(config, :stream_timeout))
+    |> Kernel.||(Keyword.get(config, :timeout))
+    |> Kernel.||(45_000)
+  end
+
+  defp configured_cerebras_timeout_ms do
+    config = cerebras_config()
+
+    config
+    |> Keyword.get(:completion_timeout)
+    |> Kernel.||(Keyword.get(config, :timeout))
+    |> Kernel.||(90_000)
+  end
+
+  defp clamp_provider_timeout_ms(timeout_ms) when is_integer(timeout_ms) and timeout_ms > 0 do
+    timeout_ms
+    |> min(widget_turn_provider_timeout_ceiling_ms())
+    |> max(5_000)
+  end
+
+  defp clamp_provider_timeout_ms(_timeout_ms), do: nil
+
+  defp clamp_explicit_provider_timeout_ms(timeout_ms)
+       when is_integer(timeout_ms) and timeout_ms > 0 do
+    min(timeout_ms, widget_turn_provider_timeout_ceiling_ms())
+  end
+
+  defp clamp_explicit_provider_timeout_ms(_timeout_ms), do: nil
+
+  defp widget_turn_provider_timeout_ceiling_ms do
+    deadline_ms =
+      :chatbot_hub_ve
+      |> Application.get_env(:chat, [])
+      |> Keyword.get(:widget_turn_deadline_ms, 110_000)
+
+    max(deadline_ms - 10_000, 5_000)
+  end
+
+  defp openrouter_config do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:openrouter, [])
+  end
+
+  defp cerebras_config do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:cerebras, [])
+  end
+
+  defp safe_task_reason(reason), do: reason |> inspect() |> String.slice(0, 160)
 
   def stream_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
       when provider in ["openrouter", "cerebras"] do

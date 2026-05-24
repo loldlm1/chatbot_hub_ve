@@ -101,6 +101,19 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
   end
 
+  defmodule SlowProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(_request, _opts) do
+      Process.sleep(50)
+      {:error, Error.timeout("late provider timeout")}
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
   test "degrades OpenRouter strict structured output once when reasoning returns no content" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -225,6 +238,39 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert retry_attempt.metadata["retry_policy"] == "blank_structured_answer_retry"
   after
     Process.delete(:blank_answer_retry_seen?)
+  end
+
+  test "marks the attempt failed when the provider call guard times out" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+    request = strict_openrouter_request(scope, session)
+
+    llm_opts =
+      openrouter_opts(
+        provider_module: SlowProvider,
+        provider_call_timeout_ms: 10,
+        reasoning_policy: "request_metadata"
+      )
+
+    assert {:error, %{attempts: [failed_attempt], reason: error}} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert error.type == :timeout
+    assert error.metadata["timeout_layer"] == "provider_call_guard"
+    assert failed_attempt.status == "failed"
+    assert failed_attempt.error_type == "timeout"
+    assert failed_attempt.metadata["timeout_layer"] == "provider_call_guard"
+    assert failed_attempt.metadata["configured_timeout_ms"] == 10
   end
 
   defp strict_openrouter_request(scope, session) do

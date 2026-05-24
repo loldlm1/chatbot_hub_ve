@@ -218,6 +218,9 @@ that fail live strict-output probes can be denied with app config
 `provider_ignores`; as of the current staging policy,
 `openai/gpt-oss-120b` ignores `deepinfra` until that endpoint is re-admitted by
 a passing strict planner/final-answer probe.
+Live provider calls are also guarded by an app-side timeout shorter than the
+backend turn deadline, so stuck provider requests should fail and audit the LLM
+attempt before the public 120 second stream guard.
 
 ## Phase 20 Cerebras Strict QA
 

@@ -337,6 +337,17 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp new_decision(%{completion_mode: "answer_now", tool_plan: [_ | _]}),
     do: {:error, :tool_plan_not_allowed}
 
+  defp new_decision(
+         %{
+           completion_mode: "answer_now",
+           simple_answer_text: "",
+           clarification_question: clarification_question
+         } = decision
+       )
+       when clarification_question != "" do
+    new_decision(%{decision | simple_answer_text: clarification_question})
+  end
+
   defp new_decision(%{completion_mode: "answer_now", simple_answer_text: ""}),
     do: {:error, :simple_answer_required}
 

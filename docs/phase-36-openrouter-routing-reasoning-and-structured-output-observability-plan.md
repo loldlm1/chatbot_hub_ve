@@ -73,6 +73,15 @@ same behavior more clearly.
   model are exhausted before model fallback, and adds configurable per-model
   provider ignores with `openai/gpt-oss-120b` temporarily excluding
   `deepinfra` until that endpoint is re-admitted by a live strict-output probe.
+- 2026-05-24 staging QA after the provider-admission patch exposed two
+  remaining runtime edges before the phase could close. A valid but awkward
+  planner greeting response used `completion_mode=answer_now` with the visible
+  text in `clarification_question` instead of `simple_answer_text`; planner
+  normalization now accepts that as the user-visible planner-only answer. A
+  later OpenRouter request also outlived the backend turn watchdog, leaving the
+  LLM attempt in `started`; provider calls are now wrapped by an app-side
+  timeout guard so the attempt fails with `timeout_layer=provider_call_guard`
+  before the 110 second turn deadline.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
@@ -117,8 +126,10 @@ same behavior more clearly.
 - The widget turn stream waits up to 120 seconds only for a terminal PubSub
   event. Normal provider failures do not wait 120 seconds: provider adapters
   return timeout/rate-limit/provider errors earlier and the backend broadcasts
-  the terminal turn event. The missing piece is a persisted backend deadline or
-  watchdog for rare stuck/no-terminal-event turns.
+  the terminal turn event. Phase 36 now has two backend safeguards for rare
+  stuck/no-terminal-event turns: a provider-call timeout guard inside the active
+  runtime and a persisted turn watchdog that fails queued/running turns before
+  the public stream guard.
 - `blank_structured_answer` is not a provider error string. It is the app's
   retry-policy label for a hub validation failure where a strict final-answer
   envelope exists but `answer_text` is empty after trimming
