@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Respuesta visible al cliente en espanol. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
+                "Respuesta visible al cliente en espanol. No puede estar vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
             },
             "card_mode" => %{
               "type" => "string",

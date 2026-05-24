@@ -26,6 +26,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   # Formato Visible De Respuesta
   - Responde siempre en espanol claro.
   - La respuesta visible al cliente debe seguir siendo texto plano desde el backend.
+  - Nunca dejes la respuesta visible vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util para continuar.
   - Puedes usar listas cortas con `-` o pasos numerados `1.` cuando mejoren la claridad.
   - No uses HTML, tablas, enlaces, encabezados Markdown, asteriscos decorativos ni claves de cita visibles como [P1].
 
