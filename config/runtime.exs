@@ -141,6 +141,15 @@ if config_env() != :test do
 
       Keyword.put(config, :provider, provider_config)
     end)
+    |> then(fn config ->
+      case System.get_env("OPENROUTER_PROVIDER_IGNORES") do
+        value when is_binary(value) ->
+          Keyword.put(config, :provider_ignores, %{"*" => parse_csv.(value)})
+
+        _other ->
+          config
+      end
+    end)
 
   cerebras_config =
     cerebras_config

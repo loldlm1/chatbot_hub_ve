@@ -212,6 +212,12 @@ backend turn watchdog should mark rare stale queued/running turns failed before
 the 120 second public stream guard. Admin turn/session audits now include
 sanitized structured-output JSON rows for seven days; use those rows to inspect
 validated planner/final JSON without reading raw provider responses.
+Paid OpenRouter routes use model-partitioned price sorting so each model's
+providers are exhausted before lower-priority model fallbacks. Provider slugs
+that fail live strict-output probes can be denied with app config
+`provider_ignores`; as of the current staging policy,
+`openai/gpt-oss-120b` ignores `deepinfra` until that endpoint is re-admitted by
+a passing strict planner/final-answer probe.
 
 ## Phase 20 Cerebras Strict QA
 

@@ -16,6 +16,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       |> maybe_put_provider_min_throughput()
       |> maybe_put_provider_strategy()
       |> maybe_put_provider_data_collection()
+      |> maybe_put_provider_ignores()
     else
       config
     end
@@ -100,6 +101,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       value when value in ["allow", "deny"] ->
         provider_config = Keyword.get(config, :provider, %{})
         Keyword.put(config, :provider, Map.put(provider_config, :data_collection, value))
+
+      _other ->
+        config
+    end
+  end
+
+  defp maybe_put_provider_ignores(config) do
+    case System.get_env("OPENROUTER_PROVIDER_IGNORES") do
+      value when is_binary(value) ->
+        Keyword.put(config, :provider_ignores, %{"*" => parse_csv(value)})
 
       _other ->
         config

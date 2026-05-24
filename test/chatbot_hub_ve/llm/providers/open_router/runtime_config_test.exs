@@ -31,6 +31,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     System.put_env("OPENROUTER_MAX_PROMPT_PRICE", "0.0")
     System.put_env("OPENROUTER_MAX_COMPLETION_PRICE", "0.0")
     System.put_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90", "75")
+    System.put_env("OPENROUTER_PROVIDER_IGNORES", "deepinfra, invalid-provider ")
 
     config =
       RuntimeConfig.merge_system_env(
@@ -46,6 +47,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     assert config[:provider].max_price == %{prompt: 0.0, completion: 0.0}
     assert config[:provider].preferred_min_throughput == %{p90: 75}
     assert config[:provider].data_collection == "deny"
+    assert config[:provider_ignores] == %{"*" => ["deepinfra", "invalid-provider"]}
   end
 
   test "ignores provider system env when disabled" do
@@ -66,6 +68,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
       OPENROUTER_MAX_PROMPT_PRICE
       OPENROUTER_MAX_COMPLETION_PRICE
       OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90
+      OPENROUTER_PROVIDER_IGNORES
     )
   end
 

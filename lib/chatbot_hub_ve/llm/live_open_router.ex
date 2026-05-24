@@ -61,6 +61,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
       data_collection: runtime_data_collection()
     }
     |> apply_provider_strategy(strategy, throughput_p90)
+    |> maybe_put_provider_ignores(runtime_provider_ignores(model))
   end
 
   def llm_opts(model, opts \\ [])
@@ -87,8 +88,11 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   defp apply_provider_strategy(policy, _strategy, throughput_p90) do
     policy
     |> Map.put(:preferred_min_throughput, %{p90: throughput_p90})
-    |> Map.put(:sort, %{by: "price", partition: "none"})
+    |> Map.put(:sort, %{by: "price", partition: "model"})
   end
+
+  defp maybe_put_provider_ignores(policy, []), do: policy
+  defp maybe_put_provider_ignores(policy, providers), do: Map.put(policy, :ignore, providers)
 
   defp runtime_preferred_min_throughput_p90 do
     :chatbot_hub_ve
@@ -120,6 +124,19 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     if value in ["allow", "deny"], do: value, else: "deny"
   end
 
+  defp runtime_provider_ignores(model) do
+    ignores =
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:provider_ignores, %{})
+
+    ignores
+    |> provider_ignores_for("*")
+    |> Kernel.++(provider_ignores_for(ignores, model))
+    |> Enum.uniq()
+  end
+
   defp model_strategy(model) when is_binary(model) do
     :chatbot_hub_ve
     |> Application.get_env(:llm, [])
@@ -130,6 +147,29 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   end
 
   defp model_strategy(_model), do: nil
+
+  defp provider_ignores_for(ignores, key) when is_map(ignores) and is_binary(key) do
+    ignores
+    |> provider_value(key)
+    |> normalize_provider_ignores()
+  end
+
+  defp provider_ignores_for(_ignores, _key), do: []
+
+  defp normalize_provider_ignores(providers) when is_list(providers) do
+    providers
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp normalize_provider_ignores(providers) when is_binary(providers) do
+    providers
+    |> String.split(",", trim: true)
+    |> normalize_provider_ignores()
+  end
+
+  defp normalize_provider_ignores(_providers), do: []
 
   defp valid_provider_strategy(strategy) when strategy in @provider_strategies, do: strategy
   defp valid_provider_strategy(_strategy), do: nil

@@ -27,7 +27,8 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              require_parameters: true,
              data_collection: "deny",
              preferred_min_throughput: %{p90: 50},
-             sort: %{by: "price", partition: "none"}
+             sort: %{by: "price", partition: "model"},
+             ignore: ["deepinfra"]
            }
 
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
@@ -46,6 +47,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert attrs.llm_opts[:models] == ["openai/gpt-oss-20b", "google/gemma-4-26b-a4b-it"]
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
+    assert attrs.llm_opts[:provider_policy][:ignore] == ["deepinfra"]
   end
 
   test "keeps free OpenRouter routes capped to free providers" do

@@ -38,7 +38,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["reasoning"] == %{effort: "low", exclude: false}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
-    assert body["provider"].sort == %{by: "price", partition: "none"}
+    assert body["provider"].sort == %{by: "price", partition: "model"}
     assert body["provider"].preferred_min_throughput == %{p90: 50}
     refute Map.has_key?(body["provider"], :strategy)
     refute Map.has_key?(body["provider"], "strategy")

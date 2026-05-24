@@ -65,6 +65,14 @@ same behavior more clearly.
   code-quality reference: `>2100` lines is blocking, `>1300` requires review,
   while `800` and `300` remain maintainability guidance for future extraction
   work.
+- 2026-05-24 staging QA after the visible-reasoning patch proved the request
+  metadata was accurate but still found one OpenRouter provider endpoint
+  returning `finish_reason=stop` with reasoning shape data and no structured
+  `message.content` for a strict planner turn. The route policy now uses
+  OpenRouter's model-partitioned price sorting so providers for the primary
+  model are exhausted before model fallback, and adds configurable per-model
+  provider ignores with `openai/gpt-oss-120b` temporarily excluding
+  `deepinfra` until that endpoint is re-admitted by a live strict-output probe.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
@@ -79,8 +87,8 @@ same behavior more clearly.
     failures.
   - `mix precommit`: `499` tests, `0` failures.
 - Remaining execution items before closing the phase: staging redeploy of the
-  visible-reasoning patch, compact admin/browser smoke with real audit IDs, and
-  the two-turn real widget-path QA for OpenRouter plus Cerebras parity.
+  provider-admission patch, compact admin/browser smoke with real audit IDs,
+  and the two-turn real widget-path QA for OpenRouter plus Cerebras parity.
 
 ## Current Findings
 
@@ -88,7 +96,8 @@ same behavior more clearly.
   correctly recorded strict-output request metadata, selected provider metadata,
   token usage, and safe response-shape diagnostics. It is still under final
   verification for strict-output content parity because staging QA found a
-  `missing_message_content` response when reasoning output was excluded.
+  backend provider returning `missing_message_content` even with reasoning
+  output visible.
 - It is not yet equivalent to Cerebras operationally:
   - Direct Cerebras is one known provider.
   - OpenRouter is a gateway that may route the same model through several
@@ -100,12 +109,11 @@ same behavior more clearly.
   OpenRouter responses (`exclude=false`) while only storing safe shape metadata,
   not raw reasoning text.
 - OpenRouter supports provider fallback for a model and model fallback through
-  the `models` array, but the app currently passes one model per explicit route
-  in normal tenant settings. Phase 36 should let admins choose an ordered list
-  of valid OpenRouter fallback models such as `openai/gpt-5.4-nano`,
-  `openai/gpt-oss-120b`, and `google/gemma-4-26b-a4b-it`, without making them
-  type raw route ids. App-owned fallback should remain available for typed
-  runtime/provider failures, but production defaults should stay OpenRouter-only.
+  the `models` array. Paid routes should keep `sort.partition=model` so
+  providers for the first model are tried before lower-priority model fallbacks.
+  Provider endpoints that fail the strict structured-output contract can be
+  temporarily denied with app config (`provider_ignores`) until a live probe
+  re-admits them.
 - The widget turn stream waits up to 120 seconds only for a terminal PubSub
   event. Normal provider failures do not wait 120 seconds: provider adapters
   return timeout/rate-limit/provider errors earlier and the backend broadcasts
@@ -140,6 +148,10 @@ same behavior more clearly.
   blocker. Hard blocking is appropriate for required capabilities and max price,
   while throughput should be verified by route admission/probes and refreshed
   provider metadata.
+- OpenRouter provider routing supports request-level `ignore` provider slugs.
+  Base slugs such as `deepinfra` match all variants for that provider, which is
+  useful for temporarily removing a backend endpoint that accepts strict
+  parameters but returns an invalid strict response shape.
 - OpenRouter model fallback uses the `models` array in priority order:
   `https://openrouter.ai/docs/guides/routing/model-fallbacks`.
 

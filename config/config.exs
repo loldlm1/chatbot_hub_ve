@@ -99,10 +99,13 @@ config :chatbot_hub_ve, :llm,
       require_parameters: true,
       data_collection: "deny",
       strategy: "capability_throughput_price",
-      sort: %{by: "price", partition: "none"},
+      sort: %{by: "price", partition: "model"},
       preferred_min_throughput: %{p90: 50}
     },
-    provider_strategies: %{}
+    provider_strategies: %{},
+    provider_ignores: %{
+      "openai/gpt-oss-120b" => ["deepinfra"]
+    }
   ],
   cerebras: [
     base_url: "https://api.cerebras.ai/v1",
