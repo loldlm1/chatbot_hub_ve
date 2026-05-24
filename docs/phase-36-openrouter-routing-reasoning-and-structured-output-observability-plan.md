@@ -15,7 +15,7 @@ Phase 36 turns that proof into a production-grade routing and observability
 layer. The main changes are:
 
 - Replace the hardcoded OpenRouter GPT-OSS planner-low special case with
-  tenant-configurable, admission-tested reasoning profiles.
+  tenant-configurable, admission-tested per-phase reasoning controls.
 - Make OpenRouter model and provider fallback semantics explicit, auditable,
   and cost/performance-aware.
 - Clarify widget turn deadlines so backend state fails fast when providers
@@ -26,6 +26,8 @@ layer. The main changes are:
 - Rank OpenRouter provider choices by required hard capability support first,
   then throughput floor, then cost, instead of hardcoding an expensive provider
   order.
+- Keep the production tenant routing path OpenRouter-only while preserving
+  direct Cerebras as a parity QA route, not as the default production fallback.
 
 This phase should not change prompts, e-commerce read-only boundaries, widget
 public contracts, or RAG behavior except where metadata is needed to audit the
@@ -45,12 +47,19 @@ same behavior more clearly.
     latency, pricing, and reasoning behavior.
 - The current paid OpenRouter GPT-OSS 120B route forces planner effort to
   `low` because earlier staging probes showed planner `medium` could return
-  valid JSON with the wrong schema shape. Final-answer effort is still chosen by
-  the planner/runtime and can be `medium` or `high`.
+  valid JSON with the wrong schema shape. This is acceptable only as a temporary
+  compatibility workaround. Phase 36 must identify the root cause and make
+  OpenRouter support reasoning above `low` for production routes, with planner
+  `medium` as the target default after probes prove strict-schema stability.
+  Final-answer effort is still chosen by the planner/runtime and can be
+  `medium` or `high`.
 - OpenRouter supports provider fallback for a model and model fallback through
   the `models` array, but the app currently passes one model per explicit route
-  in normal tenant settings. App-owned fallback currently happens through
-  ordered route ids.
+  in normal tenant settings. Phase 36 should let admins choose an ordered list
+  of valid OpenRouter fallback models such as `openai/gpt-5.4-nano`,
+  `openai/gpt-oss-120b`, and `google/gemma-4-26b-a4b-it`, without making them
+  type raw route ids. App-owned fallback should remain available for typed
+  runtime/provider failures, but production defaults should stay OpenRouter-only.
 - The widget turn stream waits up to 120 seconds only for a terminal PubSub
   event. Normal provider failures do not wait 120 seconds: provider adapters
   return timeout/rate-limit/provider errors earlier and the backend broadcasts
@@ -64,6 +73,8 @@ same behavior more clearly.
   safe metadata, schema proof, prompt manifests, token/latency/cost fields, and
   redacted excerpts for failures. Phase 36 should add sanitized structured
   output storage, not unrestricted raw provider response storage.
+- Sanitized structured output storage should follow transcript retention:
+  retain for 7 days, then remove completely to avoid unnecessary DB growth.
 
 ## External Documentation Notes
 
@@ -93,6 +104,9 @@ same behavior more clearly.
   customer messages in admin, logs, telemetry, or audit tables.
 - Use official OpenRouter documentation before changing request shape, routing
   fields, or metadata assumptions.
+- Keep OpenRouter `data_collection: "deny"` as the default production hard
+  rule, but make it easy to change from app/runtime configuration if provider
+  availability becomes too limited.
 
 ## Sprint 1: Archive Phase 35 And Lock Current Runtime Semantics
 
@@ -137,59 +151,70 @@ runtime semantics explicit before changing them.
 - **Validation**:
   - Documentation review.
 
-## Sprint 2: Tenant Reasoning Profiles
+## Sprint 2: Tenant Per-Phase Reasoning Policy
 
 **Goal**: Replace the hardcoded OpenRouter planner-low exception with explicit
-tenant-configurable reasoning profiles that remain safe for strict structured
-outputs.
+tenant-configurable per-phase reasoning controls that remain safe for strict
+structured outputs.
 
 **Demo/Validation**:
 
-- Admin tenant settings show a reasoning profile control.
-- A tenant can select an allowed profile without editing raw route text.
-- Planner/final-answer attempts record the selected profile and effective
+- Admin tenant settings show advanced per-phase reasoning controls.
+- A tenant can select allowed planner and final-answer policy values without
+  editing raw provider options.
+- Planner/final-answer attempts record the selected policy and effective
   effort per phase.
 
-### Task 2.1: Design Reasoning Profile Contract
+### Task 2.1: Design Per-Phase Reasoning Contract
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/reasoning_policy.ex`
   - `lib/chatbot_hub_ve/widget/settings.ex`
   - `docs/llm-provider-evaluation.md`
-- **Description**: Define supported profile names and phase efforts. Keep the
-  initial contract conservative:
-  - `efficient`: planner `low`, final answer follows runtime default.
-  - `balanced`: planner `medium`, final answer follows runtime default.
-  - `strong`: planner `high`, final answer follows runtime default.
-  - Optional future `xhigh` only after model/provider docs and live probes prove
-    the selected route accepts it.
+- **Description**: Define supported per-phase reasoning settings:
+  - Planner effort: `low`, `medium`, `high`.
+  - Final-answer effort policy: planner/runtime recommended effort, clamped by
+    tenant-selected minimum and maximum efforts.
+  - Target production default: planner `medium`, final-answer minimum `medium`,
+    final-answer maximum `high`, once OpenRouter strict-schema probes prove the
+    selected model/provider path is stable.
+  - Temporary compatibility default may remain planner `low` only until the
+    OpenRouter planner-medium root cause is fixed or explicitly documented as
+    blocked.
+  - Optional future `xhigh` only after model/provider documentation and live
+    probes prove the selected route accepts it.
 - **Dependencies**: Sprint 1.
 - **Acceptance Criteria**:
-  - Profiles are named by behavior, not provider-specific workaround wording.
+  - Controls are stored as a stable contract, not provider-specific workaround
+    wording.
   - Unsupported effort values fail validation before provider calls.
-  - Defaults preserve current staging behavior for OpenRouter GPT-OSS 120B:
-    planner `low`.
+  - The plan for promoting planner `medium` to default is explicit and backed by
+    probe criteria.
+  - Final-answer effort still respects planner/runtime assessment of answer
+    complexity, bounded by tenant-selected minimum/maximum.
 - **Validation**:
-  - Unit tests for profile normalization and invalid values.
+  - Unit tests for policy normalization, clamping, and invalid values.
 
 ### Task 2.2: Persist Tenant Reasoning Settings
 
 - **Location**:
-  - `priv/repo/migrations/*_add_widget_reasoning_profile.exs`
+  - `priv/repo/migrations/*_add_widget_reasoning_policy.exs`
   - `lib/chatbot_hub_ve/widget/settings.ex`
   - `test/chatbot_hub_ve/widget_test.exs`
-- **Description**: Add a widget setting such as `reasoning_profile` or
-  `llm_reasoning_profile` with a default that preserves current behavior.
+- **Description**: Add widget settings such as
+  `planner_reasoning_effort`, `final_answer_reasoning_min_effort`, and
+  `final_answer_reasoning_max_effort`, or a compact JSON/map field if that is
+  cleaner for migration compatibility.
 - **Dependencies**: Task 2.1.
 - **Acceptance Criteria**:
   - Existing tenants migrate without behavior change.
-  - Settings changeset validates allowed profiles.
+  - Settings changeset validates allowed efforts and min/max ordering.
   - The field is tenant-scoped and not browser-secret.
 - **Validation**:
   - Migration review.
   - `mix test test/chatbot_hub_ve/widget_test.exs`.
 
-### Task 2.3: Apply Reasoning Profiles To Route Attributes
+### Task 2.3: Apply Per-Phase Reasoning To Route Attributes
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/workflow.ex`
@@ -197,30 +222,33 @@ outputs.
   - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
   - `test/chatbot_hub_ve/llm/route_catalog_test.exs`
   - `test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
-- **Description**: Pass tenant reasoning profile through workflow attrs and
-  convert it to phase-specific `reasoning_effort_overrides`.
+- **Description**: Pass tenant reasoning policy through workflow attrs and
+  convert it to phase-specific provider request reasoning. Planner requests use
+  the tenant planner effort. Final-answer requests use the planner/runtime
+  recommended effort clamped to the tenant final-answer min/max range.
 - **Dependencies**: Task 2.2.
 - **Acceptance Criteria**:
-  - Current OpenRouter GPT-OSS 120B default still records planner `low`.
-  - Selecting `balanced` records planner `medium`.
-  - Selecting `strong` records planner `high`.
-  - Final-answer effort remains controlled by planner/runtime unless a future
-    explicit final-answer override is added.
+  - Planner `medium` is the target default once admitted.
+  - Planner `low`, `medium`, and `high` are all serializable and auditable.
+  - Final-answer effort records both the planner/runtime recommendation and the
+    tenant-clamped effective value.
+  - Provider requests never send unsupported reasoning effort values.
 - **Validation**:
   - Focused route/request-builder tests.
   - Structured-output probe matrix for `low`, `medium`, and `high` before
-    exposing higher profiles as production-green.
+    marking efforts as production-green for a model/provider path.
 
-### Task 2.4: Add Admin Reasoning Profile UI
+### Task 2.4: Add Admin Per-Phase Reasoning UI
 
 - **Location**:
   - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
   - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
-- **Description**: Add a compact dropdown to tenant widget settings. Show the
-  selected profile and effective per-phase effort in the runtime summary.
+- **Description**: Add advanced tenant controls for planner effort and
+  final-answer effort bounds. Show selected settings and the effective per-phase
+  effort in the runtime summary and attempt audit.
 - **Dependencies**: Task 2.3.
 - **Acceptance Criteria**:
-  - Admin can change the profile without editing raw JSON or route internals.
+  - Admin can change the policy without editing raw JSON or provider internals.
   - The UI explains tradeoffs through concise labels only.
   - No provider keys, prompts, or raw messages are rendered.
 - **Validation**:
@@ -234,30 +262,33 @@ fallback while preserving strict structured-output guarantees.
 
 **Demo/Validation**:
 
-- A tenant can configure a production OpenRouter route group with ordered
-  models.
+- A tenant can configure an ordered OpenRouter fallback model list with valid
+  models, without typing raw route ids.
 - The request sends OpenRouter `models` in priority order and provider
   preferences that require structured-output compatibility.
 - Audit shows the effective model/provider selected by OpenRouter when metadata
   is available.
 
-### Task 3.1: Introduce OpenRouter Route Groups
+### Task 3.1: Introduce OpenRouter Fallback Model Lists
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/route_catalog.ex`
   - `lib/chatbot_hub_ve/llm/model_catalog.ex`
   - `lib/chatbot_hub_ve/widget/settings.ex`
   - `test/chatbot_hub_ve/llm/route_catalog_test.exs`
-- **Description**: Add explicit route group ids such as
-  `openrouter/production-gpt-oss` that map to ordered model lists:
-  `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, then approved optional
-  strict-compatible models.
+- **Description**: Replace raw OpenRouter route editing for production with an
+  ordered list of valid OpenRouter model ids. The implementation may represent
+  this internally as a route group, but the admin workflow should let operators
+  choose and order OpenRouter models directly. A typical production list may be:
+  `openai/gpt-5.4-nano`, `openai/gpt-oss-120b`,
+  `google/gemma-4-26b-a4b-it`, with only strict-compatible/admitted models
+  enabled for production use.
 - **Dependencies**: Sprint 2.
 - **Acceptance Criteria**:
-  - Route groups validate every model against strict runtime capabilities.
+  - Fallback model lists validate every model against strict runtime
+    capabilities and app admission status.
   - Existing single-model route ids continue to work.
-  - App-level route fallback remains available for direct Cerebras or non-OR
-    backup routes.
+  - Production default fallback lists are OpenRouter-only.
 - **Validation**:
   - Route catalog tests.
   - Widget settings changeset tests.
@@ -267,16 +298,16 @@ fallback while preserving strict structured-output guarantees.
 - **Location**:
   - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
   - `test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
-- **Description**: Ensure route groups serialize a `models` array in priority
-  order. The app should not duplicate a single model into both `model` and
-  `models` in a way that hides fallback behavior.
+- **Description**: Ensure selected fallback lists serialize a `models` array in
+  priority order. The app should not duplicate a single model into both `model`
+  and `models` in a way that hides fallback behavior.
 - **Dependencies**: Task 3.1.
 - **Acceptance Criteria**:
   - Request body contains all approved model fallbacks in order.
   - Strict schema request body still includes `response_format`.
-  - Provider preferences are sent once and apply to the route group.
+  - Provider preferences are sent once and apply to the OpenRouter request.
 - **Validation**:
-  - Request-builder tests for single route and route group paths.
+  - Request-builder tests for single-model and multi-model fallback paths.
 
 ### Task 3.3: Build Capability-First Provider Policy
 
@@ -290,10 +321,16 @@ fallback while preserving strict structured-output guarantees.
   production order with a policy builder that:
   - keeps `require_parameters=true`.
   - keeps `allow_fallbacks=true`.
-  - keeps `data_collection="deny"` unless product direction changes.
+  - keeps `data_collection="deny"` by default, with a runtime/app-config escape
+    hatch if provider availability becomes too limited.
   - ranks only strict-compatible providers.
-  - prefers `p90 >= 50` throughput when metadata supports it.
-  - sorts cheapest-to-expensive among providers that pass the hard gates.
+  - supports per-model routing strategy because future models may not need the
+    same throughput/cost ordering policy.
+  - default production strategy: hard capabilities first, prefer `p90 >= 50`
+    throughput when metadata supports it, then sort cheapest-to-expensive among
+    providers that pass the hard gates.
+  - alternate strategy: hard capabilities only, for models where throughput or
+    price sorting is not the right production selector.
 - **Dependencies**: Task 3.2.
 - **Acceptance Criteria**:
   - Provider sorting is deterministic and testable.
@@ -305,21 +342,25 @@ fallback while preserving strict structured-output guarantees.
   - Unit tests for policy construction.
   - Request-builder tests proving `require_parameters` and fallback flags.
 
-### Task 3.4: Add Provider Metadata Refresh/Audit
+### Task 3.4: Add Provider Metadata Config/Audit
 
 - **Location**:
   - `lib/chatbot_hub_ve/operations/model_audit.ex`
   - `lib/mix/tasks/llm.model_audit.ex`
   - optional new `lib/chatbot_hub_ve/llm/open_router_provider_catalog.ex`
   - tests under `test/chatbot_hub_ve/operations/`
-- **Description**: Add a safe metadata refresh/probe path to inspect
-  OpenRouter model/provider support for response format, structured outputs,
-  tool parameters, pricing, latency, and throughput. Do not persist provider
-  keys or raw prompt/response bodies.
+- **Description**: Add an app-config-first provider metadata policy that can
+  explain which providers are admitted, preferred, or rejected for each
+  OpenRouter model. This may include a manual probe command later, but Phase 36
+  should not require automatic background refresh. Metadata should cover response
+  format, structured outputs, tool parameters, pricing, latency, throughput, and
+  data-collection policy. Do not persist provider keys or raw prompt/response
+  bodies.
 - **Dependencies**: Task 3.3.
 - **Acceptance Criteria**:
   - Operators can see why a provider is admitted, preferred, or rejected.
-  - Metadata includes last checked timestamp and source.
+  - Metadata includes source (`app_config`, `manual_probe`, or provider docs)
+    and last checked timestamp when applicable.
   - Unknown or stale metadata does not silently promote a provider.
 - **Validation**:
   - Tests with fixture metadata.
@@ -369,6 +410,9 @@ observable, and resilient to stuck worker/provider cases.
   - OpenRouter stream timeout defaults to 45 seconds.
   - Cerebras complete/stream timeout defaults to 90 seconds.
   - Widget turn stream waits up to 120 seconds for PubSub terminal events.
+- Backend turn deadline should fire before the public widget stream guard so the
+  client receives an authoritative backend terminal state instead of inventing a
+  local timeout state.
 - **Dependencies**: Sprint 1.
 - **Acceptance Criteria**:
   - Docs clarify that the 120 second wait is not active polling.
@@ -388,8 +432,9 @@ observable, and resilient to stuck worker/provider cases.
   `expires_running_at` when a turn starts running.
 - **Dependencies**: Task 4.1.
 - **Acceptance Criteria**:
-  - Deadline defaults align with widget stream timeout and provider timeout
-    policy.
+  - Deadline defaults finish before the 120 second widget stream guard, with
+    enough budget for planner/tool/final-answer workflow under normal provider
+    timeout settings.
   - Existing turns migrate safely.
   - Deadline metadata is tenant-scoped.
 - **Validation**:
@@ -468,11 +513,13 @@ without storing unrestricted raw provider responses.
   - `output_excerpt_redacted`
   - `parse_status`
   - `contract_failure`
+  Add a 7-day pruning path aligned with transcript retention.
 - **Dependencies**: Sprint 4 can run in parallel after Sprint 1.
 - **Acceptance Criteria**:
   - Raw provider response bodies are not stored by default.
   - Stored output is size-bounded and redacted.
   - Tenant ownership is enforced by DB constraints and context functions.
+  - Structured output audit rows are completely removed after 7 days.
 - **Validation**:
   - Migration review.
   - Schema/context tests.
@@ -527,6 +574,8 @@ without storing unrestricted raw provider responses.
 - **Dependencies**: Task 5.3.
 - **Acceptance Criteria**:
   - Admin can compare planner/final JSON against attempts and workflow steps.
+  - All admin operators who can view chat audit can view sanitized structured
+    output for now.
   - The UI does not expose raw provider responses or sensitive values.
   - Large JSON is truncated or collapsible without layout breakage.
 - **Validation**:
@@ -541,7 +590,8 @@ focused tests, app-level probes, and real staging widget-path QA.
 **Demo/Validation**:
 
 - `mix quality.agent` and `mix precommit` pass.
-- OpenRouter route group passes structured-output probes for admitted profiles.
+- OpenRouter fallback model list passes structured-output probes for admitted
+  per-phase reasoning settings.
 - Real widget-path QA passes on OpenRouter and Cerebras.
 
 ### Task 6.1: Add Structured Probe Matrix For Reasoning Profiles
@@ -550,13 +600,13 @@ focused tests, app-level probes, and real staging widget-path QA.
   - `lib/mix/tasks/assistant.structured_probe.ex`
   - `lib/chatbot_hub_ve/operations/structured_output_probe.ex`
   - tests under `test/chatbot_hub_ve/operations/`
-- **Description**: Extend probes to test route groups, provider policy, and
-  reasoning profiles without spending live attempts unless `--execute` is
-  passed.
+- **Description**: Extend probes to test OpenRouter fallback model lists,
+  provider policy, and per-phase reasoning settings without spending live
+  attempts unless `--execute` is passed.
 - **Dependencies**: Sprints 2 and 3.
 - **Acceptance Criteria**:
-  - Dry-run prints route group, model list, provider policy, schema proof, and
-    reasoning profile.
+  - Dry-run prints model list, provider policy, schema proof, and reasoning
+    policy.
   - Execute mode records provider-safe diagnostics only.
 - **Validation**:
   - Probe task tests.
@@ -599,13 +649,15 @@ focused tests, app-level probes, and real staging widget-path QA.
   - `docs/deployment/staging-runbook.md`
   - Phase 36 execution notes
 - **Description**: Deploy staging and run the two-turn real widget-path QA:
-  - Cerebras session: `Hola`, then catalog request.
-  - OpenRouter route group session: `Hola`, then catalog request.
+  - OpenRouter fallback model list session: `Hola`, then catalog request.
+  - Cerebras parity session: `Hola`, then catalog request, only to confirm
+    shared structured-output runtime behavior remains healthy.
 - **Dependencies**: Task 6.3.
 - **Acceptance Criteria**:
   - Greeting completes planner-only with skipped final-answer step.
   - Catalog turn completes planner/tool/final-answer.
   - OpenRouter attempts record selected model/provider metadata when available.
+  - Production tenant route remains OpenRouter-only after QA.
   - Structured output audit rows exist for planner and final-answer attempts.
   - No contract failures, retries, or stuck-running turns occur.
 - **Validation**:
@@ -617,17 +669,17 @@ focused tests, app-level probes, and real staging widget-path QA.
 ## Testing Strategy
 
 - Unit tests:
-  - reasoning profile normalization and validation.
-  - route group/model fallback serialization.
+  - per-phase reasoning policy normalization, validation, and clamping.
+  - OpenRouter fallback model list serialization.
   - provider policy construction and sorting.
   - structured output audit redaction and tenant scoping.
 - Context/runtime tests:
   - app-owned route fallback only for typed provider/runtime failures.
-  - OpenRouter route group remains one Hub attempt unless app-level fallback is
-    triggered.
+  - OpenRouter fallback model list remains one Hub attempt unless app-level
+    fallback is triggered.
   - watchdog deadline does not duplicate late provider results.
 - Controller/LiveView tests:
-  - tenant reasoning profile UI.
+  - tenant per-phase reasoning UI.
   - admin structured output audit rendering.
   - public widget error labels remain safe.
 - Live/provider validation:
@@ -647,8 +699,9 @@ focused tests, app-level probes, and real staging widget-path QA.
   is required, the app must keep app-owned route fallback for those paths.
 - Raising planner reasoning from `low` back to `medium` may reintroduce
   strict-schema shape failures for OpenRouter GPT-OSS 120B. Every exposed
-  reasoning profile must be admitted by live probes before it becomes tenant
-  selectable in production.
+  reasoning setting must be admitted by live probes before it becomes
+  production-green. The product target is planner `medium` as default, not a
+  permanent planner-low workaround.
 - Storing structured JSON is safer than storing raw provider responses, but it
   can still contain user-provided text. Redaction and size bounds are mandatory.
 - A backend watchdog must handle races with late provider responses so a turn
@@ -657,19 +710,21 @@ focused tests, app-level probes, and real staging widget-path QA.
   strict-output failures if low-cost providers report support inaccurately.
   Admission probes and safe rollback are required.
 
-No blocking product questions are required before starting Sprint 1. The main
-product decision during implementation is whether tenant reasoning control
-should be a simple profile dropdown first or a per-phase advanced control. The
-plan assumes a simple profile dropdown first because it is safer and easier to
-QA.
+No blocking product questions are required before starting Sprint 1. The plan
+assumes advanced per-phase reasoning controls, OpenRouter-only production
+fallback models, app-config-first provider admission metadata, 7-day sanitized
+structured-output retention, and a backend turn deadline that fires before the
+public widget stream guard.
 
 ## Rollback Plan
 
 - Keep existing single-route OpenRouter and Cerebras route ids working.
-- Default new tenant reasoning profile to current behavior:
-  OpenRouter GPT-OSS 120B planner `low`.
-- If OpenRouter route groups fail staging QA, disable route-group ids and keep
-  the current paid single-model route `openrouter/openai/gpt-oss-120b`.
+- Default new tenant reasoning policy to the last admitted production-safe
+  OpenRouter setting. The target is planner `medium`; if it is not admitted,
+  keep planner `low` as a documented temporary compatibility fallback.
+- If OpenRouter fallback model lists fail staging QA, disable multi-model
+  fallback and keep the current paid single-model route
+  `openrouter/openai/gpt-oss-120b`.
 - If structured output audit storage causes risk, keep schema proof metadata and
   prompt manifests while hiding or disabling the new structured-output admin
   panel.

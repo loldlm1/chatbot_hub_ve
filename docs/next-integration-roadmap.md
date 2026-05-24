@@ -1373,36 +1373,37 @@ release handoff without hiding real production risks.
 `docs/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
 
 **Goal:** Turn the proven paid OpenRouter `openai/gpt-oss-120b` widget workflow
-into a configurable production routing layer with tenant-controlled reasoning
-profiles, explicit OpenRouter model/provider fallback policy, backend turn
+into a configurable production routing layer with tenant-controlled per-phase
+reasoning, explicit OpenRouter model/provider fallback policy, backend turn
 deadline clarity, and safe structured-output audit visibility.
 
 **Scope:**
 
 - Replace the hardcoded OpenRouter GPT-OSS planner-low override with
-  tenant-visible reasoning profiles that are admitted by structured-output
-  probes before production use.
-- Model OpenRouter route groups that can send ordered `models` arrays for
-  gateway-level model fallback while preserving app-owned explicit route
-  fallback for non-OpenRouter or direct-provider backup paths.
+  tenant-visible per-phase reasoning controls that are admitted by
+  structured-output probes before production use, with planner `medium` as the
+  target default.
+- Let tenant admins choose and order valid OpenRouter fallback models that
+  serialize to OpenRouter `models` arrays, while keeping production defaults
+  OpenRouter-only.
 - Build OpenRouter provider policy from hard capability requirements first,
-  then throughput preference and cost-aware ordering, instead of hardcoding an
-  expensive provider order.
+  then per-model routing strategy, throughput preference, and cost-aware
+  ordering, instead of hardcoding an expensive provider order.
 - Clarify and harden widget turn timeout behavior so provider failures complete
   as soon as the backend knows, while a backend watchdog handles rare stuck
   running turns before the user waits on an ambiguous state.
-- Store and render sanitized planner/final-answer structured JSON in admin
-  audit without persisting unrestricted raw provider responses, raw prompts,
-  raw customer messages, or credentials.
-- Prove Cerebras and OpenRouter with the same two-turn real widget-path QA
-  after implementation.
+- Store and render sanitized planner/final-answer structured JSON for 7 days in
+  admin audit without persisting unrestricted raw provider responses, raw
+  prompts, raw customer messages, or credentials.
+- Prove OpenRouter with the two-turn real widget-path QA and keep Cerebras as a
+  parity smoke for shared structured-output runtime behavior.
 
 **Done when:**
 
-- Tenant admins can choose a safe reasoning profile without editing provider
-  internals.
-- OpenRouter route groups and provider preferences are visible, deterministic,
-  tested, and provider-safe.
+- Tenant admins can choose safe per-phase reasoning settings without editing
+  provider internals.
+- OpenRouter fallback model lists and provider preferences are visible,
+  deterministic, tested, and provider-safe.
 - OpenRouter attempts record selected model/provider metadata when available and
   can show sanitized structured outputs in admin audit.
 - Stuck widget turns have an explicit backend deadline path and distinct
