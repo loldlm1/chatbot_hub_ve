@@ -55,22 +55,27 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         reasoning
       )
 
+    answer_opts = Keyword.put(llm_opts, :tools_enabled, false)
+    answer_attempt_number = length(tool_state.attempts) + 1
+
     with {:ok, response, started_attempt, failed_attempts} <-
            call!(ops, :complete_phase_with_fallback).(
              scope,
              session,
              user_message,
              request,
-             Keyword.put(llm_opts, :tools_enabled, false),
+             answer_opts,
              grounding_context,
              retrieval_trace,
-             length(tool_state.attempts) + 1
+             answer_attempt_number
            ),
          {:ok, result} <-
-           handle_successful_response(%{
+           handle_successful_response_with_retry(%{
              scope: scope,
              session: session,
              user_message: user_message,
+             request: request,
+             answer_opts: answer_opts,
              started_attempt: started_attempt,
              attempts: tool_state.attempts ++ failed_attempts,
              response: response,
@@ -187,6 +192,76 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
            attempts: attempts ++ [failed_attempt],
            reason: error
          }}
+    end
+  end
+
+  defp handle_successful_response_with_retry(%{} = opts) do
+    case handle_successful_response(opts) do
+      {:error, %{reason: %LLMError{} = error} = failure} ->
+        maybe_retry_blank_structured_answer(opts, failure, error)
+
+      result ->
+        result
+    end
+  end
+
+  defp maybe_retry_blank_structured_answer(
+         %{answer_opts: answer_opts} = opts,
+         failure,
+         %LLMError{
+           type: :invalid_response,
+           metadata: %{"contract_failure" => "blank_answer_text"}
+         }
+       ) do
+    if Keyword.get(answer_opts, :structured_contract_retry) == true do
+      {:error, failure}
+    else
+      retry_blank_structured_answer(opts, failure)
+    end
+  end
+
+  defp maybe_retry_blank_structured_answer(_opts, failure, _error), do: {:error, failure}
+
+  defp retry_blank_structured_answer(
+         %{
+           scope: scope,
+           session: session,
+           user_message: user_message,
+           request: request,
+           answer_opts: answer_opts,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
+           ops: ops
+         } = opts,
+         %{attempts: attempts}
+       ) do
+    retry_opts =
+      answer_opts
+      |> Keyword.put(:structured_contract_retry, true)
+      |> Keyword.put(:retry_policy, "blank_structured_answer_retry")
+
+    next_attempt_number = length(attempts) + 1
+
+    case call!(ops, :complete_phase_with_fallback).(
+           scope,
+           session,
+           user_message,
+           request,
+           retry_opts,
+           grounding_context,
+           retrieval_trace,
+           next_attempt_number
+         ) do
+      {:ok, response, started_attempt, retry_failed_attempts} ->
+        opts
+        |> Map.put(:answer_opts, retry_opts)
+        |> Map.put(:started_attempt, started_attempt)
+        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
+        |> Map.put(:response, response)
+        |> handle_successful_response()
+
+      {:error, %{attempts: retry_attempts} = retry_failure} ->
+        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
     end
   end
 
