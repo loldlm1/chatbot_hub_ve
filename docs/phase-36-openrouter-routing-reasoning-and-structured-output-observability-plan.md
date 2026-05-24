@@ -46,6 +46,13 @@ same behavior more clearly.
   fallback-model attempt and structured-output audit, then retries once with
   the primary route model pinned through
   `retry_policy=openrouter_primary_model_contract_retry`.
+- 2026-05-24 follow-up staging QA proved the primary retry path worked, then
+  exposed a separate planner-normalization issue: models can fill required
+  `price_filter` fields with punctuation placeholders even when no price
+  comparison is requested. Planner normalization now ignores malformed
+  price-filter noise when price filtering is not required, while still failing
+  malformed required price filters and preserving ambiguous-currency
+  clarification behavior for real price comparisons.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
@@ -54,7 +61,9 @@ same behavior more clearly.
     tests, `0` failures.
   - fallback-model contract retry focused suite: `5` tests, `0` failures.
   - `mix quality.agent`: passed all six baseline checks.
-  - `mix precommit`: `496` tests, `0` failures.
+  - planner price-filter normalization focused suite: `23` tests, `0`
+    failures.
+  - `mix precommit`: `499` tests, `0` failures.
 - Remaining execution items before closing the phase: staging redeploy,
   compact admin/browser smoke with real audit IDs, and the two-turn real
   widget-path QA for OpenRouter plus Cerebras parity.

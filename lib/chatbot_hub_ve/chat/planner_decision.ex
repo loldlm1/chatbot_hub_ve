@@ -221,7 +221,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
          {:ok, price_filter} <-
            normalize_price_filter(
              Map.get(envelope, "price_filter"),
-             price_filter_required?(catalog_intent)
+             price_filter_required?(catalog_intent, completion_mode)
            ),
          {:ok, decision} <-
            new_decision(%{
@@ -550,7 +550,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         {:ok, nil}
 
       true ->
-        normalize_active_price_filter(filter, operator)
+        case normalize_active_price_filter(filter, operator) do
+          {:ok, price_filter} -> {:ok, price_filter}
+          {:error, reason} when required? -> {:error, reason}
+          {:error, _reason} -> {:ok, nil}
+        end
     end
   end
 
@@ -596,8 +600,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     end
   end
 
-  defp price_filter_required?("price_filter"), do: true
-  defp price_filter_required?(_catalog_intent), do: false
+  defp price_filter_required?("price_filter", "needs_evidence"), do: true
+  defp price_filter_required?(_catalog_intent, _completion_mode), do: false
 
   defp normalize_amount_max("between", value), do: normalize_decimal_string(value)
   defp normalize_amount_max(_operator, value), do: normalize_optional_decimal_string(value)

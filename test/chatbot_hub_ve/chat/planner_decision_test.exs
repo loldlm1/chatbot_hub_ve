@@ -126,6 +126,76 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.needs_tools
   end
 
+  test "ignores malformed active price filter noise when price filtering is not required" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "ropa formal para hombre",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "ropa formal para hombre", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "gte",
+            "amount" => ",",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.catalog_intent == "product_recommendation"
+    assert decision.price_filter == nil
+    assert decision.needs_tools
+  end
+
+  test "accepts answer-now planner decisions even when irrelevant price fields contain placeholders" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "answer_now",
+          "catalog_intent" => "price_filter",
+          "normalized_query" => "",
+          "needs_tools" => false,
+          "tool_plan" => [],
+          "needs_clarification" => true,
+          "clarification_question" =>
+            "¿Qué tipo de ropa formal buscas y tienes alguna preferencia?",
+          "simple_answer_text" => "¿Podrías indicarme qué tipo de prenda formal prefieres?",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => ",",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => [],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "answer_now"
+    assert decision.catalog_intent == "none"
+    assert decision.price_filter == nil
+    refute decision.needs_tools
+  end
+
   test "turns ambiguous evidence price filters into currency clarification decisions" do
     response = %Response{
       content:
@@ -165,6 +235,45 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.clarification_question =~ "USD"
     assert decision.clarification_question =~ "bolivares"
     refute decision.needs_tools
+  end
+
+  test "rejects malformed required price filters for evidence price-filter decisions" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "price_filter",
+          "normalized_query" => "productos con presupuesto indicado",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{
+              "tool" => "search_products",
+              "query" => "productos con presupuesto indicado",
+              "limit" => 5
+            }
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "lt",
+            "amount" => ",",
+            "amount_max" => "",
+            "currency" => "USD",
+            "currency_source" => "explicit"
+          },
+          "ranking_strategy" => "cheapest",
+          "required_evidence" => ["price"],
+          "recommended_final_effort" => "medium"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "invalid_price_filter"}
   end
 
   test "response format requires a fully shaped price filter object" do
