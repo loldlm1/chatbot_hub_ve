@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-23
 **Estimated Complexity**: High
-**Status**: Local implementation complete; staging deployment and live widget QA pending
+**Status**: Local implementation complete; staging redeploy and final live widget QA pending
 
 ## Overview
 
@@ -39,15 +39,23 @@ same behavior more clearly.
   fallback model configuration, provider policy strategy handling, selected
   OpenRouter provider metadata capture, sanitized seven-day structured-output
   audit storage, and backend widget turn deadlines.
+- 2026-05-24 staging QA found that OpenRouter can accept the primary
+  `openai/gpt-oss-120b` route while internally returning
+  `openai/gpt-oss-20b` from the `models` fallback list. That fallback returned
+  valid JSON for a different contract shape. The runtime now keeps the failed
+  fallback-model attempt and structured-output audit, then retries once with
+  the primary route model pinned through
+  `retry_policy=openrouter_primary_model_contract_retry`.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
     tests, `0` failures.
   - OpenRouter request/route focused suite after internal-strategy scrub: `16`
     tests, `0` failures.
+  - fallback-model contract retry focused suite: `5` tests, `0` failures.
   - `mix quality.agent`: passed all six baseline checks.
-  - `mix precommit`: `493` tests, `0` failures.
-- Remaining execution items before closing the phase: staging deploy, migration,
+  - `mix precommit`: `496` tests, `0` failures.
+- Remaining execution items before closing the phase: staging redeploy,
   compact admin/browser smoke with real audit IDs, and the two-turn real
   widget-path QA for OpenRouter plus Cerebras parity.
 
@@ -677,7 +685,10 @@ focused tests, app-level probes, and real staging widget-path QA.
   - OpenRouter attempts record selected model/provider metadata when available.
   - Production tenant route remains OpenRouter-only after QA.
   - Structured output audit rows exist for planner and final-answer attempts.
-  - No contract failures, retries, or stuck-running turns occur.
+  - No unresolved contract failures or stuck-running turns occur.
+  - If OpenRouter selects a non-primary model that violates the hub structured
+    contract, the failed fallback-model attempt is visible in audit and the
+    retry pins the primary route model before the user-visible turn completes.
 - **Validation**:
   - Staging `/up`.
   - Compact browser/widget smoke.

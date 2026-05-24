@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
 
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -55,49 +56,30 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              grounding_context,
              retrieval_trace,
              1
-           ) do
-      case PlannerDecision.from_response(response) do
-        {:ok, decision} ->
-          {:ok, planner_attempt} =
-            Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
-              "workflow_phase" => "planner"
-            })
-
-          _ignored = StructuredOutputAudits.capture_response(scope, planner_attempt, response)
-
-          call!(ops, :complete_workflow_step).(
-            scope,
-            step,
-            "succeeded",
-            planner_attempt,
-            PlannerDecision.safe_metadata(decision)
-          )
-
-          {:ok,
-           %{
-             decision: decision,
-             attempts: failed_attempts ++ [planner_attempt]
-           }}
-
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} =
-            Attempts.mark_failed_from_response(scope, started_attempt, error, response)
-
-          _ignored =
-            StructuredOutputAudits.capture_response(scope, failed_attempt, response,
-              contract_failure: error.metadata["contract_failure"]
-            )
-
-          call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
-
-          {:error,
-           %{
+           ),
+         {:ok, result} <-
+           handle_successful_response_with_retry(%{
+             scope: scope,
              session: session,
              user_message: user_message,
-             attempts: failed_attempts ++ [failed_attempt],
-             reason: error
-           }}
-      end
+             request: request,
+             llm_opts: llm_opts,
+             started_attempt: started_attempt,
+             attempts: failed_attempts,
+             response: response,
+             grounding_context: grounding_context,
+             retrieval_trace: retrieval_trace,
+             ops: ops
+           }) do
+      call!(ops, :complete_workflow_step).(
+        scope,
+        step,
+        "succeeded",
+        result.attempt,
+        PlannerDecision.safe_metadata(result.decision)
+      )
+
+      {:ok, Map.take(result, [:decision, :attempts])}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
         failed_attempt = List.last(attempts)
@@ -105,6 +87,106 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
 
         {:error,
          %{session: session, user_message: user_message, attempts: attempts, reason: error}}
+    end
+  end
+
+  defp handle_successful_response_with_retry(%{} = opts) do
+    case handle_successful_response(opts) do
+      {:error, %{reason: %LLMError{} = error} = failure} ->
+        maybe_retry_openrouter_primary_model_contract(opts, failure, error)
+
+      result ->
+        result
+    end
+  end
+
+  defp handle_successful_response(%{} = opts) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    started_attempt = Map.fetch!(opts, :started_attempt)
+    attempts = Map.fetch!(opts, :attempts)
+    response = Map.fetch!(opts, :response)
+
+    case PlannerDecision.from_response(response) do
+      {:ok, decision} ->
+        {:ok, planner_attempt} =
+          Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
+            "workflow_phase" => "planner"
+          })
+
+        _ignored = StructuredOutputAudits.capture_response(scope, planner_attempt, response)
+
+        {:ok,
+         %{
+           decision: decision,
+           attempt: planner_attempt,
+           attempts: attempts ++ [planner_attempt]
+         }}
+
+      {:error, %LLMError{} = error} ->
+        {:ok, failed_attempt} =
+          Attempts.mark_failed_from_response(scope, started_attempt, error, response)
+
+        _ignored =
+          StructuredOutputAudits.capture_response(scope, failed_attempt, response,
+            contract_failure: error.metadata["contract_failure"]
+          )
+
+        {:error,
+         %{
+           session: session,
+           user_message: user_message,
+           attempts: attempts ++ [failed_attempt],
+           reason: error
+         }}
+    end
+  end
+
+  defp maybe_retry_openrouter_primary_model_contract(%{} = opts, failure, %LLMError{} = error) do
+    if OpenRouterModelFallbackRetry.eligible?(opts, error) do
+      retry_openrouter_primary_model_contract(opts, failure)
+    else
+      {:error, failure}
+    end
+  end
+
+  defp retry_openrouter_primary_model_contract(
+         %{
+           scope: scope,
+           session: session,
+           user_message: user_message,
+           request: request,
+           llm_opts: llm_opts,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
+           ops: ops
+         } = opts,
+         %{attempts: attempts}
+       ) do
+    retry_opts = OpenRouterModelFallbackRetry.retry_opts(opts, llm_opts)
+    next_attempt_number = length(attempts) + 1
+
+    case call!(ops, :complete_phase_with_fallback).(
+           scope,
+           session,
+           user_message,
+           request,
+           retry_opts,
+           grounding_context,
+           retrieval_trace,
+           next_attempt_number
+         ) do
+      {:ok, response, started_attempt, retry_failed_attempts} ->
+        opts
+        |> Map.put(:llm_opts, retry_opts)
+        |> Map.put(:started_attempt, started_attempt)
+        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
+        |> Map.put(:response, response)
+        |> handle_successful_response()
+
+      {:error, %{attempts: retry_attempts} = retry_failure} ->
+        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
     end
   end
 
