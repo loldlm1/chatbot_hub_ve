@@ -58,7 +58,8 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     %{
       allow_fallbacks: true,
       require_parameters: true,
-      data_collection: runtime_data_collection()
+      data_collection: runtime_data_collection(),
+      strategy: strategy
     }
     |> apply_provider_strategy(strategy, throughput_p90)
     |> maybe_put_provider_ignores(runtime_provider_ignores(model))

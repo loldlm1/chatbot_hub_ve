@@ -243,6 +243,16 @@ defmodule ChatbotHubVe.AdminOperations do
           "context_budget_mode"
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      route_candidate_id: fragment("?->>?", attempt.metadata, "route_candidate_id"),
+      route_candidate_index: fragment("?->>?", attempt.metadata, "route_candidate_index"),
+      route_candidate_role: fragment("?->>?", attempt.metadata, "route_candidate_role"),
+      route_candidate_provider_strategy:
+        fragment("?->>?", attempt.metadata, "route_candidate_provider_strategy"),
+      llm_response_retry_budget: fragment("?->>?", attempt.metadata, "llm_response_retry_budget"),
+      llm_response_retry_remaining:
+        fragment("?->>?", attempt.metadata, "llm_response_retry_remaining"),
+      response_retry_decision: fragment("?->>?", attempt.metadata, "response_retry_decision"),
+      reasoning_preserved: fragment("?->>?", attempt.metadata, "reasoning_preserved"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
@@ -535,6 +545,16 @@ defmodule ChatbotHubVe.AdminOperations do
           "context_budget_mode"
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      route_candidate_id: fragment("?->>?", attempt.metadata, "route_candidate_id"),
+      route_candidate_index: fragment("?->>?", attempt.metadata, "route_candidate_index"),
+      route_candidate_role: fragment("?->>?", attempt.metadata, "route_candidate_role"),
+      route_candidate_provider_strategy:
+        fragment("?->>?", attempt.metadata, "route_candidate_provider_strategy"),
+      llm_response_retry_budget: fragment("?->>?", attempt.metadata, "llm_response_retry_budget"),
+      llm_response_retry_remaining:
+        fragment("?->>?", attempt.metadata, "llm_response_retry_remaining"),
+      response_retry_decision: fragment("?->>?", attempt.metadata, "response_retry_decision"),
+      reasoning_preserved: fragment("?->>?", attempt.metadata, "reasoning_preserved"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
@@ -1088,6 +1108,16 @@ defmodule ChatbotHubVe.AdminOperations do
           "context_budget_mode"
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
+      route_candidate_id: fragment("?->>?", attempt.metadata, "route_candidate_id"),
+      route_candidate_index: fragment("?->>?", attempt.metadata, "route_candidate_index"),
+      route_candidate_role: fragment("?->>?", attempt.metadata, "route_candidate_role"),
+      route_candidate_provider_strategy:
+        fragment("?->>?", attempt.metadata, "route_candidate_provider_strategy"),
+      llm_response_retry_budget: fragment("?->>?", attempt.metadata, "llm_response_retry_budget"),
+      llm_response_retry_remaining:
+        fragment("?->>?", attempt.metadata, "llm_response_retry_remaining"),
+      response_retry_decision: fragment("?->>?", attempt.metadata, "response_retry_decision"),
+      reasoning_preserved: fragment("?->>?", attempt.metadata, "reasoning_preserved"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),

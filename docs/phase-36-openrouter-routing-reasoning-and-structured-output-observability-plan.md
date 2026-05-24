@@ -82,6 +82,14 @@ same behavior more clearly.
   LLM attempt in `started`; provider calls are now wrapped by an app-side
   timeout guard so the attempt fails with `timeout_layer=provider_call_guard`
   before the 110 second turn deadline.
+- 2026-05-24 follow-up planning clarified that OpenRouter reasoning must be
+  treated as a tenant/provider execution contract, not as a best-effort hint.
+  Automatic retries that disable reasoning after `missing_message_content`
+  should be replaced by app-owned route/provider fallback that preserves the
+  requested reasoning policy unless an operator explicitly enables a
+  compatibility-degradation mode. The same follow-up also needs app-owned
+  OpenRouter route candidates so the primary model can use one provider policy
+  while fallback models use a different policy.
 - Local verification passed:
   - focused Phase 36 suites: `124` tests, `0` failures.
   - affected structured-output/deadline suite after final audit patch: `9`
@@ -123,6 +131,18 @@ same behavior more clearly.
   Provider endpoints that fail the strict structured-output contract can be
   temporarily denied with app config (`provider_ignores`) until a live probe
   re-admits them.
+- OpenRouter provider policy is request-level. That is sufficient when all
+  fallback models share one policy, but it cannot express a production desire
+  such as `openai/gpt-5.4-nano` with `capability_only`, then other fallback
+  models with `capability_throughput_price`. That requires app-owned route
+  candidates where each candidate owns its model list, provider policy, retry
+  budget, and audit metadata.
+- Disabling reasoning after an OpenRouter strict-output missing-content
+  response is currently a compatibility retry, not a production-quality
+  fallback. The target behavior is to keep reasoning enabled, attribute the
+  failure to the selected provider/model path when metadata supports it, and
+  move to another admitted provider/model candidate. Reasoning degradation
+  should be opt-in and auditable, not the default recovery path.
 - The widget turn stream waits up to 120 seconds only for a terminal PubSub
   event. Normal provider failures do not wait 120 seconds: provider adapters
   return timeout/rate-limit/provider errors earlier and the backend broadcasts
@@ -165,6 +185,11 @@ same behavior more clearly.
   parameters but returns an invalid strict response shape.
 - OpenRouter model fallback uses the `models` array in priority order:
   `https://openrouter.ai/docs/guides/routing/model-fallbacks`.
+- OpenRouter provider policy is sent in the request body and includes
+  request-level fields such as `order`, `only`, `ignore`, `allow_fallbacks`,
+  `require_parameters`, `data_collection`, `sort`, and throughput/latency
+  preferences. Throughput preferences deprioritize lower-performing endpoints;
+  they are not a hard execution blocker.
 
 ## Prerequisites
 
@@ -743,17 +768,256 @@ focused tests, app-level probes, and real staging widget-path QA.
   - Safe QA report with session IDs, attempt IDs, statuses, routes, token
     counts, and failure labels only.
 
+## Sprint 7: Reasoning-Preserving OpenRouter Route Candidates And Retry Policy
+
+**Goal**: Replace reasoning-degrading compatibility retries with tenant-owned,
+reasoning-preserving retry/fallback semantics, and support per-candidate
+OpenRouter provider policies so one primary model can use `capability_only`
+while fallback candidates use throughput/price-aware routing.
+
+**Demo/Validation**:
+
+- A tenant can configure automatic known-response-error retry budget as an
+  integer. `0` means no backend automatic retry; the widget retry button starts
+  the next user-visible attempt. `1` remains the production default for one
+  bounded backend retry where policy permits it.
+- OpenRouter `missing_message_content` with reasoning enabled does not silently
+  retry with reasoning disabled by default.
+- A route candidate can use a single model with `capability_only`, then fall
+  through to another OpenRouter candidate with ordered fallback models and
+  `capability_throughput_price`.
+- Admin audit distinguishes provider/model contract failure, app-owned retry,
+  route-candidate fallback, and any explicitly enabled reasoning-degradation
+  compatibility mode.
+
+### Task 7.1: Define App-Owned OpenRouter Route Candidate Contract
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/route_catalog.ex`
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `test/chatbot_hub_ve/llm/route_catalog_test.exs`
+- **Description**: Introduce an internal route-candidate shape that can express
+  per-candidate OpenRouter settings instead of applying one provider policy to
+  every fallback model in one request. The target production shape is:
+  - candidate 1: `models=["openai/gpt-5.4-nano"]`,
+    `provider_strategy="capability_only"`.
+  - candidate 2: fallback model list such as
+    `["openai/gpt-oss-120b", "openai/gpt-oss-20b",
+    "google/gemma-4-26b-a4b-it"]`,
+    `provider_strategy="capability_throughput_price"`.
+  Keep current single-route settings backward-compatible while making the
+  normalized candidate list explicit in audit metadata.
+- **Dependencies**: Sprint 6.
+- **Acceptance Criteria**:
+  - Route normalization produces deterministic app-owned candidates.
+  - Each candidate can carry a different provider policy.
+  - Existing `openrouter/openai/gpt-oss-120b` settings continue to resolve.
+  - Duplicate model ids inside a candidate are removed without removing the
+    ability to configure the same model in a separate candidate if policy
+    differs.
+- **Validation**:
+  - Route catalog tests for single candidate, multi-candidate, duplicate model,
+    and backward-compatible tenant settings.
+
+### Task 7.2: Add Tenant Automatic Response Retry Budget
+
+- **Location**:
+  - `priv/repo/migrations/*_add_llm_response_retry_budget_to_widget_settings.exs`
+  - `lib/chatbot_hub_ve/widget/settings.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/tenants_live/show.ex`
+  - `test/chatbot_hub_ve/widget_test.exs`
+  - `test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+- **Description**: Add an integer tenant/widget setting for automatic backend
+  retries of known LLM response-shape failures. Use a conservative name such as
+  `llm_response_retry_budget` or `automatic_llm_response_retries`. Default to
+  `1`, allow `0`, and cap the upper bound to avoid runaway provider spend. This
+  setting controls app-owned contract retries only; it does not disable
+  OpenRouter internal provider fallback inside one request.
+- **Dependencies**: Task 7.1.
+- **Acceptance Criteria**:
+  - Default existing tenants to one bounded automatic retry.
+  - `0` produces no backend automatic retry for known response-shape failures;
+    the user-visible widget retry button remains the retry mechanism.
+  - Retry budget is visible in admin settings and attempt audit.
+  - Budgeted retries increment attempt numbers and token/cost audit normally.
+- **Validation**:
+  - Migration review.
+  - Settings changeset tests.
+  - LiveView tests.
+
+### Task 7.3: Remove Default Reasoning-Degradation Retry
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
+  - `lib/chatbot_hub_ve/llm/error.ex`
+  - `test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`
+- **Description**: Replace the current default retry that turns OpenRouter
+  reasoning off after `contract_failure=missing_message_content` with a
+  reasoning-preserving recovery path. The default path should:
+  - mark the failed attempt as a strict-output provider/model contract failure.
+  - keep the requested reasoning policy intact.
+  - consume one tenant retry budget unit only when a backend automatic retry is
+    allowed.
+  - move to the next admitted route/provider candidate instead of retrying the
+    same failing provider path when selected provider metadata identifies the
+    likely root cause.
+  A separate explicit compatibility flag may keep the old
+  `reasoning=false` retry available for manual emergency use, but it must be
+  off by default and clearly labeled in audit.
+- **Dependencies**: Task 7.2.
+- **Acceptance Criteria**:
+  - `missing_message_content` no longer disables reasoning by default.
+  - Planner and final-answer phases share the same retry-budget semantics.
+  - Audit labels show `reasoning_preserved=true` for default retries.
+  - Optional compatibility-degradation retries require explicit config and are
+    labeled separately.
+- **Validation**:
+  - Attempt-runner tests for planner and final-answer phases.
+  - Tests proving retry budget `0` fails terminally without backend retry.
+  - Tests proving retry budget `1` performs exactly one app-owned retry.
+
+### Task 7.4: Attribute Missing Content To Provider/Model Candidate
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/provider_response_diagnostics.ex`
+  - `lib/chatbot_hub_ve/llm/attempts.ex`
+  - `lib/chatbot_hub_ve/admin_operations.ex`
+  - `lib/chatbot_hub_ve_web/live/admin/chat_turns_live/show.ex`
+  - tests under `test/chatbot_hub_ve/llm/` and
+    `test/chatbot_hub_ve_web/live/admin/`
+- **Description**: When OpenRouter returns a strict-output response shape with
+  no `message.content`, capture safe selected provider/model metadata and mark
+  the provider/model candidate as the likely failed path. Do not store raw
+  provider response bodies or hidden reasoning text. If OpenRouter does not
+  expose enough selected-provider metadata, record that the root cause is
+  unresolved and fall back by route candidate rather than retrying the same
+  unknown path.
+- **Dependencies**: Task 7.3.
+- **Acceptance Criteria**:
+  - Admin audit can answer whether the failed response came from OpenRouter,
+    which model was returned, and which provider endpoint was reported when
+    available.
+  - Missing selected-provider metadata is explicit, not guessed.
+  - Provider ignores or candidate fallback avoid repeating the same known bad
+    provider path within the retry budget.
+- **Validation**:
+  - Provider diagnostics tests with OpenRouter responses that include and omit
+    `provider_responses`.
+  - Admin rendering tests.
+
+### Task 7.5: Enforce Hard Capability Admission Before Attempts
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex`
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - `test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
+- **Description**: Keep using OpenRouter `require_parameters=true`, but do not
+  rely only on OpenRouter to protect production behavior. Before a provider
+  attempt, validate app-owned hard rules:
+  - model is allowed/admitted.
+  - strict structured outputs are required and serialized.
+  - requested reasoning effort is supported or normalized for that model.
+  - data collection defaults to `deny`.
+  - provider strategy does not include known denied provider endpoints for the
+    model.
+  Throughput and price remain routing preferences unless a future product
+  decision makes them hard admission rules.
+- **Dependencies**: Task 7.4.
+- **Acceptance Criteria**:
+  - Invalid candidate configuration fails before provider spend.
+  - Hard rule failures are marked as configuration/admission failures, not
+    provider failures.
+  - Throughput preference remains configurable and does not block all traffic
+    accidentally.
+- **Validation**:
+  - Request-builder and route-policy tests.
+  - Model-catalog capability tests.
+
+### Task 7.6: Prove The New Policy With Focused And Staging QA
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`
+  - `test/chatbot_hub_ve/chat/runtime/planner_phase_test.exs`
+  - `test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+  - `docs/deployment/staging-runbook.md`
+  - Phase 36 execution notes
+- **Description**: Add coverage for the final desired behavior and then run
+  staging QA:
+  - OpenRouter primary candidate with `capability_only`.
+  - OpenRouter fallback candidate with `capability_throughput_price`.
+  - retry budget `0` and `1`.
+  - missing-content with reasoning preserved.
+  - optional compatibility-degradation mode disabled by default.
+- **Dependencies**: Tasks 7.1 through 7.5.
+- **Acceptance Criteria**:
+  - Focused runtime/provider tests pass.
+  - `mix quality.agent` and `mix precommit` pass.
+  - Staging OpenRouter two-turn widget QA passes with reasoning preserved.
+  - Cerebras parity two-turn QA still passes.
+  - Safe QA report includes session IDs, attempt IDs, candidate ids, route,
+    model, provider metadata when present, retry policy, retry budget, token
+    usage, and terminal status.
+- **Validation**:
+  - Focused ExUnit suites.
+  - `mix quality.agent`
+  - `mix precommit`
+  - Staging `/up`
+  - Real widget-path QA for OpenRouter and Cerebras.
+
+### Sprint 7 Execution Notes
+
+- 2026-05-24 local implementation completed:
+  - added app-owned OpenRouter route candidates with per-candidate provider
+    strategy metadata.
+  - added tenant/widget `llm_response_retry_budget` with default `1`, upper cap
+    `2`, admin controls, DB constraint, and attempt-audit metadata.
+  - added fallback provider strategy controls so the primary OpenRouter
+    candidate can use `capability_only` while fallback candidates use
+    `capability_throughput_price`.
+  - preserved reasoning on OpenRouter strict-output
+    `missing_message_content` recovery; default recovery now moves to the next
+    admitted route candidate within retry budget instead of disabling
+    reasoning.
+  - kept same-model fallback candidates only when provider policy differs,
+    allowing a tenant to retry the same OpenRouter model under a different
+    provider policy while still deduping unchanged-policy duplicates.
+  - captured sanitized OpenRouter selected provider/model metadata from
+    `provider_responses` when available without storing raw provider response
+    bodies.
+- Local validation passed:
+  - `mix test test/chatbot_hub_ve/llm/route_catalog_test.exs
+    test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`:
+    `15` tests, `0` failures.
+  - `mix test test/chatbot_hub_ve/llm test/chatbot_hub_ve/chat/runtime
+    test/chatbot_hub_ve/widget_test.exs
+    test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs
+    test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`:
+    `150` tests, `0` failures.
+  - `mix quality.agent`: passed all `6` gates. Existing module-size warnings
+    remain below fail threshold:
+    `test/chatbot_hub_ve/chat_response_test.exs` and
+    `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`.
+  - `mix precommit`: `507` tests, `0` failures.
+
 ## Testing Strategy
 
 - Unit tests:
   - per-phase reasoning policy normalization, validation, and clamping.
   - OpenRouter fallback model list serialization.
+  - app-owned OpenRouter route-candidate normalization.
   - provider policy construction and sorting.
+  - tenant automatic response retry budget validation and caps.
   - structured output audit redaction and tenant scoping.
 - Context/runtime tests:
   - app-owned route fallback only for typed provider/runtime failures.
   - OpenRouter fallback model list remains one Hub attempt unless app-level
     fallback is triggered.
+  - OpenRouter missing-content failures preserve tenant reasoning by default
+    and consume retry budget only when configured.
+  - optional reasoning-degradation compatibility retry is off by default and
+    auditable when enabled.
   - watchdog deadline does not duplicate late provider results.
 - Controller/LiveView tests:
   - tenant per-phase reasoning UI.
@@ -774,11 +1038,22 @@ focused tests, app-level probes, and real staging widget-path QA.
 - OpenRouter internal provider/model fallback may not expose every failed
   backend provider in the final response. If per-provider failed-attempt audit
   is required, the app must keep app-owned route fallback for those paths.
+- OpenRouter provider policy is request-level. Different policies per fallback
+  model require app-owned route candidates and separate Hub attempts; trying to
+  force this into one OpenRouter request would make audit and retry semantics
+  misleading.
 - Raising planner reasoning from `low` back to `medium` may reintroduce
   strict-schema shape failures for OpenRouter GPT-OSS 120B. Every exposed
   reasoning setting must be admitted by live probes before it becomes
   production-green. The product target is planner `medium` as default, not a
   permanent planner-low workaround.
+- Automatically disabling reasoning after missing content can violate tenant
+  execution intent. The default retry path should preserve reasoning and move
+  to another admitted provider/model candidate; any reasoning-degradation mode
+  must be explicit, temporary, and visible in audit.
+- A tenant retry budget greater than one can multiply spend quickly because
+  each backend retry that reaches a provider can consume tokens. The initial UI
+  should cap the value tightly and make `0` a supported choice.
 - Storing structured JSON is safer than storing raw provider responses, but it
   can still contain user-provided text. Redaction and size bounds are mandatory.
 - A backend watchdog must handle races with late provider responses so a turn
@@ -807,3 +1082,9 @@ public widget stream guard.
   panel.
 - If watchdog deadlines produce false failures, disable the scheduled watchdog
   and keep provider adapter timeouts plus the existing 120 second stream guard.
+- If app-owned OpenRouter route candidates create operational risk, keep the
+  current single-candidate OpenRouter route and disable multi-candidate retry
+  while preserving the tenant retry budget and explicit audit labels.
+- If OpenRouter missing-content recovery regresses, temporarily set affected
+  tenants to `llm_response_retry_budget=0` so user-visible retry remains manual
+  through the widget retry button while provider admission is corrected.

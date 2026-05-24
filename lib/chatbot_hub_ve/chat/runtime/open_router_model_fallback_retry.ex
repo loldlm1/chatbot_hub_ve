@@ -4,13 +4,15 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
 
   @retry_policy "openrouter_primary_model_contract_retry"
 
   def retry_policy, do: @retry_policy
 
   def eligible?(%{} = opts, %LLMError{} = error) do
-    not retried?(opts) and
+    ResponseRetryBudget.allowed?(llm_opts(opts)) and
+      not retried?(opts) and
       structured_contract_failure?(error) and
       openrouter_response?(opts) and
       fallback_model_response?(opts)
@@ -20,6 +22,7 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
     primary_model = primary_model(opts)
 
     llm_opts
+    |> ResponseRetryBudget.consume()
     |> Keyword.put(:model, primary_model)
     |> Keyword.put(:models, [primary_model])
     |> Keyword.put(:openrouter_primary_model_contract_retry, true)

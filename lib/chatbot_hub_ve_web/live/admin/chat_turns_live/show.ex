@@ -597,6 +597,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
       diagnostic_item("sha", short_planner_output_hash(attempt)),
       diagnostic_item("parse", Map.get(attempt, :response_parse_error)),
       diagnostic_item("finish", Map.get(attempt, :finish_reason)),
+      diagnostic_item("candidate", route_candidate_label(attempt)),
+      diagnostic_item("retry_budget", retry_budget_label(attempt)),
+      diagnostic_item("retry_decision", Map.get(attempt, :response_retry_decision)),
       diagnostic_item("choices", Map.get(attempt, :choice_count)),
       diagnostic_item("content", message_content_label(attempt)),
       diagnostic_item("reasoning_shape", message_reasoning_label(attempt)),
@@ -622,6 +625,31 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
        do: "contract=#{failure}"
 
   defp contract_failure_label(_attempt), do: nil
+
+  defp route_candidate_label(%{
+         route_candidate_role: role,
+         route_candidate_index: index,
+         route_candidate_provider_strategy: strategy
+       }) do
+    [role, index, strategy]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> nil
+      values -> Enum.join(values, "/")
+    end
+  end
+
+  defp route_candidate_label(_attempt), do: nil
+
+  defp retry_budget_label(%{
+         llm_response_retry_budget: budget,
+         llm_response_retry_remaining: remaining
+       })
+       when budget not in [nil, ""] do
+    "#{remaining || 0}/#{budget}"
+  end
+
+  defp retry_budget_label(_attempt), do: nil
 
   defp attempt_contract_excerpt(%{planner_output_excerpt_redacted: excerpt})
        when is_binary(excerpt) and excerpt != "",

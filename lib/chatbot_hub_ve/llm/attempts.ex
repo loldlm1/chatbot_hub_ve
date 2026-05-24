@@ -40,6 +40,11 @@ defmodule ChatbotHubVe.LLM.Attempts do
     provider_usage_input_tokens
     provider_usage_output_tokens
     provider_usage_total_tokens
+    response_provider
+    response_model
+    response_retry_decision
+    llm_response_retry_budget
+    llm_response_retry_remaining
   )
 
   def create_started(%Scope{} = scope, attrs) do

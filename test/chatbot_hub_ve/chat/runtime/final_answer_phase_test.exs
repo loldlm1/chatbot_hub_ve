@@ -106,6 +106,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
     assert Enum.at(result.attempts, 1).metadata["contract_failure"] == "blank_answer_text"
     assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "blank_structured_answer_retry"
+    assert Enum.at(result.attempts, 2).metadata["llm_response_retry_remaining"] == 0
   end
 
   test "planned answers retry OpenRouter fallback-model final answer contract failures on the primary model" do
@@ -214,5 +215,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
     assert Enum.at(result.attempts, 2).metadata["retry_policy"] ==
              "openrouter_primary_model_contract_retry"
+
+    assert Enum.at(result.attempts, 2).metadata["llm_response_retry_remaining"] == 0
   end
 end

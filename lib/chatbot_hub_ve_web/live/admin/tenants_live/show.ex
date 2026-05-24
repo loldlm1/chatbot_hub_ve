@@ -133,9 +133,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               live_llm_routes: settings.live_llm_routes,
               openrouter_model_fallbacks: settings.openrouter_model_fallbacks,
               openrouter_provider_strategy: settings.openrouter_provider_strategy,
+              openrouter_fallback_provider_strategy:
+                settings.openrouter_fallback_provider_strategy,
               planner_reasoning_effort: settings.planner_reasoning_effort,
               final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
               final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
+              llm_retry_budget: settings.llm_response_retry_budget,
               live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
               context_budget_mode: settings.prompt_budget_mode
             }
@@ -292,8 +295,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "planner_reasoning_effort",
       "final_answer_reasoning_min_effort",
       "final_answer_reasoning_max_effort",
+      "llm_response_retry_budget",
       "openrouter_model_fallbacks",
       "openrouter_provider_strategy",
+      "openrouter_fallback_provider_strategy",
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
@@ -432,6 +437,15 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       {"Capability, throughput, price", "capability_throughput_price"},
       {"Capability only", "capability_only"}
     ]
+  end
+
+  defp widget_llm_response_retry_budget_options do
+    WidgetSettings.llm_response_retry_budget_range()
+    |> Enum.map(fn
+      0 -> {"Manual only", 0}
+      1 -> {"One retry", 1}
+      value -> {"#{value} retries", value}
+    end)
   end
 
   defp widget_openrouter_model_options, do: WidgetSettings.openrouter_model_options()
@@ -794,8 +808,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               <.input
                 field={f[:openrouter_provider_strategy]}
                 type="select"
-                label="OpenRouter provider policy"
+                label="Primary OpenRouter policy"
                 options={widget_openrouter_provider_strategy_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:openrouter_fallback_provider_strategy]}
+                type="select"
+                label="Fallback OpenRouter policy"
+                options={widget_openrouter_provider_strategy_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:llm_response_retry_budget]}
+                type="select"
+                label="LLM retry budget"
+                options={widget_llm_response_retry_budget_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
@@ -936,6 +964,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   <dd class="font-medium">
                     {length(@widget_settings.openrouter_model_fallbacks || [])}
                   </dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">LLM retry budget</dt>
+                  <dd class="font-medium">{@widget_settings.llm_response_retry_budget}</dd>
                 </div>
               </dl>
             </div>

@@ -14,6 +14,8 @@ defmodule ChatbotHubVe.Widget.Settings do
   @llm_modes ~w(fake live_openrouter)
   @prompt_budget_modes ~w(8k 16k 32k)
   @openrouter_provider_strategies ~w(capability_only capability_throughput_price)
+  @llm_response_retry_budget_min 0
+  @llm_response_retry_budget_max 2
   @default_openrouter_model_fallbacks [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -49,11 +51,13 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :planner_reasoning_effort, :string, default: "medium"
     field :final_answer_reasoning_min_effort, :string, default: "medium"
     field :final_answer_reasoning_max_effort, :string, default: "high"
+    field :llm_response_retry_budget, :integer, default: 1
 
     field :openrouter_model_fallbacks, {:array, :string},
       default: @default_openrouter_model_fallbacks
 
     field :openrouter_provider_strategy, :string, default: "capability_throughput_price"
+    field :openrouter_fallback_provider_strategy, :string, default: "capability_throughput_price"
 
     field :live_llm_routes, {:array, :string},
       default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
@@ -75,6 +79,10 @@ defmodule ChatbotHubVe.Widget.Settings do
   def prompt_budget_modes, do: @prompt_budget_modes
   def reasoning_efforts, do: ReasoningPolicy.efforts()
   def openrouter_provider_strategies, do: @openrouter_provider_strategies
+
+  def llm_response_retry_budget_range,
+    do: @llm_response_retry_budget_min..@llm_response_retry_budget_max
+
   def openrouter_model_fallbacks, do: @default_openrouter_model_fallbacks
   def openrouter_model_options, do: ModelCatalog.strict_openrouter_model_options()
 
@@ -99,8 +107,10 @@ defmodule ChatbotHubVe.Widget.Settings do
       planner_reasoning_effort: "medium",
       final_answer_reasoning_min_effort: "medium",
       final_answer_reasoning_max_effort: "high",
+      llm_response_retry_budget: 1,
       openrouter_model_fallbacks: @default_openrouter_model_fallbacks,
       openrouter_provider_strategy: "capability_throughput_price",
+      openrouter_fallback_provider_strategy: "capability_throughput_price",
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
@@ -128,8 +138,10 @@ defmodule ChatbotHubVe.Widget.Settings do
       :planner_reasoning_effort,
       :final_answer_reasoning_min_effort,
       :final_answer_reasoning_max_effort,
+      :llm_response_retry_budget,
       :openrouter_model_fallbacks,
       :openrouter_provider_strategy,
+      :openrouter_fallback_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit,
       :metadata
@@ -171,8 +183,10 @@ defmodule ChatbotHubVe.Widget.Settings do
       :planner_reasoning_effort,
       :final_answer_reasoning_min_effort,
       :final_answer_reasoning_max_effort,
+      :llm_response_retry_budget,
       :openrouter_model_fallbacks,
       :openrouter_provider_strategy,
+      :openrouter_fallback_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit
     ])
@@ -184,7 +198,12 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_inclusion(:final_answer_reasoning_min_effort, ReasoningPolicy.efforts())
     |> validate_inclusion(:final_answer_reasoning_max_effort, ReasoningPolicy.efforts())
     |> validate_reasoning_bounds()
+    |> validate_number(:llm_response_retry_budget,
+      greater_than_or_equal_to: @llm_response_retry_budget_min,
+      less_than_or_equal_to: @llm_response_retry_budget_max
+    )
     |> validate_inclusion(:openrouter_provider_strategy, @openrouter_provider_strategies)
+    |> validate_inclusion(:openrouter_fallback_provider_strategy, @openrouter_provider_strategies)
     |> validate_subset(:openrouter_model_fallbacks, ModelCatalog.strict_openrouter_model_ids())
     |> validate_length(:openrouter_model_fallbacks, min: 1, max: 5)
     |> validate_subset(:live_llm_routes, live_llm_routes())
@@ -226,6 +245,12 @@ defmodule ChatbotHubVe.Widget.Settings do
     )
     |> check_constraint(:openrouter_provider_strategy,
       name: :widget_settings_openrouter_provider_strategy_check
+    )
+    |> check_constraint(:openrouter_fallback_provider_strategy,
+      name: :widget_settings_openrouter_fallback_provider_strategy_check
+    )
+    |> check_constraint(:llm_response_retry_budget,
+      name: :widget_settings_llm_response_retry_budget_check
     )
     |> check_constraint(:live_llm_routes,
       name: :widget_settings_live_llm_routes_nonempty_check

@@ -11,6 +11,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry
+  alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -261,7 +262,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
            metadata: %{"contract_failure" => "blank_answer_text"}
          }
        ) do
-    if Keyword.get(answer_opts, :structured_contract_retry) == true do
+    if Keyword.get(answer_opts, :structured_contract_retry) == true or
+         not ResponseRetryBudget.allowed?(answer_opts) do
       {:error, failure}
     else
       retry_blank_structured_answer(opts, failure)
@@ -285,6 +287,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
        ) do
     retry_opts =
       answer_opts
+      |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
       |> Keyword.put(:retry_policy, "blank_structured_answer_retry")
 

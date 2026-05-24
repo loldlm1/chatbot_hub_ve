@@ -172,7 +172,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
             }
           }
         ],
-        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10}
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10},
+        "provider_responses" => [
+          %{
+            "endpoint_id" => "endpoint-1",
+            "id" => "chatcmpl-1",
+            "latency" => 167,
+            "model_permaslug" => "openai/gpt-oss-120b",
+            "provider_name" => "Provider A",
+            "status" => 200,
+            "provider_response" => "raw body must not persist"
+          }
+        ]
       })
     end)
 
@@ -192,7 +203,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["provider_usage_output_tokens"] == 0
     assert metadata["provider_usage_total_tokens"] == 10
     assert metadata["provider_correlation"]["body_id"] == "gen_blank"
+
+    assert [%{"provider_name" => "Provider A", "status" => 200}] =
+             metadata["openrouter"]["providers"]
+
     refute inspect(metadata) =~ "content\" => \""
+    refute inspect(metadata) =~ "raw body must not persist"
   end
 
   test "classifies strict length responses without content as truncation", %{bypass: bypass} do

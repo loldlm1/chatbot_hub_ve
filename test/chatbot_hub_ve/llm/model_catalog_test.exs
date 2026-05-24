@@ -79,6 +79,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
              "gpt-oss-120b",
+             "openai/gpt-5.4-nano",
              "openai/gpt-oss-120b",
              "openai/gpt-oss-20b"
            ]

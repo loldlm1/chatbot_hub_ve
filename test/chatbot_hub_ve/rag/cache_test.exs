@@ -8,10 +8,10 @@ defmodule ChatbotHubVe.RAG.CacheTest do
     :ets.new(table, [:named_table, :public])
     on_exit(fn -> if :ets.whereis(table) != :undefined, do: :ets.delete(table) end)
 
-    assert :ok = Cache.put(:query_key, "context", table: table, ttl_ms: 1)
+    assert :ok = Cache.put(:query_key, "context", table: table, ttl_ms: 100)
     assert {:hit, "context"} = Cache.get(:query_key, table: table)
 
-    Process.sleep(50)
+    Process.sleep(150)
 
     assert :miss = Cache.get(:query_key, table: table)
   end

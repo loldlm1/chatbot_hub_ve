@@ -34,6 +34,16 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
   }
 
   @models %{
+    "openai/gpt-5.4-nano" => %{
+      id: "openai/gpt-5.4-nano",
+      prompt_micros_per_million: 200_000,
+      completion_micros_per_million: 1_250_000,
+      context_length: 400_000,
+      max_completion_tokens: 128_000,
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
+    },
     "openai/gpt-oss-120b" => %{
       id: "openai/gpt-oss-120b",
       prompt_micros_per_million: 39_000,
@@ -227,6 +237,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
     |> String.slice(0, 160)
   end
 
+  defp model_label("openai/gpt-5.4-nano"), do: "OpenAI GPT 5.4 Nano"
   defp model_label("openai/gpt-oss-120b"), do: "OpenAI GPT OSS 120B"
   defp model_label("openai/gpt-oss-20b"), do: "OpenAI GPT OSS 20B"
   defp model_label("google/gemma-4-26b-a4b-it"), do: "Google Gemma 4 26B A4B"

@@ -66,6 +66,7 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
       "response_top_level_keys" => safe_keys(body),
       "response_provider" => safe_string(body["provider"]),
       "response_model" => safe_string(body["model"]),
+      "openrouter" => safe_openrouter_metadata(body),
       "choice_count" => body |> Map.get("choices", []) |> list_count(),
       "message_keys" => safe_keys(message),
       "message_content_type" => content_type(content),
@@ -120,4 +121,28 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
   defp safe_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 120)
   defp safe_reason(reason), do: reason |> inspect() |> String.slice(0, 120)
+
+  defp safe_openrouter_metadata(%{"provider_responses" => responses}) when is_list(responses) do
+    responses
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(fn response ->
+      response
+      |> Map.take(["endpoint_id", "id", "latency", "model_permaslug", "provider_name", "status"])
+      |> Map.new(fn {key, value} -> {to_string(key), safe_metadata_value(value)} end)
+    end)
+    |> Enum.take(8)
+    |> case do
+      [] -> nil
+      providers -> %{"providers" => providers}
+    end
+  end
+
+  defp safe_openrouter_metadata(_body), do: nil
+
+  defp safe_metadata_value(value) when is_binary(value), do: String.slice(value, 0, 160)
+
+  defp safe_metadata_value(value) when is_number(value) or is_boolean(value) or is_nil(value),
+    do: value
+
+  defp safe_metadata_value(value), do: value |> inspect() |> String.slice(0, 160)
 end

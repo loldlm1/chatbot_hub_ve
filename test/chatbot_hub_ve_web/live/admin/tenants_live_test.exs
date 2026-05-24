@@ -179,8 +179,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "planner_reasoning_effort" => "high",
           "final_answer_reasoning_min_effort" => "medium",
           "final_answer_reasoning_max_effort" => "high",
+          "llm_response_retry_budget" => "0",
           "openrouter_model_fallbacks" => "openai/gpt-oss-20b\ngoogle/gemma-4-26b-a4b-it",
           "openrouter_provider_strategy" => "capability_only",
+          "openrouter_fallback_provider_strategy" => "capability_throughput_price",
           "live_llm_routes" => "openrouter/google/gemma-4-26b-a4b-it:free",
           "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
@@ -200,6 +202,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.planner_reasoning_effort == "high"
     assert settings.final_answer_reasoning_min_effort == "medium"
     assert settings.final_answer_reasoning_max_effort == "high"
+    assert settings.llm_response_retry_budget == 0
 
     assert settings.openrouter_model_fallbacks == [
              "openai/gpt-oss-20b",
@@ -207,6 +210,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
            ]
 
     assert settings.openrouter_provider_strategy == "capability_only"
+    assert settings.openrouter_fallback_provider_strategy == "capability_throughput_price"
     assert settings.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert settings.live_llm_daily_attempt_limit == 25
 
@@ -218,6 +222,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["planner_reasoning_effort"] == "high"
     assert event.metadata["final_answer_reasoning_min_effort"] == "medium"
     assert event.metadata["final_answer_reasoning_max_effort"] == "high"
+    assert event.metadata["llm_retry_budget"] == 0
 
     assert event.metadata["openrouter_model_fallbacks"] == [
              "openai/gpt-oss-20b",
@@ -225,6 +230,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
            ]
 
     assert event.metadata["openrouter_provider_strategy"] == "capability_only"
+
+    assert event.metadata["openrouter_fallback_provider_strategy"] ==
+             "capability_throughput_price"
+
     assert event.metadata["live_llm_routes"] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"

@@ -26,6 +26,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              allow_fallbacks: true,
              require_parameters: true,
              data_collection: "deny",
+             strategy: "capability_throughput_price",
              preferred_min_throughput: %{p90: 50},
              sort: %{by: "price", partition: "model"},
              ignore: ["deepinfra"]
@@ -44,10 +45,78 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
                openrouter_provider_strategy: "capability_only"
              )
 
-    assert attrs.llm_opts[:models] == ["openai/gpt-oss-20b", "google/gemma-4-26b-a4b-it"]
+    assert attrs.llm_opts[:models] == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b",
+             "google/gemma-4-26b-a4b-it"
+           ]
+
+    assert attrs.llm_opts[:provider_policy][:strategy] == "capability_only"
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
     assert attrs.llm_opts[:provider_policy][:ignore] == ["deepinfra"]
+  end
+
+  test "builds app-owned OpenRouter route candidates with per-candidate provider policies" do
+    assert {:ok, [primary, fallback]} =
+             RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-5.4-nano"],
+               openrouter_model_fallbacks: [
+                 "openai/gpt-oss-120b",
+                 "openai/gpt-oss-20b"
+               ],
+               openrouter_provider_strategy: "capability_only",
+               openrouter_fallback_provider_strategy: "capability_throughput_price"
+             )
+
+    assert primary.model == "openai/gpt-5.4-nano"
+    assert primary.models == ["openai/gpt-5.4-nano"]
+    assert primary.candidate_role == "primary"
+    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+    refute Map.has_key?(primary.llm_opts[:provider_policy], :preferred_min_throughput)
+
+    assert fallback.model == "openai/gpt-oss-120b"
+    assert fallback.models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert fallback.candidate_role == "model_fallback"
+    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_throughput_price"
+    assert fallback.llm_opts[:provider_policy][:preferred_min_throughput] == %{p90: 50}
+    assert fallback.llm_opts[:provider_policy][:sort] == %{by: "price", partition: "model"}
+  end
+
+  test "keeps same-model fallback when the provider policy differs" do
+    assert {:ok, [primary, fallback]} =
+             RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
+               openrouter_model_fallbacks: [
+                 "openai/gpt-oss-120b",
+                 "openai/gpt-oss-20b"
+               ],
+               openrouter_provider_strategy: "capability_only",
+               openrouter_fallback_provider_strategy: "capability_throughput_price"
+             )
+
+    assert primary.model == "openai/gpt-oss-120b"
+    assert primary.models == ["openai/gpt-oss-120b"]
+    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+
+    assert fallback.model == "openai/gpt-oss-120b"
+    assert fallback.models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_throughput_price"
+  end
+
+  test "drops same-model fallback when the provider policy is unchanged" do
+    assert {:ok, [primary, fallback]} =
+             RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
+               openrouter_model_fallbacks: [
+                 "openai/gpt-oss-120b",
+                 "openai/gpt-oss-20b"
+               ],
+               openrouter_provider_strategy: "capability_only",
+               openrouter_fallback_provider_strategy: "capability_only"
+             )
+
+    assert primary.model == "openai/gpt-oss-120b"
+    assert fallback.model == "openai/gpt-oss-20b"
+    assert fallback.models == ["openai/gpt-oss-20b"]
+    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_only"
   end
 
   test "keeps free OpenRouter routes capped to free providers" do

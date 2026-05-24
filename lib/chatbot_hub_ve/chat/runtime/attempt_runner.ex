@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.LLM
@@ -56,6 +57,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                }
                |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
                |> Map.merge(grounding_attempt_metadata(grounding_context))
+               |> Map.merge(route_candidate_attempt_metadata(route_opts))
+               |> Map.merge(ResponseRetryBudget.metadata(route_opts))
                |> Map.merge(retry_attempt_metadata(route_opts))
            }) do
       _ignored =
@@ -281,21 +284,24 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
           {:ok, response, started_attempt, failed_attempts}
 
         {:error, %LLMError{} = error} ->
+          error = enrich_response_shape_error(route, route_opts, error, rest)
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
 
           cond do
-            openrouter_strict_reasoning_degradation?(route, route_opts, error) ->
-              complete_openrouter_without_reasoning(
-                route,
-                route_opts,
+            openrouter_missing_content_candidate_retry?(route, route_opts, error, rest) ->
+              retry_candidates =
+                rest
+                |> consume_response_retry_budget("openrouter_missing_content_candidate_retry")
+
+              do_complete_phase_with_fallback(
+                retry_candidates,
                 scope,
                 session,
                 user_message,
                 grounding_context,
                 retrieval_trace,
                 attempt_number + 1,
-                failed_attempts ++ [failed_attempt],
-                rest
+                failed_attempts ++ [failed_attempt]
               )
 
             retryable_blank_structured_answer?(route, route_opts, error) ->
@@ -373,91 +379,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
        ) do
     route_opts =
       route_opts
+      |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
       |> Keyword.put(:retry_policy, "blank_structured_answer_retry")
-
-    with :ok <- check_budget(scope, route, route_opts),
-         {:ok, started_attempt} <-
-           create_started(
-             scope,
-             session,
-             user_message,
-             route,
-             attempt_number,
-             grounding_context,
-             retrieval_trace,
-             route_opts
-           ) do
-      case complete_with_capacity(scope, route, route_opts) do
-        {:ok, response} ->
-          {:ok, response, started_attempt, failed_attempts}
-
-        {:error, %LLMError{} = error} ->
-          {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
-          failed_attempts = failed_attempts ++ [failed_attempt]
-
-          if fallbackable_route_error?(error) and remaining_candidates != [] do
-            do_complete_phase_with_fallback(
-              remaining_candidates,
-              scope,
-              session,
-              user_message,
-              grounding_context,
-              retrieval_trace,
-              attempt_number + 1,
-              failed_attempts
-            )
-          else
-            {:error,
-             %{
-               session: session,
-               user_message: user_message,
-               attempts: failed_attempts,
-               reason: error
-             }}
-          end
-      end
-    else
-      {:error, %LLMError{} = error} ->
-        if fallbackable_route_error?(error) and remaining_candidates != [] do
-          do_complete_phase_with_fallback(
-            remaining_candidates,
-            scope,
-            session,
-            user_message,
-            grounding_context,
-            retrieval_trace,
-            attempt_number,
-            failed_attempts
-          )
-        else
-          {:error,
-           %{
-             session: session,
-             user_message: user_message,
-             attempts: failed_attempts,
-             reason: error
-           }}
-        end
-    end
-  end
-
-  defp complete_openrouter_without_reasoning(
-         route,
-         route_opts,
-         scope,
-         session,
-         user_message,
-         grounding_context,
-         retrieval_trace,
-         attempt_number,
-         failed_attempts,
-         remaining_candidates
-       ) do
-    route_opts =
-      route_opts
-      |> Keyword.put(:reasoning, false)
-      |> Keyword.put(:reasoning_policy, "disabled_after_openrouter_missing_content")
 
     with :ok <- check_budget(scope, route, route_opts),
          {:ok, started_attempt} <-
@@ -528,30 +452,37 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   def route_candidates(request, llm_opts) do
     case Keyword.get(llm_opts, :route_ids, []) do
       route_ids when is_list(route_ids) and route_ids != [] ->
-        route_ids
-        |> Enum.reduce_while({:ok, []}, fn route_id, {:ok, candidates} ->
-          case RouteCatalog.route_attrs(route_id,
-                 daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit)
+        with {:ok, candidate_attrs} <-
+               RouteCatalog.route_candidate_attrs(route_ids,
+                 daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit),
+                 openrouter_model_fallbacks: Keyword.get(llm_opts, :openrouter_model_fallbacks),
+                 openrouter_provider_strategy:
+                   Keyword.get(llm_opts, :openrouter_provider_strategy),
+                 openrouter_fallback_provider_strategy:
+                   Keyword.get(llm_opts, :openrouter_fallback_provider_strategy)
                ) do
-            {:ok, attrs} ->
-              route_request =
-                %{
-                  request
-                  | model: attrs.model,
-                    metadata: Map.put(request.metadata, "route_id", attrs.route_id)
-                }
+          candidate_attrs
+          |> Enum.reduce_while({:ok, []}, fn attrs, {:ok, candidates} ->
+            route_request =
+              %{
+                request
+                | model: attrs.model,
+                  metadata:
+                    request.metadata
+                    |> Map.put("route_id", attrs.route_id)
+                    |> Map.put("route_candidate_id", attrs.candidate_id)
+                    |> Map.put("route_candidate_index", attrs.candidate_index)
+                    |> Map.put("route_candidate_role", attrs.candidate_role)
+              }
 
-              route_opts = merge_route_opts(llm_opts, attrs.llm_opts)
+            route_opts = merge_route_opts(llm_opts, attrs.llm_opts)
 
-              case LLM.prepare(route_request, route_opts) do
-                {:ok, route} -> {:cont, {:ok, candidates ++ [{route, route_opts}]}}
-                {:error, error} -> {:halt, {:error, error}}
-              end
-
-            {:error, error} ->
-              {:halt, {:error, error}}
-          end
-        end)
+            case LLM.prepare(route_request, route_opts) do
+              {:ok, route} -> {:cont, {:ok, candidates ++ [{route, route_opts}]}}
+              {:error, error} -> {:halt, {:error, error}}
+            end
+          end)
+        end
 
       _other ->
         case LLM.prepare(request, llm_opts) do
@@ -750,36 +681,100 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
          }
        ) do
     Keyword.get(route_opts, :structured_contract_retry) != true and
+      ResponseRetryBudget.allowed?(route_opts) and
       StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
   end
 
   defp retryable_blank_structured_answer?(_route, _route_opts, _error), do: false
 
-  defp openrouter_strict_reasoning_degradation?(
+  defp openrouter_missing_content_candidate_retry?(
          %{provider_name: "openrouter", request: request},
          route_opts,
-         %LLMError{type: :invalid_response, metadata: metadata}
+         %LLMError{type: :invalid_response, metadata: metadata},
+         remaining_candidates
        ) do
-    Keyword.get(route_opts, :reasoning) != false and
+    remaining_candidates != [] and
+      ResponseRetryBudget.allowed?(route_opts) and
+      Keyword.get(route_opts, :reasoning) != false and
       StructuredOutputContract.structured_response_format?(request.metadata["response_format"]) and
       metadata["contract_failure"] == "missing_message_content" and
       metadata["response_parse_error"] == "missing_content" and
       metadata["message_refusal_present"] not in [true, "true"]
   end
 
-  defp openrouter_strict_reasoning_degradation?(_route, _route_opts, _error), do: false
+  defp openrouter_missing_content_candidate_retry?(
+         _route,
+         _route_opts,
+         _error,
+         _remaining_candidates
+       ),
+       do: false
+
+  defp enrich_response_shape_error(
+         %{provider_name: "openrouter"} = route,
+         route_opts,
+         %LLMError{type: :invalid_response, metadata: metadata} = error,
+         remaining_candidates
+       ) do
+    if metadata["contract_failure"] == "missing_message_content" do
+      retryable? =
+        openrouter_missing_content_candidate_retry?(
+          route,
+          route_opts,
+          error,
+          remaining_candidates
+        )
+
+      %{
+        error
+        | metadata:
+            metadata
+            |> Map.put("reasoning_preserved", true)
+            |> Map.put("route_candidate_id", Keyword.get(route_opts, :route_candidate_id))
+            |> Map.put("route_candidate_role", Keyword.get(route_opts, :route_candidate_role))
+            |> Map.put("route_candidate_index", Keyword.get(route_opts, :route_candidate_index))
+            |> Map.put(
+              "response_retry_decision",
+              if(retryable?, do: "route_candidate_fallback", else: "terminal")
+            )
+      }
+    else
+      error
+    end
+  end
+
+  defp enrich_response_shape_error(
+         _route,
+         _route_opts,
+         %LLMError{} = error,
+         _remaining_candidates
+       ),
+       do: error
+
+  defp consume_response_retry_budget(candidates, retry_policy) do
+    Enum.map(candidates, fn {route, route_opts} ->
+      route_opts =
+        route_opts
+        |> ResponseRetryBudget.consume()
+        |> Keyword.put(:retry_policy, retry_policy)
+        |> Keyword.put(:reasoning_preserved, true)
+
+      {route, route_opts}
+    end)
+  end
 
   defp merge_route_opts(base_opts, route_opts) do
     base_opts
     |> Keyword.merge(route_opts)
     |> Keyword.put(:route_ids, Keyword.get(base_opts, :route_ids, []))
-    |> maybe_keep_opt(base_opts, :models)
-    |> maybe_keep_opt(base_opts, :provider_policy)
     |> maybe_keep_opt(base_opts, :reasoning_policy)
     |> maybe_keep_opt(base_opts, :reasoning_effort_overrides)
     |> maybe_keep_opt(base_opts, :final_answer_reasoning_min_effort)
     |> maybe_keep_opt(base_opts, :final_answer_reasoning_max_effort)
     |> maybe_keep_opt(base_opts, :openrouter_provider_strategy)
+    |> maybe_keep_opt(base_opts, :openrouter_fallback_provider_strategy)
+    |> maybe_keep_opt(base_opts, :llm_response_retry_budget)
+    |> maybe_keep_opt(base_opts, :llm_response_retry_budget_remaining)
     |> maybe_keep_opt(base_opts, :workflow_contract)
     |> maybe_keep_opt(base_opts, :tools_enabled)
     |> maybe_keep_opt(base_opts, :max_tool_rounds)
@@ -854,6 +849,20 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   defp server_tool_attempt_metadata(_metadata), do: %{}
+
+  defp route_candidate_attempt_metadata(route_opts) do
+    %{
+      "route_candidate_id" => Keyword.get(route_opts, :route_candidate_id),
+      "route_candidate_index" => Keyword.get(route_opts, :route_candidate_index),
+      "route_candidate_role" => Keyword.get(route_opts, :route_candidate_role),
+      "route_candidate_models" => Keyword.get(route_opts, :route_candidate_models),
+      "route_candidate_provider_strategy" =>
+        Keyword.get(route_opts, :route_candidate_provider_strategy),
+      "reasoning_preserved" => Keyword.get(route_opts, :reasoning_preserved)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
 
   defp retry_attempt_metadata(route_opts) do
     case Keyword.get(route_opts, :retry_policy) do

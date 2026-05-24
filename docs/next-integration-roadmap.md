@@ -1389,6 +1389,16 @@ deadline clarity, and safe structured-output audit visibility.
 - Build OpenRouter provider policy from hard capability requirements first,
   then per-model routing strategy, throughput preference, and cost-aware
   ordering, instead of hardcoding an expensive provider order.
+- Support app-owned OpenRouter route candidates when different fallback models
+  need different provider policies, such as a primary
+  `openai/gpt-5.4-nano` candidate with `capability_only` followed by fallback
+  candidates with throughput/price-aware routing.
+- Preserve tenant-selected reasoning by default during response-shape recovery;
+  missing-content failures should move to another admitted provider/model
+  candidate instead of silently retrying with reasoning disabled.
+- Add a tenant-visible automatic LLM response retry budget so operators can
+  choose between no backend retry, one bounded automatic retry, or a tightly
+  capped higher value when justified.
 - Clarify and harden widget turn timeout behavior so provider failures complete
   as soon as the backend knows, while a backend watchdog handles rare stuck
   running turns before the user waits on an ambiguous state.
@@ -1404,6 +1414,13 @@ deadline clarity, and safe structured-output audit visibility.
   provider internals.
 - OpenRouter fallback model lists and provider preferences are visible,
   deterministic, tested, and provider-safe.
+- OpenRouter app-owned route candidates can apply different provider policies
+  per candidate and audit each retry/fallback decision.
+- Reasoning-preserving recovery is the default for OpenRouter strict-output
+  missing-content failures, with any reasoning-degradation compatibility mode
+  explicit and auditable.
+- Tenant retry budget controls known response-shape automatic retries and
+  records token/cost implications clearly.
 - OpenRouter attempts record selected model/provider metadata when available and
   can show sanitized structured outputs in admin audit.
 - Stuck widget turns have an explicit backend deadline path and distinct

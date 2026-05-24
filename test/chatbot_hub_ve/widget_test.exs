@@ -25,6 +25,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.planner_reasoning_effort == "medium"
       assert settings.final_answer_reasoning_min_effort == "medium"
       assert settings.final_answer_reasoning_max_effort == "high"
+      assert settings.llm_response_retry_budget == 1
 
       assert settings.openrouter_model_fallbacks == [
                "openai/gpt-oss-120b",
@@ -33,6 +34,7 @@ defmodule ChatbotHubVe.WidgetTest do
              ]
 
       assert settings.openrouter_provider_strategy == "capability_throughput_price"
+      assert settings.openrouter_fallback_provider_strategy == "capability_throughput_price"
       assert Widget.effective_prompt_budget_mode(settings) == "8k"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -58,11 +60,13 @@ defmodule ChatbotHubVe.WidgetTest do
                  planner_reasoning_effort: "high",
                  final_answer_reasoning_min_effort: "low",
                  final_answer_reasoning_max_effort: "high",
+                 llm_response_retry_budget: 0,
                  openrouter_model_fallbacks: [
                    "openai/gpt-oss-20b",
                    "google/gemma-4-26b-a4b-it"
                  ],
                  openrouter_provider_strategy: "capability_only",
+                 openrouter_fallback_provider_strategy: "capability_throughput_price",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
@@ -81,6 +85,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.planner_reasoning_effort == "high"
       assert updated.final_answer_reasoning_min_effort == "low"
       assert updated.final_answer_reasoning_max_effort == "high"
+      assert updated.llm_response_retry_budget == 0
 
       assert updated.openrouter_model_fallbacks == [
                "openai/gpt-oss-20b",
@@ -88,6 +93,7 @@ defmodule ChatbotHubVe.WidgetTest do
              ]
 
       assert updated.openrouter_provider_strategy == "capability_only"
+      assert updated.openrouter_fallback_provider_strategy == "capability_throughput_price"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
@@ -113,8 +119,10 @@ defmodule ChatbotHubVe.WidgetTest do
                  planner_reasoning_effort: "xhigh",
                  final_answer_reasoning_min_effort: "high",
                  final_answer_reasoning_max_effort: "medium",
+                 llm_response_retry_budget: 3,
                  openrouter_model_fallbacks: ["auto"],
                  openrouter_provider_strategy: "fastest",
+                 openrouter_fallback_provider_strategy: "slowest",
                  live_llm_routes: ["missing/provider-model"],
                  live_llm_daily_attempt_limit: 0
                })
@@ -131,7 +139,10 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert "has an invalid entry" in errors_on(changeset).openrouter_model_fallbacks
       assert "is invalid" in errors_on(changeset).openrouter_provider_strategy
+      assert "is invalid" in errors_on(changeset).openrouter_fallback_provider_strategy
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
+
+      assert "must be less than or equal to 2" in errors_on(changeset).llm_response_retry_budget
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end
@@ -170,6 +181,7 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :live_llm_routes)
       refute Map.has_key?(config, :live_llm_daily_attempt_limit)
       refute Map.has_key?(config, :planner_reasoning_effort)
+      refute Map.has_key?(config, :llm_response_retry_budget)
       refute Map.has_key?(config, :openrouter_model_fallbacks)
     end
 
@@ -236,6 +248,14 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:reasoning_effort_overrides] == %{"planner" => "medium"}
       assert attrs[:llm_opts][:final_answer_reasoning_min_effort] == "medium"
       assert attrs[:llm_opts][:final_answer_reasoning_max_effort] == "high"
+      assert attrs[:llm_opts][:llm_response_retry_budget] == 1
+
+      assert attrs[:llm_opts][:openrouter_provider_strategy] ==
+               "capability_throughput_price"
+
+      assert attrs[:llm_opts][:openrouter_fallback_provider_strategy] ==
+               "capability_throughput_price"
+
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
