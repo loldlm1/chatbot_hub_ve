@@ -56,6 +56,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
             <dd>{@audit.turn.error_type || "-"}</dd>
             <dt class="text-base-content/60">Started</dt>
             <dd>{format_datetime(@audit.turn.started_at || @audit.turn.inserted_at)}</dd>
+            <dt class="text-base-content/60">Deadline</dt>
+            <dd>{format_datetime(@audit.turn.deadline_at)}</dd>
             <dt class="text-base-content/60">Completed</dt>
             <dd>{format_datetime(@audit.turn.completed_at)}</dd>
           </dl>
@@ -273,6 +275,51 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
           </div>
           <p :if={@audit.context_manifests == []} class="text-sm text-base-content/60">
             No request-time prompt manifest was stored for this turn.
+          </p>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <h2 class="font-semibold">Structured output JSON</h2>
+          <p class="text-xs text-base-content/60">
+            Sanitized planner and final-answer JSON captured after provider response validation.
+          </p>
+        </div>
+        <div class="space-y-3">
+          <details
+            :for={audit <- @audit.structured_output_audits}
+            class="rounded-md border border-base-300 bg-base-200/20 p-3 text-sm"
+          >
+            <summary class="cursor-pointer font-medium">
+              {audit.workflow_phase} · attempt {audit.llm_attempt_id} · {audit.parse_status}
+            </summary>
+            <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt class="text-base-content/60">Schema</dt>
+                <dd>{structured_audit_schema(audit)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Output</dt>
+                <dd>{short_sha(audit.output_sha256) || "-"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Contract</dt>
+                <dd>{audit.contract_failure || "-"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Expires</dt>
+                <dd>{format_datetime(audit.expires_at)}</dd>
+              </div>
+            </dl>
+            <pre class="mt-3 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.output_redacted)}</pre>
+            <pre
+              :if={audit.output_redacted == %{} and audit.output_excerpt_redacted}
+              class="mt-3 whitespace-pre-wrap rounded-md bg-base-100 p-3 text-xs"
+            >{audit.output_excerpt_redacted}</pre>
+          </details>
+          <p :if={@audit.structured_output_audits == []} class="text-sm text-base-content/60">
+            No structured output JSON was captured for this turn.
           </p>
         </div>
       </section>
@@ -621,6 +668,17 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
   defp structured_schema_label(_attempt), do: nil
 
+  defp structured_audit_schema(%{schema_name: name, schema_sha256: sha}) do
+    short = short_sha(sha)
+
+    cond do
+      is_binary(name) and name != "" and is_binary(short) -> "#{name}@#{short}"
+      is_binary(name) and name != "" -> name
+      is_binary(short) -> short
+      true -> "-"
+    end
+  end
+
   defp structured_reasoning_label(attempt) do
     [
       reasoning_enabled_label(Map.get(attempt, :reasoning_enabled)),
@@ -819,16 +877,39 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
   defp provider_correlation_id(_attempt), do: "-"
 
-  defp provider_correlation_title(%{provider_correlation: %{} = correlation}) do
+  defp provider_correlation_title(%{provider_correlation: %{} = correlation} = attempt) do
     [
       "status=#{correlation["http_status"] || "-"}",
       "received=#{correlation["received"]}",
-      "elapsed=#{correlation["hub_elapsed_ms"] || "-"}ms"
+      "elapsed=#{correlation["hub_elapsed_ms"] || "-"}ms",
+      openrouter_provider_title(Map.get(attempt, :openrouter))
     ]
+    |> Enum.reject(&(&1 in [nil, "", "-"]))
     |> Enum.join(" · ")
   end
 
   defp provider_correlation_title(_attempt), do: "-"
+
+  defp openrouter_provider_title(%{"providers" => providers}) when is_list(providers) do
+    providers
+    |> Enum.map(fn provider ->
+      [
+        provider["provider_name"],
+        provider["status"],
+        provider["latency"] && "#{provider["latency"]}ms"
+      ]
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.join("/")
+    end)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join(" · ")
+    |> case do
+      "" -> "-"
+      value -> value
+    end
+  end
+
+  defp openrouter_provider_title(_openrouter), do: "-"
 
   defp first_header_value(headers) when is_list(headers) do
     headers

@@ -98,9 +98,11 @@ config :chatbot_hub_ve, :llm,
       allow_fallbacks: true,
       require_parameters: true,
       data_collection: "deny",
-      sort: "throughput",
+      strategy: "capability_throughput_price",
+      sort: %{by: "price", partition: "none"},
       preferred_min_throughput: %{p90: 50}
-    }
+    },
+    provider_strategies: %{}
   ],
   cerebras: [
     base_url: "https://api.cerebras.ai/v1",
@@ -153,13 +155,15 @@ config :chatbot_hub_ve, :rag,
 config :chatbot_hub_ve, :chat,
   recent_message_retention_days: 7,
   max_user_message_characters: 1_500,
-  max_assistant_message_characters: 2_000
+  max_assistant_message_characters: 2_000,
+  widget_turn_deadline_ms: 110_000
 
 config :chatbot_hub_ve, :retention,
   chat_message_retention_days: 7,
   stale_session_retention_days: 7,
   usage_event_retention_days: 90,
   retrieval_trace_retention_days: 30,
+  structured_output_audit_retention_days: 7,
   integration_event_retention_days: 90
 
 config :chatbot_hub_ve, :rate_limit,

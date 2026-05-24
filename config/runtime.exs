@@ -64,6 +64,11 @@ if config_env() != :test do
       nil
   end
 
+  valid_provider_strategy = fn
+    value when value in ["capability_only", "capability_throughput_price"] -> value
+    _value -> nil
+  end
+
   llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
   openrouter_config = Keyword.get(llm_config, :openrouter, [])
   cerebras_config = Keyword.get(llm_config, :cerebras, [])
@@ -115,6 +120,26 @@ if config_env() != :test do
       else
         config
       end
+    end)
+    |> then(fn config ->
+      provider_config = Keyword.get(config, :provider, %{})
+
+      provider_config =
+        case System.get_env("OPENROUTER_PROVIDER_STRATEGY") |> valid_provider_strategy.() do
+          strategy when is_binary(strategy) -> Map.put(provider_config, :strategy, strategy)
+          _other -> provider_config
+        end
+
+      provider_config =
+        case System.get_env("OPENROUTER_DATA_COLLECTION") do
+          value when value in ["allow", "deny"] ->
+            Map.put(provider_config, :data_collection, value)
+
+          _other ->
+            provider_config
+        end
+
+      Keyword.put(config, :provider, provider_config)
     end)
 
   cerebras_config =

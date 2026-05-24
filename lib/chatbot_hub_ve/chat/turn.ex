@@ -21,6 +21,7 @@ defmodule ChatbotHubVe.Chat.Turn do
     field :error_type, :string
     field :error_message, :string
     field :started_at, :utc_datetime
+    field :deadline_at, :utc_datetime
     field :completed_at, :utc_datetime
     field :metadata, :map, default: %{}
 
@@ -51,6 +52,7 @@ defmodule ChatbotHubVe.Chat.Turn do
       :error_type,
       :error_message,
       :started_at,
+      :deadline_at,
       :completed_at,
       :metadata
     ])
@@ -68,6 +70,7 @@ defmodule ChatbotHubVe.Chat.Turn do
       :error_type,
       :error_message,
       :started_at,
+      :deadline_at,
       :completed_at,
       :metadata
     ])

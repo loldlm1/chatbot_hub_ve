@@ -4,6 +4,8 @@ defmodule ChatbotHubVe.Widget.Settings do
   import Ecto.Changeset
 
   alias ChatbotHubVe.LLM.LiveOpenRouter
+  alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.Tenants.Tenant
@@ -11,6 +13,12 @@ defmodule ChatbotHubVe.Widget.Settings do
   @positions ~w(bottom_right bottom_left)
   @llm_modes ~w(fake live_openrouter)
   @prompt_budget_modes ~w(8k 16k 32k)
+  @openrouter_provider_strategies ~w(capability_only capability_throughput_price)
+  @default_openrouter_model_fallbacks [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "google/gemma-4-26b-a4b-it"
+  ]
   @default_prompts [
     "Busco un producto especifico",
     "Que opciones me recomiendas?",
@@ -38,6 +46,14 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
     field :workflow_contract, :string, default: "planned_answer"
     field :prompt_budget_mode, :string
+    field :planner_reasoning_effort, :string, default: "medium"
+    field :final_answer_reasoning_min_effort, :string, default: "medium"
+    field :final_answer_reasoning_max_effort, :string, default: "high"
+
+    field :openrouter_model_fallbacks, {:array, :string},
+      default: @default_openrouter_model_fallbacks
+
+    field :openrouter_provider_strategy, :string, default: "capability_throughput_price"
 
     field :live_llm_routes, {:array, :string},
       default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
@@ -57,6 +73,10 @@ defmodule ChatbotHubVe.Widget.Settings do
   def workflow_contracts, do: Workflow.contracts()
   def live_llm_routes, do: RouteCatalog.route_ids()
   def prompt_budget_modes, do: @prompt_budget_modes
+  def reasoning_efforts, do: ReasoningPolicy.efforts()
+  def openrouter_provider_strategies, do: @openrouter_provider_strategies
+  def openrouter_model_fallbacks, do: @default_openrouter_model_fallbacks
+  def openrouter_model_options, do: ModelCatalog.strict_openrouter_model_options()
 
   def default_attrs do
     %{
@@ -76,6 +96,11 @@ defmodule ChatbotHubVe.Widget.Settings do
       live_llm_model: LiveOpenRouter.default_free_model(),
       workflow_contract: "planned_answer",
       prompt_budget_mode: nil,
+      planner_reasoning_effort: "medium",
+      final_answer_reasoning_min_effort: "medium",
+      final_answer_reasoning_max_effort: "high",
+      openrouter_model_fallbacks: @default_openrouter_model_fallbacks,
+      openrouter_provider_strategy: "capability_throughput_price",
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
@@ -100,6 +125,11 @@ defmodule ChatbotHubVe.Widget.Settings do
       :live_llm_model,
       :workflow_contract,
       :prompt_budget_mode,
+      :planner_reasoning_effort,
+      :final_answer_reasoning_min_effort,
+      :final_answer_reasoning_max_effort,
+      :openrouter_model_fallbacks,
+      :openrouter_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit,
       :metadata
@@ -115,6 +145,11 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:live_llm_model)
     |> normalize_text(:workflow_contract)
     |> normalize_optional_text(:prompt_budget_mode)
+    |> normalize_text(:planner_reasoning_effort)
+    |> normalize_text(:final_answer_reasoning_min_effort)
+    |> normalize_text(:final_answer_reasoning_max_effort)
+    |> normalize_text(:openrouter_provider_strategy)
+    |> normalize_openrouter_model_fallbacks()
     |> normalize_routes()
     |> normalize_prompts()
     |> sync_legacy_runtime_fields()
@@ -133,6 +168,11 @@ defmodule ChatbotHubVe.Widget.Settings do
       :runtime_profile,
       :live_llm_model,
       :workflow_contract,
+      :planner_reasoning_effort,
+      :final_answer_reasoning_min_effort,
+      :final_answer_reasoning_max_effort,
+      :openrouter_model_fallbacks,
+      :openrouter_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit
     ])
@@ -140,6 +180,13 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_inclusion(:llm_mode, @llm_modes)
     |> validate_inclusion(:workflow_contract, Workflow.contracts())
     |> validate_optional_inclusion(:prompt_budget_mode, @prompt_budget_modes)
+    |> validate_inclusion(:planner_reasoning_effort, ReasoningPolicy.efforts())
+    |> validate_inclusion(:final_answer_reasoning_min_effort, ReasoningPolicy.efforts())
+    |> validate_inclusion(:final_answer_reasoning_max_effort, ReasoningPolicy.efforts())
+    |> validate_reasoning_bounds()
+    |> validate_inclusion(:openrouter_provider_strategy, @openrouter_provider_strategies)
+    |> validate_subset(:openrouter_model_fallbacks, ModelCatalog.strict_openrouter_model_ids())
+    |> validate_length(:openrouter_model_fallbacks, min: 1, max: 5)
     |> validate_subset(:live_llm_routes, live_llm_routes())
     |> validate_length(:live_llm_routes, min: 1, max: 5)
     |> validate_number(:live_llm_daily_attempt_limit,
@@ -162,6 +209,24 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
     |> check_constraint(:workflow_contract, name: :widget_settings_workflow_contract_check)
     |> check_constraint(:prompt_budget_mode, name: :widget_settings_prompt_budget_mode_check)
+    |> check_constraint(:planner_reasoning_effort,
+      name: :widget_settings_planner_reasoning_effort_check
+    )
+    |> check_constraint(:final_answer_reasoning_min_effort,
+      name: :widget_settings_final_answer_reasoning_min_effort_check
+    )
+    |> check_constraint(:final_answer_reasoning_max_effort,
+      name: :widget_settings_final_answer_reasoning_max_effort_check
+    )
+    |> check_constraint(:final_answer_reasoning_min_effort,
+      name: :widget_settings_final_answer_reasoning_bounds_check
+    )
+    |> check_constraint(:openrouter_model_fallbacks,
+      name: :widget_settings_openrouter_model_fallbacks_nonempty_check
+    )
+    |> check_constraint(:openrouter_provider_strategy,
+      name: :widget_settings_openrouter_provider_strategy_check
+    )
     |> check_constraint(:live_llm_routes,
       name: :widget_settings_live_llm_routes_nonempty_check
     )
@@ -215,6 +280,33 @@ defmodule ChatbotHubVe.Widget.Settings do
     update_change(changeset, :live_llm_routes, fn
       routes when is_list(routes) -> RouteCatalog.normalize_route_ids(routes)
       routes -> routes
+    end)
+  end
+
+  defp normalize_openrouter_model_fallbacks(changeset) do
+    update_change(changeset, :openrouter_model_fallbacks, fn
+      models when is_list(models) ->
+        models
+        |> Enum.filter(&is_binary/1)
+        |> Enum.map(&String.trim/1)
+        |> Enum.reject(&(&1 == ""))
+        |> Enum.uniq()
+
+      models ->
+        models
+    end)
+  end
+
+  defp validate_reasoning_bounds(changeset) do
+    validate_change(changeset, :final_answer_reasoning_min_effort, fn
+      :final_answer_reasoning_min_effort, min_effort ->
+        max_effort = get_field(changeset, :final_answer_reasoning_max_effort)
+
+        if ReasoningPolicy.compare_efforts(min_effort, max_effort) in [:lt, :eq] do
+          []
+        else
+          [final_answer_reasoning_min_effort: "must be less than or equal to max effort"]
+        end
     end)
   end
 

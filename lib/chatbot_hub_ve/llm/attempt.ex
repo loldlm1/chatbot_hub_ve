@@ -72,6 +72,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
     attempt
     |> cast(attrs, [
       :assistant_message_id,
+      :model,
       :status,
       :latency_ms,
       :input_tokens,

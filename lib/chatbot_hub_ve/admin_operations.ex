@@ -14,12 +14,14 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.PromptBudget
+  alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Embeddings.Health, as: EmbeddingHealth
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -242,6 +244,7 @@ defmodule ChatbotHubVe.AdminOperations do
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       provider_retry: fragment("?->?", attempt.metadata, "provider_retry"),
       contract_failure: fragment("?->>?", attempt.metadata, "contract_failure"),
@@ -325,6 +328,7 @@ defmodule ChatbotHubVe.AdminOperations do
     case turn do
       %Turn{} = turn ->
         attempts = attempts_for_turn(scope, turn)
+        attempt_ids = Enum.map(attempts, & &1.id)
         runtime_diagnostics = runtime_diagnostics_for_turn(scope, turn)
 
         {:ok,
@@ -336,9 +340,10 @@ defmodule ChatbotHubVe.AdminOperations do
            current_summary: current_session_summary(scope, turn.session),
            workflow_steps: workflow_steps_for_turn(scope, turn),
            attempts: attempts,
+           structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            context_manifests:
              scope
-             |> ContextManifests.list_for_attempts(Enum.map(attempts, & &1.id))
+             |> ContextManifests.list_for_attempts(attempt_ids)
              |> Enum.map(&safe_context_manifest/1),
            retrieval_traces: retrieval_traces_for_turn(scope, turn),
            rendered_grounding: rendered_grounding(turn.assistant_message),
@@ -382,6 +387,7 @@ defmodule ChatbotHubVe.AdminOperations do
         current_summary = current_session_summary(scope, session)
         turns = turns_for_session(scope, session)
         attempts = attempts_for_session(scope, session)
+        attempt_ids = Enum.map(attempts, & &1.id)
         traces = retrieval_traces_for_session(scope, session)
         workflow_steps = workflow_steps_for_session(scope, session)
         runtime_diagnostics = runtime_diagnostics_for_session(scope, session)
@@ -424,6 +430,7 @@ defmodule ChatbotHubVe.AdminOperations do
            turns: turns,
            workflow_steps: workflow_steps,
            attempts: attempts,
+           structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            retrieval_traces: traces,
            failure_summary: failure_summary(attempts),
            runtime_diagnostics: runtime_diagnostics,
@@ -529,6 +536,7 @@ defmodule ChatbotHubVe.AdminOperations do
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       provider_retry: fragment("?->?", attempt.metadata, "provider_retry"),
       status: attempt.status,
@@ -663,6 +671,7 @@ defmodule ChatbotHubVe.AdminOperations do
       assistant_message_id: turn.assistant_message_id,
       inserted_at: turn.inserted_at,
       started_at: turn.started_at,
+      deadline_at: turn.deadline_at,
       completed_at: turn.completed_at,
       user_preview: message_preview(turn.user_message),
       assistant_preview: message_preview(turn.assistant_message)
@@ -830,6 +839,7 @@ defmodule ChatbotHubVe.AdminOperations do
       error_type: turn.error_type,
       inserted_at: turn.inserted_at,
       started_at: turn.started_at,
+      deadline_at: turn.deadline_at,
       completed_at: turn.completed_at,
       metadata: safe_audit_metadata(turn.metadata)
     }
@@ -884,7 +894,7 @@ defmodule ChatbotHubVe.AdminOperations do
       []
     else
       Oban.Job
-      |> where([job], job.worker == ^inspect(TurnWorker))
+      |> where([job], job.worker in ^Enum.map([TurnWorker, TurnDeadlineWorker], &inspect/1))
       |> where([job], job.state in ["retryable", "cancelled", "discarded"])
       |> where(
         [job],
@@ -1079,6 +1089,7 @@ defmodule ChatbotHubVe.AdminOperations do
         ),
       route_id: fragment("?->>?", attempt.metadata, "route_id"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
+      openrouter: fragment("?->?", attempt.metadata, "openrouter"),
       provider_pacing: fragment("?->?", attempt.metadata, "provider_pacing"),
       provider_retry: fragment("?->?", attempt.metadata, "provider_retry"),
       status: attempt.status,

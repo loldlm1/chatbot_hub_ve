@@ -17,6 +17,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.TurnLifecycle
   alias ChatbotHubVe.Chat.TurnStore
+  alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.Ecommerce
@@ -184,6 +185,8 @@ defmodule ChatbotHubVe.Chat do
 
   def run_widget_turn(%Scope{} = scope, %Turn{} = turn, attrs_override \\ []) do
     with {:ok, %Turn{} = turn} <- TurnLifecycle.mark_running(scope, turn),
+         {:ok, _deadline_job} <-
+           TurnDeadlineWorker.enqueue(turn.tenant_id, turn.id, turn.deadline_at),
          {:ok, attrs} <- widget_turn_attrs(scope, turn),
          attrs <- merge_widget_turn_attrs(attrs, attrs_override),
          attrs <- maybe_put_workflow_contract(attrs, workflow_contract_for_attrs(attrs)) do
@@ -223,7 +226,10 @@ defmodule ChatbotHubVe.Chat do
                  TurnLifecycle.mark_completed(scope, turn, result.assistant_message,
                    runtime_warnings: result.runtime_warnings
                  ) do
-            TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
+            if turn.status == "completed" do
+              TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
+            end
+
             {:ok, turn}
           end
 

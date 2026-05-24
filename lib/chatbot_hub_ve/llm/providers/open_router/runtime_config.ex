@@ -14,6 +14,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       |> maybe_put_optional_models()
       |> maybe_put_provider_max_price()
       |> maybe_put_provider_min_throughput()
+      |> maybe_put_provider_strategy()
+      |> maybe_put_provider_data_collection()
     else
       config
     end
@@ -79,6 +81,28 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       )
     else
       config
+    end
+  end
+
+  defp maybe_put_provider_strategy(config) do
+    case System.get_env("OPENROUTER_PROVIDER_STRATEGY") do
+      value when value in ["capability_only", "capability_throughput_price"] ->
+        provider_config = Keyword.get(config, :provider, %{})
+        Keyword.put(config, :provider, Map.put(provider_config, :strategy, value))
+
+      _other ->
+        config
+    end
+  end
+
+  defp maybe_put_provider_data_collection(config) do
+    case System.get_env("OPENROUTER_DATA_COLLECTION") do
+      value when value in ["allow", "deny"] ->
+        provider_config = Keyword.get(config, :provider, %{})
+        Keyword.put(config, :provider, Map.put(provider_config, :data_collection, value))
+
+      _other ->
+        config
     end
   end
 

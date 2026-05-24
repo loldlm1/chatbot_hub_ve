@@ -20,18 +20,32 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert attrs.llm_opts[:provider] == :openrouter
     assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
     refute Keyword.has_key?(attrs.llm_opts, :reasoning)
-    assert attrs.llm_opts[:reasoning_policy] == "openrouter_gpt_oss_planner_low"
-    assert attrs.llm_opts[:reasoning_effort_overrides] == %{"planner" => "low"}
+    assert attrs.llm_opts[:reasoning_policy] == "request_metadata"
 
     assert attrs.llm_opts[:provider_policy] == %{
              allow_fallbacks: true,
              require_parameters: true,
              data_collection: "deny",
              preferred_min_throughput: %{p90: 50},
-             order: ["cerebras", "deepinfra", "groq"]
+             sort: %{by: "price", partition: "none"}
            }
 
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
+  end
+
+  test "serializes OpenRouter model fallback lists on paid routes" do
+    assert {:ok, attrs} =
+             RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b",
+               openrouter_model_fallbacks: [
+                 "openai/gpt-oss-20b",
+                 "google/gemma-4-26b-a4b-it"
+               ],
+               openrouter_provider_strategy: "capability_only"
+             )
+
+    assert attrs.llm_opts[:models] == ["openai/gpt-oss-20b", "google/gemma-4-26b-a4b-it"]
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
   end
 
   test "keeps free OpenRouter routes capped to free providers" do

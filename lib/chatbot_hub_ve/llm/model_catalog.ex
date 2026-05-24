@@ -179,6 +179,20 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
     |> Enum.sort()
   end
 
+  def strict_openrouter_model_ids do
+    @models
+    |> Enum.filter(fn {_id, model} ->
+      model.route_status == :strict_approved and model.route_type == :paid
+    end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
+  end
+
+  def strict_openrouter_model_options do
+    strict_openrouter_model_ids()
+    |> Enum.map(&{model_label(&1), &1})
+  end
+
   def route_status(model_id) when is_binary(model_id) do
     case Map.fetch(@models, model_id) do
       {:ok, model} -> model.route_status
@@ -212,4 +226,10 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
     |> to_string()
     |> String.slice(0, 160)
   end
+
+  defp model_label("openai/gpt-oss-120b"), do: "OpenAI GPT OSS 120B"
+  defp model_label("openai/gpt-oss-20b"), do: "OpenAI GPT OSS 20B"
+  defp model_label("google/gemma-4-26b-a4b-it"), do: "Google Gemma 4 26B A4B"
+  defp model_label("google/gemma-4-31b-it"), do: "Google Gemma 4 31B"
+  defp model_label(model_id), do: model_id
 end

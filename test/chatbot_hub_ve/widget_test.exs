@@ -22,6 +22,17 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
       assert settings.live_llm_daily_attempt_limit == 3
       assert settings.prompt_budget_mode == nil
+      assert settings.planner_reasoning_effort == "medium"
+      assert settings.final_answer_reasoning_min_effort == "medium"
+      assert settings.final_answer_reasoning_max_effort == "high"
+
+      assert settings.openrouter_model_fallbacks == [
+               "openai/gpt-oss-120b",
+               "openai/gpt-oss-20b",
+               "google/gemma-4-26b-a4b-it"
+             ]
+
+      assert settings.openrouter_provider_strategy == "capability_throughput_price"
       assert Widget.effective_prompt_budget_mode(settings) == "8k"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -44,6 +55,14 @@ defmodule ChatbotHubVe.WidgetTest do
                  avatar_url: "https://cdn.example.com/avatar.png",
                  workflow_contract: "planned_answer",
                  prompt_budget_mode: "16k",
+                 planner_reasoning_effort: "high",
+                 final_answer_reasoning_min_effort: "low",
+                 final_answer_reasoning_max_effort: "high",
+                 openrouter_model_fallbacks: [
+                   "openai/gpt-oss-20b",
+                   "google/gemma-4-26b-a4b-it"
+                 ],
+                 openrouter_provider_strategy: "capability_only",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
@@ -59,6 +78,16 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.live_llm_model == "google/gemma-4-26b-a4b-it:free"
       assert updated.workflow_contract == "planned_answer"
       assert updated.prompt_budget_mode == "16k"
+      assert updated.planner_reasoning_effort == "high"
+      assert updated.final_answer_reasoning_min_effort == "low"
+      assert updated.final_answer_reasoning_max_effort == "high"
+
+      assert updated.openrouter_model_fallbacks == [
+               "openai/gpt-oss-20b",
+               "google/gemma-4-26b-a4b-it"
+             ]
+
+      assert updated.openrouter_provider_strategy == "capability_only"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
@@ -81,6 +110,11 @@ defmodule ChatbotHubVe.WidgetTest do
                  avatar_url: "http://cdn.example.com/avatar.png",
                  workflow_contract: "paid",
                  prompt_budget_mode: "64k",
+                 planner_reasoning_effort: "xhigh",
+                 final_answer_reasoning_min_effort: "high",
+                 final_answer_reasoning_max_effort: "medium",
+                 openrouter_model_fallbacks: ["auto"],
+                 openrouter_provider_strategy: "fastest",
                  live_llm_routes: ["missing/provider-model"],
                  live_llm_daily_attempt_limit: 0
                })
@@ -91,6 +125,12 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "must be an https URL" in errors_on(changeset).avatar_url
       assert "is invalid" in errors_on(changeset).workflow_contract
       assert "is invalid" in errors_on(changeset).prompt_budget_mode
+      assert "is invalid" in errors_on(changeset).planner_reasoning_effort
+
+      assert "must be less than or equal to max effort" in errors_on(changeset).final_answer_reasoning_min_effort
+
+      assert "has an invalid entry" in errors_on(changeset).openrouter_model_fallbacks
+      assert "is invalid" in errors_on(changeset).openrouter_provider_strategy
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
@@ -129,6 +169,8 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :workflow_contract)
       refute Map.has_key?(config, :live_llm_routes)
       refute Map.has_key?(config, :live_llm_daily_attempt_limit)
+      refute Map.has_key?(config, :planner_reasoning_effort)
+      refute Map.has_key?(config, :openrouter_model_fallbacks)
     end
 
     test "chat_response_attrs/1 routes fake mode explicitly" do
@@ -182,16 +224,24 @@ defmodule ChatbotHubVe.WidgetTest do
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:model] == "openai/gpt-oss-120b"
       assert attrs[:llm_opts][:provider] == :openrouter
-      assert attrs[:llm_opts][:models] == ["openai/gpt-oss-120b"]
+
+      assert attrs[:llm_opts][:models] == [
+               "openai/gpt-oss-120b",
+               "openai/gpt-oss-20b",
+               "google/gemma-4-26b-a4b-it"
+             ]
+
       refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
-      assert attrs[:llm_opts][:reasoning_policy] == "openrouter_gpt_oss_planner_low"
-      assert attrs[:llm_opts][:reasoning_effort_overrides] == %{"planner" => "low"}
+      assert attrs[:llm_opts][:reasoning_policy] == "tenant_phase_reasoning"
+      assert attrs[:llm_opts][:reasoning_effort_overrides] == %{"planner" => "medium"}
+      assert attrs[:llm_opts][:final_answer_reasoning_min_effort] == "medium"
+      assert attrs[:llm_opts][:final_answer_reasoning_max_effort] == "high"
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
-      assert attrs[:llm_opts][:provider_policy][:order] == ["cerebras", "deepinfra", "groq"]
+      assert attrs[:llm_opts][:provider_policy][:sort] == %{by: "price", partition: "none"}
       assert attrs[:llm_opts][:provider_policy][:preferred_min_throughput] == %{p90: 50}
-      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :sort)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :order)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
     end
 

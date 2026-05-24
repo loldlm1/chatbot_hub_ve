@@ -182,7 +182,7 @@ not as an answer-quality failure.
 | Workflow | Planner | Final reasoning | Tools | Primary use |
 | --- | --- | --- | --- | --- |
 | `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
-| `planned_answer` | low structured planner with `tool_plan` | bounded `low`/`medium` | planner-visible discovery plus deterministic server-side enrichment | normal production-like widget path |
+| `planned_answer` | tenant-configured structured planner with `tool_plan` | planner/runtime recommendation clamped by tenant bounds | planner-visible discovery plus deterministic server-side enrichment | normal production-like widget path |
 | `planned_tool_answer` | same as `planned_answer` | same as `planned_answer` | same as `planned_answer` | backwards-compatible alias for old settings/audits |
 
 Tenant expertise belongs between the global system contract and grounding. Good
@@ -238,8 +238,18 @@ first.
 
 The normal OpenRouter provider policy uses `require_parameters: true` when the
 route must guarantee support for reasoning, tools, or structured-output
-parameters. Free staging models are tracked per exact route instead of treated
-as one interchangeable class. On 2026-05-15, exact live probes for
+parameters. Phase 36 removes the temporary paid GPT-OSS planner-low route
+override: planner effort is tenant-configurable and defaults to `medium`, while
+final-answer effort is the planner/runtime recommendation clamped by tenant
+minimum/maximum bounds. Paid OpenRouter production routing sends an ordered
+`models` fallback list in one OpenRouter request and uses
+`provider.require_parameters=true`, `allow_fallbacks=true`, default
+`data_collection="deny"`, preferred p90 throughput of 50 tokens/second, and
+price sorting among preferred candidates. Direct Cerebras remains a parity QA
+route, not the default production fallback.
+
+Free staging models are tracked per exact route instead of treated as one
+interchangeable class. On 2026-05-15, exact live probes for
 `openai/gpt-oss-20b:free`, `google/gemma-4-26b-a4b-it:free`, and
 `openai/gpt-oss-120b:free` each returned OpenRouter `404` because no routed Free
 endpoint could satisfy the required parameter set. On 2026-05-16,

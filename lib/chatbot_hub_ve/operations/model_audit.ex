@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.ModelCatalog
   alias ChatbotHubVe.LLM.Request
@@ -140,23 +141,11 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
   end
 
   defp strict_provider_policy(model_id) do
-    base = %{
-      allow_fallbacks: true,
-      require_parameters: true,
-      data_collection: "deny",
-      sort: "throughput"
-    }
-
     case route_type(model_id) do
-      :free -> Map.put(base, :max_price, %{prompt: 0.0, completion: 0.0})
-      _other -> maybe_put_openrouter_throughput(base, model_id)
+      :free -> LiveOpenRouter.free_provider_policy(model_id)
+      _other -> LiveOpenRouter.paid_provider_policy(model_id)
     end
   end
-
-  defp maybe_put_openrouter_throughput(policy, "openai/gpt-oss-120b"),
-    do: Map.put(policy, :preferred_min_throughput, %{p90: 50})
-
-  defp maybe_put_openrouter_throughput(policy, _model_id), do: policy
 
   defp probe_scope do
     %Scope{

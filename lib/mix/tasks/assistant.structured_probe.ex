@@ -14,6 +14,7 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
           provider: :string,
           schema: :string,
           model: :string,
+          models: :string,
           execute: :boolean,
           matrix: :boolean,
           reasoning: :boolean,
@@ -32,6 +33,7 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
         provider: provider,
         schema: schema,
         model: Keyword.get(opts, :model),
+        models: parse_models(Keyword.get(opts, :models)),
         reasoning: Keyword.get(opts, :reasoning),
         reasoning_effort: Keyword.get(opts, :reasoning_effort),
         max_output_tokens: Keyword.get(opts, :max_output_tokens)
@@ -99,6 +101,21 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
   end
 
   defp reasoning_variants(_provider), do: [[]]
+
+  defp parse_models(nil), do: nil
+
+  defp parse_models(value) when is_binary(value) do
+    value
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> case do
+      [] -> nil
+      models -> models
+    end
+  end
+
+  defp parse_models(_value), do: nil
 
   defp print_report(report) do
     report

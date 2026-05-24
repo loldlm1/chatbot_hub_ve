@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage
@@ -67,6 +68,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
       |> Attempt.update_changeset(%{
         status: "succeeded",
         assistant_message_id: assistant_message.id,
+        model: response.model,
         latency_ms: response.latency_ms,
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -98,6 +100,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
       attempt
       |> Attempt.update_changeset(%{
         status: "succeeded",
+        model: response.model,
         latency_ms: response.latency_ms,
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -137,6 +140,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         |> Map.merge(failed_usage_attrs(error.metadata))
       )
       |> Repo.update()
+      |> tap_structured_failure(scope, error)
       |> tap_usage(scope)
     end
   end
@@ -154,6 +158,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
       attempt
       |> Attempt.update_changeset(%{
         status: status,
+        model: response.model,
         latency_ms: response.latency_ms,
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -174,6 +179,17 @@ defmodule ChatbotHubVe.LLM.Attempts do
       |> tap_usage(scope)
     end
   end
+
+  defp tap_structured_failure(
+         {:ok, %Attempt{} = attempt} = result,
+         %Scope{} = scope,
+         %Error{} = error
+       ) do
+    _ignored = StructuredOutputAudits.capture_failure(scope, attempt, error)
+    result
+  end
+
+  defp tap_structured_failure(result, _scope, _error), do: result
 
   def list_for_session(%Scope{} = scope, %Session{} = session) do
     Attempt

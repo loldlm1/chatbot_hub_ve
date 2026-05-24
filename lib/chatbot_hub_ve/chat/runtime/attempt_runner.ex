@@ -652,6 +652,13 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     base_opts
     |> Keyword.merge(route_opts)
     |> Keyword.put(:route_ids, Keyword.get(base_opts, :route_ids, []))
+    |> maybe_keep_opt(base_opts, :models)
+    |> maybe_keep_opt(base_opts, :provider_policy)
+    |> maybe_keep_opt(base_opts, :reasoning_policy)
+    |> maybe_keep_opt(base_opts, :reasoning_effort_overrides)
+    |> maybe_keep_opt(base_opts, :final_answer_reasoning_min_effort)
+    |> maybe_keep_opt(base_opts, :final_answer_reasoning_max_effort)
+    |> maybe_keep_opt(base_opts, :openrouter_provider_strategy)
     |> maybe_keep_opt(base_opts, :workflow_contract)
     |> maybe_keep_opt(base_opts, :tools_enabled)
     |> maybe_keep_opt(base_opts, :max_tool_rounds)

@@ -3,6 +3,8 @@ defmodule ChatbotHubVe.ChatTurnTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.TurnLifecycle
+  alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
   alias ChatbotHubVe.LLM.Attempts
@@ -113,6 +115,57 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert skipped_turn.public_status == "thinking"
     assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
     assert Attempts.list_for_session(scope, session) == []
+  end
+
+  test "running turns receive a backend deadline" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_deadline_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+    assert running_turn.status == "running"
+    assert %DateTime{} = running_turn.deadline_at
+    assert DateTime.compare(running_turn.deadline_at, running_turn.started_at) == :gt
+  end
+
+  test "deadline worker fails stale running turns with a distinct category" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_watchdog_123",
+               enqueue?: false
+             )
+
+    past_deadline = DateTime.add(DateTime.utc_now(:second), -1, :second)
+
+    assert {:ok, running_turn} =
+             turn
+             |> Turn.update_changeset(%{
+               status: "running",
+               public_status: "thinking",
+               started_at: DateTime.add(past_deadline, -10, :second),
+               deadline_at: past_deadline
+             })
+             |> Repo.update()
+
+    assert :ok =
+             perform_job(TurnDeadlineWorker, %{
+               "tenant_id" => scope.tenant_id,
+               "chat_turn_id" => running_turn.id
+             })
+
+    assert %Turn{status: "failed", error_type: "timeout"} =
+             failed_turn =
+             Chat.get_turn(scope, running_turn.id)
+
+    assert failed_turn.metadata["failure_category"] == "backend_turn_deadline"
   end
 
   test "workflow steps are ordered and tenant scoped without storing raw prompt text" do

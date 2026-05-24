@@ -46,7 +46,12 @@ defmodule ChatbotHubVe.LLM.Router do
           response.latency_ms || max(System.monotonic_time(:millisecond) - started_at, 0)
 
         {:ok,
-         %{response | provider: route.provider_name, model: route.model, latency_ms: latency_ms}}
+         %{
+           response
+           | provider: route.provider_name,
+             model: response.model || route.model,
+             latency_ms: latency_ms
+         }}
 
       {:error, %Error{} = error} ->
         {:error, error}
@@ -78,7 +83,12 @@ defmodule ChatbotHubVe.LLM.Router do
   defp normalize_stream(stream, route) do
     Stream.map(stream, fn
       %StreamEvent{type: :completed, response: %Response{} = response} = event ->
-        response = %{response | provider: route.provider_name, model: route.model}
+        response = %{
+          response
+          | provider: route.provider_name,
+            model: response.model || route.model
+        }
+
         %{event | response: response}
 
       %StreamEvent{} = event ->

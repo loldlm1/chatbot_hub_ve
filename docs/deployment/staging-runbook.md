@@ -168,6 +168,7 @@ mix assistant.structured_probe --provider openrouter --schema planner --model op
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b
 mix assistant.structured_probe --provider openrouter --schema final_answer --model openai/gpt-oss-120b --execute
 mix assistant.structured_probe --provider openrouter --schema all --model openai/gpt-oss-120b --matrix
+mix assistant.structured_probe --provider openrouter --schema all --models openai/gpt-oss-120b,openai/gpt-oss-20b,google/gemma-4-26b-a4b-it --matrix
 ```
 
 Cerebras manual QA must stay at or below `5 RPM`; do not run probes in parallel.
@@ -201,6 +202,16 @@ text. Manual QA should now treat structural failures such as `invalid_json`,
 issues, while answer-quality wording issues should be reported as QA findings
 instead of expected `structured_contract_failure` rows. Deterministic
 security/privacy redaction remains in scope.
+
+Phase 36 adds tenant-level advanced reasoning controls and paid OpenRouter
+fallback-model routing. Production OpenRouter widget settings should use paid
+OpenRouter model ids in fallback order, planner reasoning `medium`, final-answer
+minimum `medium`, final-answer maximum `high`, and provider policy
+`capability_throughput_price` unless a route-specific probe says otherwise. The
+backend turn watchdog should mark rare stale queued/running turns failed before
+the 120 second public stream guard. Admin turn/session audits now include
+sanitized structured-output JSON rows for seven days; use those rows to inspect
+validated planner/final JSON without reading raw provider responses.
 
 ## Phase 20 Cerebras Strict QA
 
@@ -972,6 +983,12 @@ The storefront widget stays on fake/demo responses until an operator changes the
 tenant widget settings in Hub admin. Use live widget mode only after the
 semantic RAG gate is green and current OpenRouter Free-model quota has been
 confirmed.
+
+For the current paid OpenRouter production path, set **Assistant mode** to live
+routes, keep the explicit route `openrouter/openai/gpt-oss-120b`, and configure
+the OpenRouter fallback model list with approved paid model ids such as
+`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and
+`google/gemma-4-26b-a4b-it`. Keep direct Cerebras only for parity QA sessions.
 
 To run a manual staging widget QA pass:
 

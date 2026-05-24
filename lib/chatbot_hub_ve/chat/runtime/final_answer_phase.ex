@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
+  alias ChatbotHubVe.LLM.StructuredOutputAudits
 
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
@@ -40,7 +41,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
     reasoning =
       planner_state.decision.recommended_final_effort
-      |> reasoning_for_planner_decision()
+      |> reasoning_for_planner_decision(llm_opts)
 
     request =
       call!(ops, :build_phase_request).(
@@ -78,6 +79,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              ops: ops
            }) do
       call!(ops, :complete_workflow_step).(scope, step, "succeeded", result.attempt, %{
+        "recommended_final_effort" => planner_state.decision.recommended_final_effort,
         "final_effort" => reasoning.effort,
         "evidence_status" => get_in(tool_state, [:tools_evidence, "evidence_status"]),
         "matched_count" => get_in(tool_state, [:tools_evidence, "matched_count"]),
@@ -104,6 +106,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     grounding_context = Map.fetch!(opts, :grounding_context)
     retrieval_trace = Map.fetch!(opts, :retrieval_trace)
     ops = Map.fetch!(opts, :ops)
+    raw_response = response
 
     with {:ok, response, presentation} <-
            RecommendationPresentation.normalize_response(response, grounding_context),
@@ -121,6 +124,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
            ) do
       {:ok, attempt} =
         Attempts.mark_succeeded(scope, started_attempt, response, assistant_message)
+
+      _ignored = StructuredOutputAudits.capture_response(scope, attempt, raw_response)
 
       call!(ops, :maybe_mark_trace_completed).(
         scope,
@@ -153,6 +158,11 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       {:error, %LLMError{} = error} ->
         {:ok, failed_attempt} =
           Attempts.mark_failed_from_response(scope, started_attempt, error, response)
+
+        _ignored =
+          StructuredOutputAudits.capture_response(scope, failed_attempt, response,
+            contract_failure: error.metadata["contract_failure"]
+          )
 
         {:error,
          %{
@@ -195,14 +205,24 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     %{prompt | context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)}
   end
 
-  defp reasoning_for_planner_decision("medium"),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
+  defp reasoning_for_planner_decision(effort, llm_opts) do
+    recommended =
+      case effort do
+        "low" -> "low"
+        "medium" -> "medium"
+        "high" -> "high"
+        _effort -> "medium"
+      end
 
-  defp reasoning_for_planner_decision("high"),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "high")
+    effective =
+      ReasoningPolicy.clamp_effort(
+        recommended,
+        Keyword.get(llm_opts, :final_answer_reasoning_min_effort, "medium"),
+        Keyword.get(llm_opts, :final_answer_reasoning_max_effort, "high")
+      )
 
-  defp reasoning_for_planner_decision(_effort),
-    do: ReasoningPolicy.for(:grounded_answer, effort: "medium")
+    ReasoningPolicy.for(:grounded_answer, effort: effective)
+  end
 
   defp input_hash(messages) do
     messages

@@ -125,10 +125,15 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   defp llm_opts(%{provider: :openrouter, model: model}, opts) do
+    models =
+      if String.ends_with?(model, ":free"),
+        do: [model],
+        else: paid_model_fallbacks(model, opts)
+
     base_opts = [
       provider: :openrouter,
       model: model,
-      models: [model],
+      models: models,
       reasoning_policy: "request_metadata"
     ]
 
@@ -140,8 +145,12 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       |> maybe_mark_live_qa(model, opts)
     else
       base_opts
-      |> maybe_put_paid_reasoning_policy(model)
-      |> Keyword.put(:provider_policy, LiveOpenRouter.paid_provider_policy(model))
+      |> Keyword.put(
+        :provider_policy,
+        LiveOpenRouter.paid_provider_policy(model,
+          provider_strategy: Keyword.get(opts, :openrouter_provider_strategy)
+        )
+      )
     end
   end
 
@@ -162,11 +171,17 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
-  defp maybe_put_paid_reasoning_policy(opts, "openai/gpt-oss-120b") do
+  defp paid_model_fallbacks(model, opts) do
     opts
-    |> Keyword.put(:reasoning_policy, "openrouter_gpt_oss_planner_low")
-    |> Keyword.put(:reasoning_effort_overrides, %{"planner" => "low"})
+    |> Keyword.get(:openrouter_model_fallbacks, [model])
+    |> List.wrap()
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> case do
+      [] -> [model]
+      models -> models
+    end
   end
-
-  defp maybe_put_paid_reasoning_policy(opts, _model), do: opts
 end

@@ -84,6 +84,10 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
+- Sanitized structured-output audit rows may store validated/redacted planner
+  and final-answer JSON for seven days only. They must be tenant-scoped,
+  size-bounded, and pruned completely; raw provider envelopes, prompts,
+  credentials, hidden reasoning, and raw customer text remain forbidden.
 - Multi-phase turns must rebuild each provider request from canonical app-owned
   state. Durable workflow-step rows may store only bounded safe classifications,
   step status, selected route, safe tool names, and error classes; they must not

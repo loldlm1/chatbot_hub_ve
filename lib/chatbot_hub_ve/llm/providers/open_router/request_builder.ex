@@ -103,7 +103,16 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
     end
   end
 
-  defp provider_policy(opts), do: opts[:provider_policy] || openrouter_config()[:provider]
+  defp provider_policy(opts) do
+    opts
+    |> Keyword.get(:provider_policy, openrouter_config()[:provider])
+    |> strip_internal_provider_policy()
+  end
+
+  defp strip_internal_provider_policy(%{} = policy),
+    do: Map.drop(policy, [:strategy, "strategy"])
+
+  defp strip_internal_provider_policy(policy), do: policy
 
   defp metadata(%Request{} = request) do
     base = %{

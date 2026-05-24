@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.ModelCatalog
   alias ChatbotHubVe.LLM.Request
@@ -196,7 +197,10 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   end
 
   defp request(provider, schema_kind, opts) do
-    model = Keyword.get(opts, :model) || Map.fetch!(@default_models, provider)
+    model =
+      Keyword.get(opts, :model) ||
+        opts |> Keyword.get(:models, []) |> List.wrap() |> List.first() ||
+        Map.fetch!(@default_models, provider)
 
     Request.new(probe_scope(), %{
       session_public_id: "chat_sess_structured_probe",
@@ -248,9 +252,9 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
     [
       provider: :openrouter,
       model: model,
-      models: [model],
+      models: Keyword.get(opts, :models, [model]),
       tools_enabled: false,
-      provider_policy: provider_policy(model),
+      provider_policy: provider_policy(model, opts),
       reasoning: reasoning_opt(opts)
     ]
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
@@ -267,7 +271,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
     case Keyword.get(opts, :reasoning) do
       false -> nil
       value when is_map(value) -> value
-      _other -> %{effort: "low", exclude: true}
+      _other -> %{effort: "medium", exclude: true}
     end
   end
 
@@ -279,23 +283,15 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
     end
   end
 
-  defp provider_policy(model_id) do
-    base = %{
-      allow_fallbacks: true,
-      require_parameters: true,
-      data_collection: "deny",
-      sort: "throughput"
-    }
-
+  defp provider_policy(model_id, opts) do
     case ModelCatalog.fetch(model_id) do
       {:ok, %{route_type: :free}} ->
-        Map.put(base, :max_price, %{prompt: 0.0, completion: 0.0})
-
-      {:ok, %{id: "openai/gpt-oss-120b"}} ->
-        Map.put(base, :preferred_min_throughput, %{p90: 50})
+        LiveOpenRouter.free_provider_policy(model_id)
 
       _other ->
-        base
+        LiveOpenRouter.paid_provider_policy(model_id,
+          provider_strategy: Keyword.get(opts, :openrouter_provider_strategy)
+        )
     end
   end
 

@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.LLM.Usage
 
   def run(%{} = opts) do
@@ -62,6 +63,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
               "workflow_phase" => "planner"
             })
 
+          _ignored = StructuredOutputAudits.capture_response(scope, planner_attempt, response)
+
           call!(ops, :complete_workflow_step).(
             scope,
             step,
@@ -79,6 +82,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         {:error, %LLMError{} = error} ->
           {:ok, failed_attempt} =
             Attempts.mark_failed_from_response(scope, started_attempt, error, response)
+
+          _ignored =
+            StructuredOutputAudits.capture_response(scope, failed_attempt, response,
+              contract_failure: error.metadata["contract_failure"]
+            )
 
           call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 

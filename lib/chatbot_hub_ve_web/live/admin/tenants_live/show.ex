@@ -131,6 +131,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               llm_mode: settings.llm_mode,
               workflow_contract: settings.workflow_contract,
               live_llm_routes: settings.live_llm_routes,
+              openrouter_model_fallbacks: settings.openrouter_model_fallbacks,
+              openrouter_provider_strategy: settings.openrouter_provider_strategy,
+              planner_reasoning_effort: settings.planner_reasoning_effort,
+              final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
+              final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
               live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
               context_budget_mode: settings.prompt_budget_mode
             }
@@ -143,6 +148,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
            socket
            |> assign(:widget_form, to_form(changeset, as: :widget))
            |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))
+           |> assign(
+             :widget_openrouter_models_text,
+             routes_text(attrs["openrouter_model_fallbacks"] || [])
+           )
            |> assign(:widget_routes_text, routes_text(attrs["live_llm_routes"] || []))}
       end
     else
@@ -240,6 +249,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_settings, widget_settings)
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
+    |> assign(
+      :widget_openrouter_models_text,
+      routes_text(widget_settings.openrouter_model_fallbacks || [])
+    )
     |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
     |> assign(:assistant_profile, assistant_profile)
     |> assign(
@@ -276,12 +289,18 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "avatar_url",
       "llm_mode",
       "prompt_budget_mode",
+      "planner_reasoning_effort",
+      "final_answer_reasoning_min_effort",
+      "final_answer_reasoning_max_effort",
+      "openrouter_model_fallbacks",
+      "openrouter_provider_strategy",
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
     |> Map.put("workflow_contract", "planned_answer")
     |> Map.update("suggested_prompts", [], &parse_prompts/1)
     |> Map.update("live_llm_routes", [], &parse_routes/1)
+    |> Map.update("openrouter_model_fallbacks", [], &parse_routes/1)
     |> Map.update("avatar_url", nil, fn
       "" -> nil
       value -> value
@@ -403,6 +422,19 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     [{"App default (8k)", ""}] ++
       Enum.map(WidgetSettings.prompt_budget_modes(), &{&1, &1})
   end
+
+  defp widget_reasoning_effort_options do
+    Enum.map(WidgetSettings.reasoning_efforts(), &{String.capitalize(&1), &1})
+  end
+
+  defp widget_openrouter_provider_strategy_options do
+    [
+      {"Capability, throughput, price", "capability_throughput_price"},
+      {"Capability only", "capability_only"}
+    ]
+  end
+
+  defp widget_openrouter_model_options, do: WidgetSettings.openrouter_model_options()
 
   defp widget_live_llm_route_options, do: RouteCatalog.options()
 
@@ -739,6 +771,34 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
+                field={f[:planner_reasoning_effort]}
+                type="select"
+                label="Planner reasoning"
+                options={widget_reasoning_effort_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:final_answer_reasoning_min_effort]}
+                type="select"
+                label="Final min reasoning"
+                options={widget_reasoning_effort_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:final_answer_reasoning_max_effort]}
+                type="select"
+                label="Final max reasoning"
+                options={widget_reasoning_effort_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
+                field={f[:openrouter_provider_strategy]}
+                type="select"
+                label="OpenRouter provider policy"
+                options={widget_openrouter_provider_strategy_options()}
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              />
+              <.input
                 field={f[:primary_color]}
                 type="color"
                 label="Primary color"
@@ -784,6 +844,29 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 placeholder="https://cdn.example.com/avatar.png"
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
+              <label class="fieldset mb-2 md:col-span-2">
+                <span class="label mb-1">OpenRouter fallback models</span>
+                <textarea
+                  name="widget[openrouter_model_fallbacks]"
+                  class="textarea min-h-24 w-full font-mono text-xs"
+                  maxlength="800"
+                  disabled={!AdminAuth.can_mutate?(@current_operator)}
+                >{@widget_openrouter_models_text}</textarea>
+                <span class="mt-1 text-xs text-base-content/60">
+                  One strict-approved OpenRouter model id per line, in fallback order.
+                </span>
+              </label>
+              <label class="fieldset mb-2 md:col-span-2">
+                <span class="label mb-1">Known OpenRouter model ids</span>
+                <select class="select w-full font-mono text-xs" disabled>
+                  <option
+                    :for={{label, model_id} <- widget_openrouter_model_options()}
+                    value={model_id}
+                  >
+                    {label} - {model_id}
+                  </option>
+                </select>
+              </label>
               <label class="fieldset mb-2 md:col-span-2">
                 <span class="label mb-1">Ordered LLM routes</span>
                 <textarea
@@ -834,7 +917,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 </div>
                 <div>
                   <dt class="text-base-content/60">Reasoning</dt>
-                  <dd class="font-medium">{@assistant_runtime_summary.reasoning}</dd>
+                  <dd class="font-medium">
+                    {@widget_settings.planner_reasoning_effort} planner · {@widget_settings.final_answer_reasoning_min_effort}-{@widget_settings.final_answer_reasoning_max_effort} final
+                  </dd>
                 </div>
                 <div>
                   <dt class="text-base-content/60">Tools</dt>
@@ -845,6 +930,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 <div>
                   <dt class="text-base-content/60">Context budget</dt>
                   <dd class="font-medium">{@effective_prompt_budget_mode}</dd>
+                </div>
+                <div>
+                  <dt class="text-base-content/60">OpenRouter models</dt>
+                  <dd class="font-medium">
+                    {length(@widget_settings.openrouter_model_fallbacks || [])}
+                  </dd>
                 </div>
               </dl>
             </div>

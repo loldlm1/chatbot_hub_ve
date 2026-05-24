@@ -31,6 +31,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         error_type: nil,
         error_message: nil,
         started_at: nil,
+        deadline_at: nil,
         completed_at: nil,
         metadata: clear_failure_metadata(turn.metadata || %{})
       })
@@ -49,11 +50,14 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = turn <- preload(turn),
          true <- turn.status in ["queued", "failed"] do
+      now = utc_now()
+
       turn
       |> Turn.update_changeset(%{
         status: "running",
         public_status: "searching",
-        started_at: utc_now(),
+        started_at: now,
+        deadline_at: deadline_at(now),
         completed_at: nil,
         error_type: nil,
         error_message: nil,
@@ -88,8 +92,10 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         %Message{} = assistant_message,
         opts
       ) do
-    with :ok <- ensure_tenant(scope, turn) do
-      turn
+    with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         true <- current_turn.status == "running" do
+      current_turn
       |> Turn.update_changeset(%{
         assistant_message_id: assistant_message.id,
         status: "completed",
@@ -98,7 +104,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         error_type: nil,
         error_message: nil,
         metadata:
-          turn.metadata
+          current_turn.metadata
           |> Kernel.||(%{})
           |> clear_failure_metadata()
           |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
@@ -108,23 +114,31 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         {:ok, turn} -> {:ok, preload(turn)}
         error -> error
       end
+    else
+      false -> {:ok, preload(Repo.reload!(turn))}
+      {:error, _reason} = error -> error
     end
   end
 
   def fail(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
     with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         true <- current_turn.status in ["queued", "running"],
          {:ok, turn} <-
-           turn
+           current_turn
            |> Turn.update_changeset(%{
              status: "failed",
              public_status: "failed",
              completed_at: utc_now(),
              error_type: Atom.to_string(error.type),
              error_message: LLMError.sanitize_message(error.message),
-             metadata: put_failure_metadata(turn.metadata || %{}, error)
+             metadata: put_failure_metadata(current_turn.metadata || %{}, error)
            })
            |> Repo.update() do
       {:ok, preload(turn)}
+    else
+      false -> {:ok, preload(Repo.reload!(turn))}
+      {:error, _reason} = error -> error
     end
   end
 
@@ -167,4 +181,14 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     do: Map.put(metadata, "runtime_warnings", warnings)
 
   defp utc_now, do: DateTime.utc_now(:second)
+
+  defp deadline_at(now) do
+    DateTime.add(now, turn_deadline_ms(), :millisecond)
+  end
+
+  defp turn_deadline_ms do
+    :chatbot_hub_ve
+    |> Application.get_env(:chat, [])
+    |> Keyword.get(:widget_turn_deadline_ms, 110_000)
+  end
 end

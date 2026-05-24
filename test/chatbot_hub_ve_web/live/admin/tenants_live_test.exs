@@ -176,6 +176,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "avatar_url" => "https://cdn.example.com/avatar.png",
           "workflow_contract" => "planned_answer",
           "prompt_budget_mode" => "16k",
+          "planner_reasoning_effort" => "high",
+          "final_answer_reasoning_min_effort" => "medium",
+          "final_answer_reasoning_max_effort" => "high",
+          "openrouter_model_fallbacks" => "openai/gpt-oss-20b\ngoogle/gemma-4-26b-a4b-it",
+          "openrouter_provider_strategy" => "capability_only",
           "live_llm_routes" => "openrouter/google/gemma-4-26b-a4b-it:free",
           "live_llm_daily_attempt_limit" => "25",
           "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
@@ -192,6 +197,16 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
     assert settings.workflow_contract == "planned_answer"
     assert settings.prompt_budget_mode == "16k"
+    assert settings.planner_reasoning_effort == "high"
+    assert settings.final_answer_reasoning_min_effort == "medium"
+    assert settings.final_answer_reasoning_max_effort == "high"
+
+    assert settings.openrouter_model_fallbacks == [
+             "openai/gpt-oss-20b",
+             "google/gemma-4-26b-a4b-it"
+           ]
+
+    assert settings.openrouter_provider_strategy == "capability_only"
     assert settings.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert settings.live_llm_daily_attempt_limit == 25
 
@@ -200,6 +215,16 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["llm_mode"] == "live_openrouter"
     assert event.metadata["workflow_contract"] == "planned_answer"
     assert event.metadata["context_budget_mode"] == "16k"
+    assert event.metadata["planner_reasoning_effort"] == "high"
+    assert event.metadata["final_answer_reasoning_min_effort"] == "medium"
+    assert event.metadata["final_answer_reasoning_max_effort"] == "high"
+
+    assert event.metadata["openrouter_model_fallbacks"] == [
+             "openai/gpt-oss-20b",
+             "google/gemma-4-26b-a4b-it"
+           ]
+
+    assert event.metadata["openrouter_provider_strategy"] == "capability_only"
     assert event.metadata["live_llm_routes"] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
     refute inspect(event.metadata) =~ "cdn.example.com"
@@ -347,6 +372,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert audit_html =~ "Assistant response"
     assert audit_html =~ "Linked sanitized context"
     assert audit_html =~ "Exact safe prompt manifests"
+    assert audit_html =~ "Structured output JSON"
     assert audit_html =~ "Planner and workflow steps"
     assert audit_html =~ "Hub runtime diagnostics"
     assert audit_html =~ "[EMAIL]"
@@ -388,6 +414,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert session_html =~ "Compaction decision"
     assert session_html =~ "Conversation memory"
     assert session_html =~ "Hub runtime diagnostics"
+    assert session_html =~ "Structured output JSON"
     assert session_html =~ "Compacts at"
     assert session_html =~ "Compact summary window"
     assert session_html =~ "Source range"

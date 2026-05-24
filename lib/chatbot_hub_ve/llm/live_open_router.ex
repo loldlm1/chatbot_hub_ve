@@ -14,11 +14,14 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   @default_daily_attempt_limit 3
   @max_daily_attempt_limit 1_000
   @default_paid_throughput_p90 50
+  @default_paid_provider_strategy "capability_throughput_price"
+  @provider_strategies ~w(capability_only capability_throughput_price)
 
   def free_models, do: @free_models
   def default_free_model, do: @default_free_model
   def default_daily_attempt_limit, do: @default_daily_attempt_limit
   def max_daily_attempt_limit, do: @max_daily_attempt_limit
+  def provider_strategies, do: @provider_strategies
 
   def model_options do
     [
@@ -42,6 +45,11 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   end
 
   def paid_provider_policy(model \\ nil, opts \\ []) do
+    strategy =
+      Keyword.get(opts, :provider_strategy) ||
+        runtime_provider_strategy(model) ||
+        @default_paid_provider_strategy
+
     throughput_p90 =
       Keyword.get(opts, :preferred_min_throughput_p90) ||
         runtime_preferred_min_throughput_p90() ||
@@ -50,10 +58,9 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     %{
       allow_fallbacks: true,
       require_parameters: true,
-      data_collection: "deny",
-      preferred_min_throughput: %{p90: throughput_p90}
+      data_collection: runtime_data_collection()
     }
-    |> maybe_put_strict_provider_order(model)
+    |> apply_provider_strategy(strategy, throughput_p90)
   end
 
   def llm_opts(model, opts \\ [])
@@ -75,11 +82,13 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
-  defp maybe_put_strict_provider_order(policy, "openai/gpt-oss-120b") do
-    Map.put(policy, :order, ["cerebras", "deepinfra", "groq"])
-  end
+  defp apply_provider_strategy(policy, "capability_only", _throughput_p90), do: policy
 
-  defp maybe_put_strict_provider_order(policy, _model), do: Map.put(policy, :sort, "throughput")
+  defp apply_provider_strategy(policy, _strategy, throughput_p90) do
+    policy
+    |> Map.put(:preferred_min_throughput, %{p90: throughput_p90})
+    |> Map.put(:sort, %{by: "price", partition: "none"})
+  end
 
   defp runtime_preferred_min_throughput_p90 do
     :chatbot_hub_ve
@@ -89,6 +98,41 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     |> provider_value(:preferred_min_throughput)
     |> provider_value(:p90)
   end
+
+  defp runtime_provider_strategy(model) do
+    model_strategy(model) ||
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:provider, %{})
+      |> provider_value(:strategy)
+      |> valid_provider_strategy()
+  end
+
+  defp runtime_data_collection do
+    value =
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+      |> Keyword.get(:provider, %{})
+      |> provider_value(:data_collection)
+
+    if value in ["allow", "deny"], do: value, else: "deny"
+  end
+
+  defp model_strategy(model) when is_binary(model) do
+    :chatbot_hub_ve
+    |> Application.get_env(:llm, [])
+    |> Keyword.get(:openrouter, [])
+    |> Keyword.get(:provider_strategies, %{})
+    |> provider_value(model)
+    |> valid_provider_strategy()
+  end
+
+  defp model_strategy(_model), do: nil
+
+  defp valid_provider_strategy(strategy) when strategy in @provider_strategies, do: strategy
+  defp valid_provider_strategy(_strategy), do: nil
 
   defp provider_value(map, key) when is_map(map),
     do: Map.get(map, key) || Map.get(map, to_string(key))

@@ -64,8 +64,11 @@ defmodule ChatbotHubVe.Widget do
     mode = if settings.llm_mode == "fake", do: "demo", else: "live"
 
     Workflow.chat_response_attrs(mode, settings.workflow_contract, settings.live_llm_routes,
-      daily_attempt_limit: settings.live_llm_daily_attempt_limit
+      daily_attempt_limit: settings.live_llm_daily_attempt_limit,
+      openrouter_model_fallbacks: effective_openrouter_model_fallbacks(settings),
+      openrouter_provider_strategy: settings.openrouter_provider_strategy
     )
+    |> maybe_put_reasoning_policy(settings)
     |> Keyword.put(:prompt_budget_mode, effective_prompt_budget_mode(settings))
   end
 
@@ -74,6 +77,29 @@ defmodule ChatbotHubVe.Widget do
       do: mode
 
   def effective_prompt_budget_mode(%Settings{}), do: "8k"
+
+  defp put_reasoning_policy(llm_opts, %Settings{} = settings) do
+    llm_opts
+    |> Keyword.put(:reasoning_policy, "tenant_phase_reasoning")
+    |> Keyword.put(:reasoning_effort_overrides, %{
+      "planner" => settings.planner_reasoning_effort
+    })
+    |> Keyword.put(:final_answer_reasoning_min_effort, settings.final_answer_reasoning_min_effort)
+    |> Keyword.put(:final_answer_reasoning_max_effort, settings.final_answer_reasoning_max_effort)
+  end
+
+  defp maybe_put_reasoning_policy(attrs, %Settings{llm_mode: "fake"}), do: attrs
+
+  defp maybe_put_reasoning_policy(attrs, %Settings{} = settings) do
+    Keyword.update(attrs, :llm_opts, [], &put_reasoning_policy(&1, settings))
+  end
+
+  defp effective_openrouter_model_fallbacks(%Settings{} = settings) do
+    case settings.openrouter_model_fallbacks do
+      models when is_list(models) and models != [] -> models
+      _other -> Settings.openrouter_model_fallbacks()
+    end
+  end
 
   defp create_default_settings(%Scope{} = scope) do
     attrs = Settings.default_attrs()

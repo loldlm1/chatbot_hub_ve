@@ -46,7 +46,9 @@ defmodule ChatbotHubVe.Chat.Workflow do
     route_ids = RouteCatalog.normalize_route_ids(route_ids)
 
     case RouteCatalog.first_route_attrs(route_ids,
-           daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit)
+           daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit),
+           openrouter_model_fallbacks: Keyword.get(opts, :openrouter_model_fallbacks),
+           openrouter_provider_strategy: Keyword.get(opts, :openrouter_provider_strategy)
          ) do
       {:ok, %{model: model, llm_opts: llm_opts}} ->
         [

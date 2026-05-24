@@ -360,7 +360,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
       "id" => body["id"],
       "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"]),
       "generation_id" => response |> Req.Response.get_header("x-generation-id") |> List.first(),
-      "openrouter" => safe_openrouter_metadata(body["openrouter_metadata"])
+      "openrouter" => safe_openrouter_metadata(body)
     }
     |> Map.merge(ProviderResponseDiagnostics.response_shape_metadata(body))
     |> Map.merge(
@@ -370,13 +370,45 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     |> Map.new()
   end
 
-  defp safe_openrouter_metadata(metadata) when is_map(metadata) do
+  defp safe_openrouter_metadata(%{} = body) do
+    body
+    |> Map.get("openrouter_metadata", %{})
+    |> safe_metadata_map()
+    |> maybe_put_provider_responses(body["provider_responses"])
+  end
+
+  defp safe_openrouter_metadata(_body), do: %{}
+
+  defp safe_metadata_map(metadata) when is_map(metadata) do
     metadata
     |> Map.take(["provider_name", "provider", "latency", "generation_id"])
     |> Map.new(fn {key, value} -> {to_string(key), safe_metadata_value(value)} end)
   end
 
-  defp safe_openrouter_metadata(_metadata), do: %{}
+  defp safe_metadata_map(_metadata), do: %{}
+
+  defp maybe_put_provider_responses(metadata, responses) when is_list(responses) do
+    providers =
+      responses
+      |> Enum.filter(&is_map/1)
+      |> Enum.map(fn response ->
+        response
+        |> Map.take([
+          "endpoint_id",
+          "id",
+          "latency",
+          "model_permaslug",
+          "provider_name",
+          "status"
+        ])
+        |> Map.new(fn {key, value} -> {to_string(key), safe_metadata_value(value)} end)
+      end)
+      |> Enum.take(8)
+
+    if providers == [], do: metadata, else: Map.put(metadata, "providers", providers)
+  end
+
+  defp maybe_put_provider_responses(metadata, _responses), do: metadata
 
   defp safe_metadata_value(value) when is_binary(value), do: String.slice(value, 0, 160)
 

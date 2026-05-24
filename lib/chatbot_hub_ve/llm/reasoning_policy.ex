@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
   alias ChatbotHubVe.LLM.Error
 
   @efforts ~w(low medium high)
+  @effort_rank %{"low" => 0, "medium" => 1, "high" => 2}
 
   def efforts, do: @efforts
 
@@ -40,6 +41,28 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
 
   def apply_effort_override(reasoning, _phase, _overrides), do: reasoning
 
+  def clamp_effort(effort, min_effort, max_effort) do
+    effort = normalize_effort(effort)
+    min_effort = normalize_effort(min_effort)
+    max_effort = normalize_effort(max_effort)
+
+    effort
+    |> max_effort(min_effort)
+    |> min_effort(max_effort)
+  end
+
+  def compare_efforts(left, right) do
+    left_rank = Map.get(@effort_rank, left)
+    right_rank = Map.get(@effort_rank, right)
+
+    cond do
+      is_nil(left_rank) or is_nil(right_rank) -> :error
+      left_rank < right_rank -> :lt
+      left_rank > right_rank -> :gt
+      true -> :eq
+    end
+  end
+
   defp build(effort) do
     %{
       effort: normalize_effort(effort),
@@ -64,6 +87,14 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
 
   defp normalize_effort(effort) when effort in @efforts, do: effort
   defp normalize_effort(_effort), do: "low"
+
+  defp max_effort(effort, min_effort) do
+    if compare_efforts(effort, min_effort) == :lt, do: min_effort, else: effort
+  end
+
+  defp min_effort(effort, max_effort) do
+    if compare_efforts(effort, max_effort) == :gt, do: max_effort, else: effort
+  end
 
   defp override_effort(phase, overrides) do
     phase

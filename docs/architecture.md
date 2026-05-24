@@ -225,6 +225,16 @@ fallbacks only for typed runtime/provider failures such as timeouts, rate
 limits, capacity limits, or provider unavailability, not for ordinary answer
 quality concerns.
 
+For paid OpenRouter production routing, the tenant can also configure an ordered
+OpenRouter fallback model list. That list is serialized as one OpenRouter
+`models` request so OpenRouter can perform model/provider fallback inside a
+single Hub attempt while `provider.require_parameters=true` keeps strict
+structured-output capabilities mandatory. App-owned route fallback remains a
+separate layer for typed Hub/provider failures. The default OpenRouter provider
+policy is capability-first, prefers p90 throughput of at least 50 tokens/second
+when OpenRouter has performance metadata, and sorts preferred candidates by
+price without using fixed global price caps.
+
 The final assistant answer uses a bounded structured presentation contract:
 shopper-visible plain text plus `none`, `related`, or `recommended` card mode
 and selected internal citation keys. The hub validates those keys against the
@@ -244,6 +254,19 @@ source-token estimates, summary/transcript ranges, memory snapshots, recall
 status, prompt hashes, route metadata, and reasoning level so historical turn
 audits reflect what the attempt actually received instead of reconstructing from
 mutable current session state.
+
+Strict planner and final-answer attempts may also store sanitized structured
+JSON output audits for seven days. These rows contain normalized/redacted JSON,
+schema name/hash, output hash, parse status, and contract failure labels. They
+do not store raw provider envelopes, raw prompts, credentials, hidden reasoning,
+or raw customer text, and they are pruned with the same short-retention posture
+used for recent chat evidence.
+
+Widget turn streams still keep a 120 second client/SSE guard, but backend turns
+also persist a deadline before that guard. A scheduled watchdog marks stale
+queued/running turns failed with `backend_turn_deadline` and broadcasts the
+terminal state when possible, so normal clients receive the backend-owned state
+instead of waiting for a local stream timeout.
 
 `Usage` owns append-only tenant usage events and daily rollups. Events are
 emitted from domain contexts after safe local state changes, such as chat

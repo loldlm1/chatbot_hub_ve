@@ -56,17 +56,17 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
       StructuredOutputContract.attempt_metadata(
         %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
         tools_enabled: true,
-        reasoning_policy: "openrouter_gpt_oss_planner_low",
-        reasoning_effort_overrides: %{"planner" => "low"},
+        reasoning_policy: "tenant_phase_reasoning",
+        reasoning_effort_overrides: %{"planner" => "high"},
         provider_policy: %{require_parameters: true}
       )
 
     assert metadata["provider_require_parameters"] == true
     assert metadata["tools_sent"] == false
     assert metadata["reasoning_enabled"] == true
-    assert metadata["reasoning_effort"] == "low"
+    assert metadata["reasoning_effort"] == "high"
     assert metadata["reasoning_exclude"] == true
-    assert metadata["reasoning_policy"] == "openrouter_gpt_oss_planner_low"
+    assert metadata["reasoning_policy"] == "tenant_phase_reasoning"
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
   end

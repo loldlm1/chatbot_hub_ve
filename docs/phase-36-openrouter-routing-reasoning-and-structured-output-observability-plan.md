@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-23
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Local implementation complete; staging deployment and live widget QA pending
 
 ## Overview
 
@@ -32,6 +32,24 @@ layer. The main changes are:
 This phase should not change prompts, e-commerce read-only boundaries, widget
 public contracts, or RAG behavior except where metadata is needed to audit the
 same behavior more clearly.
+
+## Execution Notes
+
+- 2026-05-24 local implementation added tenant reasoning controls, OpenRouter
+  fallback model configuration, provider policy strategy handling, selected
+  OpenRouter provider metadata capture, sanitized seven-day structured-output
+  audit storage, and backend widget turn deadlines.
+- Local verification passed:
+  - focused Phase 36 suites: `124` tests, `0` failures.
+  - affected structured-output/deadline suite after final audit patch: `9`
+    tests, `0` failures.
+  - OpenRouter request/route focused suite after internal-strategy scrub: `16`
+    tests, `0` failures.
+  - `mix quality.agent`: passed all six baseline checks.
+  - `mix precommit`: `493` tests, `0` failures.
+- Remaining execution items before closing the phase: staging deploy, migration,
+  compact admin/browser smoke with real audit IDs, and the two-turn real
+  widget-path QA for OpenRouter plus Cerebras parity.
 
 ## Current Findings
 
