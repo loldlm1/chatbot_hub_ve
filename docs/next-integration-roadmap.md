@@ -69,9 +69,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 38 OpenRouter Native Tool-Orchestrated Chat Runtime: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
-- Phase 39 OpenRouter Semantic Tool Loop Grounding And Audit: active.
-  Detailed implementation plan at
-  `docs/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
+- Phase 39 OpenRouter Semantic Tool Loop Grounding And Audit: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
+- Phase 40 Human-Like Grounded Answer Integrity And Prompt Simplification:
+  planned. Detailed implementation plan at
+  `docs/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
 
 ## Planning Principles
 
@@ -1534,8 +1537,8 @@ strict final-answer attempt grounded in tool evidence.
 
 ## Phase 39: OpenRouter Semantic Tool Loop Grounding And Audit
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
 
 **Goal:** Preserve OpenRouter-native tool orchestration while making the native
 tool loop the semantic interpreter for catalog evidence, then pass bounded
@@ -1572,6 +1575,47 @@ answer.
   clarification.
 - `mix quality.agent`, `mix precommit`, staging health, and required
   OpenRouter widget-path QA all pass.
+
+## Phase 40: Human-Like Grounded Answer Integrity And Prompt Simplification
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
+
+**Goal:** Preserve valid LLM-authored customer-facing answers while keeping
+backend responsibilities focused on provider request contracts, retries,
+tenant-safe product-card validation, audit clarity, and grounded catalog facts.
+
+**Scope:**
+
+- Remove numeric price over-filtering from vague budget language such as
+  "economico", "barato", "premium", and "mejor valor". These terms should guide
+  search/ranking, not create invented numeric thresholds.
+- Never replace a valid final `answer_text` returned by the LLM. Blank,
+  invalid, missing-field, guardrail, or contract-invalid responses should retry
+  and then use the existing widget retry/failure behavior if exhausted.
+- Keep selected-product validation for tenant safety and card rendering, but do
+  not use backend-rendered prose as the assistant response.
+- Consolidate `tools_evidence` and `semantic_tool_context` into one final
+  grounding context with XML-delimited sections, JSON payloads, and consistent
+  bullet instruction lines.
+- Probe OpenRouter JSON mode for native no-tool stop paths, while keeping strict
+  `json_schema` plus `structured_outputs:true` as the final-answer contract.
+- Improve admin audit labels so retrieved candidates, usable matches, and
+  filtered-out results are visually and semantically distinct.
+
+**Done when:**
+
+- Vague-price OpenRouter widget QA searches/ranks without applying an invented
+  numeric price filter.
+- Friendly valid final `answer_text` is stored and shown exactly, including
+  insufficient-evidence clarifications.
+- Product cards render only from tenant-valid selected products; invalid
+  selected products are rejected or retried without rewriting answer text.
+- Final prompt manifests show one consolidated grounding context and no
+  duplicated evidence policy.
+- Admin audit clearly distinguishes raw retrieval from usable matched evidence.
+- `mix quality.agent`, `mix precommit`, staging health, and required four-turn
+  OpenRouter widget QA all pass.
 
 ## Phase Planning Rule
 
