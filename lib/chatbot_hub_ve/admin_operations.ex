@@ -21,6 +21,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Integrations.Event
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.PromptBudget
+  alias ChatbotHubVe.LLM.ProviderPathEvents
   alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Embeddings.Health, as: EmbeddingHealth
@@ -351,6 +352,8 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps_for_turn(scope, turn),
            attempts: attempts,
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
+           provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
+           provider_path_statistics: ProviderPathEvents.recent_statistics(scope),
            context_manifests:
              scope
              |> ContextManifests.list_for_attempts(attempt_ids)
@@ -441,6 +444,8 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps,
            attempts: attempts,
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
+           provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
+           provider_path_statistics: ProviderPathEvents.recent_statistics(scope),
            retrieval_traces: traces,
            failure_summary: failure_summary(attempts),
            runtime_diagnostics: runtime_diagnostics,

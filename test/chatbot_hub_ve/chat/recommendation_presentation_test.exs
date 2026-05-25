@@ -203,6 +203,69 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     refute Map.has_key?(normalized.metadata, "recommendation_presentation_issue")
   end
 
+  test "renders sufficient grounded answers from validated evidence instead of model wording" do
+    context = context_fixture(%{"evidence_status" => "sufficient"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "Te recomiendo Producto Inventado con SKU XYZ.",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation.mode == "recommended"
+    assert normalized.content =~ "Manguera flexible lavamanos"
+    assert normalized.content =~ "precio"
+    refute normalized.content =~ "Producto Inventado"
+    refute normalized.content =~ "SKU XYZ"
+  end
+
+  test "fails sufficient grounded answers that do not select evidence products" do
+    context = context_fixture(%{"evidence_status" => "sufficient"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "No tengo productos para recomendar.",
+          "card_mode" => "none",
+          "selected_products" => []
+        })
+      )
+
+    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
+    assert error.metadata["contract_failure"] == "missing_grounded_selection"
+  end
+
+  test "renders partial evidence limitations without forcing product recommendations" do
+    context =
+      context_fixture(%{
+        "evidence_status" => "partial",
+        "limitations" => ["Los productos recuperados tienen baja coincidencia."]
+      })
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "Compra este producto inventado.",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
+    assert normalized.content =~ "No tengo evidencia suficiente"
+    assert normalized.content =~ "baja coincidencia"
+    refute normalized.content =~ "producto inventado"
+  end
+
   test "accepts visible search or verification language without semantic regex failure" do
     context = context_fixture()
 
@@ -272,7 +335,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert blank_answer_error.metadata == %{"contract_failure" => "blank_answer_text"}
   end
 
-  defp context_fixture do
+  defp context_fixture(metadata \\ %{}) do
     scope = scope_fixture()
     {:ok, query} = Query.new(scope, "lavamanos")
 
@@ -283,7 +346,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         product_result("prod_manguera", "Manguera flexible lavamanos")
       ]
 
-    Context.from_results(query, results, retrieval_mode: "lexical")
+    Context.from_results(query, results, retrieval_mode: "lexical", metadata: metadata)
   end
 
   defp product_result(external_id, name) do
@@ -294,6 +357,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         name: name,
         url: "https://store.example.com/products/#{external_id}",
         categories: [],
+        currency: "VES",
+        price_min: Decimal.new("5216.01"),
+        price_max: Decimal.new("5216.01"),
+        in_stock: true,
+        purchasable: true,
         metadata: %{
           "price_reference" => %{
             "reference_currency" => "USD",

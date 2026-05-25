@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Respuesta visible al cliente en espanol. No puede estar vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util. Puede usar listas cortas con '-' o pasos '1.' cuando ayuden. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
+                "Respuesta visible al cliente en espanol. No puede estar vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util. Cuando hay catalog_evidence suficiente, el backend puede reemplazar el texto por una respuesta renderizada desde evidencia. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
             },
             "card_mode" => %{
               "type" => "string",
@@ -63,6 +63,31 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
               },
               "description" =>
                 "Productos realmente presentados, en el mismo orden de la respuesta. Usa external_id y/o sku del contexto recuperado."
+            },
+            "status" => %{
+              "type" => "string",
+              "enum" => ["answer", "needs_tool"],
+              "description" =>
+                "answer para respuesta final. needs_tool solo si falta una herramienta read-only antes de responder."
+            },
+            "tool_request" => %{
+              "type" => "object",
+              "additionalProperties" => false,
+              "properties" => %{
+                "tool" => %{"type" => "string", "enum" => ["search_products"]},
+                "arguments" => %{
+                  "type" => "object",
+                  "additionalProperties" => false,
+                  "properties" => %{
+                    "query" => %{"type" => "string"},
+                    "limit" => %{"type" => "integer"}
+                  },
+                  "required" => ["query"]
+                }
+              },
+              "required" => ["tool", "arguments"],
+              "description" =>
+                "Solicitud interna de una sola herramienta cuando status=needs_tool. No es visible al cliente."
             }
           },
           "required" => ["answer_text", "card_mode", "selected_products"]
@@ -75,9 +100,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     do: {:ok, response, none()}
 
   def normalize_response(%Response{} = response, context) do
-    with {:ok, answer_text, requested_presentation} <- answer_parts(response) do
-      {presentation, presentation_issue} = validate_presentation(requested_presentation, context)
-
+    with {:ok, answer_text, requested_presentation} <- answer_parts(response),
+         {presentation, presentation_issue} <-
+           validate_presentation(requested_presentation, context),
+         {:ok, answer_text, presentation, presentation_issue} <-
+           grounded_answer(answer_text, presentation, presentation_issue, context) do
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
@@ -258,6 +285,127 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     else
       {none(), "invalid_presentation_products"}
     end
+  end
+
+  defp grounded_answer(answer_text, presentation, presentation_issue, %RAGContext{} = context) do
+    case evidence_status(context) do
+      "sufficient" ->
+        grounded_sufficient_answer(presentation, presentation_issue, context)
+
+      status when status in ["partial", "insufficient"] ->
+        {:ok, insufficient_answer(context), none(), nil}
+
+      _status ->
+        {:ok, answer_text, presentation, presentation_issue}
+    end
+  end
+
+  defp grounded_answer(answer_text, presentation, presentation_issue, _context),
+    do: {:ok, answer_text, presentation, presentation_issue}
+
+  defp grounded_sufficient_answer(%{selected_products: [_ | _]} = presentation, nil, context) do
+    {:ok, render_selected_products(context, presentation), presentation, nil}
+  end
+
+  defp grounded_sufficient_answer(_presentation, _presentation_issue, _context) do
+    {:error,
+     invalid_contract_error(
+       "Assistant answer did not select grounded evidence products",
+       "missing_grounded_selection"
+     )}
+  end
+
+  defp evidence_status(%RAGContext{metadata: metadata}) when is_map(metadata) do
+    metadata["evidence_status"]
+  end
+
+  defp evidence_status(_context), do: nil
+
+  defp render_selected_products(%RAGContext{} = context, presentation) do
+    citations = selected_citations(context, presentation)
+
+    intro =
+      case presentation.mode do
+        "related" -> "Estas opciones relacionadas son las mas utiles con la evidencia disponible:"
+        _mode -> "Estas opciones son las mas adecuadas con la evidencia disponible:"
+      end
+
+    product_lines =
+      citations
+      |> Enum.map(fn citation -> "- #{product_sentence(citation)}" end)
+      |> Enum.join("\n")
+
+    [intro, product_lines]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("\n")
+  end
+
+  defp product_sentence(%Citation{} = citation) do
+    [
+      citation.title,
+      price_sentence(citation),
+      availability_sentence(citation)
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" - ")
+  end
+
+  defp price_sentence(%Citation{} = citation) do
+    visible =
+      case {citation.currency, citation.price} do
+        {currency, price}
+        when is_binary(currency) and currency != "" and is_binary(price) and price != "" ->
+          "#{currency} #{price}"
+
+        _other ->
+          nil
+      end
+
+    reference =
+      case {citation.reference_currency, citation.reference_price} do
+        {currency, price}
+        when is_binary(currency) and currency != "" and is_binary(price) and price != "" ->
+          "ref. #{currency} #{price}"
+
+        _other ->
+          nil
+      end
+
+    [visible, reference]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      values -> "precio #{Enum.join(values, ", ")}"
+    end
+  end
+
+  defp availability_sentence(%Citation{} = citation) do
+    cond do
+      true in [citation.available, citation.purchasable, citation.in_stock] ->
+        "disponible segun evidencia conectada"
+
+      false in [citation.available, citation.purchasable, citation.in_stock] ->
+        "disponibilidad limitada o no confirmada"
+
+      true ->
+        nil
+    end
+  end
+
+  defp insufficient_answer(%RAGContext{} = context) do
+    limitation =
+      context.metadata
+      |> Map.get("limitations", [])
+      |> List.wrap()
+      |> Enum.find(&is_binary/1)
+
+    [
+      "No tengo evidencia suficiente del catalogo conectado para recomendar sin inventar.",
+      limitation,
+      "Puedes darme un dato mas especifico para buscar mejor?"
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" ")
   end
 
   defp validate_legacy_citation_keys(mode, keys, %RAGContext{} = context) do

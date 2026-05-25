@@ -53,7 +53,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                  "workflow_phase" => route.request.metadata["workflow_phase"],
                  "workflow_contract" => route.request.metadata["workflow_contract"],
                  "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
-                 "route_id" => route.request.metadata["route_id"]
+                 "route_id" => route.request.metadata["route_id"],
+                 "requested_provider" => route.provider_name,
+                 "requested_model" => route.model
                }
                |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
                |> Map.merge(grounding_attempt_metadata(grounding_context))

@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.ProviderPathEvents
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.Repo
@@ -89,6 +90,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
           )
       })
       |> Repo.update()
+      |> tap_provider_path_event(scope)
       |> tap_usage(scope)
     end
   end
@@ -122,6 +124,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
           )
       })
       |> Repo.update()
+      |> tap_provider_path_event(scope)
       |> tap_usage(scope)
     end
   end
@@ -146,6 +149,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
       )
       |> Repo.update()
       |> tap_structured_failure(scope, error)
+      |> tap_provider_path_event(scope)
       |> tap_usage(scope)
     end
   end
@@ -181,6 +185,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
           )
       })
       |> Repo.update()
+      |> tap_provider_path_event(scope)
       |> tap_usage(scope)
     end
   end
@@ -195,6 +200,13 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   defp tap_structured_failure(result, _scope, _error), do: result
+
+  defp tap_provider_path_event({:ok, %Attempt{} = attempt} = result, %Scope{} = scope) do
+    _ignored = ProviderPathEvents.capture_from_attempt(scope, attempt)
+    result
+  end
+
+  defp tap_provider_path_event(result, _scope), do: result
 
   def list_for_session(%Scope{} = scope, %Session{} = session) do
     Attempt

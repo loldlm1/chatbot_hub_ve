@@ -59,9 +59,13 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Detailed implementation plan archived at
   `docs/archive/phase-35-quality-full-baseline-hardening-and-local-agentic-ratchet-plan.md`.
 - Phase 36 OpenRouter Routing, Reasoning, And Structured Output
-  Observability: active.
+  Observability: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
+- Phase 37 Grounded Evidence Contract, Provider Statistics, And Final Answer
+  Tool Loop: active.
   Detailed implementation plan at
-  `docs/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
+  `docs/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
 
 ## Planning Principles
 
@@ -1369,8 +1373,8 @@ release handoff without hiding real production risks.
 
 ## Phase 36: OpenRouter Routing, Reasoning, And Structured Output Observability
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
 
 **Goal:** Turn the proven paid OpenRouter `openai/gpt-oss-120b` widget workflow
 into a configurable production routing layer with tenant-controlled per-phase
@@ -1427,6 +1431,45 @@ deadline clarity, and safe structured-output audit visibility.
   diagnostics.
 - `mix quality.agent`, `mix precommit`, staging health, compact widget smoke,
   and two-provider real widget-path QA all pass.
+
+## Phase 37: Grounded Evidence Contract, Provider Statistics, And Final Answer Tool Loop
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
+
+**Goal:** Make the app, not the model, responsible for final product evidence
+truthfulness by storing provider path outcomes, converting evidence to
+machine-checkable XML-wrapped JSON, validating final answers against evidence
+IDs, and adding a bounded final-answer tool loop only for admitted routes.
+
+**Scope:**
+
+- Store provider/model/backend pass/fail events for route-quality statistics
+  and provider admission decisions.
+- Replace markdown-like evidence layers with XML-delimited sections containing
+  compact JSON payloads for catalog evidence, planner state, and structured
+  dynamic context.
+- Improve evidence sufficiency so semantically weak product retrieval is not
+  treated as a sufficient basis for recommendations.
+- Change final-answer grounding from free product claims to evidence-ID
+  selections validated and rendered by the backend.
+- Support both native provider tool calls and structured `needs_tool` envelopes
+  in a tightly bounded final-answer tool loop.
+- Normalize every deterministic model-facing prompt contract toward consistent
+  XML sections while keeping static behavioral rules concise and generalized.
+
+**Done when:**
+
+- Invented product names from the final model response cannot reach the
+  user-visible answer for product recommendation turns.
+- Provider path statistics can show which models/providers pass or fail strict
+  output, tool, and fallback paths.
+- OpenRouter admitted routes prove `tools`, `response_format`, and combined
+  request shapes through capped staging probes.
+- The souvenir/gift manual QA failure case returns either validated evidence
+  products or a clear no-suitable-products response.
+- `mix quality.agent`, `mix precommit`, staging health, and two-provider
+  widget-path QA all pass.
 
 ## Phase Planning Rule
 

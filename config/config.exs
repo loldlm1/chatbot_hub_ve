@@ -130,6 +130,7 @@ config :chatbot_hub_ve, :rag,
   ],
   max_embedding_text_characters: 2_000,
   max_chunks_per_product: 2,
+  minimum_sufficient_evidence_score: 0.35,
   retrieval_weights: %{
     dense: 0.55,
     sparse: 0.30,
@@ -167,6 +168,7 @@ config :chatbot_hub_ve, :retention,
   usage_event_retention_days: 90,
   retrieval_trace_retention_days: 30,
   structured_output_audit_retention_days: 7,
+  provider_path_event_retention_days: 7,
   integration_event_retention_days: 90
 
 config :chatbot_hub_ve, :rate_limit,

@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.ContextRecall
+  alias ChatbotHubVe.Chat.EvidenceContract
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.PromptManifest
@@ -12,14 +13,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
-  @max_evidence_products 5
-
   @system_prompt """
   # Rol
   - Eres el asistente de una tienda en Venezuela.
 
   # Reglas Obligatorias
   - Usa solo el historial reciente redactado y el contexto conectado que recibes.
+  - Si recibes <catalog_evidence>, tratalo como fuente unica de verdad para productos, precios, monedas, stock y disponibilidad.
   - No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
   - Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
 
@@ -304,28 +304,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tagged_message(
             :system,
             """
-            # Capa: Estado Interno Validado Del Planificador
-
-            ## Decision
-            - tipo_respuesta: #{decision.answer_kind}
-            - modo_completacion: #{decision.completion_mode}
-            - intencion_catalogo: #{decision.catalog_intent}
-            - necesita_herramientas: #{decision.needs_tools}
-            - necesita_aclaracion: #{decision.needs_clarification}
-            - esfuerzo_final: #{decision.recommended_final_effort}
-            - busqueda_normalizada: #{decision.normalized_query}
-            - estrategia_ranking: #{decision.ranking_strategy}
-            - evidencia_requerida: #{Enum.join(decision.required_evidence || [], ", ")}
-
-            ## Filtro De Precio
-            #{planner_price_filter_lines(decision.price_filter || %{})}
-
-            ## Plan De Herramientas
-            #{planner_tool_plan_lines(decision.tool_plan)}
-
-            ## Uso Permitido
-            - Usa este estado solo para orientar la respuesta final.
-            - No muestres este estado al cliente.
+            <planner_state>
+            #{Jason.encode!(planner_state_contract(decision))}
+            </planner_state>
+            <planner_state_usage_policy>
+            Usa este estado solo para orientar la respuesta final.
+            No muestres este estado al cliente.
+            El contrato JSON del proveedor define los campos de salida permitidos.
+            </planner_state_usage_policy>
             """
             |> String.trim(),
             "planner_state"
@@ -340,6 +326,39 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         context_manifest: PromptManifest.rebuild(messages, prompt.context_manifest)
     }
   end
+
+  defp planner_state_contract(decision) do
+    %{
+      "answer_kind" => decision.answer_kind,
+      "completion_mode" => decision.completion_mode,
+      "catalog_intent" => decision.catalog_intent,
+      "needs_tools" => decision.needs_tools,
+      "needs_clarification" => decision.needs_clarification,
+      "recommended_final_effort" => decision.recommended_final_effort,
+      "normalized_query" => decision.normalized_query,
+      "ranking_strategy" => decision.ranking_strategy,
+      "required_evidence" => decision.required_evidence || [],
+      "price_filter" => decision.price_filter || %{},
+      "tool_plan" => normalize_planner_tool_plan(decision.tool_plan)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp normalize_planner_tool_plan(tool_plan) when is_list(tool_plan) do
+    Enum.map(tool_plan, fn
+      %{tool: tool, arguments: arguments} ->
+        %{"tool" => tool, "arguments" => arguments || %{}}
+
+      %{"tool" => tool, "arguments" => arguments} ->
+        %{"tool" => tool, "arguments" => arguments || %{}}
+
+      other ->
+        other
+    end)
+  end
+
+  defp normalize_planner_tool_plan(_tool_plan), do: []
 
   defp normalize_planner_state(decision) do
     %{
@@ -474,6 +493,36 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_grounding_messages(nil, _character_budget), do: []
 
+  defp build_grounding_messages(%ChatbotHubVe.RAG.Context{} = context, character_budget) do
+    prompt_text =
+      context
+      |> EvidenceContract.from_context()
+      |> EvidenceContract.render_xml()
+      |> String.slice(0, max(character_budget, 0))
+      |> String.trim()
+
+    if prompt_text == "" do
+      []
+    else
+      [
+        tagged_message(
+          :system,
+          """
+          # Contexto De Catalogo Y Hechos Conectados
+          #{prompt_text}
+
+          <output_policy>
+          Usa solo productos y hechos presentes en catalog_evidence.
+          No inventes disponibilidad, precio ni politicas.
+          </output_policy>
+          """
+          |> String.trim(),
+          "grounding"
+        )
+      ]
+    end
+  end
+
   defp build_grounding_messages(%{prompt_text: prompt_text}, character_budget)
        when is_binary(prompt_text) do
     prompt_text = prompt_text |> String.trim() |> String.slice(0, max(character_budget, 0))
@@ -488,9 +537,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           # Contexto De Catalogo Y Hechos Conectados
           #{prompt_text}
 
-          # Uso Permitido
-          - Usa solo productos y hechos presentes en este contexto.
-          - No inventes disponibilidad, precio ni politicas.
+          <output_policy>
+          Usa solo productos y hechos presentes en este contexto.
+          No inventes disponibilidad, precio ni politicas.
+          </output_policy>
           """
           |> String.trim(),
           "grounding"
@@ -521,11 +571,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
           #{evidence_text}
 
-          ## Uso Permitido
-          - Usa solo productos, precios, monedas, disponibilidad y limitaciones presentes en esta evidencia.
-          - Si estado_evidencia no es sufficient, explica la limitacion y pide el dato minimo util para continuar.
-          - Usa external_id y sku solo dentro de selected_products; no los muestres en el texto visible al cliente.
-          - No inventes productos filtrados, precios comparables ni moneda cuando la evidencia no lo sostenga.
+          <output_policy>
+          La respuesta visible sera validada por el backend contra catalog_evidence.
+          Selecciona productos solo cuando existan en allowed_product_ids y haya evidencia suficiente.
+          Si falta evidencia suficiente, no fuerces recomendaciones.
+          </output_policy>
           """
           |> String.trim(),
           "tools_evidence"
@@ -537,210 +587,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp build_tools_evidence_messages(_evidence, _character_budget), do: []
 
   defp tools_evidence_text(evidence) do
-    [
-      markdown_section("Estado", evidence_overview_lines(evidence)),
-      markdown_section("Consulta", evidence_query_lines(evidence)),
-      markdown_section("Ranking", evidence_ranking_lines(evidence)),
-      markdown_section("Precio", evidence_price_lines(evidence)),
-      markdown_section("Limitaciones", evidence_limitations_lines(evidence)),
-      markdown_section("Productos", evidence_product_lines(evidence))
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join("\n\n")
+    evidence
+    |> EvidenceContract.from_tools_evidence()
+    |> EvidenceContract.render_xml()
   end
-
-  defp evidence_overview_lines(evidence) do
-    [
-      "- estado_evidencia: #{safe_prompt_value(evidence["evidence_status"] || "unknown")}",
-      "- candidatos: #{safe_prompt_value(evidence["candidate_count"] || 0)}",
-      "- coincidencias: #{safe_prompt_value(evidence["matched_count"] || 0)}",
-      "- filtrados: #{safe_prompt_value(evidence["filtered_count"] || 0)}",
-      "- resultados_herramienta: #{safe_prompt_value(evidence["tool_result_count"] || 0)}",
-      "- fallas_herramienta: #{safe_prompt_value(evidence["failed_tool_count"] || 0)}"
-    ]
-  end
-
-  defp evidence_query_lines(evidence) do
-    [
-      "- modo: #{safe_prompt_value(evidence["completion_mode"] || "unknown")}",
-      "- intencion: #{safe_prompt_value(evidence["catalog_intent"] || "unknown")}",
-      "- busqueda: #{safe_prompt_value(evidence["normalized_query"] || "")}",
-      "- herramientas: #{safe_prompt_list(evidence["tool_names"])}"
-    ]
-  end
-
-  defp evidence_ranking_lines(evidence) do
-    [
-      "- ranking: #{safe_prompt_value(evidence["ranking_strategy"] || "relevance")}",
-      "- base_ranking: #{safe_prompt_value(evidence["ranking_basis"] || "retrieval_relevance")}",
-      "- evidencia_requerida: #{safe_prompt_list(evidence["required_evidence"])}"
-    ]
-  end
-
-  defp evidence_price_lines(evidence) do
-    [
-      "- precio: #{price_filter_summary(evidence["price_filter"] || %{})}",
-      "- base_precio: #{safe_prompt_value(evidence["price_basis"] || "not_requested")}",
-      "- origen_moneda: #{safe_prompt_value(evidence["currency_source"] || "none")}",
-      "- ambiguedad: #{safe_prompt_value(evidence["ambiguity_status"] || "resolved")}"
-    ]
-  end
-
-  defp evidence_limitations_lines(%{"limitations" => limitations}) when is_list(limitations) do
-    limitations
-    |> Enum.take(4)
-    |> Enum.with_index(1)
-    |> Enum.map(fn {limitation, index} ->
-      "- limitacion_#{index}: #{safe_prompt_value(limitation, 180)}"
-    end)
-  end
-
-  defp evidence_limitations_lines(_evidence), do: []
-
-  defp evidence_product_lines(%{"products" => products}) when is_list(products) do
-    products
-    |> Enum.take(@max_evidence_products)
-    |> Enum.with_index(1)
-    |> Enum.map(fn {product, index} ->
-      [
-        "- producto_#{index}:",
-        "  - titulo: #{safe_prompt_value(product["title"], 120)}",
-        "  - external_id: #{safe_prompt_value(product["external_id"], 80)}",
-        "  - sku: #{safe_prompt_value(product["sku"], 80)}",
-        "  - precio: #{price_summary(product)}",
-        "  - comparable: #{comparable_summary(product)}",
-        "  - stock: #{availability_summary(product)}",
-        "  - fuente: #{safe_prompt_value(product["facts_source"] || "catalog", 80)}"
-      ]
-      |> Enum.reject(&String.ends_with?(&1, ": "))
-      |> Enum.join("\n")
-    end)
-  end
-
-  defp evidence_product_lines(_evidence), do: ["- productos: sin_productos_recuperados"]
-
-  defp markdown_section(_title, []), do: nil
-
-  defp markdown_section(title, lines) do
-    """
-    ## #{title}
-    #{Enum.join(lines, "\n")}
-    """
-    |> String.trim()
-  end
-
-  defp planner_tool_plan_lines(tool_plan) when is_list(tool_plan) and tool_plan != [] do
-    tool_plan
-    |> Enum.with_index(1)
-    |> Enum.map_join("\n", fn {%{tool: tool, arguments: arguments}, index} ->
-      """
-      - paso_#{index}:
-        - herramienta: #{safe_prompt_value(tool)}
-        - argumentos: #{arguments_summary(arguments)}
-      """
-      |> String.trim()
-    end)
-  end
-
-  defp planner_tool_plan_lines(_tool_plan), do: "- sin_herramientas"
-
-  defp planner_price_filter_lines(filter) when is_map(filter) and map_size(filter) > 0 do
-    [
-      "- operador: #{safe_prompt_value(filter["operator"] || "none")}",
-      "- monto: #{safe_prompt_value(filter["amount"] || "")}",
-      "- monto_maximo: #{safe_prompt_value(filter["amount_max"] || "")}",
-      "- moneda: #{safe_prompt_value(filter["currency"] || "")}",
-      "- origen_moneda: #{safe_prompt_value(filter["currency_source"] || "none")}"
-    ]
-    |> Enum.join("\n")
-  end
-
-  defp planner_price_filter_lines(_filter), do: "- operador: none"
-
-  defp arguments_summary(arguments) when is_map(arguments) and map_size(arguments) > 0 do
-    arguments
-    |> Enum.map(fn {key, value} ->
-      "#{safe_prompt_value(key, 60)}: #{safe_prompt_value(value)}"
-    end)
-    |> Enum.join(", ")
-  end
-
-  defp arguments_summary(_arguments), do: "argumentos=sin_argumentos"
-
-  defp price_filter_summary(filter) when is_map(filter) and map_size(filter) > 0 do
-    [
-      safe_prompt_value(filter["operator"] || "none"),
-      safe_prompt_value(filter["amount"] || ""),
-      safe_prompt_value(filter["amount_max"] || ""),
-      safe_prompt_value(filter["currency"] || ""),
-      safe_prompt_value(filter["currency_source"] || "none")
-    ]
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.join(":")
-  end
-
-  defp price_filter_summary(_filter), do: "none"
-
-  defp price_summary(product) do
-    currency = safe_prompt_value(product["currency"] || "", 12)
-    price = safe_prompt_value(product["price"] || "", 40)
-
-    case {currency, price} do
-      {"", ""} -> "sin_precio"
-      {"", price} -> price
-      {currency, ""} -> currency
-      {currency, price} -> "#{currency} #{price}"
-    end
-  end
-
-  defp comparable_summary(product) do
-    currency = safe_prompt_value(product["comparable_currency"] || "", 12)
-    price = safe_prompt_value(product["comparable_price"] || "", 40)
-
-    case {currency, price} do
-      {"", ""} -> "sin_comparable"
-      {"", price} -> price
-      {currency, ""} -> currency
-      {currency, price} -> "#{currency} #{price}"
-    end
-  end
-
-  defp availability_summary(product) do
-    [
-      "stock=#{safe_prompt_value(product["in_stock"])}",
-      "disponible=#{safe_prompt_value(product["available"])}",
-      "comprable=#{safe_prompt_value(product["purchasable"])}"
-    ]
-    |> Enum.join("/")
-  end
-
-  defp safe_prompt_list(values) when is_list(values) do
-    values
-    |> Enum.map(&safe_prompt_value(&1, 80))
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.join(", ")
-  end
-
-  defp safe_prompt_list(_values), do: ""
-
-  defp safe_prompt_value(value, max_length \\ 120)
-
-  defp safe_prompt_value(nil, _max_length), do: ""
-
-  defp safe_prompt_value(value, max_length) when is_binary(value) do
-    value
-    |> String.replace(~r/[\r\n\t]+/, " ")
-    |> String.replace(";", ",")
-    |> String.trim()
-    |> String.slice(0, max_length)
-  end
-
-  defp safe_prompt_value(value, _max_length) when is_boolean(value), do: to_string(value)
-  defp safe_prompt_value(value, _max_length) when is_integer(value), do: to_string(value)
-  defp safe_prompt_value(value, _max_length) when is_float(value), do: to_string(value)
-
-  defp safe_prompt_value(value, max_length),
-    do: value |> inspect() |> safe_prompt_value(max_length)
 
   defp fit_text(text, character_budget) when is_binary(text) do
     text

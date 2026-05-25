@@ -22,7 +22,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.tenant_scope == scope
       assert request.session_public_id == session.public_id
-      assert Enum.map(request.messages, & &1.role) == ["system", "user"]
+      assert List.first(request.messages).role == "system"
+      assert List.last(request.messages).role == "user"
       assert request.metadata["reasoning"].effort == "low"
       assert request.metadata["reasoning_effort"] == "low"
 
@@ -760,7 +761,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                request.messages,
                &String.contains?(
                  &1.content,
-                 "- busqueda_normalizada: comparar opciones recuperadas"
+                 "\"normalized_query\":\"comparar opciones recuperadas\""
                )
              )
 
@@ -788,7 +789,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "comparar"
+    assert result.assistant_message.content_redacted =~
+             "No tengo evidencia suficiente del catalogo conectado"
+
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
   end
@@ -973,7 +976,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &String.contains?(&1.content, "## Filtro De Precio")
+               &(String.contains?(&1.content, "<catalog_evidence>") and
+                   String.contains?(&1.content, "\"operator\":\"lt\"") and
+                   String.contains?(&1.content, "\"currency\":\"USD\""))
              )
 
       {:ok,
@@ -1379,7 +1384,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted == "Respuesta desde la ruta de respaldo."
+    assert result.assistant_message.content_redacted =~
+             "No tengo evidencia suficiente del catalogo conectado"
+
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
 
     assert Enum.map(result.attempts, & &1.model) == [
@@ -1438,7 +1445,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &String.contains?(&1.content, "- busqueda_normalizada: martillo uso general")
+               &String.contains?(&1.content, "\"normalized_query\":\"martillo uso general\"")
              )
 
       assert Enum.any?(
@@ -1470,7 +1477,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "martillo fase 21"
+    assert result.assistant_message.content_redacted =~ "Martillo fase 21"
 
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",

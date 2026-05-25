@@ -136,14 +136,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       not (is_list(tools) and tools != []) ->
         body
 
-      Map.has_key?(body, "response_format") ->
+      Map.has_key?(body, "response_format") and
+          Keyword.get(opts, :allow_tools_with_response_format) != true ->
         body
 
       true ->
         body
         |> Map.put("tools", tools)
         |> Map.put("tool_choice", opts[:tool_choice] || "auto")
-        |> Map.put("parallel_tool_calls", false)
+        |> maybe_put_parallel_tool_calls(opts)
+    end
+  end
+
+  defp maybe_put_parallel_tool_calls(body, opts) do
+    if Keyword.has_key?(opts, :parallel_tool_calls) do
+      Map.put(body, "parallel_tool_calls", Keyword.get(opts, :parallel_tool_calls))
+    else
+      body
     end
   end
 

@@ -450,6 +450,77 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
+          <h2 class="font-semibold">Provider path audit</h2>
+          <p class="text-xs text-base-content/60">
+            Short-lived provider/model pass-fail events retained for route quality analysis.
+          </p>
+        </div>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Model</th>
+                  <th>OpenRouter path</th>
+                  <th>Status</th>
+                  <th>Failure</th>
+                  <th>Count</th>
+                  <th>Avg latency</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={row <- @audit.provider_path_statistics}>
+                  <td>{row.provider}</td>
+                  <td>{row.requested_model}</td>
+                  <td>{row.openrouter_provider_name || "-"}</td>
+                  <td><.badge value={row.path_status} /></td>
+                  <td>{row.failure_category || "-"}</td>
+                  <td>{row.count}</td>
+                  <td>{format_average_latency(row.average_latency_ms)}</td>
+                </tr>
+                <tr :if={@audit.provider_path_statistics == []}>
+                  <td colspan="7" class="text-base-content/60">
+                    No provider path statistics yet.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Attempt</th>
+                  <th>Phase</th>
+                  <th>Path</th>
+                  <th>Status</th>
+                  <th>HTTP</th>
+                  <th>Failure</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={event <- @audit.provider_path_events}>
+                  <td>{event.llm_attempt_id}</td>
+                  <td>{event.workflow_phase}</td>
+                  <td>{provider_path_label(event)}</td>
+                  <td><.badge value={event.path_status} /></td>
+                  <td>{event.openrouter_status || "-"}</td>
+                  <td>{provider_path_failure(event)}</td>
+                </tr>
+                <tr :if={@audit.provider_path_events == []}>
+                  <td colspan="6" class="text-base-content/60">
+                    No provider path events linked to this turn.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
           <h2 class="font-semibold">Hub runtime diagnostics</h2>
           <p class="text-xs text-base-content/60">
             Worker-level Hub failures and non-fatal Hub warnings. If this is empty, check LLM
@@ -780,6 +851,30 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
   defp short_sha(_sha), do: nil
 
   defp truthy?(value), do: value in [true, "true"]
+
+  defp provider_path_label(event) do
+    [
+      event.openrouter_provider_name || event.provider,
+      event.openrouter_model_permaslug || event.response_model || event.requested_model,
+      event.openrouter_endpoint_id
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> "-"
+      values -> Enum.join(values, " / ")
+    end
+  end
+
+  defp provider_path_failure(event) do
+    first_present([
+      event.failure_category,
+      event.contract_failure,
+      event.error_type
+    ])
+  end
+
+  defp format_average_latency(nil), do: "-"
+  defp format_average_latency(value), do: "#{value} ms"
 
   defp runtime_response_mode(audit) do
     if Enum.any?(audit.attempts, &live_attempt?/1), do: "Live routes", else: "Demo/fake"

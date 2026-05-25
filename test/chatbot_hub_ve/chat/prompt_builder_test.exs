@@ -282,19 +282,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     planner_state = List.last(prompt.messages)
 
     assert planner_state.metadata["context_layer"] == "planner_state"
-    assert planner_state.content =~ "# Capa: Estado Interno Validado Del Planificador"
-    assert planner_state.content =~ "## Decision"
-    assert planner_state.content =~ "- tipo_respuesta: grounded"
-    assert planner_state.content =~ "- modo_completacion: needs_evidence"
-    assert planner_state.content =~ "## Plan De Herramientas"
-    assert planner_state.content =~ "- paso_1:"
-    assert planner_state.content =~ "- herramienta: search_products"
-    assert planner_state.content =~ "- argumentos: query: nivel aluminio"
+    assert planner_state.content =~ "<planner_state>"
+    assert planner_state.content =~ "\"answer_kind\":\"grounded\""
+    assert planner_state.content =~ "\"completion_mode\":\"needs_evidence\""
+    assert planner_state.content =~ "\"tool\":\"search_products\""
+    assert planner_state.content =~ "\"query\":\"nivel aluminio\""
     refute planner_state.content =~ "```"
-    assert planner_state.content =~ "## Uso Permitido"
+    assert planner_state.content =~ "<planner_state_usage_policy>"
   end
 
-  test "renders tool evidence as compact non-fenced facts for final answer prompts" do
+  test "renders tool evidence as XML-wrapped compact JSON for final answer prompts" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -339,18 +336,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert tools_evidence
     assert tools_evidence.content =~ "# Capa: Evidencia De Herramientas Server-Side"
-    assert tools_evidence.content =~ "## Estado"
-    assert tools_evidence.content =~ "- estado_evidencia: sufficient"
-    assert tools_evidence.content =~ "- busqueda: nivel aluminio"
-    assert tools_evidence.content =~ "- herramientas: search_products, get_live_facts"
-
-    assert tools_evidence.content =~ "- producto_1:"
-    assert tools_evidence.content =~ "- titulo: Set baberos x3"
-    assert tools_evidence.content =~ "- external_id: spree_product_125"
-
-    assert tools_evidence.content =~ "- precio: VES 5216.01"
-    assert tools_evidence.content =~ "- comparable: USD 9.90"
-    assert tools_evidence.content =~ "- stock: stock=true/disponible=true/comprable=true"
+    assert tools_evidence.content =~ "<catalog_evidence>"
+    assert tools_evidence.content =~ "\"evidence_status\":\"sufficient\""
+    assert tools_evidence.content =~ "\"normalized_query\":\"nivel aluminio\""
+    assert tools_evidence.content =~ "\"tool_names\":[\"search_products\",\"get_live_facts\"]"
+    assert tools_evidence.content =~ "\"evidence_id\":\"product_1\""
+    assert tools_evidence.content =~ "\"title\":\"Set baberos x3\""
+    assert tools_evidence.content =~ "\"external_id\":\"spree_product_125\""
+    assert tools_evidence.content =~ "\"price\":\"5216.01\""
+    assert tools_evidence.content =~ "\"comparable_price\":\"9.90\""
+    assert tools_evidence.content =~ "<evidence_usage_policy>"
 
     refute tools_evidence.content =~ "```"
   end

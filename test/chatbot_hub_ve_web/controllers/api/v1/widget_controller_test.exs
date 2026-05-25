@@ -605,7 +605,10 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         })
 
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-      assert assistant_json["content_redacted"] == "Respuesta QA con modelo Free."
+
+      assert assistant_json["content_redacted"] =~
+               "No tengo evidencia suficiente del catalogo conectado"
+
       assert assistant_json["metadata"]["provider"] == "openrouter"
       assert assistant_json["metadata"]["model"] == "nvidia/nemotron-nano-9b-v2:free"
       assert assistant_json["metadata"]["estimated_cost_micros"] == 0
@@ -713,7 +716,10 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         })
 
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-      assert assistant_json["content_redacted"] == "Respuesta QA con Cerebras."
+
+      assert assistant_json["content_redacted"] =~
+               "No tengo evidencia suficiente del catalogo conectado"
+
       assert assistant_json["metadata"]["provider"] == "cerebras"
       assert assistant_json["metadata"]["model"] == "gpt-oss-120b"
       assert assistant_json["metadata"]["estimated_cost_micros"] > 0

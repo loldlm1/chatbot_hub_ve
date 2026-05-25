@@ -37,6 +37,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       "structured_output_phase" => request.metadata["workflow_phase"],
       "response_format_sent" => structured_response_format?(response_format),
       "tools_sent" => tools_sent?(provider, response_format, opts),
+      "parallel_tool_calls_sent" => Keyword.has_key?(opts, :parallel_tool_calls),
       "stream" => Keyword.get(opts, :stream, false),
       "provider_require_parameters" => require_parameters?(provider_policy),
       "reasoning_enabled" => reasoning.enabled?,
@@ -82,7 +83,13 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       not (is_list(tools) and tools != []) ->
         false
 
-      structured_response_format?(response_format) and provider in ["cerebras", "openrouter"] ->
+      structured_response_format?(response_format) and provider == "cerebras" ->
+        false
+
+      structured_response_format?(response_format) and provider == "openrouter" ->
+        Keyword.get(opts, :allow_tools_with_response_format) == true
+
+      structured_response_format?(response_format) ->
         false
 
       true ->

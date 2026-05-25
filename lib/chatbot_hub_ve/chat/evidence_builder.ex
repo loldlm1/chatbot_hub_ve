@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   alias ChatbotHubVe.Tenants.Scope
 
   @max_products 5
+  @default_minimum_sufficient_score 0.35
 
   def build(%Scope{} = scope, base_context, decision, opts \\ []) when is_map(decision) do
     with {:ok, tool_result} <-
@@ -191,6 +192,9 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       matched == [] ->
         "insufficient"
 
+      weak_product_match?(matched, decision) ->
+        "partial"
+
       requires_comparable_prices?(decision) and comparable_price_count(matched, decision) < 2 ->
         "partial"
 
@@ -223,6 +227,10 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
     |> maybe_add_limit(
       original_results != [] and filtered_results == [],
       "Los productos recuperados no cumplen el filtro solicitado con evidencia comparable."
+    )
+    |> maybe_add_limit(
+      filtered_results != [] and weak_product_match?(filtered_results, decision),
+      "Los productos recuperados tienen baja coincidencia con la solicitud."
     )
     |> maybe_add_limit(
       requires_comparable_prices?(decision) and
@@ -277,7 +285,10 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   defp comparable_price(%ProductResult{} = result, nil) do
     citation = ChatbotHubVe.RAG.Citation.from_result(result)
     currency = citation.reference_currency || citation.currency
-    comparable_price(result, currency)
+
+    if currency in ["USD", "VES"] do
+      comparable_price(result, currency)
+    end
   end
 
   defp comparable_price(%ProductResult{} = result, currency) when currency in ["USD", "VES"] do
@@ -341,6 +352,34 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       decision.ranking_strategy in ["cheapest", "most_expensive"] or
       "comparable_price" in (decision.required_evidence || []) or
       "price" in (decision.required_evidence || [])
+  end
+
+  defp weak_product_match?(results, decision) when is_list(results) do
+    requires_product_match?(decision) and
+      Enum.all?(results, fn
+        %ProductResult{score: score} when is_number(score) ->
+          score < minimum_sufficient_score()
+
+        _result ->
+          false
+      end)
+  end
+
+  defp requires_product_match?(decision) do
+    decision.catalog_intent in [
+      "product_discovery",
+      "product_recommendation",
+      "product_comparison",
+      "price_filter",
+      "availability_check",
+      "follow_up"
+    ] or "product_match" in (decision.required_evidence || [])
+  end
+
+  defp minimum_sufficient_score do
+    :chatbot_hub_ve
+    |> Application.get_env(:rag, [])
+    |> Keyword.get(:minimum_sufficient_evidence_score, @default_minimum_sufficient_score)
   end
 
   defp ranking_basis(%{ranking_strategy: "cheapest"}), do: "lowest_comparable_price"
