@@ -158,7 +158,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       system_text = Enum.map_join(request.messages, "\n", & &1.content)
-      assert system_text =~ "Estado De Conversacion Validado"
+      assert system_text =~ "<conversation_memory>"
       assert system_text =~ "pocesa negra"
 
       {:ok,

@@ -67,7 +67,15 @@ defmodule Mix.Tasks.Openrouter.Benchmark do
     Request.new!(scope, %{
       session_public_id: "chat_sess_benchmark",
       messages: [
-        Message.new!(:system, "Responde en espanol claro para soporte e-commerce en Venezuela."),
+        Message.new!(
+          :system,
+          """
+          <benchmark_contract>
+          Responde en espanol claro para soporte e-commerce en Venezuela.
+          </benchmark_contract>
+          """
+          |> String.trim()
+        ),
         Message.new!(:user, prompt)
       ],
       max_output_tokens: 500

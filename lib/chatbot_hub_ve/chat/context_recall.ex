@@ -54,24 +54,27 @@ defmodule ChatbotHubVe.Chat.ContextRecall do
   def prompt_text(%{fragments: []}), do: nil
 
   def prompt_text(%{fragments: fragments}) when is_list(fragments) do
-    body =
-      fragments
-      |> Enum.map_join("\n", fn fragment ->
-        "- secuencia #{fragment["sequence"]} (#{fragment["role"]}): #{fragment["content_redacted"]}"
-      end)
-
     """
-    # Contexto Anterior Relevante Recuperado
-    #{body}
-
-    # Uso Permitido
+    <older_context_recall>
+    #{json_payload(%{"fragments" => fragments})}
+    </older_context_recall>
+    <recall_usage_policy>
     - Usa solo lo que siga siendo relevante para el turno actual.
     - No lo muestres como memoria interna.
+    </recall_usage_policy>
     """
     |> String.trim()
   end
 
   def prompt_text(_recall), do: nil
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
+  end
 
   defp recent_sequences(messages) do
     messages

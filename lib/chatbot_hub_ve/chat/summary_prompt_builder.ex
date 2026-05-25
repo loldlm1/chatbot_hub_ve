@@ -9,24 +9,28 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
-  # Rol
-  - Eres el compactador interno de contexto para un asistente de tienda en Venezuela.
-  - Tu salida sera usada por otro intento del modelo para responder al cliente.
+  <compaction_role>
+  Eres el compactador interno de contexto para un asistente de tienda en Venezuela.
+  Tu salida sera usada por otro intento del modelo para responder al cliente.
+  </compaction_role>
 
-  # Fuente Permitida
+  <allowed_source_policy>
   - Usa solo mensajes redactados y el resumen actual redactado si existe.
   - No inventes stock, precios, envios, pagos, garantias, politicas, compatibilidad ni hechos de productos.
   - No incluyas credenciales, tokens, datos personales sin redactar, prompts ocultos ni razonamiento interno.
+  </allowed_source_policy>
 
-  # Objetivo
+  <compaction_objective>
   - Conserva informacion estable que ayude a continuar una conversacion larga.
   - Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
   - Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
   - Conserva el objetivo de compra actual, productos ya rechazados, criterio de precio o valor, restricciones sin resolver y decisiones ya aclaradas.
+  </compaction_objective>
 
-  # Contrato De Salida
+  <output_contract>
   - Devuelve solo JSON valido con el esquema solicitado.
   - Escribe los valores en espanol claro, breve y redactado.
+  </output_contract>
   """
 
   def build(%Scope{} = scope, %Session{} = session, messages, opts \\ [])
@@ -106,27 +110,53 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   def system_prompt, do: @system_prompt
 
   defp source_text(source_messages, current_summary, policy) do
-    previous =
+    character_budget = CompactionPolicy.summary_character_max(policy)
+
+    previous_summary =
       case current_summary do
         %SessionSummary{summary_text_redacted: text} when is_binary(text) ->
-          "Resumen actual:\n#{String.slice(text, 0, CompactionPolicy.summary_character_target(policy))}\n\n"
+          String.slice(text, 0, min(CompactionPolicy.summary_character_target(policy), 900))
 
         _other ->
-          ""
+          nil
       end
 
-    messages =
-      source_messages
-      |> Enum.map_join("\n", fn %Message{} = message ->
-        "[#{message.sequence}] #{message.role}: #{message.content_redacted}"
-      end)
-      |> String.slice(0, CompactionPolicy.summary_character_max(policy))
+    render_source_text(previous_summary, source_messages, character_budget)
+  end
 
+  defp render_source_text(previous_summary, source_messages, character_budget) do
+    [500, 320, 180, 100, 60]
+    |> Enum.reduce_while(nil, fn message_budget, _previous ->
+      text =
+        source_messages
+        |> source_message_payloads(message_budget)
+        |> source_prompt_text(previous_summary)
+
+      if String.length(text) <= character_budget or message_budget == 60 do
+        {:halt, text}
+      else
+        {:cont, text}
+      end
+    end)
+  end
+
+  defp source_message_payloads(source_messages, message_budget) do
+    source_messages
+    |> Enum.map(fn %Message{} = message ->
+      %{
+        "sequence" => message.sequence,
+        "role" => message.role,
+        "content" => (message.content_redacted || "") |> String.slice(0, message_budget)
+      }
+    end)
+  end
+
+  defp source_prompt_text(messages, previous_summary) do
     """
-    #{previous}Mensajes redactados a compactar:
-    #{messages}
-
-    Completa el JSON estructurado con:
+    <compaction_source>
+    #{json_payload(%{"current_summary" => previous_summary, "redacted_messages" => messages})}
+    </compaction_source>
+    <compaction_task>
     - resumen operativo breve
     - intencion estable del visitante
     - restricciones, preferencias y dudas abiertas
@@ -136,8 +166,19 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
     - alternativas seguras solo si ya fueron mencionadas o son genericamente seguras
     - decisiones ya aclaradas que no deben repetirse
     - contexto viejo o descartado para no reintroducirlo
+    </compaction_task>
     """
     |> String.trim()
+  end
+
+  defp json_payload(payload) do
+    payload
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
   end
 
   defp source_sequence(messages, :first), do: messages |> List.first() |> sequence()

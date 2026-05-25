@@ -56,10 +56,10 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
              }
            ] = enriched.citations
 
-    assert enriched.prompt_text =~ "Precio referencia: USD 15.00"
-    assert enriched.prompt_text =~ "Tasa referencia: VES 109.20 por USD 1"
-    assert enriched.prompt_text =~ "## Estado De Hechos En Vivo"
-    assert enriched.prompt_text =~ "- estado: succeeded"
+    assert enriched.prompt_text =~ "\"reference_price\":\"USD 15.00\""
+    assert enriched.prompt_text =~ "\"exchange_rate\":\"VES 109.20 por USD 1\""
+    assert enriched.prompt_text =~ "\"live_facts_status\":\"succeeded\""
+    assert enriched.prompt_text =~ "<retrieved_products_usage_policy>"
   end
 
   test "enrich/5 skips live facts without a runtime token" do

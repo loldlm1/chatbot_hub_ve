@@ -198,7 +198,12 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
     [
       Message.new!(
         :system,
-        "Decide si necesitas datos de catalogo. Usa solo la salida solicitada."
+        """
+        <probe_contract>
+        Decide si necesitas datos de catalogo. Usa solo la salida solicitada.
+        </probe_contract>
+        """
+        |> String.trim()
       ),
       Message.new!(:user, "Busca un producto disponible para una prueba breve.")
     ]
@@ -206,7 +211,15 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
 
   defp messages(_scenario) do
     [
-      Message.new!(:system, "Responde solo con el contrato JSON solicitado."),
+      Message.new!(
+        :system,
+        """
+        <probe_contract>
+        Responde solo con el contrato JSON solicitado.
+        </probe_contract>
+        """
+        |> String.trim()
+      ),
       Message.new!(:user, "Confirma que puedes responder con JSON estricto.")
     ]
   end

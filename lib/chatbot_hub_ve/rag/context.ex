@@ -129,44 +129,40 @@ defmodule ChatbotHubVe.RAG.Context do
   defp prompt_text([], _citations, _live_facts_status), do: ""
 
   defp prompt_text(results, citations, live_facts_status) do
-    product_lines =
+    products =
       results
       |> Enum.zip(citations)
-      |> Enum.map_join("\n", fn {result, citation} ->
+      |> Enum.map(fn {result, citation} ->
         product = result.product
 
-        fields =
-          [
-            optional("external_id", product.external_id),
-            optional("SKU", product.sku),
-            optional("URL", citation.url),
-            optional("Fragmento", result.chunk_content),
-            optional("Descripcion", product.description),
-            optional("Categorias", Enum.join(product.categories || [], ", ")),
-            optional("Precio", citation.price),
-            optional("Moneda", citation.currency),
-            optional("Precio referencia", reference_price_text(citation)),
-            optional("Tasa referencia", exchange_rate_text(citation)),
-            optional("Actualizacion tasa", citation.exchange_rate_updated_at),
-            optional("Actualizacion precio", citation.price_updated_at),
-            optional("En stock", bool_text(citation.in_stock)),
-            optional("Comprable", bool_text(citation.purchasable)),
-            "Fuente de hechos: #{citation.facts_source || "catalog"}"
-          ]
-          |> Enum.reject(&is_nil/1)
-          |> Enum.map_join("\n", &"  - #{&1}")
-
-        "- [#{citation.key}] #{one_line(product.name)}\n#{fields}"
+        %{
+          "citation_key" => citation.key,
+          "title" => one_line(product.name),
+          "external_id" => product.external_id,
+          "sku" => product.sku,
+          "url" => citation.url,
+          "chunk" => result.chunk_content,
+          "description" => product.description,
+          "categories" => product.categories || [],
+          "price" => citation.price,
+          "currency" => citation.currency,
+          "reference_price" => reference_price_text(citation),
+          "exchange_rate" => exchange_rate_text(citation),
+          "exchange_rate_updated_at" => citation.exchange_rate_updated_at,
+          "price_updated_at" => citation.price_updated_at,
+          "in_stock" => citation.in_stock,
+          "purchasable" => citation.purchasable,
+          "facts_source" => citation.facts_source || "catalog"
+        }
+        |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+        |> Map.new()
       end)
 
     """
-    ## Productos Recuperados
-    #{product_lines}
-
-    ## Estado De Hechos En Vivo
-    - estado: #{live_facts_status}
-
-    ## Reglas De Uso
+    <retrieved_products_context>
+    #{json_payload(%{"products" => products, "live_facts_status" => live_facts_status})}
+    </retrieved_products_context>
+    <retrieved_products_usage_policy>
     - Las claves de cita identifican productos para el sistema; no las muestres al cliente.
     - Recomienda solo productos recuperados que sean pertinentes.
     - No inventes disponibilidad, precio ni politicas.
@@ -174,8 +170,17 @@ defmodule ChatbotHubVe.RAG.Context do
     - Usa tarjetas related solo si ofreces alternativas utiles no exactas.
     - Usa none si no hay producto adecuado o solo pides aclaracion.
     - Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none.
+    </retrieved_products_usage_policy>
     """
     |> String.trim()
+  end
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
   end
 
   defp dedupe_results(results) do
@@ -214,10 +219,6 @@ defmodule ChatbotHubVe.RAG.Context do
   defp merge_retrieval_mode(existing, "none"), do: existing
   defp merge_retrieval_mode(existing, new), do: "#{existing}+#{new}"
 
-  defp optional(_label, nil), do: nil
-  defp optional(_label, ""), do: nil
-  defp optional(label, value), do: "#{label}: #{one_line(value)}"
-
   defp reference_price_text(%{reference_currency: currency, reference_price: price})
        when is_binary(currency) and is_binary(price),
        do: "#{currency} #{price}"
@@ -244,8 +245,4 @@ defmodule ChatbotHubVe.RAG.Context do
     |> String.replace(~r/\s+/, " ")
     |> String.trim()
   end
-
-  defp bool_text(nil), do: nil
-  defp bool_text(true), do: "si"
-  defp bool_text(false), do: "no"
 end

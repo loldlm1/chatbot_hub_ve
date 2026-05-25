@@ -4,7 +4,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.Tenants.AssistantProfile
 
-  test "compiles renamed expertise fields into Spanish Markdown without operator notes" do
+  test "compiles renamed expertise fields into XML JSON without operator notes" do
     profile = %AssistantProfile{
       enabled: true,
       store_domain: "Ferreteria y herramientas",
@@ -19,14 +19,18 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     prompt = TenantExpertise.compile(profile)
 
-    assert prompt =~ "# Contexto Experto Del Tenant"
-    assert prompt =~ "- Dominio: Ferreteria y herramientas"
-    assert prompt =~ "- Clientes: hogares; contratistas"
-    assert prompt =~ "- Trabajos frecuentes: reparar fugas; fijar objetos"
-    assert prompt =~ "- Lenguaje del cliente:"
-    assert prompt =~ "- Dimensiones de seleccion: medida; material; uso interior/exterior"
-    assert prompt =~ "- Politica de desambiguacion:"
-    assert prompt =~ "- Limites del nicho:"
+    assert prompt =~ "<assistant_expertise>"
+    assert prompt =~ "\"store_domain\":\"Ferreteria y herramientas\""
+    assert prompt =~ "\"customer_segments\":[\"hogares\",\"contratistas\"]"
+    assert prompt =~ "\"jobs_to_be_done\":[\"reparar fugas\",\"fijar objetos\"]"
+    assert prompt =~ "\"language_guidance\""
+
+    assert prompt =~
+             "\"selection_dimensions\":[\"medida\",\"material\",\"uso interior/exterior\"]"
+
+    assert prompt =~ "\"disambiguation_policy\""
+    assert prompt =~ "\"niche_boundaries\""
+    assert prompt =~ "<expertise_usage_policy>"
     refute prompt =~ "Nota interna"
     refute prompt =~ "No inventes stock"
   end
@@ -46,12 +50,12 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     prompt = TenantExpertise.compile_for_planner(profile)
 
-    assert prompt =~ "# Contexto De Planificacion Del Tenant"
-    assert prompt =~ "- Dominio: Ferreteria"
-    assert prompt =~ "- Trabajos frecuentes: obra liviana"
-    assert prompt =~ "- Lenguaje del cliente: tolerar errores ortograficos"
-    assert prompt =~ "- Dimensiones de seleccion: medida"
-    assert prompt =~ "- Politica de desambiguacion: confirmar medida cuando falte"
+    assert prompt =~ "<planner_expertise>"
+    assert prompt =~ "\"store_domain\":\"Ferreteria\""
+    assert prompt =~ "\"jobs_to_be_done\":[\"obra liviana\"]"
+    assert prompt =~ "\"language_guidance\":[\"tolerar errores ortograficos\"]"
+    assert prompt =~ "\"selection_dimensions\":[\"medida\"]"
+    assert prompt =~ "\"disambiguation_policy\":[\"confirmar medida cuando falte\"]"
     refute prompt =~ "contratistas"
     refute prompt =~ "garantia"
     refute prompt =~ "solo admin"
@@ -68,7 +72,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     preview = TenantExpertise.preview(profile, character_budget: 120)
 
-    assert preview.content =~ "# Contexto Experto Del Tenant"
+    assert preview.content =~ "<assistant_expertise>"
     assert preview.character_count <= 120
     assert preview.token_estimate > 0
     assert preview.truncated?

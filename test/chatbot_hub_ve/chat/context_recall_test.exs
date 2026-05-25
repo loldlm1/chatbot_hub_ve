@@ -31,8 +31,9 @@ defmodule ChatbotHubVe.Chat.ContextRecallTest do
     assert sequence == old_user.sequence
     assert content =~ "techo de tejas"
 
-    assert ContextRecall.prompt_text(recall) =~ "# Contexto Anterior Relevante Recuperado"
-    assert ContextRecall.prompt_text(recall) =~ "- secuencia #{old_user.sequence} (user):"
-    assert ContextRecall.prompt_text(recall) =~ "# Uso Permitido"
+    assert ContextRecall.prompt_text(recall) =~ "<older_context_recall>"
+    assert ContextRecall.prompt_text(recall) =~ "\"sequence\":#{old_user.sequence}"
+    assert ContextRecall.prompt_text(recall) =~ "\"role\":\"user\""
+    assert ContextRecall.prompt_text(recall) =~ "<recall_usage_policy>"
   end
 end

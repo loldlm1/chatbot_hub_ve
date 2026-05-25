@@ -29,12 +29,41 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
     assert prompt.source_end_sequence == 3
 
     prompt_text = List.last(prompt.messages).content
-    assert prompt_text =~ "[1] user:"
+    assert prompt_text =~ "<compaction_source>"
+    assert prompt_text =~ "\"sequence\":1"
+    assert prompt_text =~ "\"role\":\"user\""
     assert prompt_text =~ "criterio actual de precio"
     assert prompt_text =~ "[EMAIL]"
     assert prompt_text =~ "[TOKEN]"
+    assert prompt_text =~ "<compaction_task>"
     refute prompt_text =~ "ana1@example.com"
     refute prompt_text =~ "chv_wgt_abc123XYZ"
+  end
+
+  test "budgeted compaction source keeps parseable XML JSON" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    for index <- 1..6 do
+      assert {:ok, _result} =
+               Chat.append_user_message(scope, session, String.duplicate("Mensaje #{index} ", 80))
+    end
+
+    messages = Chat.list_recent_messages(scope, session)
+    policy = CompactionPolicy.new(preserve_latest_messages: 1, summary_max_tokens: 160)
+
+    assert {:ok, prompt} = SummaryPromptBuilder.build(scope, session, messages, policy: policy)
+
+    prompt_text = List.last(prompt.messages).content
+
+    [json] =
+      Regex.run(~r/<compaction_source>\s*(.*?)\s*<\/compaction_source>/s, prompt_text,
+        capture: :all_but_first
+      )
+
+    assert {:ok, decoded} = Jason.decode(json)
+    assert is_list(decoded["redacted_messages"])
+    assert prompt_text =~ "</compaction_task>"
   end
 
   test "validates and bounds summaries" do

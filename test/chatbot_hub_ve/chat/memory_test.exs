@@ -100,8 +100,8 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     assert attrs.metadata["prior_product_context"] == []
 
     prompt_text = Memory.prompt_text(struct(SessionMemory, attrs))
-    assert prompt_text =~ "Productos Activos Anclados"
-    assert prompt_text =~ "external_id=prod_dados_40"
+    assert prompt_text =~ "\"active_products\""
+    assert prompt_text =~ "\"external_id\":\"prod_dados_40\""
 
     shifted_attrs =
       Memory.update_attrs(
@@ -138,12 +138,42 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     with_prior_topics = Memory.prompt_text(memory, include_prior_topics: true)
     without_prior_topics = Memory.prompt_text(memory, include_prior_topics: false)
 
-    assert with_prior_topics =~ "## Temas Previos"
+    assert with_prior_topics =~ "<conversation_memory>"
+    assert with_prior_topics =~ "\"prior_topics\":[\"quiero una camisa formal\"]"
     assert with_prior_topics =~ "quiero una camisa formal"
-    refute without_prior_topics =~ "## Temas Previos"
+    refute without_prior_topics =~ "\"prior_topics\""
     refute without_prior_topics =~ "quiero una camisa formal"
-    assert without_prior_topics =~ "## Estado"
+    assert without_prior_topics =~ "\"active_intent\":\"busco un regalo\""
     assert without_prior_topics =~ "busco un regalo"
+  end
+
+  test "budgeted prompt text preserves parseable XML JSON memory payload" do
+    memory = %SessionMemory{
+      active_intent: String.duplicate("busco un regalo formal ", 20),
+      prior_topics: [
+        %{"intent" => String.duplicate("camisa formal ", 20), "relation" => "shifted"}
+      ],
+      known_constraints: [
+        %{"value" => String.duplicate("menos de cierto presupuesto ", 20)}
+      ],
+      products_discussed: [
+        %{"title" => String.duplicate("Producto largo ", 20)}
+      ],
+      metadata: %{}
+    }
+
+    prompt_text = Memory.prompt_text(memory, character_budget: 360)
+
+    assert prompt_text =~ "<conversation_memory>"
+    assert prompt_text =~ "</conversation_memory>"
+
+    [json] =
+      Regex.run(~r/<conversation_memory>\s*(.*?)\s*<\/conversation_memory>/s, prompt_text,
+        capture: :all_but_first
+      )
+
+    assert {:ok, decoded} = Jason.decode(json)
+    assert decoded["active_intent"] =~ "busco un regalo formal"
   end
 
   test "does not anchor model-visible card titles without catalog identity" do

@@ -90,10 +90,24 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     |> compact()
   end
 
-  def render_xml(%{} = contract) do
+  def render_xml(contract, opts \\ [])
+
+  def render_xml(%{} = contract, opts) when is_list(opts) do
+    character_budget = Keyword.get(opts, :character_budget)
+
+    contract
+    |> fit_contract(character_budget)
+    |> render_contract_xml()
+  end
+
+  def render_xml(%{} = contract, character_budget) when is_integer(character_budget) do
+    render_xml(contract, character_budget: character_budget)
+  end
+
+  defp render_contract_xml(%{} = contract) do
     """
     <catalog_evidence>
-    #{Jason.encode!(contract)}
+    #{json_payload(contract)}
     </catalog_evidence>
     <evidence_usage_policy>
     Usa catalog_evidence como fuente unica para productos, precios, monedas, stock y disponibilidad.
@@ -105,6 +119,45 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     """
     |> String.trim()
   end
+
+  defp fit_contract(contract, nil), do: contract
+
+  defp fit_contract(contract, character_budget)
+       when is_integer(character_budget) and character_budget > 0 do
+    cond do
+      String.length(render_contract_xml(contract)) <= character_budget ->
+        contract
+
+      match?([_ | _], contract["products"]) ->
+        products = Enum.drop(contract["products"], -1)
+
+        contract
+        |> Map.put("products", products)
+        |> Map.put("allowed_product_ids", Enum.map(products, & &1["evidence_id"]))
+        |> compact()
+        |> fit_contract(character_budget)
+
+      true ->
+        contract
+        |> Map.take([
+          "version",
+          "source",
+          "evidence_status",
+          "completion_mode",
+          "catalog_intent",
+          "retrieval_mode",
+          "live_facts_status",
+          "candidate_count",
+          "matched_count",
+          "filtered_count",
+          "failed_tool_count",
+          "limitations"
+        ])
+        |> compact()
+    end
+  end
+
+  defp fit_contract(contract, _character_budget), do: contract
 
   defp normalize_products(products) when is_list(products) do
     products
@@ -185,5 +238,13 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     map
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
+  end
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
   end
 end

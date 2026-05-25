@@ -162,56 +162,14 @@ defmodule ChatbotHubVe.Chat.Memory do
     character_budget = Keyword.get(opts, :character_budget, 1_600)
     include_prior_topics? = Keyword.get(opts, :include_prior_topics, true)
 
-    sections =
-      [
-        markdown_section("Estado", [
-          maybe_bullet("intencion_activa", memory.active_intent || memory.normalized_intent),
-          maybe_bullet("aclaraciones_intencion_actual", memory.clarification_count || 0)
-        ]),
-        item_section("Hechos Duraderos", memory.durable_facts, "value"),
-        prior_topic_section(memory.prior_topics, include_prior_topics?),
-        item_section("Restricciones Activas", memory.known_constraints, "value"),
-        product_memory_section(
-          "Productos Activos Anclados",
-          memory_product_context(memory, "active_product_context")
-        ),
-        product_memory_section(
-          "Productos Previos Anclados",
-          memory_product_context(memory, "prior_product_context")
-        ),
-        product_section("Productos Ya Discutidos", memory.products_discussed),
-        item_section(
-          "Hallazgos Negativos De Catalogo",
-          memory.negative_catalog_findings,
-          "query"
-        ),
-        item_section("Preguntas No Resueltas", memory.unresolved_questions, "question"),
-        markdown_section("Ultima Recomendacion", [
-          maybe_bullet("resumen", memory.last_recommendation_summary)
-        ])
-      ]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join("\n\n")
-      |> String.trim()
-      |> String.slice(0, character_budget)
+    payload = memory_prompt_payload(memory, include_prior_topics?)
 
-    if sections == "" do
+    if empty_memory_payload?(payload) do
       nil
     else
-      """
-      # Estado De Conversacion Validado
-
-      #{sections}
-
-      ## Uso Permitido
-      - Usa este estado para mantener continuidad.
-      - Distingue la intencion activa de temas previos cuando esten presentes.
-      - Reutiliza productos activos solo si el turno actual sigue relacionado.
-      - Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
-      - Evita preguntas repetidas si no hay informacion nueva.
-      - No muestres esta memoria interna al cliente.
-      """
-      |> String.trim()
+      payload
+      |> fit_memory_payload(character_budget)
+      |> memory_prompt_text()
     end
   end
 
@@ -632,85 +590,123 @@ defmodule ChatbotHubVe.Chat.Memory do
     if negative_answer?(text), do: "assistant_no_suitable_product", else: "no_retrieved_products"
   end
 
-  defp prior_topic_section(_items, false), do: nil
-  defp prior_topic_section(items, true), do: item_section("Temas Previos", items, "intent")
-
-  defp item_section(_label, [], _field), do: nil
-
-  defp item_section(label, items, field) do
-    lines =
-      items
-      |> List.wrap()
-      |> Enum.map(&Map.get(&1, field))
-      |> Enum.reject(&(&1 in [nil, ""]))
-      |> Enum.take(6)
-      |> Enum.map(&"- #{&1}")
-
-    markdown_section(label, lines)
+  defp memory_prompt_payload(%SessionMemory{} = memory, include_prior_topics?) do
+    %{
+      "active_intent" => memory.active_intent || memory.normalized_intent,
+      "clarification_count" => memory.clarification_count || 0,
+      "durable_facts" => item_values(memory.durable_facts, "value", 6),
+      "prior_topics" =>
+        if(include_prior_topics?, do: item_values(memory.prior_topics, "intent", 6), else: []),
+      "known_constraints" => item_values(memory.known_constraints, "value", 6),
+      "active_products" =>
+        product_identities(memory_product_context(memory, "active_product_context")),
+      "prior_products" =>
+        product_identities(memory_product_context(memory, "prior_product_context")),
+      "products_discussed" => item_values(memory.products_discussed, "title", 6),
+      "negative_catalog_findings" => item_values(memory.negative_catalog_findings, "query", 6),
+      "unresolved_questions" => item_values(memory.unresolved_questions, "question", 6),
+      "last_recommendation_summary" => memory.last_recommendation_summary
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
   end
 
-  defp product_section(_label, []), do: nil
+  defp empty_memory_payload?(payload) when is_map(payload), do: map_size(payload) == 0
 
-  defp product_section(label, products) do
-    lines =
-      products
-      |> List.wrap()
-      |> Enum.map(&Map.get(&1, "title"))
-      |> Enum.reject(&(&1 in [nil, ""]))
-      |> Enum.take(6)
-      |> Enum.map(&"- #{&1}")
-
-    markdown_section(label, lines)
+  defp memory_prompt_text(payload) do
+    """
+    <conversation_memory>
+    #{json_payload(payload)}
+    </conversation_memory>
+    <memory_usage_policy>
+    - Usa este estado para mantener continuidad.
+    - Distingue la intencion activa de temas previos cuando esten presentes.
+    - Reutiliza productos activos solo si el turno actual sigue relacionado.
+    - Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
+    - Evita preguntas repetidas si no hay informacion nueva.
+    - No muestres esta memoria interna al cliente.
+    </memory_usage_policy>
+    """
+    |> String.trim()
   end
 
-  defp product_memory_section(_label, []), do: nil
+  defp fit_memory_payload(payload, character_budget)
+       when is_integer(character_budget) and character_budget > 0 do
+    payload = truncate_memory_payload(payload, 220)
 
-  defp product_memory_section(label, products) do
-    lines =
-      products
-      |> List.wrap()
-      |> Enum.map(&product_identity_line/1)
-      |> Enum.reject(&(&1 in [nil, ""]))
-      |> Enum.take(4)
-      |> Enum.map(&"- #{&1}")
-
-    markdown_section(label, lines)
-  end
-
-  defp product_identity_line(%{} = product) do
-    [
-      product["title"],
-      product["external_id"] && "external_id=#{product["external_id"]}",
-      product["sku"] && "sku=#{product["sku"]}"
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join(" | ")
-  end
-
-  defp product_identity_line(_product), do: nil
-
-  defp markdown_section(_label, []), do: nil
-
-  defp markdown_section(label, lines) do
-    lines =
-      lines
-      |> List.wrap()
-      |> Enum.reject(&(&1 in [nil, ""]))
-
-    if lines == [] do
-      nil
+    if String.length(memory_prompt_text(payload)) <= character_budget do
+      payload
     else
-      """
-      ## #{label}
-      #{Enum.join(lines, "\n")}
-      """
-      |> String.trim()
+      payload
+      |> Map.drop([
+        "prior_topics",
+        "prior_products",
+        "products_discussed",
+        "last_recommendation_summary"
+      ])
+      |> truncate_memory_payload(140)
     end
   end
 
-  defp maybe_bullet(_label, nil), do: nil
-  defp maybe_bullet(_label, ""), do: nil
-  defp maybe_bullet(label, value), do: "- #{label}: #{value}"
+  defp fit_memory_payload(payload, _character_budget), do: payload
+
+  defp truncate_memory_payload(payload, max_length) do
+    Map.new(payload, fn {key, value} -> {key, truncate_memory_value(value, max_length)} end)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  defp truncate_memory_value(value, max_length) when is_binary(value) do
+    safe_text(value, max_length)
+  end
+
+  defp truncate_memory_value(values, max_length) when is_list(values) do
+    Enum.map(values, &truncate_memory_value(&1, max_length))
+  end
+
+  defp truncate_memory_value(%{} = value, max_length) do
+    Map.new(value, fn {key, item} -> {key, truncate_memory_value(item, max_length)} end)
+    |> Enum.reject(fn {_key, item} -> item in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  defp truncate_memory_value(value, _max_length), do: value
+
+  defp item_values(items, field, limit) do
+    items
+    |> List.wrap()
+    |> Enum.map(&Map.get(&1, field))
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.take(limit)
+  end
+
+  defp product_identities(products) do
+    products
+    |> List.wrap()
+    |> Enum.map(&product_identity/1)
+    |> Enum.reject(&(&1 == %{}))
+    |> Enum.take(4)
+  end
+
+  defp product_identity(%{} = product) do
+    %{
+      "title" => product["title"],
+      "external_id" => product["external_id"],
+      "sku" => product["sku"]
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
+
+  defp product_identity(_product), do: %{}
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
+  end
 
   defp safe_text(value, max_length) when is_binary(value) do
     value

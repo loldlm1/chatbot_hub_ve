@@ -562,9 +562,18 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         |> String.trim(),
         %{context_layer: "final_tool_contract"}
       ),
-      LLMMessage.new!(:user, opts.user_message.content_redacted, %{
-        context_layer: "latest_user_message"
-      }),
+      LLMMessage.new!(
+        :user,
+        """
+        <latest_user_message>
+        #{json_payload(%{"content" => opts.user_message.content_redacted})}
+        </latest_user_message>
+        """
+        |> String.trim(),
+        %{
+          context_layer: "latest_user_message"
+        }
+      ),
       LLMMessage.new!(:assistant, "", %{
         context_layer: "final_tool_request",
         tool_calls: [tool_call]
@@ -659,6 +668,14 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       "failed_tool_count" => tool_result.failed_tool_count,
       "limitations" => ["No se recupero contexto de catalogo para esta herramienta final."]
     })
+  end
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
   end
 
   defp final_answer_opts(llm_opts) do

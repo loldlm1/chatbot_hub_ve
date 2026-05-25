@@ -85,43 +85,40 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
   def warnings(_profile), do: []
 
   defp final_answer_lines(profile) do
-    section_lines("# Contexto Experto Del Tenant", [
-      bullet("Dominio", profile.store_domain),
-      bullet("Clientes", profile.customer_segments),
-      bullet("Trabajos frecuentes", profile.jobs_to_be_done),
-      bullet("Lenguaje del cliente", profile.language_guidance),
-      bullet("Dimensiones de seleccion", profile.selection_dimensions),
-      bullet("Politica de desambiguacion", profile.disambiguation_policy),
-      bullet("Limites del nicho", profile.niche_boundaries)
-    ]) ++
-      [
-        "",
-        "- Usa este contexto solo para decidir como ayudar dentro de este nicho.",
-        "- No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo."
-      ]
+    [
+      "<assistant_expertise>",
+      json_payload(%{
+        "store_domain" => profile.store_domain,
+        "customer_segments" => clean_list(profile.customer_segments),
+        "jobs_to_be_done" => clean_list(profile.jobs_to_be_done),
+        "language_guidance" => clean_list(profile.language_guidance),
+        "selection_dimensions" => clean_list(profile.selection_dimensions),
+        "disambiguation_policy" => clean_list(profile.disambiguation_policy),
+        "niche_boundaries" => clean_list(profile.niche_boundaries)
+      }),
+      "</assistant_expertise>",
+      "<expertise_usage_policy>",
+      "- Usa este contexto solo para decidir como ayudar dentro de este nicho.",
+      "- No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo.",
+      "</expertise_usage_policy>"
+    ]
   end
 
   defp planner_lines(profile) do
-    section_lines("# Contexto De Planificacion Del Tenant", [
-      bullet("Dominio", profile.store_domain),
-      bullet("Trabajos frecuentes", profile.jobs_to_be_done),
-      bullet("Lenguaje del cliente", profile.language_guidance),
-      bullet("Dimensiones de seleccion", profile.selection_dimensions),
-      bullet("Politica de desambiguacion", profile.disambiguation_policy)
-    ]) ++
-      [
-        "",
-        "- Usa este contexto solo para interpretar mejor la consulta actual."
-      ]
-  end
-
-  defp section_lines(header, bullets) do
-    bullets = Enum.reject(bullets, &is_nil/1)
-
-    case bullets do
-      [] -> []
-      _bullets -> [header | bullets]
-    end
+    [
+      "<planner_expertise>",
+      json_payload(%{
+        "store_domain" => profile.store_domain,
+        "jobs_to_be_done" => clean_list(profile.jobs_to_be_done),
+        "language_guidance" => clean_list(profile.language_guidance),
+        "selection_dimensions" => clean_list(profile.selection_dimensions),
+        "disambiguation_policy" => clean_list(profile.disambiguation_policy)
+      }),
+      "</planner_expertise>",
+      "<expertise_usage_policy>",
+      "- Usa este contexto solo para interpretar mejor la consulta actual.",
+      "</expertise_usage_policy>"
+    ]
   end
 
   defp build_preview(lines, budget, warnings) do
@@ -172,20 +169,23 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
   defp trim_lines(_lines, _budget), do: {"", true}
 
-  defp bullet(_label, nil), do: nil
-  defp bullet(_label, ""), do: nil
-
-  defp bullet(label, values) when is_list(values) do
-    values =
-      values
-      |> Enum.filter(&(is_binary(&1) and String.trim(&1) != ""))
-      |> Enum.join("; ")
-
-    if values == "", do: nil, else: "- #{label}: #{values}"
+  defp clean_list(values) when is_list(values) do
+    values
+    |> Enum.filter(&(is_binary(&1) and String.trim(&1) != ""))
+    |> Enum.map(&String.trim/1)
   end
 
-  defp bullet(label, value) when is_binary(value), do: "- #{label}: #{value}"
-  defp bullet(_label, _value), do: nil
+  defp clean_list(_values), do: []
+
+  defp json_payload(payload) do
+    payload
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
+  end
 
   defp keyword_list?(values) when is_list(values) do
     short_single_word_count =

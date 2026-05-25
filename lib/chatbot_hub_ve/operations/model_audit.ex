@@ -56,7 +56,15 @@ defmodule ChatbotHubVe.Operations.ModelAudit do
         session_public_id: "chat_sess_model_audit",
         model: model_id,
         messages: [
-          Message.new!(:system, "Responde en espanol claro."),
+          Message.new!(
+            :system,
+            """
+            <model_audit_contract>
+            Responde en espanol claro.
+            </model_audit_contract>
+            """
+            |> String.trim()
+          ),
           Message.new!(:user, "Responde con un saludo corto.")
         ],
         max_output_tokens: 120,

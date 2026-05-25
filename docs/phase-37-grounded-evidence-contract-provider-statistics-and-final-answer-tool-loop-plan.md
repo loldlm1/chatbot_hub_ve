@@ -40,6 +40,24 @@
     `chat_sess_gbMtWRZ52CUlu1EbMDcvUGpH` intentionally used QA wording and was
     classified planner-only by the model; it is kept as a prompt-shape finding,
     not as the product recommendation handoff result.
+- 2026-05-25 Sprint 8 follow-up completed locally:
+  - Normalized planner, final-answer, tenant expertise, memory, recall,
+    transcript, summary/compaction, grounding, RAG fallback, OpenRouter
+    capability probe, model audit, benchmark, and final-tool follow-up prompts
+    to XML section boundaries plus compact JSON payloads where dynamic
+    structured state is present.
+  - Kept XML tag names and JSON keys in English for code/schema/audit
+    stability, while Spanish customer-facing rules, transcript content,
+    evidence values, and response-language instructions remain Spanish.
+  - Left user-visible assistant answers as plain Spanish text; XML/JSON is only
+    an internal prompt-structure convention.
+  - Preserved parseable XML-wrapped JSON under prompt-budget pressure by
+    pruning bounded evidence/memory payloads instead of slicing rendered
+    contracts.
+  - Focused prompt/summary/RAG/runtime/admin tests passed:
+    `79 tests, 0 failures`.
+  - `mix quality.agent` passed.
+  - `mix precommit` passed: `524 tests, 0 failures`.
 
 ## Overview
 
@@ -719,6 +737,87 @@ production provider route before staging handoff.
 - **Validation**:
   - Local Mix gates.
   - Staging health check.
+
+## Sprint 8: XML And JSON Prompt Contract Normalization Follow-Up
+
+**Goal**: Normalize every deterministic model-facing chat prompt layer to a
+consistent XML-section plus compact-JSON payload style. Internal XML tags and
+JSON keys stay in English for schema/code/audit stability; natural-language
+instructions, evidence values, transcript content, and visible answer
+requirements remain Spanish.
+
+**Demo/Validation**:
+
+- Planner, final answer, expertise, memory, recall, summary, transcript,
+  grounding, tool evidence, final-tool follow-up, and production probe prompts
+  use XML section boundaries instead of Markdown headings.
+- Dynamic structured state uses compact JSON payloads inside descriptive XML
+  tags.
+- No model-facing chat prompt layer teaches fenced markdown JSON as the
+  contract.
+- User-visible answers remain plain Spanish text, not XML.
+
+### Task 8.1: Convert Core Chat Prompt Contracts
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/tenant_expertise.ex`
+  - `lib/chatbot_hub_ve/chat/memory.ex`
+  - `lib/chatbot_hub_ve/chat/context_recall.ex`
+  - `test/chatbot_hub_ve/chat/*`
+- **Description**: Replace Markdown headings in the planner/final-answer
+  system prompts and dynamic chat layers with XML tags. Encode expertise,
+  memory, recall fragments, planner grounding, planner state, catalog evidence,
+  summaries, and recent transcript entries as compact JSON inside English-named
+  tags while keeping Spanish values and rules.
+- **Dependencies**: Phase 37 Sprint 7.
+- **Acceptance Criteria**:
+  - Global prompt contracts use tags such as `<assistant_role>`,
+    `<mandatory_rules>`, `<planner_judgment>`, and `<output_contract>`.
+  - Dynamic layers use tags such as `<assistant_expertise>`,
+    `<conversation_memory>`, `<older_context_recall>`,
+    `<conversation_summary>`, `<planner_grounding>`, and
+    `<recent_transcript_message>`.
+  - Prompt builder tests assert XML tags and reject Markdown/fenced JSON drift.
+- **Validation**:
+  - Focused prompt, expertise, memory, and recall tests.
+
+### Task 8.2: Convert Compaction, RAG, Probe, And Tool Follow-Up Prompts
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/summary_prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+  - `lib/chatbot_hub_ve/rag/context.ex`
+  - `lib/chatbot_hub_ve/operations/open_router_capability_probe.ex`
+  - related tests
+- **Description**: Apply the same XML/JSON convention to compaction source
+  prompts, RAG fallback prompt text, OpenRouter capability probes, and the
+  bounded final-answer tool-result follow-up.
+- **Dependencies**: Task 8.1.
+- **Acceptance Criteria**:
+  - Compaction prompts pass source messages and previous summaries in XML/JSON.
+  - RAG fallback prompt text no longer emits Markdown headings.
+  - OpenRouter probes use the same XML-style system contracts as production
+    chat.
+  - Final-tool result contract remains minimal and strict.
+- **Validation**:
+  - Focused summary/RAG/runtime/probe tests.
+
+### Task 8.3: Run Local Quality Gate And Document Result
+
+- **Location**:
+  - repository root
+  - this Phase 37 plan
+- **Description**: Run the focused suites first, then the local quality gate
+  needed for prompt-contract changes.
+- **Dependencies**: Tasks 8.1 and 8.2.
+- **Acceptance Criteria**:
+  - Focused prompt/summary/runtime suites pass.
+  - `mix precommit` passes.
+  - Sprint 8 execution notes document what was normalized and any remaining
+    non-chat model prompt surfaces intentionally left unchanged.
+- **Validation**:
+  - Local Mix gates.
 
 ## Testing Strategy
 

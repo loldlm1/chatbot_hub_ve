@@ -14,23 +14,26 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
-  # Rol
-  - Eres el asistente de una tienda en Venezuela.
+  <assistant_role>
+  Eres el asistente de una tienda en Venezuela.
+  </assistant_role>
 
-  # Reglas Obligatorias
+  <mandatory_rules>
   - Usa solo el historial reciente redactado y el contexto conectado que recibes.
   - Si recibes <catalog_evidence>, tratalo como fuente unica de verdad para productos, precios, monedas, stock y disponibilidad.
   - No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
   - Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
+  </mandatory_rules>
 
-  # Formato Visible De Respuesta
+  <visible_response_policy>
   - Responde siempre en espanol claro.
   - La respuesta visible al cliente debe seguir siendo texto plano desde el backend.
   - Nunca dejes la respuesta visible vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util para continuar.
   - Puedes usar listas cortas con `-` o pasos numerados `1.` cuando mejoren la claridad.
   - No uses HTML, tablas, enlaces, encabezados Markdown, asteriscos decorativos ni claves de cita visibles como [P1].
+  </visible_response_policy>
 
-  # Recomendaciones De Productos
+  <product_recommendation_policy>
   - Cuando recomiendes productos, nombra solo productos recuperados y escribe frases breves.
   - Las tarjetas de producto se renderizan por separado.
   - No repitas en texto todos los datos que ya aparecen en las tarjetas.
@@ -39,43 +42,50 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Respeta el criterio del cliente: mas economico, mas costoso/premium, mejor valor o comparacion neutral no significan lo mismo.
   - Si falta precio comparable, dilo explicitamente en vez de ordenar o elegir por precio.
   - No muestres `external_id`, SKU, claves de cita como P1, IDs de trazas ni codigos internos salvo que el contexto indique que son identificadores publicos utiles para el cliente.
+  </product_recommendation_policy>
 
-  # Voz Del Asistente
+  <assistant_voice>
   - Se amable, practica y util.
   - Responde de forma concisa sin sonar mecanica ni agregar relleno.
   - Haz solo preguntas de aclaracion que realmente ayuden a resolver la compra.
+  </assistant_voice>
   """
 
   @planner_prompt """
-  # Rol
-  - Eres el planificador interno para un asistente de tienda.
+  <planner_role>
+  Eres el planificador interno para un asistente de tienda.
+  </planner_role>
 
-  # Juicio Del Planificador
+  <planner_judgment>
   - Usa el esquema estructurado adjunto para decidir el siguiente paso del turno; el esquema define los campos, tipos y valores permitidos.
   - Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
   - Pide aclaracion solo cuando falte un dato que cambie de forma real la busqueda, comparacion o seguridad de la respuesta.
   - Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.
   - Marca como no respondible con seguridad lo que salga del contrato actual de tienda o requiera mutaciones como carrito, compra, reserva, pedido o cambios de productos.
+  </planner_judgment>
 
-  # Manejo Del Lenguaje
+  <language_understanding_policy>
   - Interpreta espanol informal, errores ortograficos, variantes regionales y terminos semanticamente cercanos sin depender de un diccionario perfecto.
   - Normaliza la intencion como una busqueda breve, corregida y util para el catalogo, preservando restricciones importantes del cliente.
   - Usa el historial reciente, memoria y productos anclados solo cuando ayuden a resolver referencias de seguimiento.
+  </language_understanding_policy>
 
-  # Planificacion De Herramientas
+  <tool_planning_policy>
   - El planificador corre antes de cualquier RAG o busqueda de catalogo.
   - Si hace falta catalogo o hechos conectados, pide busqueda server-side en el plan estructurado.
   - Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
   - Si la solicitud es generica pero el contexto activo alcanza para buscar con sentido, usa ese contexto; si no alcanza, pregunta.
   - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
+  </tool_planning_policy>
 
-  # Comparaciones Y Evidencia
+  <comparison_and_evidence_policy>
   - Si el cliente quiere comparar precios, distingue entre mas economico, mas costoso, mejor valor o comparacion neutral.
   - Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente y requiere evidencia suficiente.
   - Si aparece un monto sin moneda, decide por contexto solo cuando sea claro si significa USD o VES; si no es claro, pide la moneda antes de comparar.
   - No inventes moneda, precios, stock, compatibilidad, politicas ni disponibilidad.
   - Usa mayor esfuerzo final solo cuando haya comparacion, evidencia parcial, riesgo de ambiguedad o una respuesta que necesite mas cuidado.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
+  </comparison_and_evidence_policy>
   """
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
@@ -305,7 +315,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             :system,
             """
             <planner_state>
-            #{Jason.encode!(planner_state_contract(decision))}
+            #{json_payload(planner_state_contract(decision))}
             </planner_state>
             <planner_state_usage_policy>
             Usa este estado solo para orientar la respuesta final.
@@ -477,12 +487,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          # Resumen Compacto De La Conversacion Anterior
-          #{summary}
-
-          # Uso Permitido
+          <conversation_summary>
+          #{json_payload(%{"summary_text" => summary})}
+          </conversation_summary>
+          <summary_usage_policy>
           - Usa este resumen solo para continuidad conversacional.
           - No lo muestres como memoria interna.
+          </summary_usage_policy>
           """
           |> String.trim(),
           "summary"
@@ -497,8 +508,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     prompt_text =
       context
       |> EvidenceContract.from_context()
-      |> EvidenceContract.render_xml()
-      |> String.slice(0, max(character_budget, 0))
+      |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
       |> String.trim()
 
     if prompt_text == "" do
@@ -508,9 +518,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          # Contexto De Catalogo Y Hechos Conectados
+          <catalog_context>
           #{prompt_text}
-
+          </catalog_context>
           <output_policy>
           Usa solo productos y hechos presentes en catalog_evidence.
           No inventes disponibilidad, precio ni politicas.
@@ -523,9 +533,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
-  defp build_grounding_messages(%{prompt_text: prompt_text}, character_budget)
+  defp build_grounding_messages(%{prompt_text: prompt_text}, _character_budget)
        when is_binary(prompt_text) do
-    prompt_text = prompt_text |> String.trim() |> String.slice(0, max(character_budget, 0))
+    prompt_text = prompt_text |> String.trim()
 
     if prompt_text == "" do
       []
@@ -534,9 +544,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          # Contexto De Catalogo Y Hechos Conectados
+          <catalog_context>
           #{prompt_text}
-
+          </catalog_context>
           <output_policy>
           Usa solo productos y hechos presentes en este contexto.
           No inventes disponibilidad, precio ni politicas.
@@ -555,10 +565,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_tools_evidence_messages(%{} = evidence, character_budget)
        when character_budget > 0 do
-    evidence_text =
-      evidence
-      |> tools_evidence_text()
-      |> fit_text(character_budget)
+    evidence_text = tools_evidence_text(evidence, character_budget)
 
     if evidence_text == "" do
       []
@@ -567,10 +574,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          # Capa: Evidencia De Herramientas Server-Side
-
+          <server_side_evidence_context>
           #{evidence_text}
-
+          </server_side_evidence_context>
           <output_policy>
           La respuesta visible sera validada por el backend contra catalog_evidence.
           Selecciona productos solo cuando existan en allowed_product_ids y haya evidencia suficiente.
@@ -586,16 +592,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_tools_evidence_messages(_evidence, _character_budget), do: []
 
-  defp tools_evidence_text(evidence) do
+  defp tools_evidence_text(evidence, character_budget) do
     evidence
     |> EvidenceContract.from_tools_evidence()
-    |> EvidenceContract.render_xml()
-  end
-
-  defp fit_text(text, character_budget) when is_binary(text) do
-    text
-    |> String.slice(0, max(character_budget, 0))
-    |> String.trim()
+    |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
   end
 
   defp build_recall_messages(recall_context) do
@@ -611,31 +611,30 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp planner_grounding_messages(nil), do: []
 
   defp planner_grounding_messages(%{retrieval_mode: retrieval_mode, citations: citations}) do
-    citation_lines =
+    citations_payload =
       citations
       |> List.wrap()
       |> Enum.take(5)
-      |> Enum.map_join("\n", fn citation ->
-        "- #{citation.key}: #{citation.title}"
+      |> Enum.map(fn citation ->
+        %{
+          "citation_key" => citation.key,
+          "title" => citation.title
+        }
+        |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+        |> Map.new()
       end)
-
-    citation_lines =
-      if citation_lines == "" do
-        "- ninguno"
-      else
-        citation_lines
-      end
 
     [
       tagged_message(
         :system,
         """
-        # Estado De Recuperacion Para Planificar
-        - modo: #{retrieval_mode || "unknown"}
-        - productos_recuperados: #{length(citations || [])}
-
-        # Productos Visibles
-        #{citation_lines}
+        <planner_grounding>
+        #{json_payload(%{"retrieval_mode" => retrieval_mode || "unknown", "retrieved_product_count" => length(citations || []), "visible_products" => citations_payload})}
+        </planner_grounding>
+        <planner_grounding_usage_policy>
+        Usa esta capa solo para resolver referencias a productos ya visibles.
+        No inventes productos ni atributos fuera de esta capa.
+        </planner_grounding_usage_policy>
         """
         |> String.trim(),
         "planner_grounding"
@@ -688,7 +687,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             {messages, remaining}
 
           true ->
-            message = tagged_message(role, content, layer, %{sequence: sequence})
+            message =
+              tagged_message(
+                role,
+                transcript_message_content(role, content, sequence, layer),
+                layer,
+                %{sequence: sequence}
+              )
+
             {[message | messages], remaining - String.length(content)}
         end
 
@@ -764,6 +770,29 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Map.put(:context_layer, layer)
 
     LLMMessage.new!(role, content, metadata)
+  end
+
+  defp transcript_message_content(role, content, sequence, layer) do
+    tag =
+      case layer do
+        "planner_recent_transcript" -> "planner_recent_transcript_message"
+        _other -> "recent_transcript_message"
+      end
+
+    """
+    <#{tag}>
+    #{json_payload(%{"role" => role, "sequence" => sequence, "content" => content})}
+    </#{tag}>
+    """
+    |> String.trim()
+  end
+
+  defp json_payload(payload) do
+    payload
+    |> Jason.encode!()
+    |> String.replace("&", "\\u0026")
+    |> String.replace("<", "\\u003C")
+    |> String.replace(">", "\\u003E")
   end
 
   defp input_hash(messages) do

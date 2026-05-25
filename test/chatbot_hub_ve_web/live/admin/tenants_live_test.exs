@@ -261,8 +261,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       })
 
     assert html =~ "Assistant expertise updated."
-    assert html =~ "Contexto De Planificacion Del Tenant"
-    assert html =~ "Contexto Experto Del Tenant"
+    assert html =~ "planner_expertise"
+    assert html =~ "assistant_expertise"
     profile = Tenants.get_assistant_profile(scope)
     assert profile.enabled
     assert profile.store_domain == "Ferreteria"
