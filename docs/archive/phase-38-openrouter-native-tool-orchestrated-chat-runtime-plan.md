@@ -2,7 +2,8 @@
 
 **Generated**: 2026-05-25
 **Estimated Complexity**: High
-**Status**: Implemented; staging rollout and real widget QA in progress
+**Status**: Completed and archived after staging deployment and OpenRouter
+widget-path QA
 
 ## Overview
 
@@ -567,6 +568,49 @@ path and keep rollback straightforward.
 - Staging QA:
   - Required OpenRouter real widget two-turn session.
   - Optional Cerebras parity smoke only if runtime changes affect Cerebras.
+
+## Implementation And Staging QA Closeout
+
+Completed implementation commits:
+
+- `63e403b` - Implement Phase 38 native OpenRouter tool orchestration.
+- `6e62534` - Fix OpenRouter native tool admission.
+- `c009b9d` - Clarify grounded final answer selection policy.
+- `57c72e9` - Omit native final tool choice without tools.
+
+Validation completed before closeout:
+
+- Focused runtime, request-builder, prompt-builder, and audit tests passed.
+- `mix quality.agent` passed with existing size warnings only.
+- `mix precommit` passed with `530 tests, 0 failures`.
+- Staging deployed at commit `57c72e9`; `/up` returned healthy.
+- Required OpenRouter widget-path QA passed in session
+  `chat_sess_JarEidvedUNWyXXLZwSQhDBs`.
+
+Staging QA evidence:
+
+- Turn 1: `Hola` completed through the OpenRouter native tool-orchestrator
+  path without native tool calls.
+- Turn 2: a product query for `Camisa oxford manga larga` requested native
+  `search_catalog`, executed backend catalog/live-facts evidence collection,
+  and returned a strict final structured answer grounded in product
+  `spree_product_2` / SKU `DEMO-ROP-002`.
+- Attempt chain `767-771` showed native tool orchestration followed by strict
+  final-answer fallback. Attempt `770` failed with a provider
+  `missing_message_content` contract failure; attempt `771` succeeded through
+  the OpenRouter fallback candidate.
+
+Provider/request-shape findings captured during staging:
+
+- OpenRouter admitted `tools + tool_choice:auto` for
+  `openai/gpt-oss-120b`.
+- OpenRouter rejected the same route when `parallel_tool_calls:false` was
+  present, so the runtime omits that parameter for native tool attempts unless
+  a future admission probe proves it safe for a route.
+- Final-answer attempts degraded when sending `tool_choice:none` without a
+  `tools` array, so native final-answer requests now omit `tool_choice` and
+  still enforce strict output through `response_format` plus
+  `structured_outputs:true`.
 
 ## Potential Risks And Gotchas
 

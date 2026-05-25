@@ -66,9 +66,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Tool Loop: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
-- Phase 38 OpenRouter Native Tool-Orchestrated Chat Runtime: active.
-  Detailed implementation plan at
-  `docs/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
+- Phase 38 OpenRouter Native Tool-Orchestrated Chat Runtime: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
 
 ## Planning Principles
 
@@ -1481,8 +1481,8 @@ IDs, and adding a bounded final-answer tool loop only for admitted routes.
 
 ## Phase 38: OpenRouter Native Tool-Orchestrated Chat Runtime
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
 
 **Goal:** Make OpenRouter the production reference path for native tool
 orchestration by replacing planner/final pseudo-tool fields with OpenRouter
