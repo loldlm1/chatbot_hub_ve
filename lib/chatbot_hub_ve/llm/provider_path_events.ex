@@ -23,7 +23,10 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     structured_output_strict
     structured_output_schema_name
     response_format_sent
+    structured_outputs_sent
     tools_sent
+    tool_choice_sent
+    tool_choice_value
     parallel_tool_calls_sent
     provider_require_parameters
     reasoning_enabled
@@ -34,6 +37,11 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     retry_policy
     retry_attempt
     response_retry_decision
+    native_tool_orchestration
+    native_tool_round
+    native_tool_names
+    native_tool_status
+    final_tool_choice_none_sent
   )
 
   @metadata_keys ~w(

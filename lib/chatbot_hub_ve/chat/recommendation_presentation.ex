@@ -63,31 +63,6 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
               },
               "description" =>
                 "Productos realmente presentados, en el mismo orden de la respuesta. Usa external_id y/o sku del contexto recuperado."
-            },
-            "status" => %{
-              "type" => "string",
-              "enum" => ["answer", "needs_tool"],
-              "description" =>
-                "answer para respuesta final. needs_tool solo si falta una herramienta read-only antes de responder."
-            },
-            "tool_request" => %{
-              "type" => "object",
-              "additionalProperties" => false,
-              "properties" => %{
-                "tool" => %{"type" => "string", "enum" => ["search_products"]},
-                "arguments" => %{
-                  "type" => "object",
-                  "additionalProperties" => false,
-                  "properties" => %{
-                    "query" => %{"type" => "string"},
-                    "limit" => %{"type" => "integer"}
-                  },
-                  "required" => ["query"]
-                }
-              },
-              "required" => ["tool", "arguments"],
-              "description" =>
-                "Solicitud interna de una sola herramienta cuando status=needs_tool. No es visible al cliente."
             }
           },
           "required" => ["answer_text", "card_mode", "selected_products"]

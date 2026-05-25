@@ -780,6 +780,12 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     |> maybe_keep_opt(base_opts, :workflow_contract)
     |> maybe_keep_opt(base_opts, :tools_enabled)
     |> maybe_keep_opt(base_opts, :max_tool_rounds)
+    |> maybe_keep_opt(base_opts, :native_tool_orchestration)
+    |> maybe_keep_opt(base_opts, :max_native_tool_rounds)
+    |> maybe_keep_opt(base_opts, :tool_choice)
+    |> maybe_keep_opt(base_opts, :allow_tool_choice_without_tools)
+    |> maybe_keep_opt(base_opts, :structured_outputs)
+    |> maybe_keep_opt(base_opts, :parallel_tool_calls)
     |> maybe_keep_opt(base_opts, :live_facts_enabled)
     |> maybe_keep_opt(base_opts, :on_tool_progress)
   end

@@ -67,4 +67,81 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
     assert [%{external_id: "prod_martillo_phase22", price: "22.00"}] =
              result.grounding_context.citations
   end
+
+  test "search_catalog applies explicit price filters and ranking server-side" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+
+    for {external_id, name, price} <- [
+          {"prod_hammer_budget", "Martillo economico", "9.50"},
+          {"prod_hammer_premium", "Martillo premium", "22.00"}
+        ] do
+      assert {:ok, {:inserted, _product}} =
+               Catalog.upsert_product(
+                 scope,
+                 setting,
+                 ecommerce_product(
+                   external_id: external_id,
+                   name: name,
+                   description: "Martillo para uso domestico",
+                   currency: "USD",
+                   price_min: price,
+                   price_max: price
+                 ),
+                 enqueue_chunk_index?: false
+               )
+    end
+
+    tool_plan = [
+      %{
+        tool: "search_catalog",
+        arguments: %{
+          "query" => "martillo",
+          "limit" => 5,
+          "price_filter" => %{
+            "operator" => "lt",
+            "amount" => "15",
+            "currency" => "USD",
+            "currency_source" => "explicit"
+          },
+          "ranking_strategy" => "cheapest",
+          "required_evidence" => ["product_match", "price"]
+        }
+      }
+    ]
+
+    assert {:ok, result} = ToolPlanExecutor.execute(scope, nil, tool_plan, use_embeddings: false)
+
+    assert result.tool_names == ["search_catalog", "get_product_context"]
+    assert result.grounding_context.metadata["evidence_status"] == "partial"
+    assert [%{external_id: "prod_hammer_budget"}] = result.grounding_context.citations
+  end
+
+  test "search_catalog returns clarification-required evidence for ambiguous currency filters" do
+    scope = scope_fixture()
+
+    tool_plan = [
+      %{
+        tool: "search_catalog",
+        arguments: %{
+          "query" => "regalo",
+          "price_filter" => %{
+            "operator" => "lt",
+            "amount" => "15",
+            "currency_source" => "ambiguous"
+          }
+        }
+      }
+    ]
+
+    assert {:ok, result} = ToolPlanExecutor.execute(scope, nil, tool_plan, use_embeddings: false)
+
+    assert result.failed_tool_count == 0
+    assert result.tool_names == ["search_catalog"]
+    assert result.grounding_context.metadata["evidence_status"] == "insufficient"
+
+    assert result.grounding_context.metadata["limitations"] == [
+             "Falta moneda explicita para comparar precios."
+           ]
+  end
 end

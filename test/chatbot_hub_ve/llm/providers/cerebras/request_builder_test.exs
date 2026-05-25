@@ -44,7 +44,7 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras.RequestBuilderTest do
     assert {:ok, body} = RequestBuilder.build(request, tools_enabled: true)
 
     refute Map.has_key?(body, "response_format")
-    assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
+    assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     assert body["parallel_tool_calls"] == false
   end

@@ -63,9 +63,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Detailed implementation plan archived at
   `docs/archive/phase-36-openrouter-routing-reasoning-and-structured-output-observability-plan.md`.
 - Phase 37 Grounded Evidence Contract, Provider Statistics, And Final Answer
-  Tool Loop: active.
+  Tool Loop: complete.
+  Detailed implementation plan archived at
+  `docs/archive/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
+- Phase 38 OpenRouter Native Tool-Orchestrated Chat Runtime: active.
   Detailed implementation plan at
-  `docs/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
+  `docs/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
 
 ## Planning Principles
 
@@ -117,6 +120,11 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   chat runtime refactors.
 - Decompose large runtime modules only after characterization tests and stable
   provider/audit contracts exist.
+- Prefer native OpenRouter tool calls for executable retrieval/filter decisions
+  in the production provider path, while keeping strict final-answer schemas for
+  render safety and evidence validation.
+- Keep final answers separate from tool orchestration: tool loops gather
+  evidence, final attempts answer from that evidence with no further tool use.
 
 ## Phase 0: Baseline Readiness
 
@@ -1434,8 +1442,8 @@ deadline clarity, and safe structured-output audit visibility.
 
 ## Phase 37: Grounded Evidence Contract, Provider Statistics, And Final Answer Tool Loop
 
-**Status:** Complete. Detailed implementation plan at
-`docs/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
 
 **Goal:** Make the app, not the model, responsible for final product evidence
 truthfulness by storing provider path outcomes, converting evidence to
@@ -1469,6 +1477,56 @@ IDs, and adding a bounded final-answer tool loop only for admitted routes.
 - The souvenir/gift manual QA failure case returns either validated evidence
   products or a clear no-suitable-products response.
 - `mix quality.agent`, `mix precommit`, staging health, and two-provider
+  widget-path QA all pass.
+
+## Phase 38: OpenRouter Native Tool-Orchestrated Chat Runtime
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
+
+**Goal:** Make OpenRouter the production reference path for native tool
+orchestration by replacing planner/final pseudo-tool fields with OpenRouter
+`tools`, `tool_choice`, bounded backend-executed tool loops, and a separate
+strict final-answer attempt grounded in tool evidence.
+
+**Scope:**
+
+- Align OpenRouter request parameters with documented shapes, including
+  `tools`, `tool_choice`, admitted `parallel_tool_calls=false`, strict
+  `response_format`, and `structured_outputs`.
+- Introduce a native `search_catalog` tool with query, price filter, ranking,
+  availability, and evidence requirements.
+- Move price comparison/filter intent into native server-side tool arguments
+  instead of planner/final pseudo-tool schemas.
+- Ask clarifying questions before tool calls when a price amount is ambiguous
+  and currency cannot be inferred safely.
+- Add a tenant-configurable native tool loop with default and maximum of three
+  rounds for OpenRouter staging QA and production tuning.
+- Keep final answer separate from tool orchestration, using strict structured
+  output and no tool array. Send `tool_choice="none"` only if OpenRouter admits
+  that shape without degrading behavior.
+- Keep Cerebras on the simplest compatibility path needed for strict
+  planner/final-answer parity.
+- Expand admin audit so operators can see request-shape flags, native tool
+  rounds, tool status, selected provider/model, and evidence sufficiency.
+
+**Done when:**
+
+- OpenRouter request builder tests prove exact JSON for tool-orchestrator,
+  tool-loop, and final-answer attempts.
+- `search_catalog` server-side execution supports price filters, ranking,
+  availability, live facts enrichment, and tenant isolation.
+- OpenRouter runtime no longer depends on planner `tool_plan` or final
+  `tool_request` pseudo-tool fields.
+- Final answer schema only describes final answer rendering and product card
+  selections.
+- Admin audit shows native tool path and request-shape flags without exposing
+  raw prompts, credentials, raw provider bodies, or unrestricted raw customer
+  messages.
+- Required staging widget QA passes on OpenRouter: `Hola` without tools, then a
+  product query with native `search_catalog` tool call and final strict answer
+  from evidence.
+- `mix quality.agent`, `mix precommit`, staging health, and required OpenRouter
   widget-path QA all pass.
 
 ## Phase Planning Rule

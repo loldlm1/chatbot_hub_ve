@@ -19,6 +19,9 @@ defmodule ChatbotHubVe.LLM.Attempts do
 
   @safe_metadata_keys ~w(
     response_format_sent
+    structured_outputs_sent
+    tool_choice_sent
+    tool_choice_value
     response_parse_error
     response_top_level_keys
     response_body_type
@@ -46,6 +49,11 @@ defmodule ChatbotHubVe.LLM.Attempts do
     response_retry_decision
     llm_response_retry_budget
     llm_response_retry_remaining
+    native_tool_orchestration
+    native_tool_round
+    native_tool_names
+    native_tool_status
+    final_tool_choice_none_sent
   )
 
   def create_started(%Scope{} = scope, attrs) do

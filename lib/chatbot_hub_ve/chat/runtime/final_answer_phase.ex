@@ -44,7 +44,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
     final_prompt =
       final_prompt
-      |> PromptBuilder.append_planner_state(planner_state.decision)
+      |> maybe_append_planner_state(planner_state)
       |> append_prompt_messages(tool_state.tool_messages)
 
     reasoning =
@@ -679,13 +679,23 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   end
 
   defp final_answer_opts(llm_opts) do
-    if openrouter_final_tool_loop_enabled?(llm_opts) do
-      llm_opts
-      |> Keyword.put(:tools_enabled, true)
-      |> Keyword.put(:allow_tools_with_response_format, true)
-      |> Keyword.put(:max_tool_rounds, max_final_tool_rounds(llm_opts))
-    else
-      Keyword.put(llm_opts, :tools_enabled, false)
+    cond do
+      native_tool_orchestration?(llm_opts) ->
+        llm_opts
+        |> Keyword.put(:tools_enabled, false)
+        |> Keyword.put(:final_answer_tool_loop_enabled, false)
+        |> Keyword.put(:structured_outputs, true)
+        |> Keyword.put(:tool_choice, "none")
+        |> Keyword.put(:allow_tool_choice_without_tools, true)
+
+      openrouter_final_tool_loop_enabled?(llm_opts) ->
+        llm_opts
+        |> Keyword.put(:tools_enabled, true)
+        |> Keyword.put(:allow_tools_with_response_format, true)
+        |> Keyword.put(:max_tool_rounds, max_final_tool_rounds(llm_opts))
+
+      true ->
+        Keyword.put(llm_opts, :tools_enabled, false)
     end
   end
 
@@ -704,10 +714,22 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     provider = Keyword.get(llm_opts, :provider)
 
     provider in [:openrouter, "openrouter"] and
+      Keyword.get(llm_opts, :native_tool_orchestration) != true and
       Keyword.get(llm_opts, :final_answer_tool_loop_enabled, true) == true and
       openrouter_final_tool_loop_model_eligible?(llm_opts) and
       max_final_tool_rounds(llm_opts) > 0
   end
+
+  defp maybe_append_planner_state(final_prompt, %{native_tool_orchestration: true}),
+    do: final_prompt
+
+  defp maybe_append_planner_state(final_prompt, %{decision: decision}) when is_map(decision),
+    do: PromptBuilder.append_planner_state(final_prompt, decision)
+
+  defp maybe_append_planner_state(final_prompt, _planner_state), do: final_prompt
+
+  defp native_tool_orchestration?(llm_opts),
+    do: Keyword.get(llm_opts, :native_tool_orchestration) == true
 
   defp openrouter_final_tool_loop_model_eligible?(llm_opts) do
     case first_openrouter_model(llm_opts) do

@@ -23,7 +23,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
          "metadata" => metadata(request)
        }
        |> maybe_put_response_format(request)
+       |> maybe_put_structured_outputs(request, opts)
        |> maybe_put_tools(opts)
+       |> maybe_put_tool_choice_without_tools(opts)
        |> reject_empty()}
     end
   end
@@ -148,6 +150,15 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
     end
   end
 
+  defp maybe_put_tool_choice_without_tools(body, opts) do
+    if Keyword.get(opts, :allow_tool_choice_without_tools) == true and
+         Keyword.has_key?(opts, :tool_choice) and not Map.has_key?(body, "tool_choice") do
+      Map.put(body, "tool_choice", Keyword.fetch!(opts, :tool_choice))
+    else
+      body
+    end
+  end
+
   defp maybe_put_parallel_tool_calls(body, opts) do
     if Keyword.has_key?(opts, :parallel_tool_calls) do
       Map.put(body, "parallel_tool_calls", Keyword.get(opts, :parallel_tool_calls))
@@ -166,6 +177,26 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   end
 
   defp maybe_put_response_format(body, _request), do: body
+
+  defp maybe_put_structured_outputs(body, %Request{} = request, opts) do
+    structured_outputs =
+      cond do
+        Keyword.has_key?(opts, :structured_outputs) ->
+          Keyword.get(opts, :structured_outputs)
+
+        Map.has_key?(request.metadata, "structured_outputs") ->
+          request.metadata["structured_outputs"]
+
+        true ->
+          nil
+      end
+
+    if structured_outputs == true do
+      Map.put(body, "structured_outputs", true)
+    else
+      body
+    end
+  end
 
   defp request_tools(opts) do
     if Keyword.get(opts, :tools_enabled, false) do

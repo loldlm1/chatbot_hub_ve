@@ -285,7 +285,12 @@ defmodule ChatbotHubVe.AdminOperations do
       structured_output_schema_bytes:
         fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
       response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      structured_outputs_sent: fragment("?->>?", attempt.metadata, "structured_outputs_sent"),
       tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
+      tool_choice_sent: fragment("?->>?", attempt.metadata, "tool_choice_sent"),
+      tool_choice_value: fragment("?->>?", attempt.metadata, "tool_choice_value"),
+      native_tool_round: fragment("?->>?", attempt.metadata, "native_tool_round"),
+      native_tool_status: fragment("?->>?", attempt.metadata, "native_tool_status"),
       provider_require_parameters:
         fragment("?->>?", attempt.metadata, "provider_require_parameters"),
       reasoning_enabled: fragment("?->>?", attempt.metadata, "reasoning_enabled"),

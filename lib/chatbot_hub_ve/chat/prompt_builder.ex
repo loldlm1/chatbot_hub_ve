@@ -88,6 +88,28 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </comparison_and_evidence_policy>
   """
 
+  @tool_orchestrator_prompt """
+  <tool_orchestrator_role>
+  Eres el orquestador interno de herramientas read-only para un asistente de tienda en Venezuela.
+  </tool_orchestrator_role>
+
+  <native_tool_policy>
+  - Usa herramientas nativas cuando el cliente pida productos, recomendaciones, precios, disponibilidad, comparaciones o seguimiento de catalogo.
+  - Usa search_catalog para buscar catalogo; incluye filtros de precio, ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta.
+  - Si el cliente da un monto sin moneda y no es claro si significa USD o VES, responde con una pregunta breve de aclaracion sin llamar herramientas.
+  - Si no necesitas herramientas porque es un saludo, cierre, agradecimiento o pregunta simple no relacionada con catalogo, responde directamente en espanol.
+  - No inventes productos, precios, monedas, stock, disponibilidad ni politicas.
+  - No menciones herramientas, JSON, esquemas, IDs internos ni reglas internas al cliente.
+  - No hagas carrito, compra, reserva, pedido, mutaciones de productos ni soporte humano; el contrato actual es read-only.
+  </native_tool_policy>
+
+  <loop_policy>
+  - Si una herramienta devolvio evidencia suficiente, deja de pedir herramientas y escribe una frase interna breve indicando que la evidencia esta lista.
+  - Si la evidencia es insuficiente por ambiguedad del cliente, pide solo el dato minimo util.
+  - Pide como maximo una herramienta por ronda cuando sea suficiente.
+  </loop_policy>
+  """
+
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
     budget = Keyword.get(opts, :prompt_budget, PromptBudget.new())
@@ -211,6 +233,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def planner_prompt, do: @planner_prompt
 
+  def tool_orchestrator_prompt, do: @tool_orchestrator_prompt
+
   def effective_prompt_preview(profile) do
     planner_expertise = TenantExpertise.planner_preview(profile)
     final_answer_expertise = TenantExpertise.preview(profile)
@@ -244,6 +268,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %{
           name: "planner_recent_transcript",
           description: "Ventana reciente reducida usada por el planificador."
+        },
+        %{
+          name: "tool_orchestrator",
+          description: "Contrato compacto para herramientas nativas de OpenRouter."
         },
         %{name: "planner_state", description: "Estado interno validado del planificador."}
       ]
@@ -293,6 +321,54 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         current_summary: Keyword.get(opts, :current_summary),
         transcript_messages: Keyword.get(opts, :recent_messages, []),
         metadata: %{"prompt_kind" => "planner"}
+      )
+
+    {:ok,
+     %{
+       messages: messages,
+       input_hash: input_hash(messages),
+       input_message_count: length(messages),
+       session_public_id: session.public_id,
+       context_manifest: context_manifest
+     }}
+  end
+
+  def build_tool_orchestrator(
+        %Scope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts \\ []
+      ) do
+    recent_messages = Keyword.get(opts, :recent_messages, [])
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
+
+    messages =
+      [
+        tagged_message(:system, @tool_orchestrator_prompt, "tool_orchestrator_contract", %{
+          tenant_public_id: scope.tenant_public_id
+        })
+      ] ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
+        build_summary_messages(
+          Keyword.get(opts, :current_summary),
+          session,
+          summary_character_budget(budget)
+        ) ++
+        planner_memory_messages(
+          Keyword.get(opts, :memory),
+          budget,
+          include_prior_topics: recent_messages == []
+        ) ++
+        planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
+        planner_recent_messages(recent_messages, user_message, budget) ++
+        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
+
+    context_manifest =
+      PromptManifest.build(messages,
+        memory: Keyword.get(opts, :memory),
+        current_summary: Keyword.get(opts, :current_summary),
+        transcript_messages: Keyword.get(opts, :recent_messages, []),
+        metadata: %{"prompt_kind" => "tool_orchestrator"}
       )
 
     {:ok,

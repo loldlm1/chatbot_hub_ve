@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
 
   @max_candidates 5
   @live_fact_candidate_limit 3
+  @active_price_operators ~w(lt lte gt gte eq between)
 
   def execute(scope, base_context, tool_plan, opts \\ [])
 
@@ -30,7 +31,49 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     do: {:error, Error.invalid_request("Invalid tool plan")}
 
   defp initial_state do
-    %{results: [], facts: [], summaries: [], failed_count: 0}
+    %{results: [], facts: [], summaries: [], failed_count: 0, metadata: %{}}
+  end
+
+  defp execute_tool(
+         %Scope{} = scope,
+         %{tool: "search_catalog", arguments: %{"query" => query} = arguments},
+         opts,
+         state
+       ) do
+    limit = normalize_limit(arguments["limit"])
+    metadata = native_catalog_metadata(arguments)
+
+    if ambiguous_price_filter?(metadata["price_filter"]) do
+      state
+      |> put_success("search_catalog", %{
+        "query" => query,
+        "result_count" => 0,
+        "clarification_required" => "currency",
+        "limitations" => ["Falta moneda explicita para comparar precios."]
+      })
+      |> merge_metadata(metadata)
+      |> merge_metadata(%{
+        "evidence_status" => "insufficient",
+        "limitations" => ["Falta moneda explicita para comparar precios."]
+      })
+    else
+      case RAG.retrieve_products(scope, query, Keyword.put(opts, :top_k, limit)) do
+        {:ok, %RAGContext{} = context} ->
+          results = Enum.map(context.results, &boost_tool_result(&1, "tool_search_catalog"))
+
+          put_success(state, "search_catalog", %{
+            "query" => query,
+            "result_count" => length(results),
+            "products" => safe_products(results)
+          })
+          |> merge_metadata(metadata)
+          |> Map.update!(:results, &(&1 ++ results))
+
+        {:error, reason} ->
+          put_failure(state, "search_catalog", reason)
+          |> merge_metadata(metadata)
+      end
+    end
   end
 
   defp execute_tool(
@@ -113,18 +156,25 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
         RAGContext.merge_results(base_context, results,
           retrieval_mode: "server_tools",
           live_facts_status: base_context.live_facts_status,
-          metadata: %{
-            "server_tool_names" => Enum.map(tool_plan, & &1.tool),
-            "server_tool_result_count" => length(results),
-            "server_tool_failed_count" => state.failed_count
-          }
+          metadata:
+            Map.merge(state.metadata, %{
+              "server_tool_names" => Enum.map(tool_plan, & &1.tool),
+              "server_tool_result_count" => length(results),
+              "server_tool_failed_count" => state.failed_count
+            })
         )
       else
         nil
       end
 
     grounding_context = maybe_enrich_live_facts(scope, grounding_context, opts)
-    tool_results = tool_summaries(state.summaries, results, grounding_context)
+    grounding_context = apply_native_catalog_filters(grounding_context, state.metadata)
+    filtered_results = context_results(grounding_context, results)
+
+    tool_results =
+      state.summaries
+      |> normalize_native_catalog_summaries(filtered_results, grounding_context)
+      |> tool_summaries(filtered_results, grounding_context)
 
     %{
       grounding_context: grounding_context,
@@ -141,6 +191,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       tool_plan
       |> Enum.find_value(fn
         %{tool: "search_products", arguments: %{"query" => query}} -> query
+        %{tool: "search_catalog", arguments: %{"query" => query}} -> query
         _tool -> nil
       end)
       |> Kernel.||("server tool results")
@@ -175,6 +226,10 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
           }
         ]
     end)
+  end
+
+  defp merge_metadata(state, metadata) when is_map(metadata) do
+    Map.update!(state, :metadata, &Map.merge(&1, metadata))
   end
 
   defp boost_tool_result(%ProductResult{} = result, retrieval_mode) do
@@ -275,6 +330,30 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     |> append_live_facts_summary(grounding_context)
   end
 
+  defp normalize_native_catalog_summaries(summaries, filtered_results, %RAGContext{} = context) do
+    Enum.map(summaries, fn
+      %{"tool" => "search_catalog"} = summary ->
+        metadata = context.metadata || %{}
+
+        summary
+        |> Map.put("result_count", length(filtered_results))
+        |> Map.put("products", safe_products(filtered_results))
+        |> maybe_put_summary("evidence_status", metadata["evidence_status"])
+        |> maybe_put_summary("limitations", metadata["limitations"])
+
+      summary ->
+        summary
+    end)
+  end
+
+  defp normalize_native_catalog_summaries(summaries, _filtered_results, _context), do: summaries
+
+  defp maybe_put_summary(summary, _key, value) when value in [nil, "", [], %{}], do: summary
+  defp maybe_put_summary(summary, key, value), do: Map.put(summary, key, value)
+
+  defp context_results(%RAGContext{} = context, _fallback), do: context.results || []
+  defp context_results(_context, fallback), do: fallback
+
   defp append_product_context_summary(summaries, []), do: summaries
 
   defp append_product_context_summary(summaries, results) do
@@ -310,6 +389,318 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   end
 
   defp append_live_facts_summary(summaries, _context), do: summaries
+
+  defp native_catalog_metadata(arguments) when is_map(arguments) do
+    %{
+      "native_tool_name" => "search_catalog",
+      "price_filter" => normalize_price_filter(arguments["price_filter"]),
+      "ranking_strategy" => normalize_ranking_strategy(arguments["ranking_strategy"]),
+      "availability_required" => arguments["availability_required"] == true,
+      "required_evidence" => normalize_required_evidence(arguments["required_evidence"])
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp normalize_price_filter(%{} = filter) do
+    operator = filter["operator"] || "none"
+
+    if operator in ["none" | @active_price_operators] do
+      %{
+        "operator" => operator,
+        "amount" => normalize_decimal_text(filter["amount"]),
+        "amount_max" => normalize_decimal_text(filter["amount_max"]),
+        "currency" => filter["currency"],
+        "currency_source" => filter["currency_source"]
+      }
+      |> Enum.reject(fn
+        {_key, value} -> value in [nil, ""]
+      end)
+      |> Map.new()
+    else
+      %{"operator" => "none"}
+    end
+  end
+
+  defp normalize_price_filter(_filter), do: %{"operator" => "none"}
+
+  defp normalize_decimal_text(value) when is_binary(value), do: String.trim(value)
+  defp normalize_decimal_text(value) when is_integer(value), do: Integer.to_string(value)
+  defp normalize_decimal_text(%Decimal{} = value), do: Decimal.to_string(value, :normal)
+  defp normalize_decimal_text(_value), do: nil
+
+  defp normalize_ranking_strategy(strategy)
+       when strategy in [
+              "relevance",
+              "cheapest",
+              "most_expensive",
+              "best_value",
+              "neutral_comparison"
+            ],
+       do: strategy
+
+  defp normalize_ranking_strategy(_strategy), do: "relevance"
+
+  defp normalize_required_evidence(evidence) when is_list(evidence) do
+    evidence
+    |> Enum.filter(&is_binary/1)
+    |> Enum.take(6)
+  end
+
+  defp normalize_required_evidence(_evidence), do: []
+
+  defp apply_native_catalog_filters(
+         %RAGContext{} = context,
+         %{"native_tool_name" => "search_catalog"} = metadata
+       ) do
+    candidates = context.results || []
+
+    filtered =
+      candidates
+      |> filter_available(metadata["availability_required"])
+      |> apply_price_filter(metadata["price_filter"])
+      |> apply_ranking(metadata)
+      |> Enum.take(context.query.top_k)
+
+    evidence_metadata =
+      metadata
+      |> Map.merge(%{
+        "evidence_status" => native_evidence_status(candidates, filtered, metadata),
+        "candidate_count" => length(candidates),
+        "matched_count" => length(filtered),
+        "filtered_count" => max(length(candidates) - length(filtered), 0),
+        "ranking_basis" => ranking_basis(metadata),
+        "limitations" => native_limitations(candidates, filtered, metadata)
+      })
+      |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+      |> Map.new()
+
+    context.query
+    |> RAGContext.from_results(filtered,
+      retrieval_mode: context.retrieval_mode,
+      live_facts_status: context.live_facts_status,
+      metadata: Map.merge(context.metadata || %{}, evidence_metadata)
+    )
+    |> RAGContext.with_trace(context.trace_public_id)
+  end
+
+  defp apply_native_catalog_filters(context, _metadata), do: context
+
+  defp filter_available(results, true), do: Enum.filter(results, &product_available?/1)
+  defp filter_available(results, _availability_required), do: results
+
+  defp apply_price_filter(results, %{"operator" => operator} = price_filter)
+       when operator in @active_price_operators do
+    currency = price_filter["currency"]
+
+    if currency in ["USD", "VES"] do
+      Enum.filter(results, fn result ->
+        case comparable_price(result, currency) do
+          %Decimal{} = price -> price_matches?(price, price_filter)
+          nil -> false
+        end
+      end)
+    else
+      []
+    end
+  end
+
+  defp apply_price_filter(results, _price_filter), do: results
+
+  defp apply_ranking(results, %{"ranking_strategy" => "cheapest"} = metadata),
+    do: sort_by_price(results, price_currency(metadata), :asc)
+
+  defp apply_ranking(results, %{"ranking_strategy" => "most_expensive"} = metadata),
+    do: sort_by_price(results, price_currency(metadata), :desc)
+
+  defp apply_ranking(results, %{"ranking_strategy" => "best_value"} = metadata) do
+    currency = price_currency(metadata)
+
+    Enum.sort_by(results, fn result ->
+      price = comparable_price(result, currency)
+
+      {
+        if(product_available?(result), do: 0, else: 1),
+        if(is_nil(price), do: 1, else: 0),
+        decimal_sort_key(price, :asc),
+        -result.score
+      }
+    end)
+  end
+
+  defp apply_ranking(results, _metadata), do: results
+
+  defp sort_by_price(results, nil, _direction), do: results
+
+  defp sort_by_price(results, currency, direction) do
+    Enum.sort_by(results, fn result ->
+      result
+      |> comparable_price(currency)
+      |> decimal_sort_key(direction)
+    end)
+  end
+
+  defp decimal_sort_key(nil, _direction), do: 9.9e18
+  defp decimal_sort_key(%Decimal{} = decimal, :asc), do: Decimal.to_float(decimal)
+  defp decimal_sort_key(%Decimal{} = decimal, :desc), do: -Decimal.to_float(decimal)
+
+  defp ambiguous_price_filter?(%{"operator" => operator} = filter)
+       when operator in @active_price_operators do
+    filter["currency"] not in ["USD", "VES"] or filter["currency_source"] == "ambiguous"
+  end
+
+  defp ambiguous_price_filter?(_filter), do: false
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "lt"} = filter),
+    do: decimal_compare(price, filter["amount"], [:lt])
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "lte"} = filter),
+    do: decimal_compare(price, filter["amount"], [:lt, :eq])
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "gt"} = filter),
+    do: decimal_compare(price, filter["amount"], [:gt])
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "gte"} = filter),
+    do: decimal_compare(price, filter["amount"], [:gt, :eq])
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "eq"} = filter),
+    do: decimal_compare(price, filter["amount"], [:eq])
+
+  defp price_matches?(%Decimal{} = price, %{"operator" => "between"} = filter) do
+    case {parse_decimal(filter["amount"]), parse_decimal(filter["amount_max"])} do
+      {%Decimal{} = min, %Decimal{} = max} ->
+        Decimal.compare(price, min) in [:gt, :eq] and Decimal.compare(price, max) in [:lt, :eq]
+
+      _other ->
+        false
+    end
+  end
+
+  defp price_matches?(_price, _filter), do: false
+
+  defp decimal_compare(%Decimal{} = price, amount, allowed_results) do
+    case parse_decimal(amount) do
+      %Decimal{} = decimal -> Decimal.compare(price, decimal) in allowed_results
+      nil -> false
+    end
+  end
+
+  defp comparable_price(%ProductResult{} = result, nil) do
+    citation = ChatbotHubVe.RAG.Citation.from_result(result)
+    currency = citation.reference_currency || citation.currency
+
+    if currency in ["USD", "VES"] do
+      comparable_price(result, currency)
+    end
+  end
+
+  defp comparable_price(%ProductResult{} = result, currency) when currency in ["USD", "VES"] do
+    citation = ChatbotHubVe.RAG.Citation.from_result(result)
+
+    cond do
+      citation.reference_currency == currency -> parse_decimal(citation.reference_price)
+      citation.currency == currency -> parse_decimal(citation.price)
+      true -> nil
+    end
+  end
+
+  defp comparable_price(_result, _currency), do: nil
+
+  defp parse_decimal(value) when is_binary(value) do
+    value =
+      value
+      |> String.split(~r/\s*-\s*/, parts: 2)
+      |> List.first()
+      |> to_string()
+      |> String.replace(~r/[^\d,.]/, "")
+      |> String.replace(",", ".")
+
+    case Decimal.parse(value) do
+      {decimal, ""} -> decimal
+      _other -> nil
+    end
+  end
+
+  defp parse_decimal(value) when is_integer(value), do: Decimal.new(value)
+  defp parse_decimal(%Decimal{} = value), do: value
+  defp parse_decimal(_value), do: nil
+
+  defp price_currency(%{"price_filter" => %{"currency" => currency}})
+       when currency in ["USD", "VES"],
+       do: currency
+
+  defp price_currency(_metadata), do: nil
+
+  defp product_available?(%ProductResult{} = result) do
+    citation = ChatbotHubVe.RAG.Citation.from_result(result)
+
+    Enum.any?([citation.available, citation.purchasable, citation.in_stock], &(&1 == true))
+  end
+
+  defp native_evidence_status(_candidates, _filtered, %{
+         "evidence_status" => "insufficient"
+       }),
+       do: "insufficient"
+
+  defp native_evidence_status(candidates, filtered, metadata) do
+    cond do
+      candidates == [] ->
+        "insufficient"
+
+      filtered == [] ->
+        "insufficient"
+
+      needs_comparable_prices?(metadata) and comparable_price_count(filtered, metadata) < 2 ->
+        "partial"
+
+      true ->
+        "sufficient"
+    end
+  end
+
+  defp native_limitations(_candidates, _filtered, %{"limitations" => limitations})
+       when is_list(limitations),
+       do: limitations
+
+  defp native_limitations(candidates, filtered, metadata) do
+    []
+    |> maybe_add_limit(
+      candidates == [],
+      "No se encontraron productos candidatos en el catalogo conectado."
+    )
+    |> maybe_add_limit(
+      candidates != [] and filtered == [],
+      "Los productos recuperados no cumplen el filtro solicitado con evidencia comparable."
+    )
+    |> maybe_add_limit(
+      needs_comparable_prices?(metadata) and comparable_price_count(filtered, metadata) < 2,
+      "No hay al menos dos precios comparables para ordenar o comparar con seguridad."
+    )
+    |> Enum.reverse()
+  end
+
+  defp maybe_add_limit(limitations, true, limitation), do: [limitation | limitations]
+  defp maybe_add_limit(limitations, _condition, _limitation), do: limitations
+
+  defp needs_comparable_prices?(metadata) do
+    metadata["ranking_strategy"] in ["cheapest", "most_expensive"] or
+      get_in(metadata, ["price_filter", "operator"]) in @active_price_operators or
+      "comparable_price" in (metadata["required_evidence"] || [])
+  end
+
+  defp comparable_price_count(results, metadata) do
+    currency = price_currency(metadata)
+
+    Enum.count(results, fn result ->
+      match?(%Decimal{}, comparable_price(result, currency))
+    end)
+  end
+
+  defp ranking_basis(%{"ranking_strategy" => "cheapest"}), do: "lowest_comparable_price"
+  defp ranking_basis(%{"ranking_strategy" => "most_expensive"}), do: "highest_comparable_price"
+  defp ranking_basis(%{"ranking_strategy" => "best_value"}), do: "availability_price_score"
+  defp ranking_basis(%{"ranking_strategy" => "neutral_comparison"}), do: "neutral_catalog_order"
+  defp ranking_basis(_metadata), do: "retrieval_relevance"
 
   defp tool_names(tool_results) do
     tool_results

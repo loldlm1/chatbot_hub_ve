@@ -26,6 +26,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.final_answer_reasoning_min_effort == "medium"
       assert settings.final_answer_reasoning_max_effort == "high"
       assert settings.llm_response_retry_budget == 1
+      assert settings.max_native_tool_rounds == 3
 
       assert settings.openrouter_model_fallbacks == [
                "openai/gpt-oss-120b",
@@ -61,6 +62,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_min_effort: "low",
                  final_answer_reasoning_max_effort: "high",
                  llm_response_retry_budget: 0,
+                 max_native_tool_rounds: 2,
                  openrouter_model_fallbacks: [
                    "openai/gpt-oss-20b",
                    "google/gemma-4-26b-a4b-it"
@@ -86,6 +88,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.final_answer_reasoning_min_effort == "low"
       assert updated.final_answer_reasoning_max_effort == "high"
       assert updated.llm_response_retry_budget == 0
+      assert updated.max_native_tool_rounds == 2
 
       assert updated.openrouter_model_fallbacks == [
                "openai/gpt-oss-20b",
@@ -120,6 +123,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_min_effort: "high",
                  final_answer_reasoning_max_effort: "medium",
                  llm_response_retry_budget: 3,
+                 max_native_tool_rounds: 4,
                  openrouter_model_fallbacks: ["auto"],
                  openrouter_provider_strategy: "fastest",
                  openrouter_fallback_provider_strategy: "slowest",
@@ -143,6 +147,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be less than or equal to 2" in errors_on(changeset).llm_response_retry_budget
+      assert "must be less than or equal to 3" in errors_on(changeset).max_native_tool_rounds
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end
@@ -182,6 +187,7 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :live_llm_daily_attempt_limit)
       refute Map.has_key?(config, :planner_reasoning_effort)
       refute Map.has_key?(config, :llm_response_retry_budget)
+      refute Map.has_key?(config, :max_native_tool_rounds)
       refute Map.has_key?(config, :openrouter_model_fallbacks)
     end
 
@@ -249,6 +255,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:final_answer_reasoning_min_effort] == "medium"
       assert attrs[:llm_opts][:final_answer_reasoning_max_effort] == "high"
       assert attrs[:llm_opts][:llm_response_retry_budget] == 1
+      assert attrs[:llm_opts][:max_native_tool_rounds] == 3
+      assert attrs[:llm_opts][:native_tool_orchestration] == true
 
       assert attrs[:llm_opts][:openrouter_provider_strategy] ==
                "capability_throughput_price"

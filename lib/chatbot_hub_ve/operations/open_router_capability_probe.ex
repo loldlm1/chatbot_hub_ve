@@ -22,6 +22,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       name: "structured_only",
       response_format?: true,
       tools?: false,
+      structured_outputs?: true,
       reasoning: %{effort: "medium", exclude: false}
     },
     %{name: "tools_only", response_format?: false, tools?: true, reasoning: false},
@@ -43,6 +44,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       name: "tools_structured",
       response_format?: true,
       tools?: true,
+      structured_outputs?: true,
       allow_tools_with_response_format?: true,
       reasoning: false
     },
@@ -50,7 +52,17 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       name: "tools_structured_reasoning",
       response_format?: true,
       tools?: true,
+      structured_outputs?: true,
       allow_tools_with_response_format?: true,
+      reasoning: %{effort: "medium", exclude: false}
+    },
+    %{
+      name: "final_structured_tool_choice_none",
+      response_format?: true,
+      tools?: false,
+      structured_outputs?: true,
+      tool_choice: "none",
+      allow_tool_choice_without_tools?: true,
       reasoning: %{effort: "medium", exclude: false}
     }
   ]
@@ -101,8 +113,10 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
            models: Map.get(body, "models", []),
            body_keys: body |> Map.keys() |> Enum.sort(),
            response_format_sent: Map.has_key?(body, "response_format"),
+           structured_outputs_sent: body["structured_outputs"] == true,
            tools_sent: Map.has_key?(body, "tools"),
            tool_choice_sent: Map.has_key?(body, "tool_choice"),
+           tool_choice_value: body["tool_choice"],
            parallel_tool_calls_sent: Map.has_key?(body, "parallel_tool_calls"),
            provider_require_parameters: provider_require_parameters(body["provider"]),
            reasoning_sent: Map.has_key?(body, "reasoning"),
@@ -165,8 +179,10 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       models: [],
       body_keys: [],
       response_format_sent: nil,
+      structured_outputs_sent: nil,
       tools_sent: nil,
       tool_choice_sent: nil,
+      tool_choice_value: nil,
       parallel_tool_calls_sent: nil,
       provider_require_parameters: nil,
       reasoning_sent: nil,
@@ -251,6 +267,12 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       tools_enabled: Map.get(scenario, :tools?, false),
       reasoning: Map.get(scenario, :reasoning)
     ]
+    |> maybe_put(:structured_outputs, scenario[:structured_outputs?])
+    |> maybe_put(:tool_choice, scenario[:tool_choice])
+    |> maybe_put(
+      :allow_tool_choice_without_tools,
+      scenario[:allow_tool_choice_without_tools?]
+    )
     |> maybe_put(:allow_tools_with_response_format, scenario[:allow_tools_with_response_format?])
     |> maybe_put(:parallel_tool_calls, Map.get(scenario, :parallel_tool_calls))
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))

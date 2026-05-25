@@ -197,6 +197,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "grounding",
              "recent_transcript",
              "planner_recent_transcript",
+             "tool_orchestrator",
              "planner_state"
            ]
   end

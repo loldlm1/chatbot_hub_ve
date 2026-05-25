@@ -81,7 +81,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
       })
 
     assert {:ok, body} = RequestBuilder.build(request, tools_enabled: true)
-    assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
+    assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     refute inspect(body["tools"]) =~ "checkout"
   end
@@ -189,6 +189,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["response_format"]["json_schema"]["strict"] == true
     refute Map.has_key?(body, "tools")
     refute Map.has_key?(body, "tool_choice")
+    refute Map.has_key?(body, "structured_outputs")
 
     assert body["response_format"]["json_schema"]["schema"]["required"] == [
              "answer_text",
@@ -214,7 +215,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              )
 
     assert body["response_format"]["json_schema"]["strict"] == true
-    assert [%{"function" => %{"name" => "search_products"}} | _] = body["tools"]
+    assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     refute Map.has_key?(body, "parallel_tool_calls")
 
@@ -226,5 +227,26 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              )
 
     assert body["parallel_tool_calls"] == false
+  end
+
+  test "serializes documented OpenRouter strict final request shape" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Responde desde evidencia")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               structured_outputs: true,
+               tool_choice: "none",
+               allow_tool_choice_without_tools: true
+             )
+
+    assert body["response_format"]["json_schema"]["strict"] == true
+    assert body["structured_outputs"] == true
+    assert body["tool_choice"] == "none"
+    refute Map.has_key?(body, "tools")
   end
 end

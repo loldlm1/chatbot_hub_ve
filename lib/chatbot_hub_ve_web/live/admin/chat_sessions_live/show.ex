@@ -685,7 +685,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
       diagnostic_item("schema", structured_schema_label(attempt)),
       diagnostic_item("bytes", Map.get(attempt, :structured_output_schema_bytes)),
       diagnostic_item("response_format", Map.get(attempt, :response_format_sent)),
+      diagnostic_item("structured_outputs", Map.get(attempt, :structured_outputs_sent)),
       diagnostic_item("tools", Map.get(attempt, :tools_sent)),
+      diagnostic_item("tool_choice", Map.get(attempt, :tool_choice_value)),
+      diagnostic_item("native_round", Map.get(attempt, :native_tool_round)),
+      diagnostic_item("native_status", Map.get(attempt, :native_tool_status)),
       diagnostic_item("require_params", Map.get(attempt, :provider_require_parameters)),
       diagnostic_item("reasoning", structured_reasoning_label(attempt))
     ]

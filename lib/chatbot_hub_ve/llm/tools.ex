@@ -2,7 +2,7 @@ defmodule ChatbotHubVe.LLM.Tools do
   alias ChatbotHubVe.LLM.Tool
 
   def all(opts \\ []) do
-    tools = [search_products(), get_product_context()]
+    tools = [search_catalog(), get_product_context()]
 
     if Keyword.get(opts, :live_facts_enabled, false) do
       tools ++ [get_live_facts()]
@@ -12,7 +12,8 @@ defmodule ChatbotHubVe.LLM.Tools do
   end
 
   def registered do
-    all(live_facts_enabled: true)
+    [search_products() | all(live_facts_enabled: true)]
+    |> Enum.uniq_by(& &1.name)
   end
 
   def registered_count, do: length(registered())
@@ -37,6 +38,71 @@ defmodule ChatbotHubVe.LLM.Tools do
     do: name in registered_names()
 
   def allowed_name?(_name), do: false
+
+  defp search_catalog do
+    Tool.new!(%{
+      name: "search_catalog",
+      description:
+        "Busca productos read-only del catalogo conectado del tenant actual. Incluye filtros de precio, disponibilidad y ranking. Si el cliente da un monto sin moneda y no es claro si significa USD o VES, pide aclaracion antes de llamar esta herramienta.",
+      parameters: %{
+        "type" => "object",
+        "additionalProperties" => false,
+        "required" => ["query"],
+        "properties" => %{
+          "query" => %{
+            "type" => "string",
+            "minLength" => 1,
+            "maxLength" => 300,
+            "description" => "Busqueda corta, corregida y util para el catalogo."
+          },
+          "limit" => %{"type" => "integer", "minimum" => 1, "maximum" => 5},
+          "price_filter" => %{
+            "type" => "object",
+            "additionalProperties" => false,
+            "properties" => %{
+              "operator" => %{
+                "type" => "string",
+                "enum" => ["none", "lt", "lte", "gt", "gte", "eq", "between"]
+              },
+              "amount" => %{"type" => "string"},
+              "amount_max" => %{"type" => "string"},
+              "currency" => %{"type" => "string", "enum" => ["USD", "VES"]},
+              "currency_source" => %{
+                "type" => "string",
+                "enum" => ["explicit", "inferred", "ambiguous", "none"]
+              }
+            }
+          },
+          "ranking_strategy" => %{
+            "type" => "string",
+            "enum" => [
+              "relevance",
+              "cheapest",
+              "most_expensive",
+              "best_value",
+              "neutral_comparison"
+            ]
+          },
+          "availability_required" => %{"type" => "boolean"},
+          "required_evidence" => %{
+            "type" => "array",
+            "maxItems" => 6,
+            "items" => %{
+              "type" => "string",
+              "enum" => [
+                "product_match",
+                "price",
+                "comparable_price",
+                "currency",
+                "availability",
+                "policy"
+              ]
+            }
+          }
+        }
+      }
+    })
+  end
 
   defp search_products do
     Tool.new!(%{

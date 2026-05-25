@@ -36,7 +36,12 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       "structured_output_model" => model,
       "structured_output_phase" => request.metadata["workflow_phase"],
       "response_format_sent" => structured_response_format?(response_format),
+      "structured_outputs_sent" => structured_outputs_sent?(request, opts),
       "tools_sent" => tools_sent?(provider, response_format, opts),
+      "tool_choice_sent" => tool_choice_sent?(provider, response_format, opts),
+      "tool_choice_value" => tool_choice_value(provider, response_format, opts),
+      "final_tool_choice_none_sent" =>
+        final_tool_choice_none_sent?(provider, response_format, opts),
       "parallel_tool_calls_sent" => Keyword.has_key?(opts, :parallel_tool_calls),
       "stream" => Keyword.get(opts, :stream, false),
       "provider_require_parameters" => require_parameters?(provider_policy),
@@ -95,6 +100,28 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       true ->
         true
     end
+  end
+
+  defp structured_outputs_sent?(%Request{} = request, opts) do
+    Keyword.get(opts, :structured_outputs) == true or
+      request.metadata["structured_outputs"] == true
+  end
+
+  defp tool_choice_sent?(provider, response_format, opts) do
+    tools_sent?(provider, response_format, opts) or
+      (Keyword.get(opts, :allow_tool_choice_without_tools) == true and
+         Keyword.has_key?(opts, :tool_choice))
+  end
+
+  defp tool_choice_value(provider, response_format, opts) do
+    if tool_choice_sent?(provider, response_format, opts) do
+      Keyword.get(opts, :tool_choice, "auto")
+    end
+  end
+
+  defp final_tool_choice_none_sent?(provider, response_format, opts) do
+    provider == "openrouter" and structured_response_format?(response_format) and
+      tool_choice_value(provider, response_format, opts) == "none"
   end
 
   defp request_tools(opts) do

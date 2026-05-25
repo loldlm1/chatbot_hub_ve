@@ -68,7 +68,8 @@ defmodule ChatbotHubVe.Widget do
       openrouter_model_fallbacks: effective_openrouter_model_fallbacks(settings),
       openrouter_provider_strategy: settings.openrouter_provider_strategy,
       openrouter_fallback_provider_strategy: settings.openrouter_fallback_provider_strategy,
-      llm_response_retry_budget: settings.llm_response_retry_budget
+      llm_response_retry_budget: settings.llm_response_retry_budget,
+      max_native_tool_rounds: settings.max_native_tool_rounds
     )
     |> maybe_put_reasoning_policy(settings)
     |> Keyword.put(:prompt_budget_mode, effective_prompt_budget_mode(settings))

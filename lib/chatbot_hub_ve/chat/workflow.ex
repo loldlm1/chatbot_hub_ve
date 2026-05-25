@@ -76,11 +76,33 @@ defmodule ChatbotHubVe.Chat.Workflow do
               :llm_response_retry_budget,
               Keyword.get(opts, :llm_response_retry_budget, 1)
             )
+            |> maybe_enable_native_tool_orchestration(opts)
             |> Keyword.put(:max_attempts, 1)
         ]
 
       {:error, _error} ->
         chat_response_attrs("demo", contract, route_ids, opts)
+    end
+  end
+
+  defp maybe_enable_native_tool_orchestration(llm_opts, opts) do
+    if Keyword.get(llm_opts, :provider) == :openrouter and
+         not String.ends_with?(to_string(Keyword.get(llm_opts, :model)), ":free") and
+         native_tool_rounds(opts) > 0 do
+      llm_opts
+      |> Keyword.put(:native_tool_orchestration, true)
+      |> Keyword.put(:max_native_tool_rounds, native_tool_rounds(opts))
+    else
+      llm_opts
+    end
+  end
+
+  defp native_tool_rounds(opts) do
+    opts
+    |> Keyword.get(:max_native_tool_rounds, 3)
+    |> case do
+      value when is_integer(value) -> value |> max(0) |> min(3)
+      _value -> 3
     end
   end
 end

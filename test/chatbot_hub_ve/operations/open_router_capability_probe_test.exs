@@ -12,11 +12,22 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbeTest do
 
     tools_structured = Enum.find(reports, &(&1.scenario == "tools_structured"))
     assert tools_structured.response_format_sent == true
+    assert tools_structured.structured_outputs_sent == true
     assert tools_structured.tools_sent == true
     assert tools_structured.tool_choice_sent == true
+    assert tools_structured.tool_choice_value == "auto"
     assert tools_structured.parallel_tool_calls_sent == false
     assert tools_structured.provider_require_parameters == true
     assert tools_structured.max_tokens == 320
+
+    final_tool_choice_none =
+      Enum.find(reports, &(&1.scenario == "final_structured_tool_choice_none"))
+
+    assert final_tool_choice_none.response_format_sent == true
+    assert final_tool_choice_none.structured_outputs_sent == true
+    assert final_tool_choice_none.tools_sent == false
+    assert final_tool_choice_none.tool_choice_sent == true
+    assert final_tool_choice_none.tool_choice_value == "none"
 
     parallel_false = Enum.find(reports, &(&1.scenario == "tools_parallel_false"))
     assert parallel_false.tools_sent == true
