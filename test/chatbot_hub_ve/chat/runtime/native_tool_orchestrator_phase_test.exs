@@ -112,7 +112,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert Enum.at(result.attempts, 0).metadata["native_tool_status"] == "completed"
   end
 
-  test "OpenRouter native tool orchestration executes search_catalog before strict final answer" do
+  test "OpenRouter native tool orchestration executes search_catalog before strict final answer even when content says ready" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     setting = connection_setting_fixture(scope)
@@ -152,7 +152,12 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
       {:ok,
        %Response{
-         content: "",
+         content:
+           orchestration_content("needs_final_answer", "",
+             evidence_status: "unknown",
+             recommendation_intent: "recommend",
+             final_answer_guidance: "Continuar a respuesta final."
+           ),
          provider: "openrouter",
          model: request.model,
          tool_calls: [
@@ -400,6 +405,156 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert audit.conclusion_redacted == "La evidencia coincide con regalo util y economico."
     assert "regalo util economico" in audit.summary_redacted["queries"]
+  end
+
+  test "OpenRouter native tool orchestration retries no-tool catalog stops with forced search_catalog" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_retry_gift",
+                 name: "Regalo practico",
+                 description: "Producto util y economico disponible",
+                 sku: "SKU-RETRY-GIFT",
+                 currency: "USD",
+                 price_min: "9.00",
+                 price_max: "9.00"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn _connection, products, _opts ->
+      assert [%{external_id: "prod_retry_gift"}] = products
+      {:ok, []}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :tool_choice) == "auto"
+
+      {:ok,
+       %Response{
+         content:
+           orchestration_content("tool_assessment", "Ok, buscare en el catalogo.",
+             evidence_status: "insufficient",
+             recommendation_intent: "recommend",
+             final_answer_guidance: "Buscar catalogo para regalo util y economico.",
+             should_answer_with_products: true
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :structured_contract_retry) == true
+      assert Keyword.get(opts, :retry_policy) == "native_tool_required_retry"
+
+      assert Keyword.get(opts, :tool_choice) == %{
+               "type" => "function",
+               "function" => %{"name" => "search_catalog"}
+             }
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         tool_calls: [
+           %{
+             "id" => "call_forced_search_catalog",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" =>
+                 Jason.encode!(%{
+                   "query" => "regalo util economico disponible",
+                   "limit" => 3,
+                   "ranking_strategy" => "best_value",
+                   "required_evidence" => ["product_match", "price", "availability"]
+                 })
+             }
+           }
+         ],
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert request.metadata["tool_round"] == 1
+      assert Keyword.get(opts, :retry_policy) == "native_tool_loop"
+      assert Keyword.get(opts, :tool_choice) == "auto"
+
+      tool_message = Enum.find(request.messages, &(&1.role == "tool"))
+      assert tool_message.content =~ "Regalo practico"
+
+      {:ok,
+       %Response{
+         content:
+           orchestration_content("tool_assessment", "",
+             evidence_status: "sufficient",
+             recommendation_intent: "recommend",
+             semantic_fit: "strong",
+             final_answer_guidance: "La evidencia lista sostiene una recomendacion.",
+             should_answer_with_products: true
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert Keyword.get(opts, :structured_outputs) == true
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Te recomiendo este producto disponible como opcion util.",
+             "card_mode" => "recommended",
+             "selected_products" => [
+               %{"external_id" => "prod_retry_gift", "sku" => "SKU-RETRY-GIFT"}
+             ]
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Busco un regalo util y economico disponible",
+               workflow_contract: "planned_answer",
+               rag_opts: [use_embeddings: false],
+               llm_opts: native_llm_opts(use_embeddings: false)
+             )
+
+    assert result.assistant_message.content_redacted ==
+             "Te recomiendo este producto disponible como opcion util."
+
+    assert Enum.map(result.attempts, & &1.status) == [
+             "failed",
+             "succeeded",
+             "succeeded",
+             "succeeded"
+           ]
+
+    assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "missing_native_tool_call"
+    assert Enum.at(result.attempts, 1).metadata["retry_policy"] == "native_tool_required_retry"
+    assert Enum.at(result.attempts, 1).metadata["native_tool_names"] == ["search_catalog"]
   end
 
   defp native_llm_opts(extra \\ []) do

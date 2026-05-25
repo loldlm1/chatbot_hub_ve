@@ -21,7 +21,15 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.ToolPlanExecutor
   alias ChatbotHubVe.LLM.ToolLoopAudits
+  alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
   alias ChatbotHubVe.RAG.Context, as: RAGContext
+
+  @retryable_native_contract_failures ~w(
+    invalid_native_orchestration_json
+    missing_native_orchestration_fields
+    invalid_native_orchestration_field
+    missing_native_tool_call
+  )
 
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
@@ -124,14 +132,25 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   defp complete_direct_response(%{} = state, %Response{} = response, started_attempt) do
     case OrchestrationDecision.normalize_response(response) do
       {:ok, decision} ->
-        if direct_orchestration_answer?(decision) do
-          complete_direct_answer(state, response, started_attempt, decision)
-        else
-          complete_ready_for_final(state, response, started_attempt, decision)
+        cond do
+          missing_required_native_tool_call?(state, decision) ->
+            retry_or_fail_orchestrator_response(
+              state,
+              response,
+              started_attempt,
+              missing_native_tool_call_error(decision),
+              &force_search_catalog_retry/1
+            )
+
+          direct_orchestration_answer?(decision) ->
+            complete_direct_answer(state, response, started_attempt, decision)
+
+          true ->
+            complete_ready_for_final(state, response, started_attempt, decision)
         end
 
       {:error, %LLMError{} = error} ->
-        fail_orchestrator_response(state, response, started_attempt, error)
+        retry_or_fail_orchestrator_response(state, response, started_attempt, error)
     end
   end
 
@@ -214,7 +233,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
       complete_ready_for_final(state, response, started_attempt, tool_loop_assessment)
     else
       {:error, %LLMError{} = error} ->
-        fail_orchestrator_response(state, response, started_attempt, error)
+        retry_or_fail_orchestrator_response(state, response, started_attempt, error)
     end
   end
 
@@ -302,7 +321,9 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
              round
            ),
          follow_up_opts <-
-           Keyword.put(state.orchestrator_opts, :retry_policy, "native_tool_loop"),
+           state.orchestrator_opts
+           |> Keyword.put(:retry_policy, "native_tool_loop")
+           |> Keyword.put(:tool_choice, "auto"),
          next_attempt_number <- length(state.attempts) + 2 do
       call!(state.ops, :complete_workflow_step).(
         state.scope,
@@ -630,6 +651,63 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
      }}
   end
 
+  defp retry_or_fail_orchestrator_response(
+         %{} = state,
+         response,
+         started_attempt,
+         %LLMError{} = error,
+         retry_opts_fun \\ & &1
+       ) do
+    if retryable_native_contract_failure?(state.orchestrator_opts, error) do
+      {:ok, failed_attempt} =
+        Attempts.mark_failed_from_response(state.scope, started_attempt, error, response)
+
+      retry_opts =
+        state.orchestrator_opts
+        |> ResponseRetryBudget.consume()
+        |> Keyword.put(:structured_contract_retry, true)
+        |> Keyword.put(:retry_policy, "native_tool_contract_retry")
+        |> retry_opts_fun.()
+
+      case call!(state.ops, :complete_phase_with_fallback).(
+             state.scope,
+             state.session,
+             state.user_message,
+             state.request,
+             retry_opts,
+             state.grounding_context,
+             state.retrieval_trace,
+             length(state.attempts) + 2
+           ) do
+        {:ok, next_response, next_started_attempt, retry_failed_attempts} ->
+          state
+          |> Map.put(:attempts, state.attempts ++ [failed_attempt] ++ retry_failed_attempts)
+          |> Map.put(:orchestrator_opts, retry_opts)
+          |> handle_response(next_response, next_started_attempt, max(state.tool_rounds + 1, 1))
+
+        {:error, %{attempts: retry_attempts, reason: %LLMError{} = retry_error}} ->
+          failed_attempts = state.attempts ++ [failed_attempt] ++ retry_attempts
+
+          call!(state.ops, :fail_workflow_step).(
+            state.scope,
+            state.planner_step,
+            retry_error,
+            List.last(failed_attempts)
+          )
+
+          {:error,
+           %{
+             session: state.session,
+             user_message: state.user_message,
+             attempts: failed_attempts,
+             reason: retry_error
+           }}
+      end
+    else
+      fail_orchestrator_response(state, response, started_attempt, error)
+    end
+  end
+
   defp orchestrator_opts(llm_opts) do
     llm_opts
     |> Keyword.put(:tools_enabled, true)
@@ -657,6 +735,45 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
   defp direct_orchestration_answer?(%{"turn_action" => action}),
     do: action in ["answer_now", "needs_clarification"]
+
+  defp missing_required_native_tool_call?(%{tool_names: []}, %{} = decision) do
+    decision["turn_action"] == "tool_assessment" or
+      decision["should_answer_with_products"] == true or
+      decision["recommendation_intent"] in ["recommend", "compare"]
+  end
+
+  defp missing_required_native_tool_call?(_state, _decision), do: false
+
+  defp missing_native_tool_call_error(decision) do
+    LLMError.invalid_response(
+      "Native tool orchestration requested catalog evidence without tool calls",
+      %{
+        "contract_failure" => "missing_native_tool_call",
+        "turn_action" => decision["turn_action"],
+        "recommendation_intent" => decision["recommendation_intent"],
+        "should_answer_with_products" => decision["should_answer_with_products"]
+      }
+    )
+  end
+
+  defp retryable_native_contract_failure?(opts, %LLMError{
+         type: :invalid_response,
+         metadata: %{"contract_failure" => failure}
+       })
+       when failure in @retryable_native_contract_failures do
+    Keyword.get(opts, :structured_contract_retry) != true and ResponseRetryBudget.allowed?(opts)
+  end
+
+  defp retryable_native_contract_failure?(_opts, _error), do: false
+
+  defp force_search_catalog_retry(opts) do
+    opts
+    |> Keyword.put(:retry_policy, "native_tool_required_retry")
+    |> Keyword.put(:tool_choice, %{
+      "type" => "function",
+      "function" => %{"name" => "search_catalog"}
+    })
+  end
 
   defp native_tool_status(%{failed_tool_count: failed}) when is_integer(failed) and failed > 0,
     do: "partial"
