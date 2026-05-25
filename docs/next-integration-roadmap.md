@@ -1434,7 +1434,7 @@ deadline clarity, and safe structured-output audit visibility.
 
 ## Phase 37: Grounded Evidence Contract, Provider Statistics, And Final Answer Tool Loop
 
-**Status:** Active. Detailed implementation plan at
+**Status:** Complete. Detailed implementation plan at
 `docs/phase-37-grounded-evidence-contract-provider-statistics-and-final-answer-tool-loop-plan.md`.
 
 **Goal:** Make the app, not the model, responsible for final product evidence

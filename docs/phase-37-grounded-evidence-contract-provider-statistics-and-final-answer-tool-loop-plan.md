@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-24
 **Estimated Complexity**: High
-**Status**: Implemented locally; staging deploy and live widget QA pending
+**Status**: Completed and deployed to staging
 
 ## Execution Checkpoint
 
@@ -15,7 +15,31 @@
   - `mix precommit`
 - `mix precommit` initially exposed a flaky stream rate-limit test; `mix test
   --failed` passed and the full `mix precommit` rerun passed.
-- Staging deploy and live provider/widget QA remain the release handoff gate.
+- Committed implementation checkpoint `192ed30` and deployed staging image
+  `192ed304fd11cb15144195dd7f2e35efcc92fff9`.
+- Staging migration `20260524234524_create_llm_provider_path_events` ran
+  successfully and `http://82.39.186.26:34160/up` returned healthy.
+- Live widget-path QA completed with tenant settings restored after the run:
+  - OpenRouter session `chat_sess_XWHT8k2Vx1_qIAcv6CrLUGnN` proved the
+    two-turn production-provider path. The first greeting attempt hit a primary
+    OpenRouter receive timeout, then the configured model-fallback candidate
+    succeeded. The product recommendation turn completed planner -> tool ->
+    answer with attempts `736` and `737`; provider-path events `6` through `9`
+    captured the failed primary path, fallback success, and final answer
+    success.
+  - OpenRouter final-answer attempt `737` sent strict structured output plus
+    tools with `response_format_sent=true`, `tools_sent=true`, and
+    `parallel_tool_calls_sent=false`. The live model answered from the
+    server-side evidence and did not request a second final-tool round; the
+    bounded follow-up loop remains covered by local tests for both native tool
+    calls and structured `needs_tool` envelopes.
+  - Cerebras session `chat_sess_IgaipvvkXokB2BJXK83aFlpo` passed the parity
+    two-turn widget path: greeting planner-only, then planner -> tool -> answer
+    for the catalog turn with attempts `731`, `732`, and `733`.
+  - An earlier OpenRouter QA session
+    `chat_sess_gbMtWRZ52CUlu1EbMDcvUGpH` intentionally used QA wording and was
+    classified planner-only by the model; it is kept as a prompt-shape finding,
+    not as the product recommendation handoff result.
 
 ## Overview
 
