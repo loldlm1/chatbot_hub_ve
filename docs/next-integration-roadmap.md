@@ -69,6 +69,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 38 OpenRouter Native Tool-Orchestrated Chat Runtime: complete.
   Detailed implementation plan archived at
   `docs/archive/phase-38-openrouter-native-tool-orchestrated-chat-runtime-plan.md`.
+- Phase 39 OpenRouter Semantic Tool Loop Grounding And Audit: active.
+  Detailed implementation plan at
+  `docs/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
 
 ## Planning Principles
 
@@ -1528,6 +1531,47 @@ strict final-answer attempt grounded in tool evidence.
   from evidence.
 - `mix quality.agent`, `mix precommit`, staging health, and required OpenRouter
   widget-path QA all pass.
+
+## Phase 39: OpenRouter Semantic Tool Loop Grounding And Audit
+
+**Status:** Active. Detailed implementation plan at
+`docs/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
+
+**Goal:** Preserve OpenRouter-native tool orchestration while making the native
+tool loop the semantic interpreter for catalog evidence, then pass bounded
+`tool_chain_summary` and sanitized `tool_loop_conclusion` into the strict final
+answer.
+
+**Scope:**
+
+- Keep `tool_orchestrator` and `native_tool_loop` on native `tools` plus
+  `tool_choice:auto`, without strict response JSON.
+- Keep final answer on strict `response_format` plus
+  `structured_outputs:true`, without tools.
+- Always run the native tool loop after catalog tool execution for now, even
+  when backend evidence status is sufficient, so semantic fit is interpreted by
+  the model.
+- Store sanitized `tool_loop_conclusion` for 7 days and show it to admin
+  operators beside deterministic `tool_chain_summary`.
+- Keep `search_catalog` generalized: semantic intent belongs in the normalized
+  `query`, not in niche-specific schemas.
+- Route catalog clarifications through the strict final-answer attempt.
+- Prove the path with OpenRouter-only widget-path QA.
+
+**Done when:**
+
+- Request-shape tests prove the exact OpenRouter contract for
+  `tool_orchestrator`, `native_tool_loop`, and `final_answer`.
+- Native loop stop text is captured as advisory plain text, not parsed JSON.
+- Final answer prompt contains `catalog_evidence`, `tool_chain_summary`, and
+  `tool_loop_conclusion` with clear authority boundaries.
+- Admin audit shows the bounded semantic loop state without raw prompts,
+  credentials, provider bodies, or permanent transcripts.
+- Broad recommendation QA uses a generalized semantic `search_catalog.query`
+  and returns either grounded product recommendations or a concise
+  clarification.
+- `mix quality.agent`, `mix precommit`, staging health, and required
+  OpenRouter widget-path QA all pass.
 
 ## Phase Planning Rule
 
