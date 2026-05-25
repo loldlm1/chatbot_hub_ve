@@ -36,7 +36,7 @@ defmodule ChatbotHubVe.Chat.OrchestrationDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Siguiente accion interna: responder simple, continuar a respuesta final, pedir aclaracion o registrar evaluacion de herramientas."
+                "Siguiente accion interna. Para productos, recomendaciones, precios, disponibilidad, comparaciones o seguimiento de catalogo, usa tool_calls primero; no uses needs_clarification antes de buscar salvo monto sin moneda ambigua o intencion imposible de buscar."
             },
             "answer_text" => %{
               "type" => "string",
@@ -62,7 +62,7 @@ defmodule ChatbotHubVe.Chat.OrchestrationDecision do
             "final_answer_guidance" => %{
               "type" => "string",
               "description" =>
-                "Guia interna breve para el intento final; no se muestra literalmente al cliente."
+                "Guia interna breve para el intento final; no se muestra literalmente al cliente y nunca debe pedir catalog_evidence, XML, JSON, herramientas ni contexto interno al usuario."
             },
             "should_answer_with_products" => %{"type" => "boolean"}
           },

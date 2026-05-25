@@ -28,6 +28,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert system_message.content =~ "<mandatory_rules>"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
+    assert system_message.content =~ "Nunca pidas al cliente que proporcione catalog_evidence"
 
     assert system_message.content =~
              "texto plano desde el backend"
@@ -207,9 +208,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert prompt =~ "consulta semantica normalizada"
     assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
+    assert prompt =~ "solicitudes amplias de recomendacion tambien son buscables"
+    assert prompt =~ "llama search_catalog con una consulta general util"
+    assert prompt =~ "Si el turno necesita catalogo y todavia no llamaste una herramienta"
     assert prompt =~ "no inventes un filtro numerico"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "semanticamente debil"
+    assert prompt =~ "No pidas al cliente que proporcione catalog_evidence"
     refute prompt =~ "boda"
     refute prompt =~ "ropa"
   end

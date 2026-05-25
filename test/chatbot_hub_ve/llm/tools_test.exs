@@ -29,6 +29,8 @@ defmodule ChatbotHubVe.LLM.ToolsTest do
     assert tool.description =~ "busqueda semantica normalizada"
     assert tool.description =~ "intencion, restricciones, problema, uso"
     assert tool.description =~ "compatibilidad y presupuesto"
+    assert tool.description =~ "solicitudes amplias de recomendacion son validas"
+    assert tool.description =~ "antes de pedir datos adicionales"
     assert query["description"] =~ "Busqueda semantica corta"
     assert query["description"] =~ "destinatario"
     refute tool.description =~ "boda"
