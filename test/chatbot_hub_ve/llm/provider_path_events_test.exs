@@ -32,7 +32,9 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
           "structured_output_requested" => true,
           "structured_output_strict" => true,
           "response_format_sent" => true,
-          "tools_sent" => false
+          "tools_sent" => false,
+          "tool_chain_evidence_status" => "sufficient",
+          "tool_loop_conclusion_present" => true
         }
       })
 
@@ -92,6 +94,8 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
     assert succeeded_path.path_status == "succeeded"
     assert succeeded_path.request_flags["structured_output_requested"] == true
     assert succeeded_path.request_flags["response_format_sent"] == true
+    assert succeeded_path.request_flags["tool_chain_evidence_status"] == "sufficient"
+    assert succeeded_path.request_flags["tool_loop_conclusion_present"] == true
     assert succeeded_path.metadata["finish_reason"] == "stop"
     refute succeeded_path.metadata["provider_response"]
   end

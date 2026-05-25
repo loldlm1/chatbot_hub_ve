@@ -137,7 +137,12 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     ops = Map.fetch!(opts, :ops)
 
     answer_grounding_context = tool_state.grounding_context
-    attrs = put_attr(attrs, :tools_evidence, tool_state.tools_evidence)
+
+    attrs =
+      attrs
+      |> put_attr(:tools_evidence, tool_state.tools_evidence)
+      |> put_attr(:tool_chain_summary, tool_state.tool_chain_summary)
+      |> put_attr(:tool_loop_conclusion, tool_state.tool_loop_conclusion)
 
     with {:ok, answer_prompt} <-
            call!(ops, :build_final_prompt).(

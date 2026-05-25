@@ -95,7 +95,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <native_tool_policy>
   - Usa herramientas nativas cuando el cliente pida productos, recomendaciones, precios, disponibilidad, comparaciones o seguimiento de catalogo.
-  - Usa search_catalog para buscar catalogo; incluye filtros de precio, ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta.
+  - Usa search_catalog para buscar catalogo con una consulta semantica normalizada que conserve la intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
+  - Incluye filtros de precio, ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta.
+  - Para solicitudes amplias de recomendacion, convierte el pedido en una busqueda util del catalogo sin agregar campos especificos de un nicho.
   - Si el cliente da un monto sin moneda y no es claro si significa USD o VES, responde con una pregunta breve de aclaracion sin llamar herramientas.
   - Si no necesitas herramientas porque es un saludo, cierre, agradecimiento o pregunta simple no relacionada con catalogo, responde directamente en espanol.
   - No inventes productos, precios, monedas, stock, disponibilidad ni politicas.
@@ -105,10 +107,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <loop_policy>
   - Si una herramienta devolvio evidencia suficiente, deja de pedir herramientas y escribe una frase interna breve indicando que la evidencia esta lista.
-  - Si la evidencia es insuficiente por ambiguedad del cliente, pide solo el dato minimo util.
+  - Si la evidencia es semanticamente debil o no sostiene la solicitud del cliente, pide solo el dato minimo util.
   - Pide como maximo una herramienta por ronda cuando sea suficiente.
   </loop_policy>
   """
+
+  @tool_loop_context_min_chars 600
+  @tool_loop_context_target_chars 1_800
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
@@ -142,22 +147,34 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:recall_context)
       |> build_recall_messages()
 
+    fixed_messages = [
+      system_message
+      | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
+    ]
+
+    fixed_characters = fixed_character_count(fixed_messages)
+    remaining_after_fixed = max(max_characters - fixed_characters, 0)
+    tool_loop_reserved = tool_loop_context_reservation(opts, remaining_after_fixed)
+
     evidence_messages =
       opts
       |> Keyword.get(:tools_evidence)
-      |> build_tools_evidence_messages(
-        max(
-          max_characters -
-            fixed_character_count([
-              system_message
-              | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
-            ]),
-          0
-        )
-      )
+      |> build_tools_evidence_messages(max(remaining_after_fixed - tool_loop_reserved, 0))
 
     evidence_characters =
       evidence_messages
+      |> Enum.map(&String.length(&1.content))
+      |> Enum.sum()
+
+    tool_loop_messages =
+      build_tool_loop_context_messages(
+        Keyword.get(opts, :tool_chain_summary),
+        Keyword.get(opts, :tool_loop_conclusion),
+        max(max_characters - fixed_characters - evidence_characters, 0)
+      )
+
+    tool_loop_characters =
+      tool_loop_messages
       |> Enum.map(&String.length(&1.content))
       |> Enum.sum()
 
@@ -166,14 +183,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         opts
         |> Keyword.get(:grounding_context)
         |> build_grounding_messages(
-          max(
-            max_characters -
-              fixed_character_count([
-                system_message
-                | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
-              ]),
-            0
-          )
+          max(max_characters - fixed_characters - tool_loop_characters, 0)
         )
       else
         []
@@ -189,11 +199,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         chat_messages,
         max(
           max_characters -
-            fixed_character_count([
-              system_message
-              | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
-            ]) -
+            fixed_characters -
             evidence_characters -
+            tool_loop_characters -
             grounding_characters,
           0
         )
@@ -205,7 +213,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         | expertise_messages ++
             summary_messages ++
             memory_messages ++
-            recall_messages ++ evidence_messages ++ grounding_messages ++ context_messages
+            recall_messages ++
+            evidence_messages ++
+            tool_loop_messages ++
+            grounding_messages ++
+            context_messages
       ]
 
     messages = trim_to_hard_cap(messages, budget)
@@ -262,6 +274,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           name: "tools_evidence",
           description:
             "Evidencia compacta y filtrada generada por herramientas deterministicas server-side."
+        },
+        %{
+          name: "semantic_tool_context",
+          description:
+            "Resumen deterministico y conclusion semantica redactada del loop de herramientas nativas."
         },
         %{name: "grounding", description: "Productos recuperados y hechos en vivo disponibles."},
         %{name: "recent_transcript", description: "Mensajes recientes redactados retenidos."},
@@ -676,6 +693,65 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
   end
 
+  defp build_tool_loop_context_messages(_summary, _conclusion, character_budget)
+       when character_budget <= 0,
+       do: []
+
+  defp build_tool_loop_context_messages(summary, conclusion, character_budget) do
+    summary = normalize_tool_chain_summary(summary)
+    conclusion = normalize_tool_loop_conclusion(conclusion)
+
+    if summary == %{} and is_nil(conclusion) do
+      []
+    else
+      content =
+        """
+        <semantic_tool_context>
+        <tool_chain_summary>
+        #{json_payload(summary)}
+        </tool_chain_summary>
+        #{tool_loop_conclusion_xml(conclusion)}
+        <tool_context_usage_policy>
+        - Usa tool_chain_summary solo para entender que herramientas se ejecutaron y el estado de evidencia.
+        - Usa tool_loop_conclusion solo como interpretacion semantica de la evidencia, no como fuente de datos de producto.
+        - Los nombres, precios, monedas, disponibilidad y seleccion de productos deben venir de catalog_evidence.
+        - Si catalog_evidence no sostiene una recomendacion, pide la aclaracion minima util.
+        </tool_context_usage_policy>
+        </semantic_tool_context>
+        """
+        |> String.trim()
+        |> String.slice(0, character_budget)
+
+      [tagged_message(:system, content, "semantic_tool_context")]
+    end
+  end
+
+  defp normalize_tool_chain_summary(%{} = summary), do: summary
+  defp normalize_tool_chain_summary(_summary), do: %{}
+
+  defp normalize_tool_loop_conclusion(conclusion) when is_binary(conclusion) do
+    conclusion
+    |> String.trim()
+    |> String.slice(0, 1_200)
+    |> case do
+      "" -> nil
+      text -> text
+    end
+  end
+
+  defp normalize_tool_loop_conclusion(_conclusion), do: nil
+
+  defp tool_loop_conclusion_xml(nil), do: ""
+
+  defp tool_loop_conclusion_xml(conclusion) do
+    """
+    <tool_loop_conclusion>
+    #{json_payload(%{"content" => conclusion})}
+    </tool_loop_conclusion>
+    """
+    |> String.trim()
+  end
+
   defp build_recall_messages(recall_context) do
     case ContextRecall.prompt_text(recall_context) do
       text when is_binary(text) and text != "" ->
@@ -813,6 +889,30 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Enum.map(&String.length(&1.content))
     |> Enum.sum()
   end
+
+  defp tool_loop_context_reservation(opts, available) when available > 0 do
+    if tool_loop_context_present?(
+         Keyword.get(opts, :tool_chain_summary),
+         Keyword.get(opts, :tool_loop_conclusion)
+       ) do
+      available
+      |> div(5)
+      |> max(@tool_loop_context_min_chars)
+      |> min(@tool_loop_context_target_chars)
+      |> min(available)
+    else
+      0
+    end
+  end
+
+  defp tool_loop_context_reservation(_opts, _available), do: 0
+
+  defp tool_loop_context_present?(%{} = summary, _conclusion) when summary != %{}, do: true
+
+  defp tool_loop_context_present?(_summary, conclusion) when is_binary(conclusion),
+    do: String.trim(conclusion) != ""
+
+  defp tool_loop_context_present?(_summary, _conclusion), do: false
 
   defp target_character_budget(budget) do
     budget

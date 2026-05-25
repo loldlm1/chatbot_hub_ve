@@ -194,12 +194,24 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "memory",
              "older_context_recall",
              "tools_evidence",
+             "semantic_tool_context",
              "grounding",
              "recent_transcript",
              "planner_recent_transcript",
              "tool_orchestrator",
              "planner_state"
            ]
+  end
+
+  test "tool orchestrator prompt describes generalized semantic catalog search" do
+    prompt = PromptBuilder.tool_orchestrator_prompt()
+
+    assert prompt =~ "consulta semantica normalizada"
+    assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
+    assert prompt =~ "sin agregar campos especificos de un nicho"
+    assert prompt =~ "semanticamente debil"
+    refute prompt =~ "boda"
+    refute prompt =~ "ropa"
   end
 
   test "planner prompts include bounded recent sanitized context before the latest user message" do
@@ -354,5 +366,33 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert tools_evidence.content =~ "selecciona al menos un producto permitido"
 
     refute tools_evidence.content =~ "```"
+  end
+
+  test "renders semantic tool-loop summary and conclusion for final answer prompts" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, prompt} =
+             PromptBuilder.build(scope, session, [],
+               tool_chain_summary: %{
+                 "rounds" => 1,
+                 "tools_called" => ["search_catalog"],
+                 "evidence_status" => "sufficient",
+                 "queries" => ["martillo reforzado"]
+               },
+               tool_loop_conclusion: "Evidencia lista para recomendar el martillo recuperado."
+             )
+
+    semantic_context =
+      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+
+    assert semantic_context
+    assert semantic_context.content =~ "<semantic_tool_context>"
+    assert semantic_context.content =~ "<tool_chain_summary>"
+    assert semantic_context.content =~ "\"tools_called\":[\"search_catalog\"]"
+    assert semantic_context.content =~ "<tool_loop_conclusion>"
+    assert semantic_context.content =~ "Evidencia lista"
+    assert semantic_context.content =~ "deben venir de catalog_evidence"
+    refute semantic_context.content =~ "```"
   end
 end

@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.ToolLoopAudits
   alias ChatbotHubVe.LLM.Usage
 
   setup :verify_on_exit!
@@ -130,6 +131,16 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       refute Keyword.has_key?(opts, :tool_choice)
       refute Keyword.has_key?(opts, :allow_tool_choice_without_tools)
 
+      semantic_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+
+      assert semantic_context
+      assert semantic_context.content =~ "<tool_chain_summary>"
+      assert semantic_context.content =~ "\"tools_called\":["
+      assert semantic_context.content =~ "\"search_catalog\""
+      assert semantic_context.content =~ "<tool_loop_conclusion>"
+      assert semantic_context.content =~ "Evidencia lista"
+
       {:ok,
        %Response{
          content:
@@ -163,8 +174,139 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert Enum.at(result.attempts, 0).metadata["native_tool_names"] == ["search_catalog"]
     assert Enum.at(result.attempts, 1).metadata["native_tool_status"] == "completed"
+    assert Enum.at(result.attempts, 1).metadata["tool_loop_conclusion_present"] == true
+    assert Enum.at(result.attempts, 1).metadata["tool_chain_evidence_status"] == "sufficient"
     assert Enum.at(result.attempts, 2).metadata["structured_outputs_sent"] == true
     refute Map.has_key?(Enum.at(result.attempts, 2).metadata, "tool_choice_value")
+
+    assert [audit] =
+             ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
+
+    assert audit.evidence_status == "sufficient"
+    assert "search_catalog" in audit.tool_names
+    assert audit.conclusion_redacted == "Evidencia lista."
+  end
+
+  test "OpenRouter native tool orchestration preserves broad recommendation intent in search_catalog query" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_gift_pack",
+                 name: "Kit regalo util",
+                 description: "Opcion economica y practica para regalar",
+                 sku: "SKU-GIFT-PACK",
+                 currency: "USD",
+                 price_min: "8.00",
+                 price_max: "8.00"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn _connection, products, _opts ->
+      assert [%{external_id: "prod_gift_pack"}] = products
+      {:ok, []}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :tools_enabled) == true
+      assert Keyword.get(opts, :tool_choice) == "auto"
+
+      arguments = %{
+        "query" => "regalo util economico",
+        "limit" => 3,
+        "ranking_strategy" => "best_value",
+        "required_evidence" => ["product_match", "price"]
+      }
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_broad",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" => Jason.encode!(arguments)
+             }
+           }
+         ],
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert request.metadata["tool_round"] == 1
+      assert Keyword.get(opts, :retry_policy) == "native_tool_loop"
+
+      tool_message = Enum.find(request.messages, &(&1.role == "tool"))
+      assert tool_message.content =~ "<catalog_evidence>"
+      assert tool_message.content =~ "Kit regalo util"
+
+      {:ok,
+       %Response{
+         content: "La evidencia coincide con regalo util y economico.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert Keyword.get(opts, :structured_outputs) == true
+      assert Keyword.get(opts, :tools_enabled) == false
+
+      semantic_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+
+      assert semantic_context.content =~ "regalo util economico"
+      assert semantic_context.content =~ "regalo util y economico"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "Te recomiendo el producto recuperado como opcion util y economica.",
+             "card_mode" => "recommended",
+             "selected_products" => [
+               %{"external_id" => "prod_gift_pack", "sku" => "SKU-GIFT-PACK"}
+             ]
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(
+               scope,
+               session.public_id,
+               "Busco algo util y economico para regalar",
+               workflow_contract: "planned_answer",
+               rag_opts: [use_embeddings: false],
+               llm_opts: native_llm_opts(use_embeddings: false)
+             )
+
+    assert result.assistant_message.content_redacted =~ "Kit regalo util"
+
+    assert [audit] =
+             ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
+
+    assert audit.conclusion_redacted == "La evidencia coincide con regalo util y economico."
+    assert "regalo util economico" in audit.summary_redacted["queries"]
   end
 
   defp native_llm_opts(extra \\ []) do

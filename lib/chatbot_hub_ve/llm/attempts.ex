@@ -53,6 +53,8 @@ defmodule ChatbotHubVe.LLM.Attempts do
     native_tool_round
     native_tool_names
     native_tool_status
+    tool_chain_evidence_status
+    tool_loop_conclusion_present
     final_tool_choice_none_sent
   )
 

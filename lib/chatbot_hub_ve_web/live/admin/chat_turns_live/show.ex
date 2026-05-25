@@ -326,6 +326,51 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
+          <h2 class="font-semibold">Native tool loop</h2>
+          <p class="text-xs text-base-content/60">
+            Sanitized semantic tool-loop conclusions retained for seven days.
+          </p>
+        </div>
+        <div class="space-y-3">
+          <details
+            :for={audit <- @audit.tool_loop_audits}
+            class="rounded-md border border-base-300 bg-base-200/20 p-3 text-sm"
+          >
+            <summary class="cursor-pointer font-medium">
+              {audit.workflow_phase} · attempt {audit.llm_attempt_id} · round {audit.native_tool_round}
+            </summary>
+            <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt class="text-base-content/60">Evidence</dt>
+                <dd>{audit.evidence_status || "-"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Tools</dt>
+                <dd>{tool_names_label(audit.tool_names)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Conclusion</dt>
+                <dd>{short_sha(audit.conclusion_sha256) || "-"}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Expires</dt>
+                <dd>{format_datetime(audit.expires_at)}</dd>
+              </div>
+            </dl>
+            <pre
+              :if={audit.conclusion_redacted}
+              class="mt-3 whitespace-pre-wrap rounded-md bg-base-100 p-3 text-xs"
+            >{audit.conclusion_redacted}</pre>
+            <pre class="mt-3 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.summary_redacted)}</pre>
+          </details>
+          <p :if={@audit.tool_loop_audits == []} class="text-sm text-base-content/60">
+            No native tool-loop conclusion was captured for this turn.
+          </p>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
           <h2 class="font-semibold">Linked sanitized context</h2>
           <p class="text-xs text-base-content/60">
             Messages stored for this session up to the user turn. Sensitive patterns are sanitized.
@@ -853,6 +898,17 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
   defp short_sha(sha) when is_binary(sha) and sha != "", do: String.slice(sha, 0, 12)
   defp short_sha(_sha), do: nil
+
+  defp tool_names_label(names) when is_list(names) do
+    names
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> "-"
+      values -> Enum.join(values, ", ")
+    end
+  end
+
+  defp tool_names_label(_names), do: "-"
 
   defp truthy?(value), do: value in [true, "true"]
 

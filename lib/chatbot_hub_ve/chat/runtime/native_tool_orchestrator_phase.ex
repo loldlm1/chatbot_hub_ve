@@ -9,7 +9,9 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
   alias ChatbotHubVe.Chat.EvidenceContract
   alias ChatbotHubVe.Chat.PromptManifest
+  alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.Runtime.ToolChainSummary
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
@@ -17,6 +19,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.ToolPlanExecutor
+  alias ChatbotHubVe.LLM.ToolLoopAudits
   alias ChatbotHubVe.RAG.Context, as: RAGContext
 
   def run(%{} = opts) do
@@ -78,6 +81,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
             attempts: failed_attempts,
             tool_results: [],
             tool_names: [],
+            tool_rounds: 0,
             tools_evidence: nil,
             ops: ops
           },
@@ -192,13 +196,34 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   end
 
   defp complete_ready_for_final(%{} = state, %Response{} = response, started_attempt) do
+    tool_loop_conclusion = tool_loop_conclusion(response.content)
+
+    tool_chain_summary =
+      ToolChainSummary.build(%{
+        grounding_context: state.grounding_context,
+        tools_evidence: state.tools_evidence,
+        tool_results: state.tool_results,
+        tool_names: state.tool_names,
+        native_rounds: state.tool_rounds
+      })
+
     with {:ok, attempt} <-
            Attempts.mark_intermediate_succeeded(state.scope, started_attempt, response, %{
              "workflow_phase" => "tool_orchestrator",
              "native_tool_orchestration" => true,
              "native_tool_status" => "completed",
-             "native_tool_names" => state.tool_names
+             "native_tool_names" => state.tool_names,
+             "native_tool_round" => state.tool_rounds,
+             "tool_loop_conclusion_present" => is_binary(tool_loop_conclusion),
+             "tool_chain_evidence_status" => tool_chain_summary["evidence_status"]
            }) do
+      _ignored =
+        ToolLoopAudits.capture_conclusion(state.scope, attempt, %{
+          tool_loop_conclusion: tool_loop_conclusion,
+          tool_chain_summary: tool_chain_summary,
+          native_tool_round: state.tool_rounds
+        })
+
       {:ok,
        %{
          status: :needs_final,
@@ -209,6 +234,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
            tools_evidence: state.tools_evidence,
            tool_results: state.tool_results,
            tool_names: state.tool_names,
+           tool_loop_conclusion: tool_loop_conclusion,
+           tool_chain_summary: tool_chain_summary,
            candidate_count: candidate_count(state.grounding_context)
          }
        }}
@@ -273,6 +300,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
           |> Map.put(:tools_evidence, tools_evidence)
           |> Map.put(:tool_results, state.tool_results ++ tool_result.tool_results)
           |> Map.put(:tool_names, Enum.uniq(state.tool_names ++ tool_result.tool_names))
+          |> Map.put(:tool_rounds, max(state.tool_rounds, round))
           |> handle_response(next_response, next_started_attempt, round + 1)
 
         {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
@@ -581,6 +609,22 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
   defp candidate_count(%RAGContext{} = context), do: length(context.citations)
   defp candidate_count(_context), do: 0
+
+  defp tool_loop_conclusion(content) when is_binary(content) do
+    content = String.trim(content)
+
+    if content == "" do
+      nil
+    else
+      {redacted, _metadata} = Redactor.redact(content)
+      redacted |> String.trim() |> String.slice(0, 1_200) |> blank_to_nil()
+    end
+  end
+
+  defp tool_loop_conclusion(_content), do: nil
+
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
 
   defp max_native_tool_rounds(llm_opts) do
     llm_opts

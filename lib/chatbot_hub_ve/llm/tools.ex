@@ -43,7 +43,7 @@ defmodule ChatbotHubVe.LLM.Tools do
     Tool.new!(%{
       name: "search_catalog",
       description:
-        "Busca productos read-only del catalogo conectado del tenant actual. Incluye filtros de precio, disponibilidad y ranking. Si el cliente da un monto sin moneda y no es claro si significa USD o VES, pide aclaracion antes de llamar esta herramienta.",
+        "Busca productos read-only del catalogo conectado del tenant actual. Usa query como una busqueda semantica normalizada que preserve intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto del cliente cuando existan. Incluye filtros de precio, disponibilidad y ranking. Si el cliente da un monto sin moneda y no es claro si significa USD o VES, pide aclaracion antes de llamar esta herramienta.",
       parameters: %{
         "type" => "object",
         "additionalProperties" => false,
@@ -53,7 +53,8 @@ defmodule ChatbotHubVe.LLM.Tools do
             "type" => "string",
             "minLength" => 1,
             "maxLength" => 300,
-            "description" => "Busqueda corta, corregida y util para el catalogo."
+            "description" =>
+              "Busqueda semantica corta, corregida y util para el catalogo. Preserva la intencion del cliente, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan."
           },
           "limit" => %{"type" => "integer", "minimum" => 1, "maximum" => 5},
           "price_filter" => %{

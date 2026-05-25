@@ -401,6 +401,8 @@ defmodule ChatbotHubVe.Chat do
           PromptBuilder.build(scope, session, prompt_messages,
             grounding_context: grounding_context,
             tools_evidence: fetch_attr(attrs, :tools_evidence),
+            tool_chain_summary: fetch_attr(attrs, :tool_chain_summary),
+            tool_loop_conclusion: fetch_attr(attrs, :tool_loop_conclusion),
             prompt_budget: prompt_budget,
             current_summary: current_summary,
             assistant_profile: assistant_profile(scope, attrs),

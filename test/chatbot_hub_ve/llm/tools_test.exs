@@ -21,4 +21,17 @@ defmodule ChatbotHubVe.LLM.ToolsTest do
     names = Tools.all(live_facts_enabled: true) |> Enum.map(& &1.name)
     assert "get_live_facts" in names
   end
+
+  test "search_catalog keeps generalized semantic query guidance" do
+    tool = Enum.find(Tools.all(), &(&1.name == "search_catalog"))
+    query = tool.parameters["properties"]["query"]
+
+    assert tool.description =~ "busqueda semantica normalizada"
+    assert tool.description =~ "intencion, restricciones, problema, uso"
+    assert tool.description =~ "compatibilidad y presupuesto"
+    assert query["description"] =~ "Busqueda semantica corta"
+    assert query["description"] =~ "destinatario"
+    refute tool.description =~ "boda"
+    refute inspect(tool.parameters) =~ "recommendation_context"
+  end
 end
