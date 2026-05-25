@@ -1,8 +1,10 @@
 defmodule ChatbotHubVe.Chat.RecommendationPresentation do
+  alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.RAG.Citation
   alias ChatbotHubVe.RAG.Context, as: RAGContext
+  alias ChatbotHubVe.RAG.ProductResult
 
   @modes ~w(none related recommended)
   @max_cards 5
@@ -42,7 +44,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Respuesta visible al cliente en espanol. No puede estar vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util. Cuando hay catalog_evidence suficiente, el backend puede reemplazar el texto por una respuesta renderizada desde evidencia. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
+                "Respuesta visible al cliente en espanol. No puede estar vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util. No uses HTML, tablas, enlaces, encabezados Markdown, claves de cita, external_id, SKU ni IDs internos."
             },
             "card_mode" => %{
               "type" => "string",
@@ -76,7 +78,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   def normalize_response(%Response{} = response, context) do
     with {:ok, answer_text, requested_presentation} <- answer_parts(response),
-         {presentation, presentation_issue} <-
+         {:ok, presentation, presentation_issue} <-
            validate_presentation(requested_presentation, context),
          {:ok, answer_text, presentation, presentation_issue} <-
            grounded_answer(answer_text, presentation, presentation_issue, context) do
@@ -152,8 +154,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   end
 
   defp answer_from_content(%Response{content: content}) do
-    with {:ok, answer_text} <- normalize_answer_text(content) do
-      {:ok, answer_text, none()}
+    case decode_envelope(content) do
+      {:ok, %{} = envelope} ->
+        with :ok <- validate_required_contract_fields(envelope),
+             {:ok, answer_text} <- normalize_answer_text(envelope["answer_text"]) do
+          {:ok, answer_text, requested_presentation(envelope)}
+        end
+
+      {:error, _error} ->
+        with {:ok, answer_text} <- normalize_answer_text(content) do
+          {:ok, answer_text, none()}
+        end
     end
   end
 
@@ -222,10 +233,10 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
          %{mode: "none", selected_products: [], selected_citation_keys: []},
          _context
        ),
-       do: {none(), nil}
+       do: {:ok, none(), nil}
 
   defp validate_presentation(%{mode: "none"}, _context),
-    do: {none(), "invalid_presentation_keys"}
+    do: {:ok, none(), "invalid_presentation_keys"}
 
   defp validate_presentation(
          %{mode: mode, selected_products: products, selected_citation_keys: keys},
@@ -240,148 +251,50 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
         validate_legacy_citation_keys(mode, keys, context)
 
       true ->
-        {none(), "invalid_presentation_keys"}
+        {:error,
+         invalid_contract_error(
+           "Assistant answer did not select valid catalog products",
+           "invalid_selected_products"
+         )}
     end
   end
 
-  defp validate_presentation(_presentation, _context), do: {none(), "invalid_presentation_keys"}
+  defp validate_presentation(_presentation, _context),
+    do:
+      {:error,
+       invalid_contract_error(
+         "Assistant answer presentation contract is invalid",
+         "invalid_presentation_contract"
+       )}
 
   defp validate_selected_products(mode, products, %RAGContext{} = context) do
+    requested = normalize_selected_products(products)
+
     selected =
-      products
-      |> normalize_selected_products()
+      requested
       |> Enum.map(&citation_by_identity(context, &1))
       |> Enum.filter(&match?(%Citation{}, &1))
       |> uniq_citations()
       |> Enum.take(@max_cards)
 
     if selected != [] do
-      {presentation_from_citations(mode, selected), nil}
+      issue =
+        if length(selected) < length(requested) do
+          "invalid_presentation_products"
+        end
+
+      {:ok, presentation_from_citations(mode, selected), issue}
     else
-      {none(), "invalid_presentation_products"}
-    end
-  end
-
-  defp grounded_answer(answer_text, presentation, presentation_issue, %RAGContext{} = context) do
-    case evidence_status(context) do
-      "sufficient" ->
-        grounded_sufficient_answer(presentation, presentation_issue, context)
-
-      status when status in ["partial", "insufficient"] ->
-        {:ok, insufficient_answer(context), none(), nil}
-
-      _status ->
-        {:ok, answer_text, presentation, presentation_issue}
+      {:error,
+       invalid_contract_error(
+         "Assistant answer selected products are not valid tenant catalog products",
+         "invalid_selected_products"
+       )}
     end
   end
 
   defp grounded_answer(answer_text, presentation, presentation_issue, _context),
     do: {:ok, answer_text, presentation, presentation_issue}
-
-  defp grounded_sufficient_answer(%{selected_products: [_ | _]} = presentation, nil, context) do
-    {:ok, render_selected_products(context, presentation), presentation, nil}
-  end
-
-  defp grounded_sufficient_answer(_presentation, _presentation_issue, _context) do
-    {:error,
-     invalid_contract_error(
-       "Assistant answer did not select grounded evidence products",
-       "missing_grounded_selection"
-     )}
-  end
-
-  defp evidence_status(%RAGContext{metadata: metadata}) when is_map(metadata) do
-    metadata["evidence_status"]
-  end
-
-  defp evidence_status(_context), do: nil
-
-  defp render_selected_products(%RAGContext{} = context, presentation) do
-    citations = selected_citations(context, presentation)
-
-    intro =
-      case presentation.mode do
-        "related" -> "Estas opciones relacionadas son las mas utiles con la evidencia disponible:"
-        _mode -> "Estas opciones son las mas adecuadas con la evidencia disponible:"
-      end
-
-    product_lines =
-      citations
-      |> Enum.map(fn citation -> "- #{product_sentence(citation)}" end)
-      |> Enum.join("\n")
-
-    [intro, product_lines]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join("\n")
-  end
-
-  defp product_sentence(%Citation{} = citation) do
-    [
-      citation.title,
-      price_sentence(citation),
-      availability_sentence(citation)
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join(" - ")
-  end
-
-  defp price_sentence(%Citation{} = citation) do
-    visible =
-      case {citation.currency, citation.price} do
-        {currency, price}
-        when is_binary(currency) and currency != "" and is_binary(price) and price != "" ->
-          "#{currency} #{price}"
-
-        _other ->
-          nil
-      end
-
-    reference =
-      case {citation.reference_currency, citation.reference_price} do
-        {currency, price}
-        when is_binary(currency) and currency != "" and is_binary(price) and price != "" ->
-          "ref. #{currency} #{price}"
-
-        _other ->
-          nil
-      end
-
-    [visible, reference]
-    |> Enum.reject(&is_nil/1)
-    |> case do
-      [] -> nil
-      values -> "precio #{Enum.join(values, ", ")}"
-    end
-  end
-
-  defp availability_sentence(%Citation{} = citation) do
-    cond do
-      true in [citation.available, citation.purchasable, citation.in_stock] ->
-        "disponible segun evidencia conectada"
-
-      false in [citation.available, citation.purchasable, citation.in_stock] ->
-        "disponibilidad limitada o no confirmada"
-
-      true ->
-        nil
-    end
-  end
-
-  defp insufficient_answer(%RAGContext{} = context) do
-    limitation =
-      context.metadata
-      |> Map.get("limitations", [])
-      |> List.wrap()
-      |> Enum.find(&is_binary/1)
-
-    [
-      "No tengo evidencia suficiente del catalogo conectado para recomendar sin inventar.",
-      limitation,
-      "Puedes darme un dato mas especifico para buscar mejor?"
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join(" ")
-  end
 
   defp validate_legacy_citation_keys(mode, keys, %RAGContext{} = context) do
     selected =
@@ -393,9 +306,13 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       |> Enum.take(@max_cards)
 
     if selected != [] do
-      {presentation_from_citations(mode, selected), nil}
+      {:ok, presentation_from_citations(mode, selected), nil}
     else
-      {none(), "invalid_presentation_keys"}
+      {:error,
+       invalid_contract_error(
+         "Assistant answer selected products are not valid tenant catalog products",
+         "invalid_selected_products"
+       )}
     end
   end
 
@@ -461,10 +378,37 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     Enum.find(context.citations, fn citation ->
       (is_binary(external_id) and external_id != "" and citation.external_id == external_id) or
         (is_binary(sku) and sku != "" and citation.sku == sku)
-    end)
+    end) || catalog_citation_by_identity(context, external_id, sku)
   end
 
   defp citation_by_identity(_context, _identity), do: nil
+
+  defp catalog_citation_by_identity(%RAGContext{query: %{tenant_scope: scope}}, external_id, sku) do
+    scope
+    |> Catalog.list_products(catalog_status: "active")
+    |> Enum.find(fn product ->
+      (is_binary(external_id) and external_id != "" and product.external_id == external_id) or
+        (is_binary(sku) and sku != "" and product.sku == sku)
+    end)
+    |> case do
+      nil ->
+        nil
+
+      product ->
+        product
+        |> ProductResult.new(1.0, "catalog_validation")
+        |> ProductResult.with_citation_key(catalog_validation_key(product))
+        |> Citation.from_result()
+    end
+  end
+
+  defp catalog_citation_by_identity(_context, _external_id, _sku), do: nil
+
+  defp catalog_validation_key(product) do
+    ["catalog", product.external_id || product.sku || product.id]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(":")
+  end
 
   defp citation_by_key(%RAGContext{} = context, key) when is_binary(key) do
     Enum.find(context.citations, &(&1.key == key))

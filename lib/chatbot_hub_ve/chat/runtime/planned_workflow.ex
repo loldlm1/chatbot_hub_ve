@@ -143,6 +143,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       |> put_attr(:tools_evidence, tool_state.tools_evidence)
       |> put_attr(:tool_chain_summary, tool_state.tool_chain_summary)
       |> put_attr(:tool_loop_conclusion, tool_state.tool_loop_conclusion)
+      |> put_attr(:tool_loop_assessment, Map.get(tool_state, :tool_loop_assessment))
 
     with {:ok, answer_prompt} <-
            call!(ops, :build_final_prompt).(

@@ -117,6 +117,65 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
     assert [%{external_id: "prod_hammer_budget"}] = result.grounding_context.citations
   end
 
+  test "search_catalog treats vague budget language as ranking instead of numeric filtering" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+
+    for {external_id, name, price} <- [
+          {"prod_gift_budget", "Regalo economico", "8.00"},
+          {"prod_gift_premium", "Regalo premium", "38.00"}
+        ] do
+      assert {:ok, {:inserted, _product}} =
+               Catalog.upsert_product(
+                 scope,
+                 setting,
+                 ecommerce_product(
+                   external_id: external_id,
+                   name: name,
+                   description: "Regalo util para sorprender",
+                   currency: "USD",
+                   price_min: price,
+                   price_max: price
+                 ),
+                 enqueue_chunk_index?: false
+               )
+    end
+
+    tool_plan = [
+      %{
+        tool: "search_catalog",
+        arguments: %{
+          "query" => "regalo util economico",
+          "limit" => 5,
+          "price_filter" => %{
+            "operator" => "lte",
+            "amount" => "20000",
+            "currency" => "VES",
+            "currency_source" => "implicit"
+          },
+          "ranking_strategy" => "cheapest",
+          "required_evidence" => ["product_match", "price"]
+        }
+      }
+    ]
+
+    assert {:ok, result} = ToolPlanExecutor.execute(scope, nil, tool_plan, use_embeddings: false)
+
+    assert Enum.map(result.grounding_context.citations, & &1.external_id) == [
+             "prod_gift_budget",
+             "prod_gift_premium"
+           ]
+
+    assert result.grounding_context.metadata["price_filter"] == %{
+             "operator" => "none",
+             "currency_source" => "none"
+           }
+
+    assert result.grounding_context.metadata["retrieved_candidate_count"] == 2
+    assert result.grounding_context.metadata["usable_match_count"] == 2
+    assert result.grounding_context.metadata["filtered_out_count"] == 0
+  end
+
   test "search_catalog returns clarification-required evidence for ambiguous currency filters" do
     scope = scope_fixture()
 

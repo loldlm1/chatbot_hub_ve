@@ -23,6 +23,16 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.LLM.ToolPlanExecutor
   alias ChatbotHubVe.RAG.Context, as: RAGContext
 
+  @retryable_final_contract_failures ~w(
+    blank_answer_text
+    invalid_answer_text
+    invalid_json
+    missing_required_fields
+    invalid_presentation_contract
+    invalid_selected_products
+    unexpected_final_tool_calls
+  )
+
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
     session = Map.fetch!(opts, :session)
@@ -780,7 +790,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     if OpenRouterModelFallbackRetry.eligible?(opts, error) do
       retry_openrouter_primary_model_contract(opts, failure)
     else
-      maybe_retry_blank_structured_answer(opts, failure, error)
+      maybe_retry_structured_contract_failure(opts, failure, error)
     end
   end
 
@@ -823,25 +833,26 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     end
   end
 
-  defp maybe_retry_blank_structured_answer(
+  defp maybe_retry_structured_contract_failure(
          %{answer_opts: answer_opts} = opts,
          failure,
          %LLMError{
            type: :invalid_response,
-           metadata: %{"contract_failure" => "blank_answer_text"}
+           metadata: %{"contract_failure" => contract_failure}
          }
-       ) do
+       )
+       when contract_failure in @retryable_final_contract_failures do
     if Keyword.get(answer_opts, :structured_contract_retry) == true or
          not ResponseRetryBudget.allowed?(answer_opts) do
       {:error, failure}
     else
-      retry_blank_structured_answer(opts, failure)
+      retry_structured_contract_failure(opts, failure)
     end
   end
 
-  defp maybe_retry_blank_structured_answer(_opts, failure, _error), do: {:error, failure}
+  defp maybe_retry_structured_contract_failure(_opts, failure, _error), do: {:error, failure}
 
-  defp retry_blank_structured_answer(
+  defp retry_structured_contract_failure(
          %{
            scope: scope,
            session: session,
@@ -858,7 +869,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       answer_opts
       |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
-      |> Keyword.put(:retry_policy, "blank_structured_answer_retry")
+      |> Keyword.put(:retry_policy, "structured_contract_retry")
 
     next_attempt_number = length(attempts) + 1
 

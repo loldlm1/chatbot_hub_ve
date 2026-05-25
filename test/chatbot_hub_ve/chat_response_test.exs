@@ -790,7 +790,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "No tengo evidencia suficiente del catalogo conectado"
+             "Puedo ayudarte a comparar las opciones recuperadas."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
@@ -1385,7 +1385,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "No tengo evidencia suficiente del catalogo conectado"
+             "Respuesta desde la ruta de respaldo."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
 
@@ -1477,7 +1477,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "Martillo fase 21"
+    assert result.assistant_message.content_redacted ==
+             "El martillo fase 21 sirve para uso general."
 
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",

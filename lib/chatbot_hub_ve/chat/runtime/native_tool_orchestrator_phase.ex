@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   """
 
   alias ChatbotHubVe.Chat.EvidenceContract
+  alias ChatbotHubVe.Chat.OrchestrationDecision
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.RecommendationPresentation
@@ -48,7 +49,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
         attrs,
         grounding_context,
         "tool_orchestrator",
-        nil,
+        OrchestrationDecision.response_format(),
         ReasoningPolicy.for(:planner)
       )
 
@@ -121,11 +122,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   end
 
   defp complete_direct_response(%{} = state, %Response{} = response, started_attempt) do
-    with :ok <-
+    with {:ok, decision} <- OrchestrationDecision.normalize_response(response),
+         answer_text <- OrchestrationDecision.visible_answer(decision),
+         :ok <-
            RecommendationPresentation.validate_planner_fast_path(
-             response.content,
+             answer_text,
              "native_tool_orchestrator"
            ),
+         response <- %{response | content: answer_text},
          {:ok, %{session: session, message: assistant_message}} <-
            call!(state.ops, :append_assistant_message).(
              state.scope,
@@ -196,7 +200,24 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   end
 
   defp complete_ready_for_final(%{} = state, %Response{} = response, started_attempt) do
-    tool_loop_conclusion = tool_loop_conclusion(response.content)
+    with {:ok, tool_loop_assessment} <- OrchestrationDecision.normalize_response(response) do
+      complete_ready_for_final(state, response, started_attempt, tool_loop_assessment)
+    else
+      {:error, %LLMError{} = error} ->
+        fail_orchestrator_response(state, response, started_attempt, error)
+    end
+  end
+
+  defp complete_ready_for_final(
+         %{} = state,
+         %Response{} = response,
+         started_attempt,
+         %{} = tool_loop_assessment
+       ) do
+    tool_loop_conclusion =
+      tool_loop_assessment
+      |> OrchestrationDecision.audit_text()
+      |> tool_loop_conclusion()
 
     tool_chain_summary =
       ToolChainSummary.build(%{
@@ -215,12 +236,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
              "native_tool_names" => state.tool_names,
              "native_tool_round" => state.tool_rounds,
              "tool_loop_conclusion_present" => is_binary(tool_loop_conclusion),
+             "tool_loop_assessment_present" => true,
              "tool_chain_evidence_status" => tool_chain_summary["evidence_status"]
            }) do
       _ignored =
         ToolLoopAudits.capture_conclusion(state.scope, attempt, %{
           tool_loop_conclusion: tool_loop_conclusion,
-          tool_chain_summary: tool_chain_summary,
+          tool_chain_summary:
+            Map.put(tool_chain_summary, "orchestration_assessment", tool_loop_assessment),
           native_tool_round: state.tool_rounds
         })
 
@@ -235,6 +258,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
            tool_results: state.tool_results,
            tool_names: state.tool_names,
            tool_loop_conclusion: tool_loop_conclusion,
+           tool_loop_assessment: tool_loop_assessment,
            tool_chain_summary: tool_chain_summary,
            candidate_count: candidate_count(state.grounding_context)
          }
@@ -522,6 +546,12 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
       "candidate_count" => metadata["candidate_count"] || length(context.citations),
       "matched_count" => metadata["matched_count"] || length(context.citations),
       "filtered_count" => metadata["filtered_count"],
+      "retrieved_candidate_count" =>
+        metadata["retrieved_candidate_count"] || metadata["candidate_count"] ||
+          length(context.citations),
+      "usable_match_count" =>
+        metadata["usable_match_count"] || metadata["matched_count"] || length(context.citations),
+      "filtered_out_count" => metadata["filtered_out_count"] || metadata["filtered_count"],
       "ranking_strategy" => metadata["ranking_strategy"],
       "ranking_basis" => metadata["ranking_basis"],
       "price_filter" => metadata["price_filter"] || %{},
@@ -592,7 +622,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     llm_opts
     |> Keyword.put(:tools_enabled, true)
     |> Keyword.put(:tool_choice, "auto")
-    |> Keyword.put(:structured_outputs, false)
+    |> Keyword.put(:allow_tools_with_response_format, true)
+    |> Keyword.put(:structured_outputs, true)
     |> Keyword.put(:final_answer_tool_loop_enabled, false)
   end
 

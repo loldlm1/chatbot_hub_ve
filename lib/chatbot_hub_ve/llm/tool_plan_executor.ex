@@ -14,6 +14,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   @max_candidates 5
   @live_fact_candidate_limit 3
   @active_price_operators ~w(lt lte gt gte eq between)
+  @trusted_price_currency_sources ~w(explicit inferred)
 
   def execute(scope, base_context, tool_plan, opts \\ [])
 
@@ -404,25 +405,40 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
 
   defp normalize_price_filter(%{} = filter) do
     operator = filter["operator"] || "none"
+    currency = filter["currency"]
+    currency_source = filter["currency_source"] || "none"
 
-    if operator in ["none" | @active_price_operators] do
-      %{
-        "operator" => operator,
-        "amount" => normalize_decimal_text(filter["amount"]),
-        "amount_max" => normalize_decimal_text(filter["amount_max"]),
-        "currency" => filter["currency"],
-        "currency_source" => filter["currency_source"]
-      }
-      |> Enum.reject(fn
-        {_key, value} -> value in [nil, ""]
-      end)
-      |> Map.new()
-    else
-      %{"operator" => "none"}
+    cond do
+      operator == "none" ->
+        %{"operator" => "none"}
+
+      operator not in @active_price_operators ->
+        %{"operator" => "none"}
+
+      currency_source == "ambiguous" ->
+        price_filter_contract(operator, filter, nil, "ambiguous")
+
+      currency_source in @trusted_price_currency_sources and currency in ["USD", "VES"] ->
+        price_filter_contract(operator, filter, currency, currency_source)
+
+      true ->
+        %{"operator" => "none", "currency_source" => "none"}
     end
   end
 
   defp normalize_price_filter(_filter), do: %{"operator" => "none"}
+
+  defp price_filter_contract(operator, filter, currency, currency_source) do
+    %{
+      "operator" => operator,
+      "amount" => normalize_decimal_text(filter["amount"]),
+      "amount_max" => normalize_decimal_text(filter["amount_max"]),
+      "currency" => currency,
+      "currency_source" => currency_source
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
 
   defp normalize_decimal_text(value) when is_binary(value), do: String.trim(value)
   defp normalize_decimal_text(value) when is_integer(value), do: Integer.to_string(value)
@@ -469,6 +485,9 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
         "candidate_count" => length(candidates),
         "matched_count" => length(filtered),
         "filtered_count" => max(length(candidates) - length(filtered), 0),
+        "retrieved_candidate_count" => length(candidates),
+        "usable_match_count" => length(filtered),
+        "filtered_out_count" => max(length(candidates) - length(filtered), 0),
         "ranking_basis" => ranking_basis(metadata),
         "limitations" => native_limitations(candidates, filtered, metadata)
       })
@@ -530,7 +549,13 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
 
   defp apply_ranking(results, _metadata), do: results
 
-  defp sort_by_price(results, nil, _direction), do: results
+  defp sort_by_price(results, nil, direction) do
+    Enum.sort_by(results, fn result ->
+      result
+      |> comparable_price(nil)
+      |> decimal_sort_key(direction)
+    end)
+  end
 
   defp sort_by_price(results, currency, direction) do
     Enum.sort_by(results, fn result ->

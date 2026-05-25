@@ -33,6 +33,9 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummaryTest do
     assert summary["candidate_count"] == 5
     assert summary["matched_count"] == 3
     assert summary["filtered_count"] == 1
+    assert summary["retrieved_candidate_count"] == 5
+    assert summary["usable_match_count"] == 3
+    assert summary["filtered_out_count"] == 1
     assert summary["tool_result_count"] == 3
     assert summary["failed_tool_count"] == 0
     assert summary["ranking_strategy"] == "relevance"

@@ -31,6 +31,27 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
         first_present([evidence["candidate_count"], metadata["candidate_count"]]),
       "matched_count" => first_present([evidence["matched_count"], metadata["matched_count"]]),
       "filtered_count" => first_present([evidence["filtered_count"], metadata["filtered_count"]]),
+      "retrieved_candidate_count" =>
+        first_present([
+          evidence["retrieved_candidate_count"],
+          metadata["retrieved_candidate_count"],
+          evidence["candidate_count"],
+          metadata["candidate_count"]
+        ]),
+      "usable_match_count" =>
+        first_present([
+          evidence["usable_match_count"],
+          metadata["usable_match_count"],
+          evidence["matched_count"],
+          metadata["matched_count"]
+        ]),
+      "filtered_out_count" =>
+        first_present([
+          evidence["filtered_out_count"],
+          metadata["filtered_out_count"],
+          evidence["filtered_count"],
+          metadata["filtered_count"]
+        ]),
       "tool_result_count" =>
         first_present([evidence["tool_result_count"], metadata["tool_result_count"]]),
       "failed_tool_count" =>

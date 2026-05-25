@@ -193,9 +193,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "summary",
              "memory",
              "older_context_recall",
-             "tools_evidence",
-             "semantic_tool_context",
-             "grounding",
+             "grounding_context",
+             "planner_grounding",
              "recent_transcript",
              "planner_recent_transcript",
              "tool_orchestrator",
@@ -208,6 +207,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert prompt =~ "consulta semantica normalizada"
     assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
+    assert prompt =~ "no inventes un filtro numerico"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "semanticamente debil"
     refute prompt =~ "boda"
@@ -347,25 +347,25 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert {:ok, prompt} = PromptBuilder.build(scope, session, [], tools_evidence: evidence)
 
-    tools_evidence =
-      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "tools_evidence"))
+    grounding_context =
+      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
-    assert tools_evidence
-    assert tools_evidence.content =~ "<server_side_evidence_context>"
-    assert tools_evidence.content =~ "<catalog_evidence>"
-    assert tools_evidence.content =~ "\"evidence_status\":\"sufficient\""
-    assert tools_evidence.content =~ "\"normalized_query\":\"nivel aluminio\""
-    assert tools_evidence.content =~ "\"tool_names\":[\"search_products\",\"get_live_facts\"]"
-    assert tools_evidence.content =~ "\"evidence_id\":\"product_1\""
-    assert tools_evidence.content =~ "\"title\":\"Set baberos x3\""
-    assert tools_evidence.content =~ "\"external_id\":\"spree_product_125\""
-    assert tools_evidence.content =~ "\"price\":\"5216.01\""
-    assert tools_evidence.content =~ "\"comparable_price\":\"9.90\""
-    assert tools_evidence.content =~ "<evidence_usage_policy>"
-    assert tools_evidence.content =~ "no digas que necesitas ver el catalogo"
-    assert tools_evidence.content =~ "selecciona al menos un producto permitido"
+    assert grounding_context
+    assert grounding_context.content =~ "<grounding_context>"
+    assert grounding_context.content =~ "<catalog_evidence>"
+    assert grounding_context.content =~ "\"evidence_status\":\"sufficient\""
+    assert grounding_context.content =~ "\"normalized_query\":\"nivel aluminio\""
+    assert grounding_context.content =~ "\"tool_names\":[\"search_products\",\"get_live_facts\"]"
+    assert grounding_context.content =~ "\"evidence_id\":\"product_1\""
+    assert grounding_context.content =~ "\"title\":\"Set baberos x3\""
+    assert grounding_context.content =~ "\"external_id\":\"spree_product_125\""
+    assert grounding_context.content =~ "\"price\":\"5216.01\""
+    assert grounding_context.content =~ "\"comparable_price\":\"9.90\""
+    assert grounding_context.content =~ "<evidence_usage_policy>"
+    assert grounding_context.content =~ "- No digas que necesitas ver el catalogo"
+    assert grounding_context.content =~ "- Selecciona selected_products"
 
-    refute tools_evidence.content =~ "```"
+    refute grounding_context.content =~ "```"
   end
 
   test "renders semantic tool-loop summary and conclusion for final answer prompts" do
@@ -383,16 +383,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
                tool_loop_conclusion: "Evidencia lista para recomendar el martillo recuperado."
              )
 
-    semantic_context =
-      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+    grounding_context =
+      Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
-    assert semantic_context
-    assert semantic_context.content =~ "<semantic_tool_context>"
-    assert semantic_context.content =~ "<tool_chain_summary>"
-    assert semantic_context.content =~ "\"tools_called\":[\"search_catalog\"]"
-    assert semantic_context.content =~ "<tool_loop_conclusion>"
-    assert semantic_context.content =~ "Evidencia lista"
-    assert semantic_context.content =~ "deben venir de catalog_evidence"
-    refute semantic_context.content =~ "```"
+    assert grounding_context
+    assert grounding_context.content =~ "<grounding_context>"
+    assert grounding_context.content =~ "<tool_chain_summary>"
+    assert grounding_context.content =~ "\"tools_called\":[\"search_catalog\"]"
+    assert grounding_context.content =~ "<tool_loop_conclusion>"
+    assert grounding_context.content =~ "Evidencia lista"
+    assert grounding_context.content =~ "fuente unica"
+    refute grounding_context.content =~ "```"
   end
 end

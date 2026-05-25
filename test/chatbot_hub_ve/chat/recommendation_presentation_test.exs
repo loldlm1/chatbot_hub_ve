@@ -79,7 +79,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
            }
   end
 
-  test "degrades invalid or unsupported selected products to no public cards" do
+  test "rejects invalid or unsupported selected products for contract retry" do
     context = context_fixture()
 
     response =
@@ -91,22 +91,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         })
       )
 
-    assert {:ok, normalized, presentation} =
-             RecommendationPresentation.normalize_response(response, context)
-
-    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
-
-    assert normalized.metadata["recommendation_presentation_issue"] ==
-             "invalid_presentation_products"
-
-    assert RecommendationPresentation.public_grounding_metadata(context, presentation) == %{
-             "retrieval_mode" => "lexical",
-             "live_facts_status" => "skipped",
-             "presentation" => %{"mode" => "none"}
-           }
+    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
+    assert error.metadata["contract_failure"] == "invalid_selected_products"
   end
 
-  test "preserves answer text when no selected product validates" do
+  test "does not store answer text when selected products are invalid" do
     context = context_fixture()
 
     response =
@@ -119,16 +108,8 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         })
       )
 
-    assert {:ok, normalized, presentation} =
-             RecommendationPresentation.normalize_response(response, context)
-
-    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
-
-    assert normalized.content ==
-             "He encontrado un producto ideal para aplicar antes de pintar. Deseas agregarlo a tu compra?"
-
-    assert normalized.metadata["recommendation_presentation_issue"] ==
-             "invalid_presentation_products"
+    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
+    assert error.metadata["contract_failure"] == "invalid_selected_products"
   end
 
   test "keeps no-match answers card-free even when RAG found candidates" do
@@ -203,7 +184,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     refute Map.has_key?(normalized.metadata, "recommendation_presentation_issue")
   end
 
-  test "renders sufficient grounded answers from validated evidence instead of model wording" do
+  test "preserves sufficient grounded answer text while validating product cards" do
     context = context_fixture(%{"evidence_status" => "sufficient"})
 
     response =
@@ -219,13 +200,15 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              RecommendationPresentation.normalize_response(response, context)
 
     assert presentation.mode == "recommended"
-    assert normalized.content =~ "Manguera flexible lavamanos"
-    assert normalized.content =~ "precio"
-    refute normalized.content =~ "Producto Inventado"
-    refute normalized.content =~ "SKU XYZ"
+    assert normalized.content == "Te recomiendo Producto Inventado con SKU XYZ."
+
+    public_grounding =
+      RecommendationPresentation.public_grounding_metadata(context, presentation)
+
+    assert [%{"title" => "Manguera flexible lavamanos"}] = public_grounding["citations"]
   end
 
-  test "fails sufficient grounded answers that do not select evidence products" do
+  test "preserves no-card answer text even when evidence is sufficient" do
     context = context_fixture(%{"evidence_status" => "sufficient"})
 
     response =
@@ -237,11 +220,14 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
         })
       )
 
-    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
-    assert error.metadata["contract_failure"] == "missing_grounded_selection"
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert normalized.content == "No tengo productos para recomendar."
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
   end
 
-  test "renders partial evidence limitations without forcing product recommendations" do
+  test "preserves partial evidence answer text and validates selected cards" do
     context =
       context_fixture(%{
         "evidence_status" => "partial",
@@ -260,10 +246,8 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert {:ok, normalized, presentation} =
              RecommendationPresentation.normalize_response(response, context)
 
-    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
-    assert normalized.content =~ "No tengo evidencia suficiente"
-    assert normalized.content =~ "baja coincidencia"
-    refute normalized.content =~ "producto inventado"
+    assert presentation.mode == "recommended"
+    assert normalized.content == "Compra este producto inventado."
   end
 
   test "accepts visible search or verification language without semantic regex failure" do

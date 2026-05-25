@@ -96,7 +96,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   <native_tool_policy>
   - Usa herramientas nativas cuando el cliente pida productos, recomendaciones, precios, disponibilidad, comparaciones o seguimiento de catalogo.
   - Usa search_catalog para buscar catalogo con una consulta semantica normalizada que conserve la intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
-  - Incluye filtros de precio, ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta.
+  - Usa filtros numericos de precio solo cuando el cliente entregue un monto con moneda explicita o una moneda inferida con alta confianza.
+  - Si el cliente usa palabras vagas como economico, barato, premium, mejor valor o caro sin monto concreto, usa ranking y query semantica; no inventes un filtro numerico.
+  - Incluye ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta cuando aporten valor.
   - Para solicitudes amplias de recomendacion, convierte el pedido en una busqueda util del catalogo sin agregar campos especificos de un nicho.
   - Si el cliente da un monto sin moneda y no es claro si significa USD o VES, responde con una pregunta breve de aclaracion sin llamar herramientas.
   - Si no necesitas herramientas porque es un saludo, cierre, agradecimiento o pregunta simple no relacionada con catalogo, responde directamente en espanol.
@@ -106,14 +108,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </native_tool_policy>
 
   <loop_policy>
-  - Si una herramienta devolvio evidencia suficiente, deja de pedir herramientas y escribe una frase interna breve indicando que la evidencia esta lista.
-  - Si la evidencia es semanticamente debil o no sostiene la solicitud del cliente, pide solo el dato minimo util.
+  - El esquema estructurado adjunto define la salida obligatoria cuando no llames herramientas.
+  - Si llamas herramientas, usa tool_calls y no redactes respuesta visible en content.
+  - Si una herramienta devolvio evidencia suficiente, deja de pedir herramientas y llena el esquema con final_answer_guidance breve.
+  - Si la evidencia es semanticamente debil o no sostiene la solicitud del cliente, llena el esquema con missing_information y una guia breve para pedir el dato minimo util.
   - Pide como maximo una herramienta por ronda cuando sea suficiente.
   </loop_policy>
   """
-
-  @tool_loop_context_min_chars 600
-  @tool_loop_context_target_chars 1_800
 
   def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
@@ -154,40 +155,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     fixed_characters = fixed_character_count(fixed_messages)
     remaining_after_fixed = max(max_characters - fixed_characters, 0)
-    tool_loop_reserved = tool_loop_context_reservation(opts, remaining_after_fixed)
 
-    evidence_messages =
-      opts
-      |> Keyword.get(:tools_evidence)
-      |> build_tools_evidence_messages(max(remaining_after_fixed - tool_loop_reserved, 0))
-
-    evidence_characters =
-      evidence_messages
-      |> Enum.map(&String.length(&1.content))
-      |> Enum.sum()
-
-    tool_loop_messages =
-      build_tool_loop_context_messages(
-        Keyword.get(opts, :tool_chain_summary),
-        Keyword.get(opts, :tool_loop_conclusion),
-        max(max_characters - fixed_characters - evidence_characters, 0)
-      )
-
-    tool_loop_characters =
-      tool_loop_messages
-      |> Enum.map(&String.length(&1.content))
-      |> Enum.sum()
-
-    grounding_messages =
-      if evidence_messages == [] do
-        opts
-        |> Keyword.get(:grounding_context)
-        |> build_grounding_messages(
-          max(max_characters - fixed_characters - tool_loop_characters, 0)
-        )
-      else
-        []
-      end
+    grounding_messages = build_final_grounding_context_messages(opts, remaining_after_fixed)
 
     grounding_characters =
       grounding_messages
@@ -200,8 +169,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         max(
           max_characters -
             fixed_characters -
-            evidence_characters -
-            tool_loop_characters -
             grounding_characters,
           0
         )
@@ -214,8 +181,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             summary_messages ++
             memory_messages ++
             recall_messages ++
-            evidence_messages ++
-            tool_loop_messages ++
             grounding_messages ++
             context_messages
       ]
@@ -271,16 +236,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           description: "Recuerdo anterior acotado cuando QA lo habilita y resulta relevante."
         },
         %{
-          name: "tools_evidence",
+          name: "grounding_context",
           description:
-            "Evidencia compacta y filtrada generada por herramientas deterministicas server-side."
+            "Evidencia de catalogo, resumen de herramientas y evaluacion semantica interna en una sola capa acotada."
         },
         %{
-          name: "semantic_tool_context",
+          name: "planner_grounding",
           description:
-            "Resumen deterministico y conclusion semantica redactada del loop de herramientas nativas."
+            "Productos ya visibles usados solo para resolver referencias del planificador."
         },
-        %{name: "grounding", description: "Productos recuperados y hechos en vivo disponibles."},
         %{name: "recent_transcript", description: "Mensajes recientes redactados retenidos."},
         %{
           name: "planner_recent_transcript",
@@ -411,9 +375,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             #{json_payload(planner_state_contract(decision))}
             </planner_state>
             <planner_state_usage_policy>
-            Usa este estado solo para orientar la respuesta final.
-            No muestres este estado al cliente.
-            El contrato JSON del proveedor define los campos de salida permitidos.
+            - Usa este estado solo para orientar la respuesta final.
+            - No muestres este estado al cliente.
+            - El contrato JSON del proveedor define los campos de salida permitidos.
             </planner_state_usage_policy>
             """
             |> String.trim(),
@@ -595,97 +559,55 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
-  defp build_grounding_messages(nil, _character_budget), do: []
+  defp build_final_grounding_context_messages(_opts, character_budget)
+       when character_budget <= 0,
+       do: []
 
-  defp build_grounding_messages(%ChatbotHubVe.RAG.Context{} = context, character_budget) do
-    prompt_text =
-      context
-      |> EvidenceContract.from_context()
-      |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
-      |> String.trim()
+  defp build_final_grounding_context_messages(opts, character_budget) do
+    evidence_text =
+      final_grounding_evidence_text(
+        Keyword.get(opts, :tools_evidence),
+        Keyword.get(opts, :grounding_context),
+        character_budget
+      )
 
-    if prompt_text == "" do
+    summary = normalize_tool_chain_summary(Keyword.get(opts, :tool_chain_summary))
+    conclusion = normalize_tool_loop_conclusion(Keyword.get(opts, :tool_loop_conclusion))
+    assessment = normalize_tool_loop_assessment(Keyword.get(opts, :tool_loop_assessment))
+
+    if evidence_text == "" and summary == %{} and is_nil(conclusion) and assessment == %{} do
       []
     else
-      [
-        tagged_message(
-          :system,
-          """
-          <catalog_context>
-          #{prompt_text}
-          </catalog_context>
-          <output_policy>
-          Usa solo productos y hechos presentes en catalog_evidence.
-          No inventes disponibilidad, precio ni politicas.
-          </output_policy>
-          """
-          |> String.trim(),
-          "grounding"
-        )
-      ]
+      content =
+        """
+        <grounding_context>
+        #{evidence_text}
+        #{tool_chain_summary_xml(summary)}
+        #{tool_loop_assessment_xml(assessment)}
+        #{tool_loop_conclusion_xml(conclusion)}
+        <grounding_usage_policy>
+        - Usa catalog_evidence como fuente unica para nombres, precios, monedas, stock, disponibilidad y seleccion de productos.
+        - Usa tool_chain_summary y tool_loop_assessment solo para entender que herramientas se ejecutaron y como interpretar la evidencia.
+        - La respuesta visible debe ser redactada por el modelo en espanol natural; el backend no reemplazara answer_text si el contrato es valido.
+        - Selecciona selected_products solo con external_id o sku de productos validos del catalogo conectado.
+        - Si catalog_evidence no sostiene una recomendacion, explica la limitacion y pide el dato minimo util.
+        - No digas que necesitas ver el catalogo cuando catalog_evidence ya esta presente.
+        - No inventes productos, precios, monedas, disponibilidad ni politicas.
+        </grounding_usage_policy>
+        </grounding_context>
+        """
+        |> String.trim()
+        |> String.slice(0, character_budget)
+
+      [tagged_message(:system, content, "grounding_context")]
     end
   end
 
-  defp build_grounding_messages(%{prompt_text: prompt_text}, _character_budget)
-       when is_binary(prompt_text) do
-    prompt_text = prompt_text |> String.trim()
+  defp final_grounding_evidence_text(%{} = evidence, _grounding_context, character_budget),
+    do: tools_evidence_text(evidence, character_budget)
 
-    if prompt_text == "" do
-      []
-    else
-      [
-        tagged_message(
-          :system,
-          """
-          <catalog_context>
-          #{prompt_text}
-          </catalog_context>
-          <output_policy>
-          Usa solo productos y hechos presentes en este contexto.
-          No inventes disponibilidad, precio ni politicas.
-          </output_policy>
-          """
-          |> String.trim(),
-          "grounding"
-        )
-      ]
-    end
-  end
-
-  defp build_grounding_messages(_grounding_context, _character_budget), do: []
-
-  defp build_tools_evidence_messages(nil, _character_budget), do: []
-
-  defp build_tools_evidence_messages(%{} = evidence, character_budget)
-       when character_budget > 0 do
-    evidence_text = tools_evidence_text(evidence, character_budget)
-
-    if evidence_text == "" do
-      []
-    else
-      [
-        tagged_message(
-          :system,
-          """
-          <server_side_evidence_context>
-          #{evidence_text}
-          </server_side_evidence_context>
-          <output_policy>
-          La respuesta visible sera validada por el backend contra catalog_evidence.
-          Selecciona productos solo cuando existan en allowed_product_ids y haya evidencia suficiente.
-          Si catalog_evidence ya esta presente, no digas que necesitas ver el catalogo.
-          Si evidence_status es sufficient y allowed_product_ids contiene productos adecuados para la solicitud, selecciona al menos un producto permitido con external_id o sku.
-          Si falta evidencia suficiente, no fuerces recomendaciones.
-          </output_policy>
-          """
-          |> String.trim(),
-          "tools_evidence"
-        )
-      ]
-    end
-  end
-
-  defp build_tools_evidence_messages(_evidence, _character_budget), do: []
+  defp final_grounding_evidence_text(_evidence, grounding_context, character_budget),
+    do: grounding_context_text(grounding_context, character_budget)
 
   defp tools_evidence_text(evidence, character_budget) do
     evidence
@@ -693,41 +615,40 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
   end
 
-  defp build_tool_loop_context_messages(_summary, _conclusion, character_budget)
-       when character_budget <= 0,
-       do: []
-
-  defp build_tool_loop_context_messages(summary, conclusion, character_budget) do
-    summary = normalize_tool_chain_summary(summary)
-    conclusion = normalize_tool_loop_conclusion(conclusion)
-
-    if summary == %{} and is_nil(conclusion) do
-      []
-    else
-      content =
-        """
-        <semantic_tool_context>
-        <tool_chain_summary>
-        #{json_payload(summary)}
-        </tool_chain_summary>
-        #{tool_loop_conclusion_xml(conclusion)}
-        <tool_context_usage_policy>
-        - Usa tool_chain_summary solo para entender que herramientas se ejecutaron y el estado de evidencia.
-        - Usa tool_loop_conclusion solo como interpretacion semantica de la evidencia, no como fuente de datos de producto.
-        - Los nombres, precios, monedas, disponibilidad y seleccion de productos deben venir de catalog_evidence.
-        - Si catalog_evidence no sostiene una recomendacion, pide la aclaracion minima util.
-        </tool_context_usage_policy>
-        </semantic_tool_context>
-        """
-        |> String.trim()
-        |> String.slice(0, character_budget)
-
-      [tagged_message(:system, content, "semantic_tool_context")]
-    end
+  defp grounding_context_text(%ChatbotHubVe.RAG.Context{} = context, character_budget) do
+    context
+    |> EvidenceContract.from_context()
+    |> EvidenceContract.render_xml(character_budget: max(character_budget, 0))
+    |> String.trim()
   end
+
+  defp grounding_context_text(%{prompt_text: prompt_text}, _character_budget)
+       when is_binary(prompt_text) do
+    prompt_text
+    |> String.trim()
+  end
+
+  defp grounding_context_text(_grounding_context, _character_budget), do: ""
 
   defp normalize_tool_chain_summary(%{} = summary), do: summary
   defp normalize_tool_chain_summary(_summary), do: %{}
+
+  defp normalize_tool_loop_assessment(%{} = assessment) do
+    assessment
+    |> Map.take([
+      "turn_action",
+      "evidence_status",
+      "recommendation_intent",
+      "semantic_fit",
+      "missing_information",
+      "final_answer_guidance",
+      "should_answer_with_products"
+    ])
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp normalize_tool_loop_assessment(_assessment), do: %{}
 
   defp normalize_tool_loop_conclusion(conclusion) when is_binary(conclusion) do
     conclusion
@@ -740,6 +661,28 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   end
 
   defp normalize_tool_loop_conclusion(_conclusion), do: nil
+
+  defp tool_chain_summary_xml(summary) when summary == %{}, do: ""
+
+  defp tool_chain_summary_xml(summary) do
+    """
+    <tool_chain_summary>
+    #{json_payload(summary)}
+    </tool_chain_summary>
+    """
+    |> String.trim()
+  end
+
+  defp tool_loop_assessment_xml(assessment) when assessment == %{}, do: ""
+
+  defp tool_loop_assessment_xml(assessment) do
+    """
+    <tool_loop_assessment>
+    #{json_payload(assessment)}
+    </tool_loop_assessment>
+    """
+    |> String.trim()
+  end
 
   defp tool_loop_conclusion_xml(nil), do: ""
 
@@ -786,8 +729,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         #{json_payload(%{"retrieval_mode" => retrieval_mode || "unknown", "retrieved_product_count" => length(citations || []), "visible_products" => citations_payload})}
         </planner_grounding>
         <planner_grounding_usage_policy>
-        Usa esta capa solo para resolver referencias a productos ya visibles.
-        No inventes productos ni atributos fuera de esta capa.
+        - Usa esta capa solo para resolver referencias a productos ya visibles.
+        - No inventes productos ni atributos fuera de esta capa.
         </planner_grounding_usage_policy>
         """
         |> String.trim(),
@@ -889,30 +832,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Enum.map(&String.length(&1.content))
     |> Enum.sum()
   end
-
-  defp tool_loop_context_reservation(opts, available) when available > 0 do
-    if tool_loop_context_present?(
-         Keyword.get(opts, :tool_chain_summary),
-         Keyword.get(opts, :tool_loop_conclusion)
-       ) do
-      available
-      |> div(5)
-      |> max(@tool_loop_context_min_chars)
-      |> min(@tool_loop_context_target_chars)
-      |> min(available)
-    else
-      0
-    end
-  end
-
-  defp tool_loop_context_reservation(_opts, _available), do: 0
-
-  defp tool_loop_context_present?(%{} = summary, _conclusion) when summary != %{}, do: true
-
-  defp tool_loop_context_present?(_summary, conclusion) when is_binary(conclusion),
-    do: String.trim(conclusion) != ""
-
-  defp tool_loop_context_present?(_summary, _conclusion), do: false
 
   defp target_character_budget(budget) do
     budget

@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
   """
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Chat.OrchestrationDecision
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.LiveOpenRouter
@@ -241,9 +242,17 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
   end
 
   defp metadata(%{response_format?: true} = scenario) do
+    response_format =
+      if Map.get(scenario, :tools?, false) do
+        OrchestrationDecision.response_format()
+      else
+        RecommendationPresentation.response_format()
+      end
+
     %{
-      "workflow_phase" => "answer",
-      "response_format" => RecommendationPresentation.response_format(),
+      "workflow_phase" =>
+        if(Map.get(scenario, :tools?, false), do: "tool_orchestrator", else: "answer"),
+      "response_format" => response_format,
       "reasoning" => scenario[:reasoning]
     }
   end

@@ -68,7 +68,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "answer"
       assert Keyword.get(opts, :structured_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "blank_structured_answer_retry"
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -95,7 +95,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "No tengo evidencia suficiente del catalogo conectado"
+             "Respuesta de reintento con evidencia suficiente."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
 
@@ -106,7 +106,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
            ]
 
     assert Enum.at(result.attempts, 1).metadata["contract_failure"] == "blank_answer_text"
-    assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "blank_structured_answer_retry"
+    assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "structured_contract_retry"
     assert Enum.at(result.attempts, 2).metadata["llm_response_retry_remaining"] == 0
   end
 
@@ -207,7 +207,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "No tengo evidencia suficiente del catalogo conectado"
+             "Te recomiendo revisar las opciones disponibles de ropa formal."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
     assert Enum.at(result.attempts, 1).model == "openai/gpt-oss-20b"
@@ -349,9 +349,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "Martillo final tool"
-    assert result.assistant_message.content_redacted =~ "USD 18.50"
-    assert result.assistant_message.content_redacted =~ "disponible segun evidencia conectada"
+    assert result.assistant_message.content_redacted == "Te recomiendo el producto recuperado."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded", "succeeded"]
 
@@ -492,8 +490,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "Taladro structured tool"
-    assert result.assistant_message.content_redacted =~ "USD 42.00"
+    assert result.assistant_message.content_redacted == "Te recomiendo el taladro recuperado."
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded", "succeeded"]
 
     assert Enum.at(result.attempts, 1).metadata["final_answer_tool_loop"] ==

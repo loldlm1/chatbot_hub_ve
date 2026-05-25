@@ -17,14 +17,19 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "tool_orchestrator"
-      refute Map.has_key?(request.metadata, "response_format")
+
+      assert request.metadata["response_format"]["json_schema"]["name"] ==
+               "native_orchestration_stop"
+
       assert Keyword.get(opts, :tools_enabled) == true
       assert Keyword.get(opts, :tool_choice) == "auto"
+      assert Keyword.get(opts, :allow_tools_with_response_format) == true
+      assert Keyword.get(opts, :structured_outputs) == true
       refute Keyword.has_key?(opts, :parallel_tool_calls)
 
       {:ok,
        %Response{
-         content: "Hola, estoy listo para ayudarte.",
+         content: orchestration_content("answer_now", "Hola, estoy listo para ayudarte."),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 5})
@@ -69,8 +74,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "tool_orchestrator"
+
+      assert request.metadata["response_format"]["json_schema"]["name"] ==
+               "native_orchestration_stop"
+
       assert Keyword.get(opts, :tools_enabled) == true
       assert Keyword.get(opts, :tool_choice) == "auto"
+      assert Keyword.get(opts, :allow_tools_with_response_format) == true
+      assert Keyword.get(opts, :structured_outputs) == true
       refute Keyword.has_key?(opts, :parallel_tool_calls)
 
       {:ok,
@@ -116,7 +127,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
       {:ok,
        %Response{
-         content: "Evidencia lista.",
+         content:
+           orchestration_content("tool_assessment", "",
+             evidence_status: "sufficient",
+             recommendation_intent: "recommend",
+             semantic_fit: "strong",
+             final_answer_guidance: "Evidencia lista.",
+             should_answer_with_products: true
+           ),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 22, output_tokens: 3})
@@ -131,15 +149,16 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       refute Keyword.has_key?(opts, :tool_choice)
       refute Keyword.has_key?(opts, :allow_tool_choice_without_tools)
 
-      semantic_context =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+      grounding_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
-      assert semantic_context
-      assert semantic_context.content =~ "<tool_chain_summary>"
-      assert semantic_context.content =~ "\"tools_called\":["
-      assert semantic_context.content =~ "\"search_catalog\""
-      assert semantic_context.content =~ "<tool_loop_conclusion>"
-      assert semantic_context.content =~ "Evidencia lista"
+      assert grounding_context
+      assert grounding_context.content =~ "<tool_chain_summary>"
+      assert grounding_context.content =~ "\"tools_called\":["
+      assert grounding_context.content =~ "\"search_catalog\""
+      assert grounding_context.content =~ "<tool_loop_assessment>"
+      assert grounding_context.content =~ "<tool_loop_conclusion>"
+      assert grounding_context.content =~ "Evidencia lista"
 
       {:ok,
        %Response{
@@ -164,7 +183,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
                llm_opts: native_llm_opts(use_embeddings: false)
              )
 
-    assert result.assistant_message.content_redacted =~ "Martillo nativo"
+    assert result.assistant_message.content_redacted == "Te recomiendo el producto recuperado."
 
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "tool_orchestrator",
@@ -255,7 +274,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
       {:ok,
        %Response{
-         content: "La evidencia coincide con regalo util y economico.",
+         content:
+           orchestration_content("tool_assessment", "",
+             evidence_status: "sufficient",
+             recommendation_intent: "recommend",
+             semantic_fit: "strong",
+             final_answer_guidance: "La evidencia coincide con regalo util y economico.",
+             should_answer_with_products: true
+           ),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
@@ -267,11 +293,11 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
 
-      semantic_context =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "semantic_tool_context"))
+      grounding_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
-      assert semantic_context.content =~ "regalo util economico"
-      assert semantic_context.content =~ "regalo util y economico"
+      assert grounding_context.content =~ "regalo util economico"
+      assert grounding_context.content =~ "regalo util y economico"
 
       {:ok,
        %Response{
@@ -300,7 +326,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
                llm_opts: native_llm_opts(use_embeddings: false)
              )
 
-    assert result.assistant_message.content_redacted =~ "Kit regalo util"
+    assert result.assistant_message.content_redacted ==
+             "Te recomiendo el producto recuperado como opcion util y economica."
 
     assert [audit] =
              ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
@@ -320,5 +347,18 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       provider_pacing: false
     ]
     |> Keyword.merge(extra)
+  end
+
+  defp orchestration_content(turn_action, answer_text, opts \\ []) do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "answer_text" => answer_text,
+      "evidence_status" => Keyword.get(opts, :evidence_status, "unknown"),
+      "recommendation_intent" => Keyword.get(opts, :recommendation_intent, "answer_simple"),
+      "semantic_fit" => Keyword.get(opts, :semantic_fit, "unknown"),
+      "missing_information" => Keyword.get(opts, :missing_information, []),
+      "final_answer_guidance" => Keyword.get(opts, :final_answer_guidance, ""),
+      "should_answer_with_products" => Keyword.get(opts, :should_answer_with_products, false)
+    })
   end
 end

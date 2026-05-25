@@ -313,7 +313,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert retry_attempt.status == "started"
     assert retry_attempt.attempt_number == 2
     assert retry_attempt.metadata["retry_attempt"] == true
-    assert retry_attempt.metadata["retry_policy"] == "blank_structured_answer_retry"
+    assert retry_attempt.metadata["retry_policy"] == "structured_contract_retry"
   after
     Process.delete(:blank_answer_retry_seen?)
   end

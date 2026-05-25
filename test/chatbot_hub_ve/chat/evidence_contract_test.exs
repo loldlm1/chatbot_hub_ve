@@ -24,6 +24,7 @@ defmodule ChatbotHubVe.Chat.EvidenceContractTest do
 
     assert rendered =~ "<catalog_evidence>"
     assert rendered =~ "</catalog_evidence>"
+    assert rendered =~ "- Usa catalog_evidence como fuente unica"
 
     [json] =
       Regex.run(~r/<catalog_evidence>\s*(.*?)\s*<\/catalog_evidence>/s, rendered,

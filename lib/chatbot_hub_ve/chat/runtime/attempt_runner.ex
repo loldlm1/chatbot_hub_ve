@@ -26,6 +26,16 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.Tenants.Scope
 
+  @retryable_structured_contract_failures ~w(
+    blank_answer_text
+    invalid_answer_text
+    invalid_json
+    missing_required_fields
+    invalid_presentation_contract
+    invalid_selected_products
+    unexpected_final_tool_calls
+  )
+
   def create_started(
         %Scope{} = scope,
         %Session{} = session,
@@ -306,7 +316,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                 failed_attempts ++ [failed_attempt]
               )
 
-            retryable_blank_structured_answer?(route, route_opts, error) ->
+            retryable_structured_contract_failure?(route, route_opts, error) ->
               complete_structured_contract_retry(
                 route,
                 route_opts,
@@ -383,7 +393,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       route_opts
       |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
-      |> Keyword.put(:retry_policy, "blank_structured_answer_retry")
+      |> Keyword.put(:retry_policy, "structured_contract_retry")
 
     with :ok <- check_budget(scope, route, route_opts),
          {:ok, started_attempt} <-
@@ -674,20 +684,21 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   def fallbackable_route_error?(_error), do: false
 
-  defp retryable_blank_structured_answer?(
+  defp retryable_structured_contract_failure?(
          %{request: request},
          route_opts,
          %LLMError{
            type: :invalid_response,
-           metadata: %{"contract_failure" => "blank_answer_text"}
+           metadata: %{"contract_failure" => contract_failure}
          }
-       ) do
+       )
+       when contract_failure in @retryable_structured_contract_failures do
     Keyword.get(route_opts, :structured_contract_retry) != true and
       ResponseRetryBudget.allowed?(route_opts) and
       StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
   end
 
-  defp retryable_blank_structured_answer?(_route, _route_opts, _error), do: false
+  defp retryable_structured_contract_failure?(_route, _route_opts, _error), do: false
 
   defp openrouter_missing_content_candidate_retry?(
          %{provider_name: "openrouter", request: request},

@@ -1,11 +1,12 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Chat.OrchestrationDecision
+  alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
   alias ChatbotHubVe.LLM.Request
-  alias ChatbotHubVe.Chat.RecommendationPresentation
 
   test "builds privacy-safe OpenRouter JSON with model fallbacks" do
     scope = scope_fixture()
@@ -227,6 +228,34 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              )
 
     assert body["parallel_tool_calls"] == false
+  end
+
+  test "serializes documented OpenRouter strict native tool request shape" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Busca productos actuales")],
+        metadata: %{"response_format" => OrchestrationDecision.response_format()}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               tools_enabled: true,
+               tool_choice: "auto",
+               allow_tools_with_response_format: true,
+               structured_outputs: true,
+               provider_policy: %{require_parameters: true},
+               reasoning: %{effort: "medium", exclude: false}
+             )
+
+    assert body["response_format"]["json_schema"]["name"] == "native_orchestration_stop"
+    assert body["response_format"]["json_schema"]["strict"] == true
+    assert body["structured_outputs"] == true
+    assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
+    assert body["tool_choice"] == "auto"
+    assert body["provider"][:require_parameters] == true
+    assert body["reasoning"] == %{effort: "medium", exclude: false}
+    refute Map.has_key?(body, "parallel_tool_calls")
   end
 
   test "serializes documented OpenRouter strict final request shape" do

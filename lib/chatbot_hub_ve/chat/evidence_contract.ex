@@ -27,9 +27,12 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
       "completion_mode" => safe_string(evidence["completion_mode"] || "unknown", 60),
       "catalog_intent" => safe_string(evidence["catalog_intent"] || "unknown", 80),
       "normalized_query" => safe_string(evidence["normalized_query"] || "", 180),
-      "candidate_count" => safe_integer(evidence["candidate_count"], 0),
-      "matched_count" => safe_integer(evidence["matched_count"], 0),
-      "filtered_count" => safe_integer(evidence["filtered_count"], 0),
+      "retrieved_candidate_count" =>
+        safe_integer(evidence["retrieved_candidate_count"] || evidence["candidate_count"], 0),
+      "usable_match_count" =>
+        safe_integer(evidence["usable_match_count"] || evidence["matched_count"], 0),
+      "filtered_out_count" =>
+        safe_integer(evidence["filtered_out_count"] || evidence["filtered_count"], 0),
       "tool_result_count" => safe_integer(evidence["tool_result_count"], 0),
       "failed_tool_count" => safe_integer(evidence["failed_tool_count"], 0),
       "tool_names" => safe_string_list(evidence["tool_names"]),
@@ -82,8 +85,21 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
       "retrieval_mode" => safe_string(context.retrieval_mode || "unknown", 80),
       "live_facts_status" => safe_string(context.live_facts_status || "skipped", 80),
       "trace_public_id" => safe_string(context.trace_public_id, 160),
-      "candidate_count" => length(context.citations || []),
-      "matched_count" => length(products),
+      "retrieved_candidate_count" =>
+        safe_integer(
+          context.metadata["retrieved_candidate_count"] || context.metadata["candidate_count"],
+          length(context.citations || [])
+        ),
+      "usable_match_count" =>
+        safe_integer(
+          context.metadata["usable_match_count"] || context.metadata["matched_count"],
+          length(products)
+        ),
+      "filtered_out_count" =>
+        safe_integer(
+          context.metadata["filtered_out_count"] || context.metadata["filtered_count"],
+          0
+        ),
       "allowed_product_ids" => Enum.map(products, & &1["evidence_id"]),
       "products" => products
     }
@@ -110,11 +126,11 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     #{json_payload(contract)}
     </catalog_evidence>
     <evidence_usage_policy>
-    Usa catalog_evidence como fuente unica para productos, precios, monedas, stock y disponibilidad.
-    Si evidence_status no es sufficient, explica la limitacion y pide el dato minimo util.
-    Para recomendar productos, usa solo allowed_product_ids y productos presentes en catalog_evidence.
-    No inventes productos, precios, moneda, disponibilidad ni politicas.
-    No muestres evidence_id, external_id, sku ni trace_public_id al cliente.
+    - Usa catalog_evidence como fuente unica para productos, precios, monedas, stock y disponibilidad.
+    - Si evidence_status no es sufficient, explica la limitacion y pide el dato minimo util.
+    - Para recomendar productos, usa solo allowed_product_ids y productos presentes en catalog_evidence.
+    - No inventes productos, precios, moneda, disponibilidad ni politicas.
+    - No muestres evidence_id, external_id, sku ni trace_public_id al cliente.
     </evidence_usage_policy>
     """
     |> String.trim()
@@ -147,9 +163,9 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
           "catalog_intent",
           "retrieval_mode",
           "live_facts_status",
-          "candidate_count",
-          "matched_count",
-          "filtered_count",
+          "retrieved_candidate_count",
+          "usable_match_count",
+          "filtered_out_count",
           "failed_tool_count",
           "limitations"
         ])

@@ -403,6 +403,7 @@ defmodule ChatbotHubVe.Chat do
             tools_evidence: fetch_attr(attrs, :tools_evidence),
             tool_chain_summary: fetch_attr(attrs, :tool_chain_summary),
             tool_loop_conclusion: fetch_attr(attrs, :tool_loop_conclusion),
+            tool_loop_assessment: fetch_attr(attrs, :tool_loop_assessment),
             prompt_budget: prompt_budget,
             current_summary: current_summary,
             assistant_profile: assistant_profile(scope, attrs),
