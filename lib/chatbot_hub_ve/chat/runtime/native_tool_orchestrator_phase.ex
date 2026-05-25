@@ -564,7 +564,6 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     llm_opts
     |> Keyword.put(:tools_enabled, true)
     |> Keyword.put(:tool_choice, "auto")
-    |> Keyword.put(:parallel_tool_calls, false)
     |> Keyword.put(:structured_outputs, false)
     |> Keyword.put(:final_answer_tool_loop_enabled, false)
   end

@@ -19,7 +19,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       refute Map.has_key?(request.metadata, "response_format")
       assert Keyword.get(opts, :tools_enabled) == true
       assert Keyword.get(opts, :tool_choice) == "auto"
-      assert Keyword.get(opts, :parallel_tool_calls) == false
+      refute Keyword.has_key?(opts, :parallel_tool_calls)
 
       {:ok,
        %Response{
@@ -70,6 +70,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "tool_orchestrator"
       assert Keyword.get(opts, :tools_enabled) == true
       assert Keyword.get(opts, :tool_choice) == "auto"
+      refute Keyword.has_key?(opts, :parallel_tool_calls)
 
       {:ok,
        %Response{
