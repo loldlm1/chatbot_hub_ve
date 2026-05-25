@@ -29,10 +29,13 @@ The target behavior is:
    `tools_evidence` plus `semantic_tool_context` layers. XML separates prompt
    sections, JSON carries exact data, and all non-JSON instruction lines use
    consistent `-` bullets.
-5. Native OpenRouter tool attempts may be probed with JSON mode for no-tool
-   `stop` paths, but strict `json_schema` remains the final-answer contract.
-   Tool calls remain native `tools` plus `tool_choice:auto`, with backend
-   execution and validation.
+5. Native OpenRouter tool attempts should use the same strict structured-output
+   discipline when the route is admitted: `tools`, `tool_choice:auto`,
+   strict `response_format.type:"json_schema"`, and
+   `structured_outputs:true`. When `finish_reason` is `tool_calls`, the backend
+   follows `message.tool_calls` and treats schema content as optional/ignored.
+   When `finish_reason` is `stop`, `message.content` must validate against the
+   compact orchestration schema.
 
 This phase does not add cart, checkout, order mutation, product mutation,
 support handoff, browser-exposed provider credentials, custom safety classifiers,
@@ -42,8 +45,8 @@ regex filtering of model outputs, or permanent transcript storage.
 
 - OpenRouter API Parameters:
   `https://openrouter.ai/docs/api/reference/parameters`
-  - `response_format` with `{"type":"json_object"}` is JSON mode and requires a
-    prompt instruction to produce JSON.
+  - `response_format.type:"json_schema"` constrains `message.content` when the
+    model responds with content.
   - `structured_outputs` applies when the model can return structured outputs
     using `response_format` `json_schema`.
   - `tools`, `tool_choice`, and `parallel_tool_calls` are top-level chat
@@ -83,6 +86,11 @@ regex filtering of model outputs, or permanent transcript storage.
   identity. Reject invalid selected products and record audit diagnostics.
 - Keep sanitized native tool-loop assessment for seven-day audit visibility, but
   never treat it as direct user-facing wording.
+- Use one compact strict orchestration schema for both `tool_orchestrator` and
+  `native_tool_loop` stop responses. Tool-call responses may have blank content
+  and are driven by `message.tool_calls`.
+- Admit `tools + tool_choice:auto + strict json_schema + structured_outputs:true`
+  per OpenRouter route before enabling the structured native-tool path.
 - Include admin audit wording cleanup when it stays small and directly reduces
   QA confusion.
 - Required manual QA should be a four-turn OpenRouter widget session.
@@ -90,22 +98,61 @@ regex filtering of model outputs, or permanent transcript storage.
 ## Target Workflow
 
 1. `tool_orchestrator` receives compact tenant context, recent transcript,
-   current user turn, and native read-only tools.
-2. For simple non-catalog turns, it may answer directly. For catalog turns, it
-   emits native `tool_calls`.
-3. The backend executes tools server-side, applies tenant scoping, and builds a
+   current user turn, native read-only tools, and the strict orchestration stop
+   schema when the selected OpenRouter route is admitted for the combined
+   request shape.
+2. If `tool_orchestrator.finish_reason` is `tool_calls`, the backend ignores
+   blank/optional content and executes the native tool calls.
+3. If `tool_orchestrator.finish_reason` is `stop`, the backend validates the
+   orchestration schema. `answer_now` may complete simple turns immediately;
+   catalog turns normally continue to final answer with the structured
+   orchestration state.
+4. The backend executes tools server-side, applies tenant scoping, and builds a
    grounded catalog/tool result snapshot.
-4. `native_tool_loop` receives the tool result and either emits more tool calls
-   within the tenant round limit or stops with an internal evidence assessment.
-5. The backend stores the sanitized tool assessment for audit only.
-6. `final_answer` receives the single consolidated grounding context and returns
+5. `native_tool_loop` receives tool results with the same strict orchestration
+   stop schema. `tool_calls` means execute another round within the tenant
+   limit; `stop` means validate schema content as internal evidence assessment.
+6. The backend stores the sanitized structured tool assessment for audit only.
+7. `final_answer` receives the single consolidated grounding context and returns
    strict `assistant_answer` JSON.
-7. The backend validates the final JSON contract and selected product IDs. It
+8. The backend validates the final JSON contract and selected product IDs. It
    does not rewrite valid `answer_text`.
-8. If validation fails, the runtime uses the configured retry budget. If retries
+9. If validation fails, the runtime uses the configured retry budget. If retries
    are exhausted, the widget receives the existing retry/failure behavior.
-9. If selected products validate, cards render from backend product facts. If no
-   product should be rendered, the model-authored `answer_text` is still shown.
+10. If selected products validate, cards render from backend product facts. If no
+    product should be rendered, the model-authored `answer_text` is still shown.
+
+## Native Orchestration Stop Schema
+
+`tool_orchestrator` and `native_tool_loop` share one compact strict schema for
+`finish_reason=stop` content. The schema is not the final customer answer
+contract; it is internal routing and evidence guidance.
+
+Required fields:
+
+- `turn_action`: enum
+  `answer_now | needs_final_answer | needs_clarification | tool_assessment`.
+- `answer_text`: Spanish plain text for `answer_now` or simple clarification
+  cases; empty string is allowed when the next step is final answer.
+- `evidence_status`: enum `unknown | sufficient | partial | insufficient`.
+- `recommendation_intent`: enum
+  `none | recommend | compare | clarify | answer_simple`.
+- `semantic_fit`: enum `unknown | strong | weak | none`.
+- `missing_information`: array of short internal keys such as
+  `budget_currency`, `recipient`, `product_type`, or `use_case`.
+- `final_answer_guidance`: concise Spanish guidance for the final-answer
+  attempt; not directly user-facing.
+- `should_answer_with_products`: boolean.
+
+Runtime interpretation:
+
+- `finish_reason=tool_calls`: execute `message.tool_calls`; ignore blank or
+  missing schema content.
+- `finish_reason=stop`: validate this schema and store it as bounded
+  orchestration/tool-loop assessment.
+- `turn_action=answer_now`: may complete simple non-catalog turns immediately.
+- Catalog/recommendation turns should normally pass the schema into final answer
+  rather than using it as customer-facing copy.
 
 ## Sprint 1: Request Contract And Retry Semantics
 
@@ -122,45 +169,87 @@ explicit before changing prompts or final presentation.
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - new or existing orchestration schema module under `lib/chatbot_hub_ve/chat/`
   - `test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
   - `test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
   - `test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
 - **Description**: Add a request-shape matrix covering `tool_orchestrator`,
-  `native_tool_loop`, and `final_answer`.
+  `native_tool_loop`, and `final_answer`, including the compact strict
+  orchestration schema used by native stop responses.
 - **Dependencies**: None.
 - **Acceptance Criteria**:
-  - Tool attempts send `tools`, `tool_choice:auto`, provider policy,
+  - Admitted native tool attempts send `tools`, `tool_choice:auto`, strict
+    orchestration `response_format.type:"json_schema"`,
+    `json_schema.strict:true`, `structured_outputs:true`, provider policy,
     reasoning policy, and `stream:false`.
+  - Native tool attempts keep `parallel_tool_calls:false` only when admitted for
+    the selected route.
   - Final attempts send strict `response_format.type:"json_schema"`,
-    `json_schema.strict:true`, `structured_outputs:true`, provider policy, and
-    `stream:false`.
+    final-answer `json_schema.strict:true`, `structured_outputs:true`,
+    provider policy, and `stream:false`.
   - Metadata records whether `response_format`, `structured_outputs`,
-    `tools`, `tool_choice`, and provider policy were sent.
+    `tools`, `tool_choice`, `parallel_tool_calls`, schema name/hash, and
+    provider policy were sent.
 - **Validation**:
   - `mix test test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
   - Native and final phase focused tests.
 
-### Task 1.2: Probe JSON Mode For Native No-Tool Stop Paths
+### Task 1.2: Admit Strict Structured Native Tool Attempts
 
 - **Location**:
   - `lib/chatbot_hub_ve/operations/open_router_capability_probe.ex`
   - `lib/mix/tasks/openrouter.capability_probe.ex`
   - `test/chatbot_hub_ve/operations/open_router_capability_probe_test.exs`
-- **Description**: Add a live/admission probe for `tools + tool_choice:auto +
-  response_format:{"type":"json_object"}` with explicit prompt instructions for
-  no-tool `stop` content.
+- **Description**: Add live/admission probes for
+  `tools + tool_choice:auto + strict orchestration json_schema +
+  structured_outputs:true`, including both tool-call and no-tool stop paths.
 - **Dependencies**: Task 1.1.
 - **Acceptance Criteria**:
-  - Probe distinguishes valid native `tool_calls` with blank/null content from
-    invalid no-tool `stop` responses with blank content.
-  - Runtime does not enable JSON mode for native tool attempts unless the probe
-    proves no degradation for the configured OpenRouter model.
-  - `structured_outputs:true` is not sent with plain JSON mode.
+  - Probe accepts tool-call responses when `finish_reason=tool_calls` and
+    `message.tool_calls` is valid, even if `message.content` is blank/null.
+  - Probe accepts stop responses only when `finish_reason=stop` and
+    `message.content` validates against the orchestration schema.
+  - Probe rejects/degrades providers that suppress tool calls, ignore the
+    schema on stop responses, reject `structured_outputs:true`, reject
+    `response_format`, or return missing content on stop.
+  - Runtime does not enable strict structured native tool attempts unless the
+    configured OpenRouter route is admitted for this exact combined shape.
 - **Validation**:
   - Probe tests with admitted, rejected, and degraded mocked responses.
   - Optional capped live probe before runtime enablement.
 
-### Task 1.3: Define Retry-Only Contract Failures
+### Task 1.3: Enforce OpenRouter Provider Admission Filters
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/live_open_router.ex`
+  - `lib/chatbot_hub_ve/llm/model_catalog.ex`
+  - `lib/chatbot_hub_ve/llm/route_catalog.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
+  - `config/config.exs`
+  - `config/runtime.exs`
+  - related route/model tests
+- **Description**: Ensure OpenRouter route preparation only uses model/provider
+  paths that accept the required combined native-tool parameters.
+- **Dependencies**: Task 1.2.
+- **Acceptance Criteria**:
+  - OpenRouter provider policy keeps `require_parameters:true` for strict
+    native-tool and final-answer attempts.
+  - Structured native-tool attempts require model capabilities for `tools`,
+    `tool_choice`, `response_format`, and `structured_outputs`.
+  - Provider filtering can require admitted combinations for:
+    `tools + tool_choice:auto + response_format.json_schema +
+    structured_outputs:true`, and optionally `parallel_tool_calls:false`.
+  - If the primary model/provider path is not admitted for the combined shape,
+    the runtime falls back to an admitted model/provider route or disables
+    structured native tools for that route instead of sending an unsupported
+    request.
+  - Attempt metadata records the admission mode and provider strategy used.
+- **Validation**:
+  - Model catalog, route catalog, and attempt runner tests.
+  - Probe fixtures proving admitted and rejected provider combinations.
+
+### Task 1.4: Define Retry-Only Contract Failures
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
@@ -169,11 +258,15 @@ explicit before changing prompts or final presentation.
   - `test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
 - **Description**: Codify failures that must retry instead of generating
   backend-visible fallback text.
-- **Dependencies**: Task 1.1.
+- **Dependencies**: Tasks 1.1 and 1.3.
 - **Acceptance Criteria**:
   - `blank_answer_text`, invalid JSON/schema, missing required fields, provider
-    guardrail failure, and selected-product contract failure trigger retry while
-    budget remains.
+    guardrail failure, invalid native orchestration stop schema, and
+    selected-product contract failure trigger retry while budget remains.
+  - Native `finish_reason=tool_calls` with valid `message.tool_calls` does not
+    fail only because content/schema is blank.
+  - Native `finish_reason=stop` with invalid or blank schema content fails and
+    retries while budget remains.
   - Exhausted retry budget uses the existing widget retry/failure path.
   - No backend-composed assistant message is appended for these failures.
 - **Validation**:
@@ -269,7 +362,8 @@ admins to audit.
 - **Dependencies**: Sprint 2.
 - **Acceptance Criteria**:
   - Grounding JSON includes catalog evidence, tool process summary, sanitized
-    tool-loop assessment, evidence status, limitations, and count fields.
+    structured orchestration/tool-loop assessment, evidence status,
+    limitations, and count fields.
   - Product facts remain in catalog/product sub-objects only.
   - Tool-loop assessment is labeled audit/advisory and not customer-facing.
   - No markdown code fences are used.
@@ -306,8 +400,10 @@ admins to audit.
 - **Dependencies**: Task 3.2.
 - **Acceptance Criteria**:
   - `tool_orchestrator` decides simple response versus native tools.
+  - `tool_orchestrator` and `native_tool_loop` use the same strict
+    orchestration stop schema when the selected OpenRouter route is admitted.
   - `native_tool_loop` evaluates whether more tools are useful and produces
-    internal assessment only.
+    internal structured assessment only.
   - `final_answer` writes the customer-facing response from strict JSON.
   - No native-loop prompt asks for final customer wording on catalog turns.
 - **Validation**:
@@ -447,6 +543,9 @@ OpenRouter widget QA.
     3. `Busco algo menos de 15 USD` applies explicit USD price filtering.
     4. `Busco algo menos de 15` asks for currency clarification or otherwise
        avoids unsafe comparison.
+  - Native OpenRouter attempts show the admitted combined request shape when
+    enabled: `tools=true`, `tool_choice=auto`, `response_format=true`,
+    `structured_outputs=true`, and provider `require_parameters=true`.
   - Admin audit shows no valid `answer_text` replacement.
 - **Validation**:
   - Local command output.
@@ -457,11 +556,13 @@ OpenRouter widget QA.
 
 - Unit tests:
   - OpenRouter request builder.
+  - Strict native orchestration schema validation.
   - Tool schema and tool executor price semantics.
   - Evidence contract and prompt builder.
   - Recommendation presentation and final-answer retry behavior.
 - Integration/runtime tests:
-  - Native tool orchestrator stop/tool-call paths.
+  - Native tool orchestrator stop/tool-call paths with combined
+    `tools + strict json_schema + structured_outputs:true`.
   - Final answer contract retry paths.
   - Product card validation with tenant isolation.
 - Admin tests:
@@ -475,8 +576,13 @@ OpenRouter widget QA.
 
 ## Potential Risks And Gotchas
 
-- JSON mode on native tool attempts may conflict with tool-calling behavior for
-  some models/providers. Mitigation: probe and keep disabled unless admitted.
+- Strict structured output on native tool attempts may conflict with
+  tool-calling behavior for some models/providers. Mitigation: probe the exact
+  combined shape and keep disabled or route away unless admitted.
+- `finish_reason=tool_calls` can legitimately return blank/null content even
+  with a response schema. Mitigation: treat valid tool calls as the source of
+  truth for tool-call turns and require schema content only on
+  `finish_reason=stop`.
 - Preserving `answer_text` means the backend will not hide every possible
   free-text hallucination. Mitigation: strict prompt duties, selected-product
   validation, final schema descriptions, QA cases, and no card rendering for
@@ -496,8 +602,9 @@ OpenRouter widget QA.
 ## Rollback Plan
 
 - Revert Phase 40 commits to restore Phase 39 behavior.
-- If JSON mode probe/runtime causes OpenRouter degradation, disable native
-  JSON-mode admission and keep tool attempts as `tools + tool_choice:auto`.
+- If strict structured native-tool admission causes OpenRouter degradation,
+  disable the combined shape for that route and keep tool attempts as
+  `tools + tool_choice:auto`.
 - If selected-product catalog validation causes unexpected card behavior,
   revert to evidence-only selected product validation while preserving the
   no-`answer_text`-rewrite rule.

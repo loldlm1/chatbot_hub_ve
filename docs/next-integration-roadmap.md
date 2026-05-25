@@ -1598,8 +1598,13 @@ tenant-safe product-card validation, audit clarity, and grounded catalog facts.
 - Consolidate `tools_evidence` and `semantic_tool_context` into one final
   grounding context with XML-delimited sections, JSON payloads, and consistent
   bullet instruction lines.
-- Probe OpenRouter JSON mode for native no-tool stop paths, while keeping strict
-  `json_schema` plus `structured_outputs:true` as the final-answer contract.
+- Admit OpenRouter native tool attempts for the combined shape
+  `tools + tool_choice:auto + strict json_schema + structured_outputs:true`.
+  Use `tool_calls` when `finish_reason=tool_calls`, and require the compact
+  orchestration schema only when `finish_reason=stop`.
+- Ensure OpenRouter model/provider filtering only uses routes that accept the
+  required combined native-tool parameters, with `require_parameters:true` and
+  audited admission metadata.
 - Improve admin audit labels so retrieved candidates, usable matches, and
   filtered-out results are visually and semantically distinct.
 
@@ -1613,6 +1618,9 @@ tenant-safe product-card validation, audit clarity, and grounded catalog facts.
   selected products are rejected or retried without rewriting answer text.
 - Final prompt manifests show one consolidated grounding context and no
   duplicated evidence policy.
+- Native tool attempts show admitted strict structured-output request metadata
+  or explicitly fall back to the non-structured native tool shape for routes
+  that are not admitted.
 - Admin audit clearly distinguishes raw retrieval from usable matched evidence.
 - `mix quality.agent`, `mix precommit`, staging health, and required four-turn
   OpenRouter widget QA all pass.
