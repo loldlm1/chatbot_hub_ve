@@ -46,6 +46,72 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["tool_orchestrator"]
   end
 
+  test "OpenRouter native tool orchestration continues to final answer for no-tool non-direct stops" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :tools_enabled) == true
+
+      {:ok,
+       %Response{
+         content:
+           orchestration_content("needs_final_answer", "",
+             evidence_status: "unknown",
+             recommendation_intent: "clarify",
+             semantic_fit: "weak",
+             missing_information: ["recipient"],
+             final_answer_guidance: "Pide el dato minimo util antes de recomendar."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "answer"
+      assert Keyword.get(opts, :structured_outputs) == true
+      assert Keyword.get(opts, :tools_enabled) == false
+
+      grounding_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
+
+      assert grounding_context.content =~ "<tool_loop_assessment>"
+      assert grounding_context.content =~ "Pide el dato minimo util"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Claro, para recomendar mejor dime para quien es el regalo.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
+               workflow_contract: "planned_answer",
+               llm_opts: native_llm_opts()
+             )
+
+    assert result.assistant_message.content_redacted ==
+             "Claro, para recomendar mejor dime para quien es el regalo."
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "tool_orchestrator",
+             "answer"
+           ]
+
+    assert Enum.at(result.attempts, 0).metadata["native_tool_status"] == "completed"
+  end
+
   test "OpenRouter native tool orchestration executes search_catalog before strict final answer" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

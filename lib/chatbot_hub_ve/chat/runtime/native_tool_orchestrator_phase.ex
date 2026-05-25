@@ -122,8 +122,21 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   end
 
   defp complete_direct_response(%{} = state, %Response{} = response, started_attempt) do
-    with {:ok, decision} <- OrchestrationDecision.normalize_response(response),
-         answer_text <- OrchestrationDecision.visible_answer(decision),
+    case OrchestrationDecision.normalize_response(response) do
+      {:ok, decision} ->
+        if direct_orchestration_answer?(decision) do
+          complete_direct_answer(state, response, started_attempt, decision)
+        else
+          complete_ready_for_final(state, response, started_attempt, decision)
+        end
+
+      {:error, %LLMError{} = error} ->
+        fail_orchestrator_response(state, response, started_attempt, error)
+    end
+  end
+
+  defp complete_direct_answer(%{} = state, %Response{} = response, started_attempt, decision) do
+    with answer_text <- OrchestrationDecision.visible_answer(decision),
          :ok <-
            RecommendationPresentation.validate_planner_fast_path(
              answer_text,
@@ -186,9 +199,6 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
          }
        }}
     else
-      {:error, %LLMError{} = error} ->
-        fail_orchestrator_response(state, response, started_attempt, error)
-
       {:error, reason} ->
         error =
           LLMError.invalid_response("Native tool orchestrator answer could not be stored", %{
@@ -239,6 +249,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
              "tool_loop_assessment_present" => true,
              "tool_chain_evidence_status" => tool_chain_summary["evidence_status"]
            }) do
+      maybe_complete_no_tool_planner_step(state, attempt, tool_chain_summary)
+
       _ignored =
         ToolLoopAudits.capture_conclusion(state.scope, attempt, %{
           tool_loop_conclusion: tool_loop_conclusion,
@@ -626,6 +638,25 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     |> Keyword.put(:structured_outputs, true)
     |> Keyword.put(:final_answer_tool_loop_enabled, false)
   end
+
+  defp maybe_complete_no_tool_planner_step(%{tool_rounds: 0} = state, attempt, summary) do
+    call!(state.ops, :complete_workflow_step).(
+      state.scope,
+      state.planner_step,
+      "succeeded",
+      attempt,
+      %{
+        "native_tool_orchestration" => true,
+        "native_tool_status" => "no_tool_needs_final",
+        "tool_chain_evidence_status" => summary["evidence_status"]
+      }
+    )
+  end
+
+  defp maybe_complete_no_tool_planner_step(_state, _attempt, _summary), do: :ok
+
+  defp direct_orchestration_answer?(%{"turn_action" => action}),
+    do: action in ["answer_now", "needs_clarification"]
 
   defp native_tool_status(%{failed_tool_count: failed}) when is_integer(failed) and failed > 0,
     do: "partial"
