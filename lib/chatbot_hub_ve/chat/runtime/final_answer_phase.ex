@@ -685,8 +685,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         |> Keyword.put(:tools_enabled, false)
         |> Keyword.put(:final_answer_tool_loop_enabled, false)
         |> Keyword.put(:structured_outputs, true)
-        |> Keyword.put(:tool_choice, "none")
-        |> Keyword.put(:allow_tool_choice_without_tools, true)
 
       openrouter_final_tool_loop_enabled?(llm_opts) ->
         llm_opts

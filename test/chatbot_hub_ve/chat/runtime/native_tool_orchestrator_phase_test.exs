@@ -126,9 +126,9 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "answer"
       assert request.metadata["response_format"]["json_schema"]["name"] == "assistant_answer"
       assert Keyword.get(opts, :structured_outputs) == true
-      assert Keyword.get(opts, :tool_choice) == "none"
-      assert Keyword.get(opts, :allow_tool_choice_without_tools) == true
       assert Keyword.get(opts, :tools_enabled) == false
+      refute Keyword.has_key?(opts, :tool_choice)
+      refute Keyword.has_key?(opts, :allow_tool_choice_without_tools)
 
       {:ok,
        %Response{
@@ -164,7 +164,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert Enum.at(result.attempts, 0).metadata["native_tool_names"] == ["search_catalog"]
     assert Enum.at(result.attempts, 1).metadata["native_tool_status"] == "completed"
     assert Enum.at(result.attempts, 2).metadata["structured_outputs_sent"] == true
-    assert Enum.at(result.attempts, 2).metadata["tool_choice_value"] == "none"
+    refute Map.has_key?(Enum.at(result.attempts, 2).metadata, "tool_choice_value")
   end
 
   defp native_llm_opts(extra \\ []) do
