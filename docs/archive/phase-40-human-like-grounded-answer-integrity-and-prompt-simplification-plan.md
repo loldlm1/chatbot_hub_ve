@@ -2,7 +2,27 @@
 
 **Generated**: 2026-05-25
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Complete
+
+## Completion Notes
+
+- Implemented strict native orchestration stop schema for OpenRouter tool
+  attempts, with `tools + tool_choice:auto + response_format json_schema +
+  structured_outputs:true`.
+- Preserved `tool_calls` as the highest-priority executable signal even when
+  content is present.
+- Added a bounded retry guard for catalog/recommendation stops that need tool
+  evidence but return no `tool_calls`; retry forces `search_catalog` once.
+- Consolidated final-answer grounding into a single XML+JSON
+  `grounding_context` layer.
+- Removed backend answer replacement for valid final `answer_text`; invalid
+  contracts retry instead.
+- Hardened vague price-language handling so "economico", "barato", "premium",
+  and similar terms affect query/ranking but do not create numeric filters.
+- Validated selected product cards against tenant catalog identity before
+  rendering.
+- Deployed to staging and passed a four-turn OpenRouter real widget QA on
+  `openrouter/openai/gpt-oss-120b`.
 
 ## Overview
 

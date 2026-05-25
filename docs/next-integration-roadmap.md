@@ -73,8 +73,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Detailed implementation plan archived at
   `docs/archive/phase-39-openrouter-semantic-tool-loop-grounding-and-audit-plan.md`.
 - Phase 40 Human-Like Grounded Answer Integrity And Prompt Simplification:
-  planned. Detailed implementation plan at
-  `docs/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
 
 ## Planning Principles
 
