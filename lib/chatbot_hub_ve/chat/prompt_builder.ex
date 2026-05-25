@@ -656,6 +656,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           <output_policy>
           La respuesta visible sera validada por el backend contra catalog_evidence.
           Selecciona productos solo cuando existan en allowed_product_ids y haya evidencia suficiente.
+          Si catalog_evidence ya esta presente, no digas que necesitas ver el catalogo.
+          Si evidence_status es sufficient y allowed_product_ids contiene productos adecuados para la solicitud, selecciona al menos un producto permitido con external_id o sku.
           Si falta evidencia suficiente, no fuerces recomendaciones.
           </output_policy>
           """

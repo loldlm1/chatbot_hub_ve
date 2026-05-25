@@ -350,6 +350,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert tools_evidence.content =~ "\"price\":\"5216.01\""
     assert tools_evidence.content =~ "\"comparable_price\":\"9.90\""
     assert tools_evidence.content =~ "<evidence_usage_policy>"
+    assert tools_evidence.content =~ "no digas que necesitas ver el catalogo"
+    assert tools_evidence.content =~ "selecciona al menos un producto permitido"
 
     refute tools_evidence.content =~ "```"
   end
