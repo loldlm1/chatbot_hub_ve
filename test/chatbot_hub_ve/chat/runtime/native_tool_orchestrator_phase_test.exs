@@ -207,7 +207,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       {:ok,
        %Response{
          content:
-           planner_content("needs_final_answer", "",
+           planner_content("answer_now", "Tengo evidencia para recomendar el martillo.",
              normalized_query: "martillo reforzado",
              catalog_intent: "product_recommendation"
            ),
@@ -265,7 +265,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert "search_catalog" in Enum.at(result.attempts, 1).metadata["native_tool_names"]
     assert Enum.at(result.attempts, 1).metadata["native_tool_status"] == "sufficient"
-    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "needs_final_answer"
+    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "answer_now"
     assert Enum.at(result.attempts, 3).metadata["structured_outputs_sent"] == true
 
     assert [audit] = ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])

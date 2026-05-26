@@ -127,7 +127,14 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          current_summary
        ) do
     case PlannerDecision.turn_action(decision) do
-      action when action in ["answer_now", "needs_clarification"] ->
+      "answer_now" ->
+        if simple_native_answer?(decision) do
+          complete_native_fast_path(opts, planner_state)
+        else
+          complete_from_native_tools(opts, empty_tool_state(planner_state, opts))
+        end
+
+      "needs_clarification" ->
         complete_native_fast_path(opts, planner_state)
 
       "needs_final_answer" ->
@@ -135,6 +142,31 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       "tool_assessment" ->
         run_native_tool_round(opts, planner_state, planner_messages, current_summary, 1)
+    end
+  end
+
+  defp complete_after_tools(%{} = opts, tool_state, after_planner_state) do
+    tool_state =
+      tool_state
+      |> Map.put(:attempts, after_planner_state.attempts)
+      |> Map.put(:planner_decision, after_planner_state.decision)
+
+    case PlannerDecision.turn_action(after_planner_state.decision) do
+      "answer_now" ->
+        if simple_native_answer?(after_planner_state.decision) do
+          complete_native_fast_path(opts, after_planner_state)
+        else
+          complete_from_native_tools(opts, tool_state)
+        end
+
+      "needs_clarification" ->
+        complete_native_fast_path(opts, after_planner_state)
+
+      "needs_final_answer" ->
+        complete_from_native_tools(opts, tool_state)
+
+      "tool_assessment" ->
+        :tool_assessment
     end
   end
 
@@ -227,19 +259,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              attempt_number: length(tool_state.attempts) + 1,
              ops: ops
            }) do
-      case PlannerDecision.turn_action(after_planner_state.decision) do
-        action when action in ["answer_now", "needs_clarification"] ->
-          complete_native_fast_path(opts, after_planner_state)
-
-        "needs_final_answer" ->
-          complete_from_native_tools(
-            opts,
-            tool_state
-            |> Map.put(:attempts, after_planner_state.attempts)
-            |> Map.put(:planner_decision, after_planner_state.decision)
-          )
-
-        "tool_assessment" ->
+      case complete_after_tools(opts, tool_state, after_planner_state) do
+        :tool_assessment ->
           run_native_tool_round(
             %{opts | grounding_context: tool_state.grounding_context || grounding_context},
             after_planner_state,
@@ -247,6 +268,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
             current_summary,
             round + 1
           )
+
+        result ->
+          result
       end
     end
   end
@@ -427,6 +451,27 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
   defp final_planner_decision(tool_state),
     do: %{recommended_final_effort: native_final_effort(tool_state)}
+
+  defp simple_native_answer?(decision) when is_map(decision) do
+    catalog_intent =
+      Map.get(decision, :catalog_intent) || Map.get(decision, "catalog_intent") || "none"
+
+    needs_tools = Map.get(decision, :needs_tools) || Map.get(decision, "needs_tools") || false
+
+    normalized_query =
+      Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query")
+
+    PlannerDecision.turn_action(decision) == "answer_now" and
+      catalog_intent == "none" and
+      needs_tools != true and
+      blank?(normalized_query)
+  end
+
+  defp simple_native_answer?(_decision), do: false
+
+  defp blank?(value) when is_binary(value), do: String.trim(value) == ""
+  defp blank?(nil), do: true
+  defp blank?(_value), do: false
 
   defp native_final_effort(%{tools_evidence: %{"evidence_status" => "sufficient"}}), do: "medium"
   defp native_final_effort(_tool_state), do: "high"

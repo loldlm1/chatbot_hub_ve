@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
       not retried?(opts) and
       structured_contract_failure?(error) and
       openrouter_response?(opts) and
-      fallback_model_response?(opts)
+      (fallback_model_response?(opts) or primary_model_retryable_failure?(error, opts))
   end
 
   def retry_opts(%{} = opts, llm_opts) when is_list(llm_opts) do
@@ -68,6 +68,16 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
     present_string?(primary_model) and present_string?(response_model) and
       response_model != primary_model
   end
+
+  defp primary_model_retryable_failure?(
+         %LLMError{metadata: %{"contract_failure" => failure}},
+         opts
+       )
+       when failure in ["invalid_json", "missing_message_content", "missing_required_fields"] do
+    present_string?(primary_model(opts))
+  end
+
+  defp primary_model_retryable_failure?(_error, _opts), do: false
 
   defp llm_opts(opts) do
     Map.get(opts, :llm_opts) || Map.get(opts, :answer_opts) || []
