@@ -75,6 +75,7 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
        )
        when failure in [
               "invalid_json",
+              "invalid_shape",
               "inconsistent_answer_now",
               "inconsistent_clarification",
               "inconsistent_evidence",
