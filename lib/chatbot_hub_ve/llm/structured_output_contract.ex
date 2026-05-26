@@ -91,9 +91,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
       structured_response_format?(response_format) and provider == "cerebras" ->
         false
 
-      structured_response_format?(response_format) and provider == "openrouter" ->
-        Keyword.get(opts, :allow_tools_with_response_format) == true
-
       structured_response_format?(response_format) ->
         false
 

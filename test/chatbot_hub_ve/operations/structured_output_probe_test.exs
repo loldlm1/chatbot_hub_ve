@@ -16,24 +16,11 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
         case get_in(request.metadata, ["response_format", "json_schema", "name"]) do
           "assistant_turn_plan" ->
             Jason.encode!(%{
-              "completion_mode" => "answer_now",
+              "turn_action" => "answer_now",
               "catalog_intent" => "none",
               "normalized_query" => "",
-              "needs_tools" => false,
-              "tool_plan" => [],
-              "needs_clarification" => false,
-              "clarification_question" => "",
-              "simple_answer_text" => "Hola, estoy para ayudarte.",
-              "price_filter" => %{
-                "operator" => "none",
-                "amount" => "",
-                "amount_max" => "",
-                "currency" => "",
-                "currency_source" => "none"
-              },
-              "ranking_strategy" => "relevance",
-              "required_evidence" => [],
-              "recommended_final_effort" => "medium"
+              "answer_text" => "Hola, estoy para ayudarte.",
+              "memory_patch" => %{}
             })
 
           "assistant_answer" ->

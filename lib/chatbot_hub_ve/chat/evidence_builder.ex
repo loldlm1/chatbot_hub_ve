@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
            ToolPlanExecutor.execute(
              scope,
              base_context,
-             decision.tool_plan,
+             Map.get(decision, :tool_plan, []),
              opts
            ) do
       context = tool_result.grounding_context || base_context
@@ -47,7 +47,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
             "evidence_status" => evidence_status(candidates, ranked, decision, tool_result),
             "planner_completion_mode" => decision.completion_mode,
             "planner_catalog_intent" => decision.catalog_intent,
-            "planner_ranking_strategy" => decision.ranking_strategy
+            "planner_ranking_strategy" => Map.get(decision, :ranking_strategy)
           })
       )
       |> RAGContext.with_trace(context.trace_public_id)
@@ -90,13 +90,13 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   defp apply_price_filter(results, _decision), do: results
 
   defp apply_ranking(results, %{ranking_strategy: "cheapest"} = decision),
-    do: sort_by_price(results, price_currency(decision.price_filter), :asc)
+    do: sort_by_price(results, price_currency(Map.get(decision, :price_filter)), :asc)
 
   defp apply_ranking(results, %{ranking_strategy: "most_expensive"} = decision),
-    do: sort_by_price(results, price_currency(decision.price_filter), :desc)
+    do: sort_by_price(results, price_currency(Map.get(decision, :price_filter)), :desc)
 
   defp apply_ranking(results, %{ranking_strategy: "best_value"} = decision) do
-    currency = price_currency(decision.price_filter)
+    currency = price_currency(Map.get(decision, :price_filter))
 
     Enum.sort_by(results, fn result ->
       price = comparable_price(result, currency)
@@ -170,10 +170,10 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       "tool_names" => tool_result.tool_names,
       "tool_result_count" => tool_result.tool_result_count,
       "failed_tool_count" => tool_result.failed_tool_count,
-      "required_evidence" => decision.required_evidence || [],
-      "ranking_strategy" => decision.ranking_strategy,
+      "required_evidence" => Map.get(decision, :required_evidence, []),
+      "ranking_strategy" => Map.get(decision, :ranking_strategy),
       "ranking_basis" => ranking_basis(decision),
-      "price_filter" => decision.price_filter || %{},
+      "price_filter" => Map.get(decision, :price_filter, %{}),
       "price_basis" => price_basis(decision),
       "currency_source" => currency_source(decision),
       "ambiguity_status" => ambiguity_status(decision),
@@ -276,7 +276,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   end
 
   defp comparable_price_count(results, decision) do
-    currency = price_currency(decision.price_filter)
+    currency = price_currency(Map.get(decision, :price_filter))
 
     results
     |> Enum.count(fn result -> match?(%Decimal{}, comparable_price(result, currency)) end)
@@ -349,9 +349,9 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
 
   defp requires_comparable_prices?(decision) do
     decision.catalog_intent in ["product_comparison", "price_filter"] or
-      decision.ranking_strategy in ["cheapest", "most_expensive"] or
-      "comparable_price" in (decision.required_evidence || []) or
-      "price" in (decision.required_evidence || [])
+      Map.get(decision, :ranking_strategy) in ["cheapest", "most_expensive"] or
+      "comparable_price" in Map.get(decision, :required_evidence, []) or
+      "price" in Map.get(decision, :required_evidence, [])
   end
 
   defp weak_product_match?(results, decision) when is_list(results) do
@@ -373,7 +373,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       "price_filter",
       "availability_check",
       "follow_up"
-    ] or "product_match" in (decision.required_evidence || [])
+    ] or "product_match" in Map.get(decision, :required_evidence, [])
   end
 
   defp minimum_sufficient_score do

@@ -138,8 +138,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       not (is_list(tools) and tools != []) ->
         body
 
-      Map.has_key?(body, "response_format") and
-          Keyword.get(opts, :allow_tools_with_response_format) != true ->
+      Map.has_key?(body, "response_format") ->
         body
 
       true ->

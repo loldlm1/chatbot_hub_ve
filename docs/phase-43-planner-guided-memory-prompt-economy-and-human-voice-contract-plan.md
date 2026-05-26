@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-26
 **Estimated Complexity**: Medium
-**Status**: Planned
+**Status**: In Progress
 
 ## Overview
 
@@ -48,6 +48,19 @@ memory.
 - Do not add the human voice contract to `tool_orchestrator`.
 - Run a four-turn OpenRouter real widget QA after local tests and staging
   deploy.
+- Keep `assistant_turn_plan` compact. The planner decides `turn_action`,
+  `catalog_intent`, `normalized_query`, visible `answer_text` when applicable,
+  and planner-owned `memory_patch` only.
+- Do not let planner structured output own tool arguments, price filters,
+  ranking strategy, required evidence, or final-answer reasoning effort.
+- Tool argument fields such as price/ranking belong only to native tool JSON
+  schemas and `tools + tool_choice:auto` provider requests.
+- Final-answer reasoning effort comes from tenant settings, not a fixed planner
+  enum.
+- Remove `ChatbotHubVe.Chat.OrchestrationDecision` and related probe/test
+  paths instead of preserving legacy planner/tool schemas.
+- Do not mention concrete tool names in the tool-orchestrator prompt; the model
+  should choose from the provider `tools` array.
 
 ## Target Architecture
 
@@ -561,6 +574,91 @@ real OpenRouter widget session.
   - Active plan is archived.
 - **Validation**:
   - Documentation review.
+
+## Sprint 7: Compact Planner Schema And Native Tool Request Boundary
+
+### Task 7.1: Remove Planner-Owned Tool/Evidence Fields
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - planner schema and tests
+- **Description**: Reduce `assistant_turn_plan` to the deterministic fields the
+  planner actually owns: `turn_action`, `catalog_intent`, `normalized_query`,
+  `answer_text`, and `memory_patch`.
+- **Acceptance Criteria**:
+  - Planner schema has no `tool_plan`, `price_filter`, `ranking_strategy`,
+    `required_evidence`, or `recommended_final_effort`.
+  - Planner validation does not inject those removed fields back into the
+    internal decision map.
+  - `turn_action` remains the only routing source of truth.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs`
+
+### Task 7.2: Keep Tool JSON Only On Native Tool Attempts
+
+- **Location**:
+  - OpenRouter request builder
+  - native tool-orchestrator phase
+  - structured-output contract metadata
+- **Description**: Ensure provider `tools` payloads are sent only for
+  `tools + tool_choice:auto` attempts and never combined with strict
+  `response_format` attempts.
+- **Acceptance Criteria**:
+  - Planner and final-answer attempts send strict structured output without
+    tool arrays.
+  - Tool-orchestrator attempts send native tools and `tool_choice:auto` without
+    structured response format.
+  - Audit metadata reflects that boundary.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+
+### Task 7.3: Remove Legacy Orchestration Decision Paths
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/orchestration_decision.ex`
+  - provider probes
+  - model-facing schema tests
+- **Description**: Delete the legacy tool/schema planner module and remove
+  capability probe scenarios that tested `tools + strict response_format` as one
+  mixed attempt.
+- **Acceptance Criteria**:
+  - `ChatbotHubVe.Chat.OrchestrationDecision` no longer exists.
+  - OpenRouter capability probes no longer advertise mixed tools/structured
+    attempts.
+  - Tests no longer expect the removed schema.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/operations/open_router_capability_probe_test.exs`
+  - `mix test test/chatbot_hub_ve/llm/model_facing_schema_description_test.exs`
+
+### Task 7.4: Final Reasoning From Tenant Settings
+
+- **Location**:
+  - final-answer phase
+  - widget tenant settings paths
+- **Description**: Make final-answer reasoning effort derive from tenant
+  min/max settings, not planner recommendations.
+- **Acceptance Criteria**:
+  - Workflow metadata records `final_effort_source=tenant_settings`.
+  - No planner schema enum controls final-answer effort.
+  - Local tests cover tenant-setting-driven final effort.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+
+### Task 7.5: Focused Tests And Full Quality Gate
+
+- **Location**:
+  - all touched code and tests
+- **Description**: Run focused tests, the full suite, and local quality gate
+  before committing/deploying.
+- **Acceptance Criteria**:
+  - Focused runtime/provider tests pass.
+  - `mix test` passes.
+  - `mix precommit` passes or any remaining known baseline is explicitly
+    documented.
+- **Validation**:
+  - `mix test`
+  - `mix precommit`
 
 ## Testing Strategy
 

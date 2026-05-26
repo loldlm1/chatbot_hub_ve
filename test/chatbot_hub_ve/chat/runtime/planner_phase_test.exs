@@ -141,28 +141,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "answer_now",
-             "catalog_intent" => "none",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "Hola, claro. Estoy aqui para ayudarte.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "simple"
-           }),
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
@@ -221,28 +200,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "answer_now",
-             "catalog_intent" => "none",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "Hola, claro. Estoy aqui para ayudarte.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "simple"
-           }),
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
@@ -284,28 +242,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "turn_action" => "tool_assessment",
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_comparison",
-             "normalized_query" => "",
-             "needs_tools" => true,
-             "tool_plan" => [%{"tool" => "search_products"}],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "N/A",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "cheapest",
-             "required_evidence" => ["price", "availability"],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "comparison"
-           }),
+           planner_content("tool_assessment", "",
+             catalog_intent: "product_comparison",
+             normalized_query: ""
+           ),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 7})
@@ -319,28 +259,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "answer_now",
-             "catalog_intent" => "none",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "Hola, claro. Estoy aqui para ayudarte.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "simple"
-           }),
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
@@ -369,7 +288,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
              "openrouter_primary_model_contract_retry"
   end
 
-  test "planned answers retry OpenRouter inconsistent planner contracts once" do
+  test "planned answers retry malformed OpenRouter planner contracts once" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -382,25 +301,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
          content:
            Jason.encode!(%{
              "turn_action" => "needs_clarification",
-             "completion_mode" => "answer_now",
              "catalog_intent" => "product_recommendation",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => true,
-             "clarification_question" => "¿Que tipo de producto buscas?",
-             "simple_answer_text" => "Te ayudo.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "clarification"
+             "normalized_query" => ""
            }),
          provider: "openrouter",
          model: request.model,
@@ -414,28 +316,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "answer_now",
-             "catalog_intent" => "none",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "Hola, claro. Estoy aqui para ayudarte.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "simple"
-           }),
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
@@ -458,9 +339,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert result.assistant_message.content_redacted == "Hola, claro. Estoy aqui para ayudarte."
     assert Enum.map(result.attempts, & &1.status) == ["failed", "succeeded"]
-    assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "inconsistent_turn_action"
+    assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "invalid_shape"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
              "openrouter_primary_model_contract_retry"
+  end
+
+  defp planner_content(turn_action, answer_text, opts \\ []) do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "catalog_intent" => Keyword.get(opts, :catalog_intent, "none"),
+      "normalized_query" => Keyword.get(opts, :normalized_query, ""),
+      "answer_text" => answer_text,
+      "memory_patch" => %{}
+    })
   end
 end

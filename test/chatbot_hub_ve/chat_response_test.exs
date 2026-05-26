@@ -741,14 +741,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "answer_kind" => "grounded",
-             "needs_tool" => false,
-             "tool_goal" => "none",
-             "needs_clarification" => false,
-             "recommended_final_effort" => "medium",
-             "normalized_query" => "comparar opciones recuperadas"
-           }),
+           planner_content(
+             "needs_final_answer",
+             "product_comparison",
+             "comparar opciones recuperadas"
+           ),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
@@ -808,26 +805,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "answer_now",
-             "catalog_intent" => "none",
-             "normalized_query" => "",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "Hola, dime que necesitas y te ayudo.",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium"
-           }),
+           planner_content("answer_now", "none", "", "Hola, dime que necesitas y te ayudo."),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
@@ -878,32 +856,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "price_filter",
-             "normalized_query" => "opciones buenas con presupuesto indicado",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{
-                 "tool" => "search_products",
-                 "query" => "opciones buenas con presupuesto indicado",
-                 "limit" => 5
-               }
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "lt",
-               "amount" => "15",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "ambiguous"
-             },
-             "ranking_strategy" => "cheapest",
-             "required_evidence" => ["price", "currency"],
-             "recommended_final_effort" => "medium"
-           }),
+           planner_content(
+             "needs_clarification",
+             "product_recommendation",
+             "opciones buenas con presupuesto indicado",
+             "Cuando dices ese monto, te refieres a USD o a bolivares?"
+           ),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
@@ -941,32 +899,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "price_filter",
-             "normalized_query" => "opciones por menos de 15 USD ordenadas por precio",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{
-                 "tool" => "search_products",
-                 "query" => "opciones por menos de 15 USD ordenadas por precio",
-                 "limit" => 5
-               }
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "lt",
-               "amount" => "15",
-               "amount_max" => "",
-               "currency" => "USD",
-               "currency_source" => "explicit"
-             },
-             "ranking_strategy" => "cheapest",
-             "required_evidence" => ["product_match", "price", "currency"],
-             "recommended_final_effort" => "medium"
-           }),
+           planner_content(
+             "tool_assessment",
+             "product_recommendation",
+             "opciones por menos de 15 USD ordenadas por precio"
+           ),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
@@ -979,8 +916,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert Enum.any?(
                request.messages,
                &(String.contains?(&1.content, "<catalog_evidence>") and
-                   String.contains?(&1.content, "\"operator\":\"lt\"") and
-                   String.contains?(&1.content, "\"currency\":\"USD\""))
+                   String.contains?(&1.content, "opciones por menos de 15 USD"))
              )
 
       {:ok,
@@ -1025,27 +961,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_clarification",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "repuesto compatible",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => true,
-             "clarification_question" =>
-               "Para confirmarlo con evidencia necesito el modelo exacto, marca y, si lo tienes, SKU o medidas del repuesto.",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium"
-           }),
+           planner_content(
+             "needs_clarification",
+             "product_recommendation",
+             "repuesto compatible",
+             "Para confirmarlo con evidencia necesito el modelo exacto, marca y, si lo tienes, SKU o medidas del repuesto."
+           ),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
@@ -1083,26 +1004,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "regalo para evento familiar",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{
-                 "tool" => "search_products",
-                 "query" => "regalo para evento familiar",
-                 "limit" => 5
-               }
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{"currency_source" => "none"},
-             "ranking_strategy" => "relevance",
-             "required_evidence" => ["product_match"],
-             "recommended_final_effort" => "medium"
-           }),
+           planner_content(
+             "tool_assessment",
+             "product_recommendation",
+             "regalo para evento familiar"
+           ),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
@@ -1155,24 +1061,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
        %Response{
          content:
            Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "price_filter",
-             "normalized_query" => "productos con presupuesto indicado",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{
-                 "tool" => "search_products",
-                 "query" => "productos con presupuesto indicado",
-                 "limit" => 5
-               }
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{"operator" => "lt", "currency_source" => "explicit"},
-             "ranking_strategy" => "cheapest",
-             "required_evidence" => ["price"],
-             "recommended_final_effort" => "medium"
+             "turn_action" => "tool_assessment",
+             "catalog_intent" => "product_recommendation",
+             "answer_text" => "",
+             "memory_patch" => %{}
            }),
          provider: "mock",
          model: request.model,
@@ -1194,10 +1086,10 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert error.type == :invalid_response
-    assert error.metadata["contract_failure"] == "invalid_price_filter"
+    assert error.metadata["contract_failure"] == "invalid_shape"
     assert attempt.status == "failed"
     assert attempt.error_type == "invalid_response"
-    assert attempt.metadata["contract_failure"] == "invalid_price_filter"
+    assert attempt.metadata["contract_failure"] == "invalid_shape"
 
     assert [%{role: "user"}] = Chat.list_recent_messages(scope, session)
   end
@@ -1274,14 +1166,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "answer_kind" => "grounded",
-             "needs_tool" => false,
-             "tool_goal" => "none",
-             "needs_clarification" => false,
-             "recommended_final_effort" => "low",
-             "normalized_query" => "comparar opciones"
-           }),
+           planner_content("needs_final_answer", "product_comparison", "comparar opciones"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 5})
@@ -1334,14 +1219,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "answer_kind" => "grounded",
-             "needs_tool" => false,
-             "tool_goal" => "none",
-             "needs_clarification" => false,
-             "recommended_final_effort" => "low",
-             "normalized_query" => "recomendacion"
-           }),
+           planner_content("needs_final_answer", "product_recommendation", "recomendacion"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -1398,101 +1276,13 @@ defmodule ChatbotHubVe.ChatResponseTest do
            ]
   end
 
-  test "planned answers execute planner-selected tools server-side before the final answer" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-    product_setting = connection_setting_fixture(scope)
-
-    assert {:ok, {:inserted, _product}} =
-             ChatbotHubVe.Catalog.upsert_product(
-               scope,
-               product_setting,
-               ecommerce_product(
-                 external_id: "prod_hammer_phase21",
-                 name: "Martillo fase 21",
-                 description: "Martillo de uso general"
-               )
-             )
-
-    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
-      assert connection.token
-      assert [%{external_id: "prod_hammer_phase21"}] = products
-      {:ok, []}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_kind" => "grounded",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{"tool" => "search_products", "query" => "martillo", "limit" => 1}
-             ],
-             "needs_clarification" => false,
-             "recommended_final_effort" => "medium",
-             "normalized_query" => "martillo uso general"
-           }),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 10, output_tokens: 8})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-
-      assert Enum.any?(
-               request.messages,
-               &String.contains?(&1.content, "\"normalized_query\":\"martillo uso general\"")
-             )
-
-      assert Enum.any?(
-               request.messages,
-               &String.contains?(&1.content, "Martillo fase 21")
-             )
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" => "El martillo fase 21 sirve para uso general.",
-             "card_mode" => "recommended",
-             "selected_products" => [%{"external_id" => "prod_hammer_phase21"}]
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
-       }}
-    end)
-
-    assert {:ok, result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Busco un martillo",
-               workflow_contract: "planned_answer",
-               llm_opts: [
-                 provider: :openrouter,
-                 provider_module: ChatbotHubVe.LLM.MockProvider,
-                 use_embeddings: false
-               ]
-             )
-
-    assert result.assistant_message.content_redacted ==
-             "El martillo fase 21 sirve para uso general."
-
-    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
-             "planner",
-             "answer"
-           ]
-
-    grounding = result.assistant_message.metadata["grounding"]
-    assert [%{"title" => "Martillo fase 21"}] = grounding["citations"]
-
-    memory = Chat.get_session_memory(scope, result.session)
-
-    assert [%{"external_id" => "prod_hammer_phase21", "title" => "Martillo fase 21"}] =
-             get_in(memory.metadata, ["active_product_context"])
+  defp planner_content(turn_action, catalog_intent, normalized_query, answer_text \\ "") do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "catalog_intent" => catalog_intent,
+      "normalized_query" => normalized_query,
+      "answer_text" => answer_text,
+      "memory_patch" => %{}
+    })
   end
 end

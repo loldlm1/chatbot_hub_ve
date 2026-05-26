@@ -215,9 +215,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "consulta semantica normalizada"
     assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
     assert prompt =~ "Para recomendaciones amplias"
-    assert prompt =~ "llama search_catalog"
+    refute prompt =~ "search_catalog"
     assert prompt =~ "devuelve tool_calls"
-    assert prompt =~ "no inventes un filtro numerico"
+    assert prompt =~ "sin inventar un filtro numerico"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "evidencia de herramientas es debil"
     refute prompt =~ "saludo"
@@ -316,11 +316,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     prompt =
       PromptBuilder.append_planner_state(prompt, %{
-        answer_kind: "grounded",
+        turn_action: "tool_assessment",
+        completion_mode: "needs_evidence",
+        catalog_intent: "product_recommendation",
         needs_tools: true,
-        tool_plan: [%{tool: "search_products", arguments: %{"query" => "nivel aluminio"}}],
         needs_clarification: false,
-        recommended_final_effort: "medium",
         normalized_query: "herramientas para pared exterior"
       })
 
@@ -328,10 +328,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert planner_state.metadata["context_layer"] == "planner_state"
     assert planner_state.content =~ "<planner_state>"
-    assert planner_state.content =~ "\"answer_kind\":\"grounded\""
+    assert planner_state.content =~ "\"turn_action\":\"tool_assessment\""
     assert planner_state.content =~ "\"completion_mode\":\"needs_evidence\""
-    assert planner_state.content =~ "\"tool\":\"search_products\""
-    assert planner_state.content =~ "\"query\":\"nivel aluminio\""
+    assert planner_state.content =~ "\"normalized_query\":\"herramientas para pared exterior\""
+    refute planner_state.content =~ "\"tool\""
     refute planner_state.content =~ "```"
     assert planner_state.content =~ "<planner_state_usage_policy>"
   end

@@ -1,7 +1,6 @@
 defmodule ChatbotHubVe.LLM.ModelFacingSchemaDescriptionTest do
   use ExUnit.Case, async: true
 
-  alias ChatbotHubVe.Chat.OrchestrationDecision
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM.Tools
@@ -9,7 +8,6 @@ defmodule ChatbotHubVe.LLM.ModelFacingSchemaDescriptionTest do
   test "structured response schemas describe every model-facing property" do
     response_formats = [
       PlannerDecision.response_format(),
-      OrchestrationDecision.response_format(),
       RecommendationPresentation.response_format()
     ]
 

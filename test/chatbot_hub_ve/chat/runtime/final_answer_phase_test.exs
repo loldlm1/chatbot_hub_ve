@@ -3,7 +3,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
   import Mox
 
-  alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
@@ -20,27 +19,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
       {:ok,
        %Response{
          content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "recomendacion",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "grounded"
-           }),
+           planner_content("needs_final_answer", "product_recommendation", "recomendacion"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -119,28 +98,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "ropa formal",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "grounded"
-           }),
+         content: planner_content("needs_final_answer", "product_recommendation", "ropa formal"),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -220,282 +178,13 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     assert Enum.at(result.attempts, 2).metadata["llm_response_retry_remaining"] == 0
   end
 
-  test "planned OpenRouter final answers can request one bounded tool round before structured output" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-    setting = connection_setting_fixture(scope)
-
-    assert {:ok, {:inserted, _product}} =
-             Catalog.upsert_product(
-               scope,
-               setting,
-               ecommerce_product(
-                 external_id: "prod_martillo_final_tool",
-                 name: "Martillo final tool",
-                 description: "Martillo reforzado para carpinteria y uso domestico",
-                 sku: "SKU-MARTILLO-FINAL",
-                 currency: "USD",
-                 price_min: "18.50",
-                 price_max: "18.50"
-               ),
-               enqueue_chunk_index?: false
-             )
-
-    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, 2, fn _connection, products, _opts ->
-      assert [%{external_id: "prod_martillo_final_tool"}] = products
-      {:ok, []}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "martillo reforzado",
-             "needs_tools" => false,
-             "tool_plan" => [],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "grounded"
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      refute request.metadata["tool_round"]
-      assert Keyword.get(opts, :tools_enabled)
-      assert Keyword.get(opts, :allow_tools_with_response_format)
-
-      {:ok,
-       %Response{
-         content: "",
-         provider: "openrouter",
-         model: request.model,
-         tool_calls: [
-           %{
-             "id" => "call_search_products_1",
-             "type" => "function",
-             "function" => %{
-               "name" => "search_products",
-               "arguments" => Jason.encode!(%{"query" => "martillo reforzado", "limit" => 1})
-             }
-           }
-         ],
-         usage: Usage.new(%{input_tokens: 20, output_tokens: 3})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      assert request.metadata["tool_round"] == 1
-      assert request.metadata["prompt_budget_mode"] == "minimal_tool_follow_up"
-      assert Keyword.get(opts, :retry_policy) == "final_answer_tool_result"
-      assert Keyword.get(opts, :tools_enabled)
-      assert Keyword.get(opts, :allow_tools_with_response_format)
-
-      assert Enum.map(request.messages, & &1.role) == ["system", "user", "assistant", "tool"]
-
-      tool_message = Enum.find(request.messages, &(&1.role == "tool"))
-      assert tool_message.content =~ "<catalog_evidence>"
-      assert tool_message.content =~ "Martillo final tool"
-      assert tool_message.content =~ "\"evidence_status\":\"sufficient\""
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" => "Te recomiendo el producto recuperado.",
-             "card_mode" => "recommended",
-             "selected_products" => [
-               %{"external_id" => "prod_martillo_final_tool", "sku" => "SKU-MARTILLO-FINAL"}
-             ]
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 14, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Necesito un martillo",
-               workflow_contract: "planned_answer",
-               rag_opts: [use_embeddings: false],
-               llm_opts: [
-                 provider: :openrouter,
-                 provider_module: ChatbotHubVe.LLM.MockProvider,
-                 model: "openai/gpt-oss-120b",
-                 use_embeddings: false,
-                 skip_budget: true,
-                 provider_pacing: false
-               ]
-             )
-
-    assert result.assistant_message.content_redacted == "Te recomiendo el producto recuperado."
-
-    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded", "succeeded"]
-
-    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
-             "planner",
-             "answer",
-             "answer"
-           ]
-
-    assert Enum.at(result.attempts, 1).metadata["final_answer_tool_loop"] == "native_tool_call"
-    assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "final_answer_tool_result"
-    assert Enum.at(result.attempts, 2).metadata["tool_round"] == 1
-  end
-
-  test "planned OpenRouter final answers can request tools through a strict JSON envelope" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-    setting = connection_setting_fixture(scope)
-
-    assert {:ok, {:inserted, _product}} =
-             Catalog.upsert_product(
-               scope,
-               setting,
-               ecommerce_product(
-                 external_id: "prod_taladro_structured_tool",
-                 name: "Taladro structured tool",
-                 description: "Taladro compacto para instalar repisas",
-                 sku: "SKU-TALADRO-STRUCTURED",
-                 currency: "USD",
-                 price_min: "42.00",
-                 price_max: "42.00"
-               ),
-               enqueue_chunk_index?: false
-             )
-
-    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, 2, fn _connection, products, _opts ->
-      assert [%{external_id: "prod_taladro_structured_tool"}] = products
-      {:ok, []}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "completion_mode" => "needs_evidence",
-             "catalog_intent" => "product_recommendation",
-             "normalized_query" => "taladro compacto",
-             "needs_tools" => true,
-             "tool_plan" => [
-               %{"tool" => "search_products", "query" => "taladro compacto", "limit" => 1}
-             ],
-             "needs_clarification" => false,
-             "clarification_question" => "",
-             "simple_answer_text" => "",
-             "price_filter" => %{
-               "operator" => "none",
-               "amount" => "",
-               "amount_max" => "",
-               "currency" => "",
-               "currency_source" => "none"
-             },
-             "ranking_strategy" => "relevance",
-             "required_evidence" => [],
-             "recommended_final_effort" => "medium",
-             "answer_kind" => "grounded"
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
-      assert Keyword.get(opts, :tools_enabled)
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" => "Necesito consultar el catalogo conectado.",
-             "card_mode" => "none",
-             "selected_products" => [],
-             "status" => "needs_tool",
-             "tool_request" => %{
-               "tool" => "search_products",
-               "arguments" => %{"query" => "taladro compacto", "limit" => 1}
-             }
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 22, output_tokens: 6})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["tool_round"] == 1
-      assert request.metadata["prompt_budget_mode"] == "minimal_tool_follow_up"
-      assert Keyword.get(opts, :retry_policy) == "final_answer_tool_result"
-
-      tool_message = Enum.find(request.messages, &(&1.role == "tool"))
-      assert tool_message.content =~ "Taladro structured tool"
-      assert tool_message.content =~ "\"evidence_status\":\"sufficient\""
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" => "Te recomiendo el taladro recuperado.",
-             "card_mode" => "recommended",
-             "selected_products" => [
-               %{
-                 "external_id" => "prod_taladro_structured_tool",
-                 "sku" => "SKU-TALADRO-STRUCTURED"
-               }
-             ]
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 14, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Necesito un taladro",
-               workflow_contract: "planned_answer",
-               rag_opts: [use_embeddings: false],
-               llm_opts: [
-                 provider: :openrouter,
-                 provider_module: ChatbotHubVe.LLM.MockProvider,
-                 model: "openai/gpt-oss-120b",
-                 use_embeddings: false,
-                 skip_budget: true,
-                 provider_pacing: false
-               ]
-             )
-
-    assert result.assistant_message.content_redacted == "Te recomiendo el taladro recuperado."
-    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded", "succeeded"]
-
-    assert Enum.at(result.attempts, 1).metadata["final_answer_tool_loop"] ==
-             "structured_tool_request"
-
-    assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "final_answer_tool_result"
+  defp planner_content(turn_action, catalog_intent, normalized_query) do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "catalog_intent" => catalog_intent,
+      "normalized_query" => normalized_query,
+      "answer_text" => "",
+      "memory_patch" => %{}
+    })
   end
 end

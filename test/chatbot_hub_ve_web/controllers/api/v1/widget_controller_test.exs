@@ -471,7 +471,8 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute inspect(assistant_json) =~ raw_token
     end
 
-    test "returns safe product citations when catalog products are retrieved", %{conn: conn} do
+    test "fake planned widget mode does not invent catalog citations without selected products",
+         %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       setting = connection_setting_fixture(scope)
       session = chat_session_fixture(scope, origin: origin)
@@ -494,17 +495,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         })
 
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-      assert assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
+      refute assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
 
       grounding = assistant_json["metadata"]["grounding"]
-      assert grounding["retrieval_mode"] == "server_tools"
-
-      assert grounding["presentation"] == %{"mode" => "related"}
-
-      assert [%{"title" => "Zapatos rojos deportivos", "url" => url}] =
-               grounding["citations"]
-
-      assert url == product.url
+      assert grounding["presentation"] == %{"mode" => "none"}
+      refute Map.has_key?(grounding, "citations")
       refute inspect(grounding) =~ "#{scope.tenant_id}"
       refute inspect(grounding) =~ raw_token
       refute inspect(grounding) =~ "ecommerce_connection_setting_id"
@@ -1022,19 +1017,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
   defp planner_needs_evidence_content(normalized_query) do
     Jason.encode!(%{
-      "completion_mode" => "needs_evidence",
+      "turn_action" => "tool_assessment",
       "catalog_intent" => "product_recommendation",
       "normalized_query" => normalized_query,
-      "needs_tools" => true,
-      "tool_plan" => [
-        %{"tool" => "search_products", "query" => normalized_query, "limit" => 5}
-      ],
-      "needs_clarification" => false,
-      "clarification_question" => "",
-      "simple_answer_text" => "",
-      "ranking_strategy" => "relevance",
-      "required_evidence" => ["product_match"],
-      "recommended_final_effort" => "medium"
+      "answer_text" => "",
+      "memory_patch" => %{}
     })
   end
 end

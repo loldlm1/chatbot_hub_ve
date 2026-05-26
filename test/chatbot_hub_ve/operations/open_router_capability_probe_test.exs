@@ -10,15 +10,18 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbeTest do
     assert Enum.map(reports, & &1.scenario) == OpenRouterCapabilityProbe.scenarios()
     assert Enum.all?(reports, &(&1.status == "dry_run"))
 
-    tools_structured = Enum.find(reports, &(&1.scenario == "tools_structured"))
-    assert tools_structured.response_format_sent == true
-    assert tools_structured.structured_outputs_sent == true
-    assert tools_structured.tools_sent == true
-    assert tools_structured.tool_choice_sent == true
-    assert tools_structured.tool_choice_value == "auto"
-    assert tools_structured.parallel_tool_calls_sent == false
-    assert tools_structured.provider_require_parameters == true
-    assert tools_structured.max_tokens == 320
+    tools_only = Enum.find(reports, &(&1.scenario == "tools_only"))
+    assert tools_only.response_format_sent == false
+    assert tools_only.structured_outputs_sent == false
+    assert tools_only.tools_sent == true
+    assert tools_only.tool_choice_sent == true
+    assert tools_only.tool_choice_value == "auto"
+    assert tools_only.parallel_tool_calls_sent == false
+    assert tools_only.max_tokens == 320
+
+    tools_require_parameters = Enum.find(reports, &(&1.scenario == "tools_require_parameters"))
+    assert tools_require_parameters.tools_sent == true
+    assert tools_require_parameters.provider_require_parameters == true
 
     final_tool_choice_none =
       Enum.find(reports, &(&1.scenario == "final_structured_tool_choice_none"))

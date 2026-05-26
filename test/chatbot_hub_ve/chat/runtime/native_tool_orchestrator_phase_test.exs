@@ -207,7 +207,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       {:ok,
        %Response{
          content:
-           planner_content("answer_now", "Tengo evidencia para recomendar el martillo.",
+           planner_content("needs_final_answer", "",
              normalized_query: "martillo reforzado",
              catalog_intent: "product_recommendation"
            ),
@@ -265,7 +265,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert "search_catalog" in Enum.at(result.attempts, 1).metadata["native_tool_names"]
     assert Enum.at(result.attempts, 1).metadata["native_tool_status"] == "sufficient"
-    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "answer_now"
+    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "needs_final_answer"
     assert Enum.at(result.attempts, 3).metadata["structured_outputs_sent"] == true
 
     assert [audit] = ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
@@ -287,36 +287,12 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
   end
 
   defp planner_content(turn_action, answer_text, opts \\ []) do
-    completion_mode =
-      case turn_action do
-        "answer_now" -> "answer_now"
-        "needs_clarification" -> "needs_clarification"
-        _other -> "needs_evidence"
-      end
-
     Jason.encode!(%{
       "turn_action" => turn_action,
-      "completion_mode" => completion_mode,
       "catalog_intent" => Keyword.get(opts, :catalog_intent, "none"),
       "normalized_query" => Keyword.get(opts, :normalized_query, ""),
-      "needs_tools" => turn_action == "tool_assessment",
-      "tool_plan" => [],
-      "needs_clarification" => turn_action == "needs_clarification",
-      "clarification_question" =>
-        if(turn_action == "needs_clarification", do: answer_text, else: ""),
-      "simple_answer_text" => if(turn_action == "answer_now", do: answer_text, else: ""),
       "answer_text" => answer_text,
-      "price_filter" => %{
-        "operator" => "none",
-        "amount" => "",
-        "amount_max" => "",
-        "currency" => "",
-        "currency_source" => "none"
-      },
-      "ranking_strategy" => Keyword.get(opts, :ranking_strategy, "relevance"),
-      "required_evidence" => Keyword.get(opts, :required_evidence, []),
-      "recommended_final_effort" => Keyword.get(opts, :recommended_final_effort, "medium"),
-      "answer_kind" => Keyword.get(opts, :answer_kind, "grounded")
+      "memory_patch" => %{}
     })
   end
 end

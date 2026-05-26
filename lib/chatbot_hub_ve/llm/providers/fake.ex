@@ -86,71 +86,39 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
     cond do
       greeting_or_close?(normalized) ->
         planner_json(%{
-          "completion_mode" => "answer_now",
+          "turn_action" => "answer_now",
           "catalog_intent" => "none",
           "normalized_query" => "",
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => false,
-          "clarification_question" => "",
-          "simple_answer_text" => "Hola, dime que necesitas y te ayudo.",
-          "ranking_strategy" => "relevance",
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
+          "answer_text" => "Hola, dime que necesitas y te ayudo.",
+          "memory_patch" => %{}
         })
 
       ambiguous_price_without_currency?(normalized) ->
         planner_json(%{
-          "completion_mode" => "needs_clarification",
-          "catalog_intent" => "price_filter",
+          "turn_action" => "needs_clarification",
+          "catalog_intent" => "product_recommendation",
           "normalized_query" => latest |> String.slice(0, 180),
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => true,
-          "clarification_question" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
-          "simple_answer_text" => "",
-          "price_filter" => price_filter(normalized, "ambiguous"),
-          "ranking_strategy" => ranking_strategy(normalized),
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
+          "answer_text" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
+          "memory_patch" => %{}
         })
 
       product_intent?(normalized) ->
         planner_json(%{
-          "completion_mode" => "needs_evidence",
+          "turn_action" => "tool_assessment",
           "catalog_intent" => catalog_intent(normalized),
           "normalized_query" => latest |> String.slice(0, 180),
-          "needs_tools" => true,
-          "tool_plan" => [
-            %{
-              "tool" => "search_products",
-              "query" => latest |> String.slice(0, 180),
-              "limit" => 5
-            }
-          ],
-          "needs_clarification" => false,
-          "clarification_question" => "",
-          "simple_answer_text" => "",
-          "price_filter" => price_filter(normalized, "explicit"),
-          "ranking_strategy" => ranking_strategy(normalized),
-          "required_evidence" => required_evidence(normalized),
-          "recommended_final_effort" => final_effort(normalized)
+          "answer_text" => "",
+          "memory_patch" => %{}
         })
 
       true ->
         planner_json(%{
-          "completion_mode" => "answer_now",
+          "turn_action" => "answer_now",
           "catalog_intent" => "none",
           "normalized_query" => "",
-          "needs_tools" => false,
-          "tool_plan" => [],
-          "needs_clarification" => false,
-          "clarification_question" => "",
-          "simple_answer_text" =>
+          "answer_text" =>
             "No tengo suficiente informacion conectada para afirmar eso. Dame un dato concreto y sigo.",
-          "ranking_strategy" => "relevance",
-          "required_evidence" => [],
-          "recommended_final_effort" => "medium"
+          "memory_patch" => %{}
         })
     end
   end
@@ -246,33 +214,6 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
     end
   end
 
-  defp ranking_strategy(text) do
-    cond do
-      Regex.match?(~r/\b(?:mejor valor|calidad precio)\b/u, text) -> "best_value"
-      Regex.match?(~r/\b(?:costoso|premium|mayor|mas caro)\b/u, text) -> "most_expensive"
-      Regex.match?(~r/\b(?:barat|econom|menos|por debajo)\b/u, text) -> "cheapest"
-      Regex.match?(~r/\bcompar/u, text) -> "neutral_comparison"
-      true -> "relevance"
-    end
-  end
-
-  defp required_evidence(text) do
-    []
-    |> maybe_add_evidence(product_intent?(text), "product_match")
-    |> maybe_add_evidence(price_intent?(text), "price")
-    |> maybe_add_evidence(Regex.match?(~r/\bcompar/u, text), "comparable_price")
-    |> Enum.reverse()
-  end
-
-  defp maybe_add_evidence(evidence, true, value), do: [value | evidence]
-  defp maybe_add_evidence(evidence, _condition, _value), do: evidence
-
-  defp final_effort(text) do
-    if Regex.match?(~r/\b(?:compar|mejor valor|compatib|segur)\b/u, text),
-      do: "high",
-      else: "medium"
-  end
-
   defp price_intent?(text),
     do:
       Regex.match?(
@@ -283,46 +224,6 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
   defp ambiguous_price_without_currency?(text) do
     price_intent?(text) and Regex.match?(~r/\b\d+(?:[,.]\d+)?\b/u, text) and
       not Regex.match?(~r/\b(?:usd|dolar|dolares|ves|bs|bolivar|bolivares)\b|\$/u, text)
-  end
-
-  defp price_filter(text, currency_source) do
-    with amount when is_binary(amount) <- price_amount(text),
-         operator when is_binary(operator) <- price_operator(text) do
-      %{
-        "operator" => operator,
-        "amount" => amount,
-        "currency" => price_currency(text),
-        "currency_source" => currency_source
-      }
-      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
-      |> Map.new()
-    else
-      _other -> %{}
-    end
-  end
-
-  defp price_amount(text) do
-    case Regex.run(~r/\b(\d+(?:[,.]\d+)?)\b/u, text) do
-      [_match, amount] -> String.replace(amount, ",", ".")
-      _other -> nil
-    end
-  end
-
-  defp price_operator(text) do
-    cond do
-      Regex.match?(~r/\b(?:menos|menor|por debajo|barat|econom)\b/u, text) -> "lte"
-      Regex.match?(~r/\b(?:mayor|mas de|por encima|costoso|premium|mas caro)\b/u, text) -> "gte"
-      price_intent?(text) -> "lte"
-      true -> nil
-    end
-  end
-
-  defp price_currency(text) do
-    cond do
-      Regex.match?(~r/\b(?:usd|dolar|dolares)\b|\$/u, text) -> "USD"
-      Regex.match?(~r/\b(?:ves|bs|bolivar|bolivares)\b/u, text) -> "VES"
-      true -> nil
-    end
   end
 
   defp recommendation_metadata(%Request{} = request) do

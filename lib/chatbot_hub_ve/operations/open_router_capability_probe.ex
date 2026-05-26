@@ -7,7 +7,6 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
   """
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.OrchestrationDecision
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.LiveOpenRouter
@@ -40,22 +39,6 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       tools?: true,
       reasoning: false,
       parallel_tool_calls: false
-    },
-    %{
-      name: "tools_structured",
-      response_format?: true,
-      tools?: true,
-      structured_outputs?: true,
-      allow_tools_with_response_format?: true,
-      reasoning: false
-    },
-    %{
-      name: "tools_structured_reasoning",
-      response_format?: true,
-      tools?: true,
-      structured_outputs?: true,
-      allow_tools_with_response_format?: true,
-      reasoning: %{effort: "medium", exclude: false}
     },
     %{
       name: "final_structured_tool_choice_none",
@@ -242,17 +225,10 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
   end
 
   defp metadata(%{response_format?: true} = scenario) do
-    response_format =
-      if Map.get(scenario, :tools?, false) do
-        OrchestrationDecision.response_format()
-      else
-        RecommendationPresentation.response_format()
-      end
-
     %{
       "workflow_phase" =>
         if(Map.get(scenario, :tools?, false), do: "tool_orchestrator", else: "answer"),
-      "response_format" => response_format,
+      "response_format" => RecommendationPresentation.response_format(),
       "reasoning" => scenario[:reasoning]
     }
   end
@@ -282,7 +258,6 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       :allow_tool_choice_without_tools,
       scenario[:allow_tool_choice_without_tools?]
     )
-    |> maybe_put(:allow_tools_with_response_format, scenario[:allow_tools_with_response_format?])
     |> maybe_put(:parallel_tool_calls, Map.get(scenario, :parallel_tool_calls))
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
   end

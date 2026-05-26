@@ -444,13 +444,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       Keyword.get(llm_opts, :native_tool_orchestration) == true
   end
 
-  defp final_planner_decision(%{
-         planner_decision: %{recommended_final_effort: _effort} = decision
-       }),
-       do: decision
-
-  defp final_planner_decision(tool_state),
-    do: %{recommended_final_effort: native_final_effort(tool_state)}
+  defp final_planner_decision(%{planner_decision: %{} = decision}), do: decision
+  defp final_planner_decision(_tool_state), do: %{}
 
   defp simple_native_answer?(decision) when is_map(decision) do
     catalog_intent =
@@ -472,9 +467,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(nil), do: true
   defp blank?(_value), do: false
-
-  defp native_final_effort(%{tools_evidence: %{"evidence_status" => "sufficient"}}), do: "medium"
-  defp native_final_effort(_tool_state), do: "high"
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

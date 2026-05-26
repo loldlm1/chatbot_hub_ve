@@ -57,7 +57,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <planner_judgment>
   - Usa el esquema estructurado adjunto para decidir el siguiente paso del turno; el esquema define los campos, tipos y valores permitidos.
-  - Mantén coherentes turn_action, completion_mode, needs_tools y needs_clarification; no mezcles una accion visible con campos de otra accion.
+  - turn_action es la unica decision de enrutamiento; no inventes campos de herramientas, filtros, ranking ni esfuerzo final.
   - Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
   - Pide aclaracion solo cuando falte un dato critico que impida formar una busqueda segura, comparar con sentido o responder sin inventar.
   - Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.
@@ -72,21 +72,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <tool_planning_policy>
   - El planificador corre antes de cualquier RAG o busqueda de catalogo.
-  - Si hace falta catalogo o hechos conectados, pide busqueda server-side en el plan estructurado.
+  - Si hace falta catalogo o hechos conectados, usa turn_action=tool_assessment y llena normalized_query con una consulta semantica breve.
   - Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
   - Una solicitud amplia de producto o recomendacion ya es suficiente para una busqueda inicial si puedes normalizar una consulta general; no preguntes categoria, presupuesto, ocasion o preferencias opcionales antes de esa primera evidencia.
   - Si la solicitud es generica, forma una consulta general con el texto del cliente y contexto activo; pregunta solo si no hay ninguna busqueda significativa.
   - Usa aclaracion antes de herramientas solo para ambiguedad critica, como moneda incierta en un filtro numerico, referencia imposible de resolver o dato obligatorio de seguridad/compatibilidad.
-  - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
+  - No escribas nombres de herramientas, argumentos de herramientas, filtros, ranking ni listas de evidencia en el planificador.
   </tool_planning_policy>
 
   <comparison_and_evidence_policy>
   - Si el cliente quiere comparar precios, distingue entre mas economico, mas costoso, mejor valor o comparacion neutral.
-  - Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente y requiere evidencia suficiente.
-  - Si aparece un monto sin moneda, decide por contexto solo cuando sea claro si significa USD o VES; si no es claro, pide la moneda antes de comparar.
+  - Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente dentro de normalized_query; la fase de herramientas decidira filtros y ranking.
+  - Si aparece un monto sin moneda, pide aclaracion solo cuando no sea claro si significa USD o VES.
   - No inventes moneda, precios, stock, compatibilidad, politicas ni disponibilidad.
   - Cuando el turno dependa del catalogo, llena normalized_query con una busqueda util; en seguimientos como "esas opciones", usa los productos, categoria o intencion activa del historial reciente.
-  - Usa mayor esfuerzo final solo cuando haya comparacion, evidencia parcial, riesgo de ambiguedad o una respuesta que necesite mas cuidado.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   </comparison_and_evidence_policy>
 
@@ -104,11 +103,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <native_tool_policy>
   - Ejecuta herramientas nativas solo para cumplir el planner_state recibido.
-  - Usa search_catalog con una consulta semantica normalizada que conserve la intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
-  - Para recomendaciones amplias, llama search_catalog con una consulta general util sin agregar campos especificos de un nicho.
+  - Elige herramientas solo desde el arreglo tools del request; no inventes nombres de herramientas ni argumentos no declarados.
+  - Usa una consulta semantica normalizada que conserve intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
+  - Para recomendaciones amplias, usa una consulta general util sin agregar campos especificos de un nicho.
   - Usa filtros numericos de precio solo cuando el cliente entregue un monto con moneda explicita o una moneda inferida con alta confianza.
-  - Si el cliente usa palabras vagas como economico, barato, premium, mejor valor o caro sin monto concreto, usa ranking y query semantica; no inventes un filtro numerico.
-  - Incluye ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta cuando aporten valor.
+  - Si el cliente usa palabras vagas como economico, barato, premium, mejor valor o caro sin monto concreto, expresa esa preferencia en la query o en argumentos declarados por la herramienta sin inventar un filtro numerico.
   - No inventes productos, precios, monedas, stock, disponibilidad ni politicas.
   - No hagas carrito, compra, reserva, pedido, mutaciones de productos ni soporte humano; el contrato actual es read-only.
   </native_tool_policy>
@@ -466,40 +465,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp planner_state_contract(decision) do
     %{
-      "answer_kind" => decision.answer_kind,
+      "turn_action" => decision.turn_action,
       "completion_mode" => decision.completion_mode,
       "catalog_intent" => decision.catalog_intent,
       "needs_tools" => decision.needs_tools,
       "needs_clarification" => decision.needs_clarification,
-      "recommended_final_effort" => decision.recommended_final_effort,
-      "normalized_query" => decision.normalized_query,
-      "ranking_strategy" => decision.ranking_strategy,
-      "required_evidence" => decision.required_evidence || [],
-      "price_filter" => decision.price_filter || %{},
-      "tool_plan" => normalize_planner_tool_plan(decision.tool_plan)
+      "normalized_query" => decision.normalized_query
     }
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
   end
 
-  defp normalize_planner_tool_plan(tool_plan) when is_list(tool_plan) do
-    Enum.map(tool_plan, fn
-      %{tool: tool, arguments: arguments} ->
-        %{"tool" => tool, "arguments" => arguments || %{}}
-
-      %{"tool" => tool, "arguments" => arguments} ->
-        %{"tool" => tool, "arguments" => arguments || %{}}
-
-      other ->
-        other
-    end)
-  end
-
-  defp normalize_planner_tool_plan(_tool_plan), do: []
-
   defp normalize_planner_state(decision) do
     %{
-      answer_kind: Map.get(decision, :answer_kind, Map.get(decision, "answer_kind", "grounded")),
+      turn_action: Map.get(decision, :turn_action, Map.get(decision, "turn_action")),
       completion_mode:
         Map.get(
           decision,
@@ -515,20 +494,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       needs_tools: Map.get(decision, :needs_tools, Map.get(decision, "needs_tools", false)),
       needs_clarification:
         Map.get(decision, :needs_clarification, Map.get(decision, "needs_clarification", false)),
-      recommended_final_effort:
-        Map.get(
-          decision,
-          :recommended_final_effort,
-          Map.get(decision, "recommended_final_effort", "medium")
-        ),
       normalized_query:
         Map.get(decision, :normalized_query, Map.get(decision, "normalized_query", "")),
-      ranking_strategy:
-        Map.get(decision, :ranking_strategy, Map.get(decision, "ranking_strategy", "relevance")),
-      required_evidence:
-        Map.get(decision, :required_evidence, Map.get(decision, "required_evidence", [])),
-      price_filter: Map.get(decision, :price_filter, Map.get(decision, "price_filter", nil)),
-      tool_plan: Map.get(decision, :tool_plan, Map.get(decision, "tool_plan", [])),
       memory_patch: Map.get(decision, :memory_patch, Map.get(decision, "memory_patch", nil))
     }
   end
@@ -797,13 +764,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         "catalog_intent" =>
           Map.get(decision, :catalog_intent) || Map.get(decision, "catalog_intent"),
         "normalized_query" =>
-          Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query"),
-        "ranking_strategy" =>
-          Map.get(decision, :ranking_strategy) || Map.get(decision, "ranking_strategy"),
-        "required_evidence" =>
-          Map.get(decision, :required_evidence) || Map.get(decision, "required_evidence") || [],
-        "price_filter" =>
-          Map.get(decision, :price_filter) || Map.get(decision, "price_filter") || %{}
+          Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query")
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
       |> Map.new()
