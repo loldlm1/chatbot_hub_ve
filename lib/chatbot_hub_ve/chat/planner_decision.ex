@@ -313,6 +313,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
              Map.get(envelope, "price_filter"),
              price_filter_required?(catalog_intent, completion_mode)
            ),
+         :ok <- validate_planner_consistency(envelope, completion_mode),
          {:ok, decision} <-
            %{
              answer_kind: normalize_answer_kind(envelope, completion_mode),
@@ -461,6 +462,45 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp validate(_envelope), do: {:error, :invalid_shape}
+
+  defp validate_planner_consistency(envelope, completion_mode) do
+    turn_action = Map.get(envelope, "turn_action")
+    needs_tools? = Map.get(envelope, "needs_tools") == true
+    needs_clarification? = Map.get(envelope, "needs_clarification") == true
+
+    cond do
+      turn_action in @turn_actions and
+          completion_mode_from_turn_action(turn_action) != completion_mode ->
+        {:error, :inconsistent_turn_action}
+
+      turn_action == "answer_now" and (needs_tools? or needs_clarification?) ->
+        {:error, :inconsistent_answer_now}
+
+      turn_action == "needs_clarification" and (needs_tools? or not needs_clarification?) ->
+        {:error, :inconsistent_clarification}
+
+      turn_action == "tool_assessment" and (not needs_tools? or needs_clarification?) ->
+        {:error, :inconsistent_tool_assessment}
+
+      turn_action == "needs_final_answer" and (needs_tools? or needs_clarification?) ->
+        {:error, :inconsistent_final_answer}
+
+      completion_mode == "answer_now" and (needs_tools? or needs_clarification?) ->
+        {:error, :inconsistent_answer_now}
+
+      completion_mode == "needs_clarification" and (needs_tools? or not needs_clarification?) ->
+        {:error, :inconsistent_clarification}
+
+      completion_mode == "needs_evidence" and needs_clarification? ->
+        {:error, :inconsistent_evidence}
+
+      completion_mode == "cannot_answer_safely" and (needs_tools? or not needs_clarification?) ->
+        {:error, :inconsistent_safety_limit}
+
+      true ->
+        :ok
+    end
+  end
 
   defp new_legacy_decision(
          answer_kind,

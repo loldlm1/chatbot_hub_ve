@@ -57,6 +57,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   <planner_judgment>
   - Usa el esquema estructurado adjunto para decidir el siguiente paso del turno; el esquema define los campos, tipos y valores permitidos.
+  - Mantén coherentes turn_action, completion_mode, needs_tools y needs_clarification; no mezcles una accion visible con campos de otra accion.
   - Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
   - Pide aclaracion solo cuando falte un dato critico que impida formar una busqueda segura, comparar con sentido o responder sin inventar.
   - Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.

@@ -285,7 +285,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
        %Response{
          content:
            Jason.encode!(%{
-             "turn_action" => "answer_now",
+             "turn_action" => "tool_assessment",
              "completion_mode" => "needs_evidence",
              "catalog_intent" => "product_comparison",
              "normalized_query" => "",

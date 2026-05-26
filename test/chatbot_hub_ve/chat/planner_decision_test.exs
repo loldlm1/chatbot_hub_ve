@@ -218,7 +218,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.needs_tools
   end
 
-  test "turns contradictory answer-now clarification flags into clarification decisions" do
+  test "rejects contradictory answer-now clarification flags instead of rewriting output" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -246,18 +246,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.completion_mode == "needs_clarification"
-    assert decision.answer_kind == "clarification"
-    assert decision.clarification_question =~ "ropa formal"
-    assert decision.simple_answer_text == ""
-    assert decision.tool_plan == []
-    assert decision.price_filter == nil
-    assert decision.needs_clarification
-    refute decision.needs_tools
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "inconsistent_answer_now"}
   end
 
-  test "turns post-tool needs-evidence clarification flags into clarification decisions" do
+  test "rejects post-tool contradictory clarification flags instead of rewriting output" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -286,14 +281,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.completion_mode == "needs_clarification"
-    assert decision.turn_action == "needs_clarification"
-    assert decision.clarification_question =~ "USD"
-    assert decision.required_evidence == []
-    assert decision.tool_plan == []
-    assert decision.needs_clarification
-    refute decision.needs_tools
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "inconsistent_tool_assessment"}
   end
 
   test "drops vague cheapest price filters without numeric amount" do
@@ -319,7 +310,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
           "required_evidence" => ["price", "availability"],
           "simple_answer_text" => "",
           "tool_plan" => [%{"tool" => "search_products"}],
-          "turn_action" => "needs_clarification"
+          "turn_action" => "tool_assessment"
         }),
       provider: "mock",
       model: "fake:test"
@@ -367,7 +358,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_clarification
   end
 
-  test "reconciles contradictory answer-now tool decisions into tool assessment" do
+  test "rejects contradictory answer-now tool decisions instead of changing workflow" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -396,13 +387,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.turn_action == "tool_assessment"
-    assert decision.completion_mode == "needs_evidence"
-    assert decision.needs_tools
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
 
-    assert [%{arguments: %{"query" => "router wifi doble banda cinta metrica 5m"}}] =
-             decision.tool_plan
+    assert error.metadata == %{"contract_failure" => "inconsistent_turn_action"}
   end
 
   test "drops stale planner tool plans when the model explicitly says tools are not needed" do
@@ -663,7 +651,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.recommended_final_effort == "medium"
   end
 
-  test "reconciles answer_now with a useful tool plan as evidence mode" do
+  test "rejects answer_now with tool flags instead of changing it to evidence mode" do
     response = %Response{
       content:
         Jason.encode!(%{
@@ -692,13 +680,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       model: "fake:test"
     }
 
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.completion_mode == "needs_evidence"
-    assert decision.needs_tools
-    assert decision.simple_answer_text == ""
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
 
-    assert [%{arguments: %{"query" => "productos para fiesta", "limit" => 5}}] =
-             decision.tool_plan
+    assert error.metadata == %{"contract_failure" => "inconsistent_answer_now"}
   end
 
   test "does not let placeholder query strings reach the tool plan" do
