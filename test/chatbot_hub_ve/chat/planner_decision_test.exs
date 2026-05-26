@@ -252,6 +252,43 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
+  test "drops vague cheapest price filters without numeric amount" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "answer_kind" => "clarification",
+          "catalog_intent" => "price_filter",
+          "clarification_question" => "",
+          "completion_mode" => "needs_evidence",
+          "needs_clarification" => false,
+          "needs_tools" => true,
+          "normalized_query" => "regalo util hogar mas barato disponible",
+          "price_filter" => %{
+            "amount" => "lowest",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "inferred",
+            "operator" => "lt"
+          },
+          "ranking_strategy" => "cheapest",
+          "recommended_final_effort" => "high",
+          "required_evidence" => ["price", "availability"],
+          "simple_answer_text" => "",
+          "tool_plan" => [%{"tool" => "search_products"}],
+          "turn_action" => "needs_clarification"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "tool_assessment"
+    assert decision.completion_mode == "needs_evidence"
+    assert decision.ranking_strategy == "cheapest"
+    assert decision.price_filter == nil
+    assert decision.needs_tools
+  end
+
   test "uses clarification question as visible answer text for answer-now greetings without clarification flag" do
     response = %Response{
       content:

@@ -846,6 +846,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       operator in ["", "none"] ->
         {:ok, nil}
 
+      operator in @active_price_operators and vague_price_filter_without_numeric_amount?(filter) ->
+        {:ok, nil}
+
       operator not in @active_price_operators and not required? ->
         {:ok, nil}
 
@@ -862,8 +865,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp normalize_price_filter(_filter, true), do: {:error, :invalid_price_filter}
 
   defp normalize_active_price_filter(filter, operator) do
+    amount_value = active_amount_value(filter, operator)
+
     with true <- operator in @active_price_operators || {:error, :invalid_price_filter},
-         {:ok, amount} <- normalize_decimal_string(filter["amount"]),
+         {:ok, amount} <- normalize_decimal_string(amount_value),
          {:ok, amount_max} <- normalize_amount_max(operator, filter["amount_max"]) do
       currency =
         filter
@@ -905,6 +910,35 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   defp normalize_amount_max("between", value), do: normalize_decimal_string(value)
   defp normalize_amount_max(_operator, value), do: normalize_optional_decimal_string(value)
+
+  defp active_amount_value(filter, "between"), do: filter["amount"]
+
+  defp active_amount_value(filter, _operator) do
+    amount = filter["amount"]
+
+    if is_nil(parse_decimal(amount)) do
+      filter["amount_max"]
+    else
+      amount
+    end
+  end
+
+  defp price_filter_has_numeric_amount?(filter) do
+    not is_nil(parse_decimal(filter["amount"])) or not is_nil(parse_decimal(filter["amount_max"]))
+  end
+
+  defp vague_price_filter_without_numeric_amount?(filter) do
+    currency =
+      filter
+      |> Map.get("currency")
+      |> string_value()
+      |> String.upcase()
+
+    currency_source = filter |> Map.get("currency_source") |> string_value()
+
+    not price_filter_has_numeric_amount?(filter) and currency not in ["USD", "VES"] and
+      currency_source != "explicit"
+  end
 
   defp price_filter_currency_ambiguous?(filter) do
     Map.get(filter, "currency_source") in ["ambiguous", "none"] or
