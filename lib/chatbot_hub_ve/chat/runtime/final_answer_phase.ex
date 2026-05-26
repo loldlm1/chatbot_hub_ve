@@ -115,6 +115,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              response: final_attempt_state.response,
              grounding_context: final_attempt_state.grounding_context,
              retrieval_trace: retrieval_trace,
+             planner_state: planner_state,
              ops: ops
            }) do
       call!(ops, :complete_workflow_step).(scope, step, "succeeded", result.attempt, %{
@@ -169,6 +170,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         raw_response: raw_response,
         grounding_context: grounding_context,
         retrieval_trace: retrieval_trace,
+        planner_state: Map.get(opts, :planner_state, %{}),
         ops: ops
       })
     end
@@ -184,6 +186,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     raw_response = Map.fetch!(opts, :raw_response)
     grounding_context = Map.fetch!(opts, :grounding_context)
     retrieval_trace = Map.fetch!(opts, :retrieval_trace)
+    planner_state = Map.get(opts, :planner_state, %{})
     ops = Map.fetch!(opts, :ops)
 
     with {:ok, response, presentation} <-
@@ -218,7 +221,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
           session,
           user_message,
           assistant_message,
-          grounding_context
+          memory_update_context(grounding_context, planner_state)
         )
 
       {:ok,
@@ -936,6 +939,19 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     |> :erlang.term_to_binary()
     |> then(&:crypto.hash(:sha256, &1))
   end
+
+  defp memory_update_context(grounding_context, %{decision: decision}) when is_map(decision) do
+    patch = Map.get(decision, :memory_patch)
+    status = Map.get(decision, :memory_patch_status)
+
+    if patch in [nil, %{}] and status in [nil, "absent"] do
+      grounding_context
+    else
+      {grounding_context, [planner_memory_patch: patch, planner_memory_patch_status: status]}
+    end
+  end
+
+  defp memory_update_context(grounding_context, _planner_state), do: grounding_context
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

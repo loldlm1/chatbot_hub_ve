@@ -16,6 +16,50 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
 
     assert get_in(properties, ["needs_clarification", "description"]) =~
              "busqueda inicial razonable"
+
+    assert get_in(properties, ["memory_patch", "description"]) =~ "Memoria semantica opcional"
+    assert get_in(properties, ["memory_patch", "properties", "active_intent", "description"])
+  end
+
+  test "accepts optional planner semantic memory patch without changing routing" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_recommendation",
+          "normalized_query" => "regalo util para casa",
+          "needs_tools" => true,
+          "tool_plan" => [
+            %{"tool" => "search_products", "query" => "regalo util para casa", "limit" => 5}
+          ],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "relevance",
+          "required_evidence" => ["product_match"],
+          "recommended_final_effort" => "medium",
+          "memory_patch" => %{
+            "active_intent" => "regalo util para casa",
+            "known_constraints" => ["util", "para casa"],
+            "conversation_goal" => "elegir una recomendacion practica"
+          }
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "tool_assessment"
+    assert decision.memory_patch_status == "accepted"
+    assert decision.memory_patch["active_intent"] == "regalo util para casa"
+    assert "util" in decision.memory_patch["known_constraints"]
   end
 
   test "accepts only bounded structured planner envelopes" do

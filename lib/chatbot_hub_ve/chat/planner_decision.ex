@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.Chat.PlannerDecision do
+  alias ChatbotHubVe.Chat.MemoryPatch
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
@@ -141,7 +142,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "enum" => @answer_kinds,
               "description" =>
                 "Tipo general de respuesta que ayudara a la fase final a redactar de forma natural."
-            }
+            },
+            "memory_patch" => MemoryPatch.schema()
           },
           "required" => [
             "turn_action",
@@ -191,6 +193,12 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "price_filter" => safe_price_filter(decision.price_filter),
       "ranking_strategy" => decision.ranking_strategy,
       "required_evidence" => decision.required_evidence,
+      "memory_patch" =>
+        MemoryPatch.audit(%{
+          patch: Map.get(decision, :memory_patch),
+          status: Map.get(decision, :memory_patch_status, "absent"),
+          diagnostics: Map.get(decision, :memory_patch_diagnostics, [])
+        }),
       "currency_source" => get_in(decision.price_filter || %{}, ["currency_source"]),
       "clarification_required" => decision.completion_mode == "needs_clarification",
       "simple_answer_available" => decision.completion_mode == "answer_now"
@@ -214,7 +222,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       ranking_strategy: "relevance",
       required_evidence: [],
       simple_answer_text: "",
-      clarification_question: ""
+      clarification_question: "",
+      memory_patch: nil,
+      memory_patch_status: "absent",
+      memory_patch_diagnostics: []
     }
   end
 
@@ -290,6 +301,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode)
 
     ranking_strategy = normalize_ranking_strategy(Map.get(envelope, "ranking_strategy"))
+    memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
 
     with true <- final_effort in @final_efforts || {:error, :invalid_final_effort},
          {:ok, tool_plan} <-
@@ -326,7 +338,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
                envelope
                |> Map.get("clarification_question")
                |> string_value()
-               |> String.slice(0, 500)
+               |> String.slice(0, 500),
+             memory_patch: memory_patch.patch,
+             memory_patch_status: memory_patch.status,
+             memory_patch_diagnostics: memory_patch.diagnostics
            }
            |> reconcile_completion_flags()
            |> reconcile_tool_completion_mode()
@@ -357,6 +372,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     catalog_intent =
       normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode)
 
+    memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
+
     with {:ok, required_evidence} <-
            normalize_required_evidence(Map.get(envelope, "required_evidence", [])),
          {:ok, price_filter} <-
@@ -381,7 +398,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
              simple_answer_text:
                visible_answer_text(turn_action, answer_text, envelope, "simple_answer_text"),
              clarification_question:
-               visible_answer_text(turn_action, answer_text, envelope, "clarification_question")
+               visible_answer_text(turn_action, answer_text, envelope, "clarification_question"),
+             memory_patch: memory_patch.patch,
+             memory_patch_status: memory_patch.status,
+             memory_patch_diagnostics: memory_patch.diagnostics
            }
            |> new_turn_action_decision() do
       {:ok, decision}
@@ -470,7 +490,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       ranking_strategy: legacy_ranking_strategy(answer_kind),
       required_evidence: legacy_required_evidence(answer_kind),
       simple_answer_text: "",
-      clarification_question: ""
+      clarification_question: "",
+      memory_patch: nil,
+      memory_patch_status: "absent",
+      memory_patch_diagnostics: []
     })
   end
 

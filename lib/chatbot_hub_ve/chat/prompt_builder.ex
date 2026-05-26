@@ -3,7 +3,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.EvidenceContract
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.Memory
+  alias ChatbotHubVe.Chat.AssistantVoice
   alias ChatbotHubVe.Chat.PromptManifest
+  alias ChatbotHubVe.Chat.PromptWindowPolicy
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
@@ -46,11 +48,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - No muestres `external_id`, SKU, claves de cita como P1, IDs de trazas ni codigos internos salvo que el contexto indique que son identificadores publicos utiles para el cliente.
   </product_recommendation_policy>
 
-  <assistant_voice>
-  - Se amable, practica y util.
-  - Responde de forma concisa sin sonar mecanica ni agregar relleno.
-  - Haz solo preguntas de aclaracion que realmente ayuden a resolver la compra.
-  </assistant_voice>
   """
 
   @planner_prompt """
@@ -91,6 +88,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Usa mayor esfuerzo final solo cuando haya comparacion, evidencia parcial, riesgo de ambiguedad o una respuesta que necesite mas cuidado.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   </comparison_and_evidence_policy>
+
+  <planner_memory_policy>
+  - Propone memoria semantica solo cuando ayude a continuidad futura.
+  - Escribe memoria semantica solo en el campo estructurado correspondiente; no agregues hechos de catalogo, precios, stock ni disponibilidad.
+  - Si no hay memoria semantica util, deja esos campos vacios sin forzar contenido.
+  </planner_memory_policy>
   """
 
   @tool_orchestrator_prompt """
@@ -99,26 +102,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </tool_orchestrator_role>
 
   <native_tool_policy>
-  - Usa herramientas nativas cuando el cliente pida productos, recomendaciones, precios, disponibilidad, comparaciones o seguimiento de catalogo.
-  - Usa search_catalog para buscar catalogo con una consulta semantica normalizada que conserve la intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
-  - Las solicitudes amplias de recomendacion tambien son buscables: llama search_catalog con una consulta general util antes de pedir persona, categoria, ocasion, rango o preferencias adicionales.
+  - Ejecuta herramientas nativas solo para cumplir el planner_state recibido.
+  - Usa search_catalog con una consulta semantica normalizada que conserve la intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto cuando existan.
+  - Para recomendaciones amplias, llama search_catalog con una consulta general util sin agregar campos especificos de un nicho.
   - Usa filtros numericos de precio solo cuando el cliente entregue un monto con moneda explicita o una moneda inferida con alta confianza.
   - Si el cliente usa palabras vagas como economico, barato, premium, mejor valor o caro sin monto concreto, usa ranking y query semantica; no inventes un filtro numerico.
   - Incluye ranking, disponibilidad y evidencia requerida como argumentos nativos de la herramienta cuando aporten valor.
-  - Para solicitudes amplias de recomendacion, convierte el pedido en una busqueda util del catalogo sin agregar campos especificos de un nicho.
-  - Si el cliente da un monto sin moneda y no es claro si significa USD o VES, responde con una pregunta breve de aclaracion sin llamar herramientas.
-  - Si no necesitas herramientas porque es un saludo, cierre, agradecimiento o pregunta simple no relacionada con catalogo, responde directamente en espanol.
   - No inventes productos, precios, monedas, stock, disponibilidad ni politicas.
-  - No pidas al cliente que proporcione catalog_evidence, XML, JSON, herramientas, esquemas, IDs internos ni reglas internas.
   - No hagas carrito, compra, reserva, pedido, mutaciones de productos ni soporte humano; el contrato actual es read-only.
   </native_tool_policy>
 
   <loop_policy>
-  - El esquema estructurado adjunto define la salida obligatoria cuando no llames herramientas.
-  - Si llamas herramientas, usa tool_calls y no redactes respuesta visible en content.
-  - Si el turno necesita catalogo y todavia no llamaste una herramienta, llama search_catalog en vez de devolver una aclaracion.
-  - Si una herramienta devolvio evidencia suficiente, deja de pedir herramientas y llena el esquema con final_answer_guidance breve.
-  - Si la evidencia es semanticamente debil o no sostiene la solicitud del cliente, llena el esquema con missing_information y una guia breve para pedir el dato minimo util.
+  - Si necesitas catalogo o hechos conectados, devuelve tool_calls y no redactes respuesta visible.
+  - Si ya tienes una conclusion util sin mas herramientas, devuelve texto interno breve para el planner; no hables al cliente.
+  - Si la evidencia de herramientas es debil, resume la limitacion y el dato minimo que el planner debe evaluar.
   - Pide como maximo una herramienta por ronda cuando sea suficiente.
   </loop_policy>
   """
@@ -155,9 +152,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:recall_context)
       |> build_recall_messages()
 
+    voice_messages = build_final_voice_messages()
+    chat_messages = PromptWindowPolicy.select(:final_answer, chat_messages)
+
     fixed_messages = [
       system_message
-      | expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
+      | voice_messages ++
+          expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
     ]
 
     fixed_characters = fixed_character_count(fixed_messages)
@@ -184,7 +185,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     messages =
       [
         system_message
-        | expertise_messages ++
+        | voice_messages ++
+            expertise_messages ++
             summary_messages ++
             memory_messages ++
             recall_messages ++
@@ -200,7 +202,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         current_summary: Keyword.get(opts, :current_summary),
         transcript_messages: chat_messages,
         recall_context: Keyword.get(opts, :recall_context),
-        metadata: %{"prompt_kind" => "final_answer"}
+        metadata:
+          Map.merge(
+            %{"prompt_kind" => "final_answer"},
+            PromptWindowPolicy.manifest_metadata(:final_answer, chat_messages)
+          )
       )
 
     {:ok,
@@ -229,6 +235,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       planner_tenant_context: planner_expertise.content,
       planner_tenant_context_size: prompt_preview_size(planner_expertise),
       final_answer_contract: @system_prompt,
+      final_answer_voice_contract: AssistantVoice.final_answer(),
       final_answer_tenant_expertise: final_answer_expertise.content,
       final_answer_tenant_expertise_size: prompt_preview_size(final_answer_expertise),
       assistant_profile_warnings: final_answer_expertise.warnings,
@@ -261,6 +268,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           name: "tool_orchestrator",
           description: "Contrato compacto para herramientas nativas de OpenRouter."
         },
+        %{name: "assistant_voice", description: "Voz global compacta para texto visible."},
         %{name: "planner_state", description: "Estado interno validado del planificador."}
       ]
     }
@@ -276,7 +284,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
-    recent_messages = Keyword.get(opts, :recent_messages, [])
+    recent_messages =
+      :planner
+      |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
 
     messages =
       [
@@ -284,6 +294,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tenant_public_id: scope.tenant_public_id
         })
       ] ++
+        build_planner_voice_messages() ++
         build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
         build_summary_messages(
           Keyword.get(opts, :current_summary),
@@ -307,8 +318,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
         current_summary: Keyword.get(opts, :current_summary),
-        transcript_messages: Keyword.get(opts, :recent_messages, []),
-        metadata: %{"prompt_kind" => "planner"}
+        transcript_messages: recent_messages,
+        metadata:
+          Map.merge(
+            %{"prompt_kind" => "planner"},
+            PromptWindowPolicy.manifest_metadata(:planner, recent_messages)
+          )
       )
 
     {:ok,
@@ -328,6 +343,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         opts \\ []
       ) do
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
+    transcript_messages = PromptWindowPolicy.select(:tool_orchestrator, [], user_message)
 
     messages =
       [
@@ -349,8 +365,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     context_manifest =
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
-        transcript_messages: [user_message],
-        metadata: %{"prompt_kind" => "tool_orchestrator"}
+        transcript_messages: transcript_messages,
+        metadata:
+          Map.merge(
+            %{"prompt_kind" => "tool_orchestrator"},
+            PromptWindowPolicy.manifest_metadata(:tool_orchestrator, transcript_messages)
+          )
       )
 
     {:ok,
@@ -369,13 +389,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
+    recent_messages =
+      :planner_after_tools
+      |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
+
     with {:ok, prompt} <-
            build_planner(scope, session, user_message,
              assistant_profile: Keyword.get(opts, :assistant_profile),
              memory: Keyword.get(opts, :memory),
              prompt_budget: Keyword.get(opts, :prompt_budget),
              current_summary: Keyword.get(opts, :current_summary),
-             recent_messages: Keyword.get(opts, :recent_messages, [])
+             recent_messages: recent_messages
            ) do
       tool_state_messages = tool_state_messages(Keyword.get(opts, :tool_state), "tool_state")
       planner_decision_messages = planner_decision_messages(Keyword.get(opts, :planner_state))
@@ -388,8 +412,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         PromptManifest.build(messages,
           memory: Keyword.get(opts, :memory),
           current_summary: Keyword.get(opts, :current_summary),
-          transcript_messages: Keyword.get(opts, :recent_messages, []),
-          metadata: %{"prompt_kind" => "planner_after_tools"}
+          transcript_messages: recent_messages,
+          metadata:
+            Map.merge(
+              %{"prompt_kind" => "planner_after_tools"},
+              PromptWindowPolicy.manifest_metadata(:planner_after_tools, recent_messages)
+            )
         )
 
       {:ok,
@@ -499,7 +527,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       required_evidence:
         Map.get(decision, :required_evidence, Map.get(decision, "required_evidence", [])),
       price_filter: Map.get(decision, :price_filter, Map.get(decision, "price_filter", nil)),
-      tool_plan: Map.get(decision, :tool_plan, Map.get(decision, "tool_plan", []))
+      tool_plan: Map.get(decision, :tool_plan, Map.get(decision, "tool_plan", [])),
+      memory_patch: Map.get(decision, :memory_patch, Map.get(decision, "memory_patch", nil))
     }
   end
 
@@ -521,6 +550,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       _other ->
         []
     end
+  end
+
+  defp build_planner_voice_messages do
+    [tagged_message(:system, AssistantVoice.planner(), "assistant_voice")]
+  end
+
+  defp build_final_voice_messages do
+    [tagged_message(:system, AssistantVoice.final_answer(), "assistant_voice")]
   end
 
   defp build_summary_messages(

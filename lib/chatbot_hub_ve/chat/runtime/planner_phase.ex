@@ -283,7 +283,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
           session,
           user_message,
           assistant_message,
-          nil
+          memory_update_context(nil, planner_state.decision)
         )
 
       {:ok,
@@ -349,6 +349,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   end
 
   defp planner_fast_path_attempt(_attempts), do: nil
+
+  defp memory_update_context(grounding_context, decision) when is_map(decision) do
+    patch = Map.get(decision, :memory_patch)
+    status = Map.get(decision, :memory_patch_status)
+
+    if patch in [nil, %{}] and status in [nil, "absent"] do
+      grounding_context
+    else
+      {grounding_context, [planner_memory_patch: patch, planner_memory_patch_status: status]}
+    end
+  end
+
+  defp memory_update_context(grounding_context, _decision), do: grounding_context
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

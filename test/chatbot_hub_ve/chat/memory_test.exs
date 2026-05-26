@@ -8,7 +8,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.Repo
 
-  test "moves old active intent into prior topics on a clear topic shift" do
+  test "moves old active intent into prior topics only from planner semantic memory" do
     memory = %SessionMemory{
       active_intent: "necesito arreglar una poceta con fuga",
       normalized_intent: "necesito arreglar una poceta con fuga",
@@ -25,14 +25,28 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
       Memory.update_attrs(
         memory,
         %Message{content_redacted: "Ahora quiero piezas electricas", metadata: %{}},
-        %Message{content_redacted: "Tenemos opciones electricas.", metadata: %{}}
+        %Message{content_redacted: "Tenemos opciones electricas.", metadata: %{}},
+        planner_memory_patch: %{"active_intent" => "piezas electricas"}
       )
 
-    assert attrs.active_intent == "ahora quiero piezas electricas"
+    assert attrs.active_intent == "piezas electricas"
 
     assert [%{"intent" => "necesito arreglar una poceta con fuga", "relation" => "shifted"}] =
              attrs.prior_topics
 
+    assert attrs.known_constraints == [%{"value" => "poceta"}]
+  end
+
+  test "does not fill semantic memory from deterministic user text without planner patch" do
+    attrs =
+      Memory.update_attrs(
+        %SessionMemory{},
+        %Message{content_redacted: "Ahora quiero piezas electricas", metadata: %{}},
+        %Message{content_redacted: "Tenemos opciones electricas.", metadata: %{}}
+      )
+
+    assert attrs.active_intent == nil
+    assert attrs.normalized_intent == nil
     assert attrs.known_constraints == []
   end
 
@@ -86,7 +100,8 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
           }
         },
         grounding_context: context,
-        now: now
+        now: now,
+        planner_memory_patch: %{"active_intent" => "fijar cuadro pared bloque"}
       )
 
     assert [
@@ -108,7 +123,8 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
         struct(SessionMemory, attrs),
         %Message{content_redacted: "Ahora quiero piezas electricas", metadata: %{}},
         %Message{content_redacted: "Tenemos opciones electricas.", metadata: %{}},
-        now: now
+        now: now,
+        planner_memory_patch: %{"active_intent" => "piezas electricas"}
       )
 
     assert shifted_attrs.metadata["active_product_context"] == []
@@ -173,7 +189,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
       )
 
     assert {:ok, decoded} = Jason.decode(json)
-    assert decoded["active_intent"] =~ "busco un regalo formal"
+    assert decoded["semantic_memory"]["active_intent"] =~ "busco un regalo formal"
   end
 
   test "does not anchor model-visible card titles without catalog identity" do

@@ -96,10 +96,16 @@ defmodule ChatbotHubVe.Chat.MemoryCoordinator do
         %Session{} = session,
         %Message{} = user_message,
         %Message{} = assistant_message,
-        grounding_context
+        grounding_context_or_opts
       ) do
-    case update(scope, session, user_message, assistant_message,
-           grounding_context: grounding_context
+    {grounding_context, update_opts} = memory_update_opts(grounding_context_or_opts)
+
+    case update(
+           scope,
+           session,
+           user_message,
+           assistant_message,
+           [grounding_context: grounding_context] ++ update_opts
          ) do
       {:ok, _memory} -> []
       {:error, reason} -> [runtime_warning("session_memory_update", reason)]
@@ -143,4 +149,9 @@ defmodule ChatbotHubVe.Chat.MemoryCoordinator do
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
     SessionStore.ensure_tenant(scope, session)
   end
+
+  defp memory_update_opts({grounding_context, opts}) when is_list(opts),
+    do: {grounding_context, opts}
+
+  defp memory_update_opts(grounding_context), do: {grounding_context, []}
 end

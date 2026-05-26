@@ -178,8 +178,8 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     refute inspect(audit) =~ "ana@example.com"
 
     public_id = session.public_id
-    assert audit.memory.normalized_intent =~ "pocesa negra"
-    assert audit.memory.active_intent =~ "pocesa negra"
+    assert audit.memory.normalized_intent == nil
+    assert audit.memory.active_intent == nil
 
     assert [%{session: %{id: ^public_id}, analytics: %{total_turns: 1}}] =
              AdminOperations.recent_chat_sessions(scope)

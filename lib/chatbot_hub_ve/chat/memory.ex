@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.Memory do
   @moduledoc false
 
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.MemoryPatch
   alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.RAG.Citation
@@ -46,10 +47,21 @@ defmodule ChatbotHubVe.Chat.Memory do
     grounding = assistant_message.metadata["grounding"] || %{}
     presentation = get_in(grounding, ["presentation", "mode"]) || "none"
     selected_cards = Map.get(grounding, "citations", [])
-    new_intent = normalized_intent(user_text)
+
+    semantic_attrs =
+      opts
+      |> Keyword.get(:planner_memory_patch)
+      |> MemoryPatch.semantic_attrs(now)
+
+    new_intent =
+      Map.get(semantic_attrs, :active_intent) || memory.active_intent || memory.normalized_intent
+
     previous_intent = memory.active_intent || memory.normalized_intent
-    topic_changed? = topic_changed?(previous_intent, new_intent)
-    unresolved_question = unresolved_question(user_text, assistant_text, presentation)
+    planner_updated_intent? = Map.has_key?(semantic_attrs, :active_intent)
+    topic_changed? = planner_updated_intent? and topic_changed?(previous_intent, new_intent)
+
+    unresolved_question =
+      Map.get(semantic_attrs, :unresolved_question, memory.unresolved_question)
 
     selected_products = selected_product_items(grounding_context, selected_cards, now)
 
@@ -57,14 +69,13 @@ defmodule ChatbotHubVe.Chat.Memory do
       product_context_memory(memory, selected_products, topic_changed?)
 
     %{
-      normalized_intent: new_intent,
-      active_intent: new_intent,
+      normalized_intent: Map.get(semantic_attrs, :normalized_intent, memory.normalized_intent),
+      active_intent: Map.get(semantic_attrs, :active_intent, memory.active_intent),
       known_constraints:
-        active_constraints(memory.known_constraints, user_text, now, topic_changed?),
+        Map.get(semantic_attrs, :known_constraints, memory.known_constraints || []),
       prior_topics:
         prior_topics(memory.prior_topics, previous_intent, new_intent, topic_changed?, now),
-      durable_facts:
-        merge_durable_facts(memory.durable_facts, durable_fact_items(user_text, now)),
+      durable_facts: memory.durable_facts || [],
       products_discussed:
         merge_products(
           memory.products_discussed,
@@ -77,13 +88,7 @@ defmodule ChatbotHubVe.Chat.Memory do
         ),
       unresolved_question: unresolved_question,
       unresolved_questions:
-        unresolved_questions(
-          memory.unresolved_questions,
-          unresolved_question,
-          new_intent,
-          topic_changed?,
-          now
-        ),
+        semantic_unresolved_questions(memory, semantic_attrs, new_intent, topic_changed?, now),
       clarification_count: clarification_count(memory, assistant_text, presentation),
       last_recommendation_summary:
         recommendation_summary(assistant_text, presentation, selected_cards) ||
@@ -91,6 +96,10 @@ defmodule ChatbotHubVe.Chat.Memory do
       last_calculated_at: now,
       metadata:
         safe_metadata(memory.metadata, grounding_context, presentation)
+        |> merge_semantic_metadata(
+          Map.get(semantic_attrs, :metadata),
+          Keyword.get(opts, :planner_memory_patch_status)
+        )
         |> Map.put("active_product_context", active_product_context)
         |> Map.put("prior_product_context", prior_product_context)
         |> Map.put("product_memory_policy", %{
@@ -360,16 +369,9 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   defp recommendation_summary(_assistant_text, _presentation, _selected_cards), do: nil
 
-  defp merge_constraints(existing, incoming), do: merge_items(existing, incoming, "value")
   defp merge_prior_topics(existing, incoming), do: merge_items(existing, incoming, "intent")
-  defp merge_durable_facts(existing, incoming), do: merge_items(existing, incoming, "value")
   defp merge_products(existing, incoming), do: merge_items(existing, incoming, "title")
   defp merge_negative_findings(existing, incoming), do: merge_items(existing, incoming, "query")
-
-  defp active_constraints(existing, user_text, now, false),
-    do: merge_constraints(existing, constraint_items(user_text, now))
-
-  defp active_constraints(_existing, user_text, now, true), do: constraint_items(user_text, now)
 
   defp prior_topics(existing, previous_intent, new_intent, true, now)
        when is_binary(previous_intent) and previous_intent != "" do
@@ -464,7 +466,6 @@ defmodule ChatbotHubVe.Chat.Memory do
     |> dedupe_items("value")
   end
 
-  defp unresolved_questions(existing, nil, _intent, true, _now), do: existing || []
   defp unresolved_questions(_existing, nil, _intent, _topic_changed?, _now), do: []
 
   defp unresolved_questions(existing, question, intent, topic_changed?, now) do
@@ -476,6 +477,24 @@ defmodule ChatbotHubVe.Chat.Memory do
       "question"
     )
   end
+
+  defp semantic_unresolved_questions(
+         memory,
+         %{unresolved_questions: [_ | _] = questions},
+         intent,
+         topic_changed?,
+         now
+       ) do
+    existing = if topic_changed?, do: [], else: memory.unresolved_questions || []
+
+    questions
+    |> Enum.reduce(existing, fn %{"question" => question}, acc ->
+      unresolved_questions(acc, question, intent, false, now)
+    end)
+  end
+
+  defp semantic_unresolved_questions(memory, _semantic_attrs, _intent, _topic_changed?, _now),
+    do: memory.unresolved_questions || []
 
   defp topic_changed?(nil, _new_intent), do: false
   defp topic_changed?("", _new_intent), do: false
@@ -548,10 +567,20 @@ defmodule ChatbotHubVe.Chat.Memory do
   defp safe_metadata(metadata, grounding_context, presentation) do
     metadata
     |> Kernel.||(%{})
-    |> Map.take(["source"])
-    |> Map.put("source", "deterministic")
+    |> Map.take(["source", "semantic_memory"])
+    |> Map.put("source", "planner_guided_backend_evidence")
     |> Map.put("last_presentation_mode", presentation)
     |> maybe_put("last_retrieval_mode", retrieval_mode(grounding_context))
+  end
+
+  defp merge_semantic_metadata(metadata, nil, status),
+    do: maybe_put(metadata, "planner_memory_patch_status", status)
+
+  defp merge_semantic_metadata(metadata, semantic_metadata, status)
+       when is_map(semantic_metadata) do
+    metadata
+    |> Map.put("semantic_memory", semantic_metadata)
+    |> maybe_put("planner_memory_patch_status", status)
   end
 
   defp retrieval_mode(%RAGContext{} = context), do: context.retrieval_mode
@@ -591,25 +620,59 @@ defmodule ChatbotHubVe.Chat.Memory do
   end
 
   defp memory_prompt_payload(%SessionMemory{} = memory, include_prior_topics?) do
+    semantic_memory =
+      %{
+        "active_intent" => memory.active_intent || memory.normalized_intent,
+        "known_constraints" => item_values(memory.known_constraints, "value", 6),
+        "unresolved_questions" => item_values(memory.unresolved_questions, "question", 6)
+      }
+      |> Map.merge(semantic_metadata_prompt(memory))
+      |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+      |> Map.new()
+
+    evidence_memory =
+      %{
+        "clarification_count" => memory.clarification_count || 0,
+        "durable_facts" => item_values(memory.durable_facts, "value", 6),
+        "prior_topics" =>
+          if(include_prior_topics?, do: item_values(memory.prior_topics, "intent", 6), else: []),
+        "active_products" =>
+          product_identities(memory_product_context(memory, "active_product_context")),
+        "prior_products" =>
+          product_identities(memory_product_context(memory, "prior_product_context")),
+        "products_discussed" => item_values(memory.products_discussed, "title", 6),
+        "negative_catalog_findings" => item_values(memory.negative_catalog_findings, "query", 6),
+        "last_recommendation_summary" => memory.last_recommendation_summary
+      }
+      |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+      |> Map.new()
+
     %{
-      "active_intent" => memory.active_intent || memory.normalized_intent,
-      "clarification_count" => memory.clarification_count || 0,
-      "durable_facts" => item_values(memory.durable_facts, "value", 6),
-      "prior_topics" =>
-        if(include_prior_topics?, do: item_values(memory.prior_topics, "intent", 6), else: []),
-      "known_constraints" => item_values(memory.known_constraints, "value", 6),
-      "active_products" =>
-        product_identities(memory_product_context(memory, "active_product_context")),
-      "prior_products" =>
-        product_identities(memory_product_context(memory, "prior_product_context")),
-      "products_discussed" => item_values(memory.products_discussed, "title", 6),
-      "negative_catalog_findings" => item_values(memory.negative_catalog_findings, "query", 6),
-      "unresolved_questions" => item_values(memory.unresolved_questions, "question", 6),
-      "last_recommendation_summary" => memory.last_recommendation_summary
+      "semantic_memory" => semantic_memory,
+      "evidence_memory" => evidence_memory
     }
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] or value == %{} end)
     |> Map.new()
   end
+
+  defp semantic_metadata_prompt(%SessionMemory{metadata: metadata}) when is_map(metadata) do
+    metadata
+    |> Map.get("semantic_memory", %{})
+    |> case do
+      %{} = semantic_memory ->
+        Map.take(semantic_memory, [
+          "preference_hints",
+          "followup_reference",
+          "conversation_goal",
+          "language_or_tone_hint"
+        ])
+
+      _other ->
+        %{}
+    end
+  end
+
+  defp semantic_metadata_prompt(_memory), do: %{}
 
   defp empty_memory_payload?(payload) when is_map(payload), do: map_size(payload) == 0
 

@@ -131,7 +131,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Ademas del nivel, te sera util contar con:"
   end
 
-  test "completed answers update deterministic session memory and feed it to the next prompt" do
+  test "completed answers keep semantic memory blank without planner patch and feed evidence memory to the next prompt" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -151,14 +151,15 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert {:ok, memory} = Chat.get_or_create_session_memory(scope, session)
-    assert memory.normalized_intent =~ "pocesa negra"
-    assert memory.active_intent =~ "pocesa negra"
+    assert memory.normalized_intent == nil
+    assert memory.active_intent == nil
     assert [%{"query" => query}] = memory.negative_catalog_findings
     assert query =~ "pocesa negra"
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       system_text = Enum.map_join(request.messages, "\n", & &1.content)
       assert system_text =~ "<conversation_memory>"
+      assert system_text =~ "\"evidence_memory\""
       assert system_text =~ "pocesa negra"
 
       {:ok,
@@ -616,7 +617,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert Enum.map(request.messages, & &1.role) == ["system", "system", "user"]
+      assert Enum.map(request.messages, & &1.role) == ["system", "system", "system", "user"]
 
       {:ok,
        %Response{
@@ -639,6 +640,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert Enum.map(request.messages, & &1.role) == [
+               "system",
                "system",
                "system",
                "user",
