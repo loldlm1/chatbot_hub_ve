@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.ToolLoopAudit
@@ -107,7 +108,7 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
   defp summary(attrs) do
     attrs
     |> Map.get(:tool_chain_summary, %{})
-    |> redact_summary()
+    |> redact_summary([])
     |> case do
       %{} = summary -> {:ok, summary}
       _other -> {:ok, %{}}
@@ -132,30 +133,44 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
     end
   end
 
-  defp redact_summary(%{} = map) do
+  defp redact_summary(%{} = map, path) do
     map
     |> Enum.take(@max_summary_map_keys)
     |> Map.new(fn {key, value} ->
-      {key |> to_string() |> String.slice(0, 120), redact_summary(value)}
+      key = key |> to_string() |> String.slice(0, 120)
+
+      cond do
+        JSONSanitizer.sensitive_key?(key) ->
+          {key, "[REDACTED]"}
+
+        JSONSanitizer.hidden_reasoning_key?(key) ->
+          {key, JSONSanitizer.reasoning_metadata(value)}
+
+        true ->
+          {key, redact_summary(value, [key | path])}
+      end
     end)
   end
 
-  defp redact_summary(values) when is_list(values) do
+  defp redact_summary(values, path) when is_list(values) do
     values
     |> Enum.take(@max_summary_list_items)
-    |> Enum.map(&redact_summary/1)
+    |> Enum.map(&redact_summary(&1, path))
   end
 
-  defp redact_summary(value) when is_binary(value) do
-    {redacted, _metadata} = Redactor.redact(value)
-    String.slice(redacted, 0, @max_summary_string_chars)
+  defp redact_summary(value, path) when is_binary(value) do
+    value
+    |> JSONSanitizer.redact_string(path)
+    |> String.slice(0, @max_summary_string_chars)
   end
 
-  defp redact_summary(value) when is_integer(value) or is_boolean(value) or is_nil(value),
+  defp redact_summary(value, _path) when is_integer(value) or is_boolean(value) or is_nil(value),
     do: value
 
-  defp redact_summary(value) when is_float(value), do: value
-  defp redact_summary(value), do: value |> inspect() |> String.slice(0, @max_summary_string_chars)
+  defp redact_summary(value, _path) when is_float(value), do: value
+
+  defp redact_summary(value, _path),
+    do: value |> inspect() |> String.slice(0, @max_summary_string_chars)
 
   defp tool_names(%{"tools_called" => values}) when is_list(values) do
     values

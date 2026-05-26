@@ -33,7 +33,9 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAuditsTest do
         Jason.encode!(%{
           "answer_text" => "Escribeme a ana@example.com",
           "card_mode" => "none",
-          "selected_products" => []
+          "selected_products" => [
+            %{"external_id" => "spree_product_1779764032", "title" => "Producto 1234567890"}
+          ]
         }),
       provider: "openrouter",
       model: "openai/gpt-oss-120b",
@@ -45,6 +47,11 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAuditsTest do
 
     assert [row] = StructuredOutputAudits.list_for_attempts(scope, [attempt.id])
     assert row.output_redacted["answer_text"] == "Escribeme a [EMAIL]"
+
+    assert row.output_redacted["selected_products"] == [
+             %{"external_id" => "spree_product_1779764032", "title" => "Producto 1234567890"}
+           ]
+
     assert row.schema_name == "assistant_answer"
     refute row.output_excerpt_redacted =~ "ana@example.com"
   end

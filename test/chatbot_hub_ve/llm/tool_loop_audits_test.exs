@@ -29,7 +29,13 @@ defmodule ChatbotHubVe.LLM.ToolLoopAuditsTest do
                tool_chain_summary: %{
                  "evidence_status" => "sufficient",
                  "tools_called" => ["search_catalog"],
-                 "queries" => ["martillo reforzado ana@example.com"]
+                 "queries" => ["martillo reforzado ana@example.com"],
+                 "products" => [
+                   %{
+                     "external_id" => "spree_product_1779764032",
+                     "title" => "Martillo 1234567890"
+                   }
+                 ]
                },
                tool_loop_conclusion:
                  "Evidencia lista para recomendar. Contacto visto: ana@example.com"
@@ -43,6 +49,14 @@ defmodule ChatbotHubVe.LLM.ToolLoopAuditsTest do
     assert row.evidence_status == "sufficient"
     assert row.tool_names == ["search_catalog"]
     assert row.summary_redacted["queries"] == ["martillo reforzado [EMAIL]"]
+
+    assert row.summary_redacted["products"] == [
+             %{
+               "external_id" => "spree_product_1779764032",
+               "title" => "Martillo 1234567890"
+             }
+           ]
+
     assert row.conclusion_redacted == "Evidencia lista para recomendar. Contacto visto: [EMAIL]"
     assert is_binary(row.conclusion_sha256)
     assert row.expires_at

@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
 
   import ChatbotHubVeWeb.AdminComponents
 
+  alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
   alias ChatbotHubVe.Tenants
 
@@ -113,7 +114,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
           <p>response bytes: {io_value(@audit.io_audit, :response_bytes) || "-"}</p>
           <p>response sha: {short_sha(io_value(@audit.io_audit, :response_sha256))}</p>
         </div>
-        <pre class="max-h-[34rem] overflow-auto rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :request_json_redacted))}</pre>
+        <pre class="max-h-[34rem] overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :request_json_redacted))}</pre>
         <p :if={!@audit.io_audit} class="mt-3 text-sm text-base-content/60">
           No attempt I/O audit row exists for this attempt. Older attempts may predate Phase 41.
         </p>
@@ -129,11 +130,11 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
         <div class="grid gap-4 lg:grid-cols-2">
           <div>
             <h3 class="mb-2 text-sm font-semibold">Response</h3>
-            <pre class="max-h-[32rem] overflow-auto rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :response_json_redacted))}</pre>
+            <pre class="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :response_json_redacted))}</pre>
           </div>
           <div>
             <h3 class="mb-2 text-sm font-semibold">Error</h3>
-            <pre class="max-h-[32rem] overflow-auto rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :error_json_redacted))}</pre>
+            <pre class="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-200/60 p-3 text-xs leading-relaxed">{pretty_json(io_payload(@audit.io_audit, :error_json_redacted))}</pre>
           </div>
         </div>
       </section>
@@ -155,7 +156,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
               <summary class="cursor-pointer text-sm font-semibold">
                 {manifest.workflow_phase} · {manifest.input_token_estimate} estimated tokens
               </summary>
-              <pre class="mt-3 max-h-96 overflow-auto text-xs">{pretty_json(manifest)}</pre>
+              <pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{pretty_json(manifest)}</pre>
             </details>
             <p :if={@audit.context_manifests == []} class="text-sm text-base-content/60">
               No safe prompt manifest recorded for this attempt.
@@ -170,7 +171,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
               <summary class="cursor-pointer text-sm font-semibold">
                 {audit.workflow_phase} · {audit.parse_status} · {audit.schema_name || "-"}
               </summary>
-              <pre class="mt-3 max-h-96 overflow-auto text-xs">{pretty_json(audit.output_redacted)}</pre>
+              <pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{pretty_json(audit.output_redacted)}</pre>
             </details>
             <p :if={@audit.structured_output_audits == []} class="text-sm text-base-content/60">
               No structured-output audit recorded for this attempt.
@@ -264,7 +265,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
       <div class="space-y-2">
         <details :for={row <- @rows} class="rounded-md bg-base-200/40 p-3">
           <summary class="cursor-pointer text-xs font-semibold">{artifact_summary(row)}</summary>
-          <pre class="mt-3 max-h-80 overflow-auto text-xs">{pretty_json(row)}</pre>
+          <pre class="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{pretty_json(row)}</pre>
         </details>
         <p :if={@rows == []} class="text-sm text-base-content/60">No rows.</p>
       </div>
@@ -283,7 +284,11 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
   defp io_value(nil, _field), do: nil
   defp io_value(%{} = audit, field), do: Map.get(audit, field)
 
-  defp pretty_json(value), do: Jason.encode!(value || %{}, pretty: true)
+  defp pretty_json(value) do
+    (value || %{})
+    |> JSONSanitizer.sanitize()
+    |> Jason.encode!(pretty: true)
+  end
 
   defp provider_path_label(%{io_audit: %{} = io}) do
     provider_path_label(%{

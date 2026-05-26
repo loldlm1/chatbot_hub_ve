@@ -7,8 +7,13 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
     result =
       AttemptIOSanitizer.sanitize(%{
         "authorization" => "Bearer sk-secret",
+        "id" => "gen-1779764032-cyb5w1zPSNKJ4mPlDTr9",
+        "max_tokens" => 4096,
         "messages" => [
-          %{"role" => "user", "content" => "Mi correo es ana@example.com"},
+          %{
+            "role" => "user",
+            "content" => "Mi correo es ana@example.com y mi telefono +58 412 123 4567"
+          },
           %{"role" => "assistant", "reasoning" => "private chain", "content" => "Hola"}
         ],
         "reasoning" => %{effort: "medium", exclude: false},
@@ -23,7 +28,12 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
       })
 
     assert result.payload["authorization"] == "[REDACTED]"
-    assert [%{"content" => "Mi correo es [EMAIL]"}, assistant] = result.payload["messages"]
+    assert result.payload["id"] == "gen-1779764032-cyb5w1zPSNKJ4mPlDTr9"
+    assert result.payload["max_tokens"] == 4096
+
+    assert [%{"content" => "Mi correo es [EMAIL] y mi telefono [PHONE]"}, assistant] =
+             result.payload["messages"]
+
     assert assistant["reasoning"]["_redacted"] == "hidden_reasoning"
     assert result.payload["reasoning"] == %{"effort" => "medium", "exclude" => false}
 

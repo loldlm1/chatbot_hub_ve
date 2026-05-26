@@ -6,33 +6,12 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizer do
   request/response structure while removing credentials and hidden reasoning.
   """
 
-  alias ChatbotHubVe.Chat.Redactor
+  alias ChatbotHubVe.Audit.JSONSanitizer
 
   @max_string_chars 8_000
   @max_list_items 200
   @max_map_keys 200
   @max_encoded_bytes 200_000
-
-  @sensitive_key_regex ~r/(authorization|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|token|secret|password|credential|cookie|set-cookie|bearer)/i
-  @reasoning_text_keys ~w(
-    reasoning_content
-    reasoning_details
-    reasoning_trace
-    hidden_reasoning
-    thinking
-    thoughts
-  )
-  @safe_token_usage_keys ~w(
-    total_tokens
-    prompt_tokens
-    completion_tokens
-    input_tokens
-    output_tokens
-    prompt_tokens_details
-    completion_tokens_details
-    cached_tokens
-    reasoning_tokens
-  )
 
   def sanitize(payload, opts \\ []) do
     max_encoded_bytes = Keyword.get(opts, :max_encoded_bytes, @max_encoded_bytes)
@@ -95,10 +74,9 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizer do
     |> maybe_put_list_truncation(values)
   end
 
-  defp sanitize_value(value, _path) when is_binary(value) do
+  defp sanitize_value(value, path) when is_binary(value) do
     value
-    |> Redactor.redact()
-    |> elem(0)
+    |> JSONSanitizer.redact_string(path)
     |> truncate_string()
   end
 
@@ -111,52 +89,10 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizer do
   defp ensure_map(%{} = value), do: value
   defp ensure_map(value), do: %{"value" => value}
 
-  defp sensitive_key?(key) when key in @safe_token_usage_keys, do: false
-  defp sensitive_key?(key), do: Regex.match?(@sensitive_key_regex, key)
-  defp hidden_reasoning_key?(key), do: key in @reasoning_text_keys
-
-  defp hidden_reasoning_value?(value) when is_binary(value), do: String.trim(value) != ""
-
-  defp hidden_reasoning_value?(%{} = value) do
-    value
-    |> Map.keys()
-    |> Enum.map(&normalize_key/1)
-    |> Enum.any?(&(&1 in ["content", "text", "summary", "details"]))
-  end
-
-  defp hidden_reasoning_value?(value) when is_list(value), do: value != []
-  defp hidden_reasoning_value?(_value), do: false
-
-  defp reasoning_metadata(value) when is_binary(value) do
-    %{
-      "_redacted" => "hidden_reasoning",
-      "type" => "string",
-      "length" => String.length(value)
-    }
-  end
-
-  defp reasoning_metadata(values) when is_list(values) do
-    %{
-      "_redacted" => "hidden_reasoning",
-      "type" => "list",
-      "count" => length(values)
-    }
-  end
-
-  defp reasoning_metadata(%{} = value) do
-    %{
-      "_redacted" => "hidden_reasoning",
-      "type" => "map",
-      "keys" => value |> Map.keys() |> Enum.map(&normalize_key/1) |> Enum.take(20)
-    }
-  end
-
-  defp reasoning_metadata(value) do
-    %{
-      "_redacted" => "hidden_reasoning",
-      "type" => value |> inspect() |> String.slice(0, 40)
-    }
-  end
+  defp sensitive_key?(key), do: JSONSanitizer.sensitive_key?(key)
+  defp hidden_reasoning_key?(key), do: JSONSanitizer.hidden_reasoning_key?(key)
+  defp hidden_reasoning_value?(value), do: JSONSanitizer.hidden_reasoning_value?(value)
+  defp reasoning_metadata(value), do: JSONSanitizer.reasoning_metadata(value)
 
   defp maybe_put_map_truncation(sanitized, original) when map_size(original) > @max_map_keys do
     Map.put(sanitized, "_audit_truncated_keys", map_size(original) - @max_map_keys)

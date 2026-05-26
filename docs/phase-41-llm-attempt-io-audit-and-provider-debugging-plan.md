@@ -430,6 +430,59 @@ operators use it for provider/runtime debugging.
   - Staging health check.
   - Manual admin audit of one OpenRouter attempt.
 
+## Sprint 5: Audit JSON Redaction Precision Follow-up
+
+**Goal**: Keep admin JSON audit sections useful by preserving machine/debug
+fields while still redacting real secrets, hidden reasoning, and customer text
+PII.
+
+**Context**:
+
+- Phase 41 stores sanitized request/response JSON, but the chat text redactor is
+  too broad for every JSON string. It can replace provider ids, generation ids,
+  timestamps, or other machine fields with markers such as `[PHONE]`.
+- `max_tokens`, token counts, provider ids, model slugs, endpoint ids, SHA
+  values, SKUs, external ids, status fields, and OpenRouter provider labels are
+  operational audit fields. They should remain visible unless the key is a real
+  credential-bearing field.
+- Natural-language fields such as message `content`, `answer_text`, queries,
+  conclusions, summaries, error details, and prompt/user text should continue to
+  use privacy redaction.
+
+### Task 5.1: Add Path-aware Audit JSON Sanitization
+
+- **Location**:
+  - `lib/chatbot_hub_ve/audit/json_sanitizer.ex`
+  - `lib/chatbot_hub_ve/llm/attempt_io_sanitizer.ex`
+  - structured-output and native tool-loop audit sanitizers
+  - focused tests under `test/chatbot_hub_ve/llm/`
+- **Description**: Introduce a shared, path-aware JSON sanitizer for admin audit
+  payloads.
+- **Acceptance Criteria**:
+  - Credential keys and raw secret-bearing strings are still redacted.
+  - Hidden/private reasoning fields still store metadata only.
+  - Machine ids and provider metadata are not redacted by phone/email regexes.
+  - Token budget and usage fields such as `max_tokens`, `prompt_tokens`, and
+    `input_token_estimate` are preserved.
+  - Human text fields still redact email, phone, bearer/widget tokens, and
+    secret assignments.
+- **Validation**:
+  - Focused sanitizer tests cover provider ids, token budget fields,
+    natural-language content, hidden reasoning, and secret keys.
+
+### Task 5.2: Normalize Admin JSON Rendering
+
+- **Location**:
+  - Admin JSON helpers/components and JSON `<pre>` call sites where practical.
+- **Description**: Ensure formatted JSON blocks are readable and do not apply
+  overly broad display-only redaction to already-sanitized audit payloads.
+- **Acceptance Criteria**:
+  - Existing safe JSON sections preserve non-sensitive debug fields.
+  - Long JSON values are scrollable/readable without changing stored data.
+  - Admin-only access boundaries remain unchanged.
+- **Validation**:
+  - Focused LiveView/browser smoke for the attempt detail path.
+
 ## Testing Strategy
 
 - **Unit tests**:

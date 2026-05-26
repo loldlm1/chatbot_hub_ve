@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Error
@@ -112,7 +113,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
     {parse_status, output_redacted, output_excerpt_redacted} =
       case Jason.decode(raw_content) do
         {:ok, decoded} ->
-          redacted = decoded |> redact_structured() |> ensure_map()
+          redacted = decoded |> redact_structured([]) |> ensure_map()
           {"valid", redacted, encoded_excerpt(redacted)}
 
         {:error, _error} ->
@@ -169,31 +170,47 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
     }
   end
 
-  defp redact_structured(%{} = map) do
+  defp redact_structured(%{} = map, path) do
     map
     |> Enum.take(@max_map_keys)
     |> Map.new(fn {key, value} ->
-      {to_string(key) |> String.slice(0, 120), redact_structured(value)}
+      key = to_string(key) |> String.slice(0, 120)
+
+      cond do
+        JSONSanitizer.sensitive_key?(key) ->
+          {key, "[REDACTED]"}
+
+        JSONSanitizer.hidden_reasoning_key?(key) ->
+          {key, JSONSanitizer.reasoning_metadata(value)}
+
+        key == "reasoning" and JSONSanitizer.hidden_reasoning_value?(value) ->
+          {key, JSONSanitizer.reasoning_metadata(value)}
+
+        true ->
+          {key, redact_structured(value, [key | path])}
+      end
     end)
   end
 
-  defp redact_structured(values) when is_list(values) do
+  defp redact_structured(values, path) when is_list(values) do
     values
     |> Enum.take(@max_list_items)
-    |> Enum.map(&redact_structured/1)
+    |> Enum.map(&redact_structured(&1, path))
   end
 
-  defp redact_structured(value) when is_binary(value) do
-    {redacted, _metadata} = Redactor.redact(value)
-    String.slice(redacted, 0, @max_string_chars)
+  defp redact_structured(value, path) when is_binary(value) do
+    value
+    |> JSONSanitizer.redact_string(path)
+    |> String.slice(0, @max_string_chars)
   end
 
-  defp redact_structured(value) when is_integer(value) or is_float(value) or is_boolean(value),
-    do: value
+  defp redact_structured(value, _path)
+       when is_integer(value) or is_float(value) or is_boolean(value),
+       do: value
 
-  defp redact_structured(nil), do: nil
+  defp redact_structured(nil, _path), do: nil
 
-  defp redact_structured(value),
+  defp redact_structured(value, _path),
     do: value |> inspect() |> String.slice(0, @max_string_chars)
 
   defp encoded_excerpt(%{} = value),

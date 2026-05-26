@@ -84,7 +84,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <h2 class="font-semibold">Safe metadata</h2>
-        <pre class="mt-4 overflow-x-auto rounded bg-base-200 p-3 text-xs">{safe_json(@product.metadata || %{})}</pre>
+        <pre class="mt-4 overflow-x-auto whitespace-pre-wrap break-words rounded bg-base-200 p-3 text-xs">{safe_json(@product.metadata || %{})}</pre>
       </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100">

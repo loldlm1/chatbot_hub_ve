@@ -587,7 +587,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                 <dd>{format_datetime(audit.expires_at)}</dd>
               </div>
             </dl>
-            <pre class="mt-3 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.output_redacted)}</pre>
+            <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.output_redacted)}</pre>
             <pre
               :if={audit.output_redacted == %{} and audit.output_excerpt_redacted}
               class="mt-3 whitespace-pre-wrap rounded-md bg-base-100 p-3 text-xs"
@@ -636,7 +636,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               :if={audit.conclusion_redacted}
               class="mt-3 whitespace-pre-wrap rounded-md bg-base-100 p-3 text-xs"
             >{audit.conclusion_redacted}</pre>
-            <pre class="mt-3 overflow-x-auto rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.summary_redacted)}</pre>
+            <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs">{safe_json(audit.summary_redacted)}</pre>
           </details>
           <p :if={@audit.tool_loop_audits == []} class="text-sm text-base-content/60">
             No native tool-loop conclusion was captured for this chat.

@@ -1,6 +1,8 @@
 defmodule ChatbotHubVeWeb.AdminComponents do
   use ChatbotHubVeWeb, :html
 
+  alias ChatbotHubVe.Audit.JSONSanitizer
+
   attr :title, :string, required: true
   attr :subtitle, :string, default: nil
   attr :back, :string, default: nil
@@ -87,7 +89,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   def safe_json(value) do
     value
-    |> scrub_sensitive()
+    |> JSONSanitizer.sanitize()
     |> Jason.encode!(pretty: true)
   end
 
@@ -133,25 +135,5 @@ defmodule ChatbotHubVeWeb.AdminComponents do
       _value ->
         "badge-neutral"
     end
-  end
-
-  defp scrub_sensitive(value) when is_map(value) do
-    Map.new(value, fn {key, nested} ->
-      if sensitive_key?(key) do
-        {key, "[REDACTED]"}
-      else
-        {key, scrub_sensitive(nested)}
-      end
-    end)
-  end
-
-  defp scrub_sensitive(value) when is_list(value), do: Enum.map(value, &scrub_sensitive/1)
-  defp scrub_sensitive(value), do: value
-
-  defp sensitive_key?(key) do
-    key
-    |> to_string()
-    |> String.downcase()
-    |> then(&Regex.match?(~r/(token|secret|password|api[_-]?key|credential|prompt|message)/, &1))
   end
 end
