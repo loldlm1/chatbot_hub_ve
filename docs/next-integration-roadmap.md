@@ -75,9 +75,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 40 Human-Like Grounded Answer Integrity And Prompt Simplification:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
-- Phase 41 LLM Attempt I/O Audit And Provider Debugging: planned. Detailed
-  implementation plan at
-  `docs/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
+- Phase 41 LLM Attempt I/O Audit And Provider Debugging: complete. Detailed
+  implementation plan archived at
+  `docs/archive/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
 
 ## Planning Principles
 
@@ -1630,8 +1630,8 @@ tenant-safe product-card validation, audit clarity, and grounded catalog facts.
 
 ## Phase 41: LLM Attempt I/O Audit And Provider Debugging
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
 
 **Goal:** Add an authenticated admin attempt inspector that shows the exact
 sanitized provider request JSON and provider response/error JSON for every LLM
@@ -1670,6 +1670,10 @@ provider failures.
 - Retention pruning removes attempt I/O rows after seven days.
 - `mix precommit`, staging health, and a real OpenRouter widget QA followed by
   admin attempt inspection all pass.
+
+**Completed:** Phase 41 delivered the attempt I/O audit table, admin attempt
+detail route, OpenRouter provider statistics, seven-day pruning, path-aware
+audit JSON sanitization, staging deploy, and OpenRouter widget/admin audit QA.
 
 ## Phase Planning Rule
 

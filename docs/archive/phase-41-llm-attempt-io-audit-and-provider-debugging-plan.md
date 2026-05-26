@@ -2,7 +2,22 @@
 
 **Generated**: 2026-05-25
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Complete
+
+## Completion Notes
+
+- Added short-lived tenant-scoped LLM attempt I/O audits with sanitized exact
+  provider request, response, and error JSON snapshots.
+- Added authenticated admin attempt detail route with provider path metadata,
+  prompt manifests, structured-output audits, native tool-loop audits, workflow
+  steps, retrieval traces, linked messages, and sibling attempts.
+- Added OpenRouter provider path statistics with failure/retry/cost visibility.
+- Added seven-day retention pruning for attempt I/O audits.
+- Added path-aware audit JSON sanitization so machine/debug identifiers and
+  token budgets remain visible while secrets, hidden reasoning, and
+  natural-language PII remain redacted.
+- Verified with focused tests, `mix precommit`, staging health checks, admin
+  browser smoke, and an OpenRouter widget QA session.
 
 ## Overview
 
