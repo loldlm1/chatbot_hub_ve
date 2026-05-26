@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   alias ChatbotHubVe.LLM.Response
 
   @answer_kinds ~w(simple grounded comparison clarification)
+  @turn_actions ~w(answer_now needs_clarification tool_assessment needs_final_answer)
   @completion_modes ~w(answer_now needs_clarification needs_evidence cannot_answer_safely)
   @catalog_intents ~w(none product_discovery product_recommendation product_comparison price_filter availability_check follow_up policy_or_store_question other)
   @ranking_strategies ~w(relevance cheapest most_expensive best_value neutral_comparison)
@@ -17,6 +18,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   @planner_tools ~w(search_products)
 
   def answer_kinds, do: @answer_kinds
+  def turn_actions, do: @turn_actions
   def completion_modes, do: @completion_modes
   def final_efforts, do: @final_efforts
 
@@ -30,21 +32,40 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
           "type" => "object",
           "additionalProperties" => false,
           "properties" => %{
+            "turn_action" => %{
+              "type" => "string",
+              "enum" => @turn_actions,
+              "description" =>
+                "Siguiente accion interna principal. Usa answer_now solo para turnos simples sin catalogo; needs_clarification para pedir el dato minimo visible; tool_assessment para buscar evidencia read-only; needs_final_answer cuando ya hay contexto suficiente para redactar respuesta final."
+            },
             "completion_mode" => %{
               "type" => "string",
               "enum" => @completion_modes,
               "description" =>
-                "answer_now solo para saludos/cierres/preguntas no-catalogo que no requieren evidencia; needs_clarification si falta un dato que cambia la busqueda; needs_evidence para catalogo; cannot_answer_safely para solicitudes fuera del contrato."
+                "Campo legado equivalente al turn_action. Mantener coherente: answer_now, needs_clarification, needs_evidence para tool_assessment/needs_final_answer, cannot_answer_safely si la solicitud esta fuera del contrato."
             },
-            "catalog_intent" => %{"type" => "string", "enum" => @catalog_intents},
+            "catalog_intent" => %{
+              "type" => "string",
+              "enum" => @catalog_intents,
+              "description" =>
+                "Intencion de catalogo o tienda interpretada de forma general, sin depender de nichos especificos."
+            },
             "normalized_query" => %{
               "type" => "string",
               "description" =>
                 "Busqueda corta normalizada en espanol venezolano, corrigiendo errores ortograficos probables sin inventar productos."
             },
-            "needs_tools" => %{"type" => "boolean"},
+            "needs_tools" => %{
+              "type" => "boolean",
+              "description" =>
+                "Verdadero solo cuando turn_action es tool_assessment y se necesita evidencia read-only del backend."
+            },
             "tool_plan" => tool_plan_schema(),
-            "needs_clarification" => %{"type" => "boolean"},
+            "needs_clarification" => %{
+              "type" => "boolean",
+              "description" =>
+                "Verdadero cuando la respuesta visible debe pedir una aclaracion minima antes de buscar o finalizar."
+            },
             "clarification_question" => %{
               "type" => "string",
               "description" =>
@@ -61,24 +82,69 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "description" =>
                 "Usa operator=none, amount='', amount_max='', currency='' y currency_source=none cuando no hay umbral de precio. No inventes precios ni monedas.",
               "properties" => %{
-                "operator" => %{"type" => "string", "enum" => @price_operators},
-                "amount" => %{"type" => "string"},
-                "amount_max" => %{"type" => "string"},
-                "currency" => %{"type" => "string", "enum" => ["USD", "VES", ""]},
-                "currency_source" => %{"type" => "string", "enum" => @currency_sources}
+                "operator" => %{
+                  "type" => "string",
+                  "enum" => @price_operators,
+                  "description" =>
+                    "Tipo de comparacion numerica. Usa none para palabras vagas como economico/barato/premium sin monto."
+                },
+                "amount" => %{
+                  "type" => "string",
+                  "description" =>
+                    "Monto minimo/principal como texto decimal normalizado solo si el cliente dio un numero."
+                },
+                "amount_max" => %{
+                  "type" => "string",
+                  "description" =>
+                    "Monto superior solo para operator=between; vacio en otros casos."
+                },
+                "currency" => %{
+                  "type" => "string",
+                  "enum" => ["USD", "VES", ""],
+                  "description" =>
+                    "Moneda del monto. Vacio si no hay monto o si no puede inferirse con seguridad."
+                },
+                "currency_source" => %{
+                  "type" => "string",
+                  "enum" => @currency_sources,
+                  "description" =>
+                    "Origen de la moneda: explicit si el cliente la dijo, inferred si el contexto lo hace claro, ambiguous si hay que preguntar, none si no aplica."
+                }
               },
               "required" => ["operator", "amount", "amount_max", "currency", "currency_source"]
             },
-            "ranking_strategy" => %{"type" => "string", "enum" => @ranking_strategies},
+            "ranking_strategy" => %{
+              "type" => "string",
+              "enum" => @ranking_strategies,
+              "description" =>
+                "Criterio de ordenamiento deseado por el cliente: relevancia, mas economico, mas costoso, mejor valor o comparacion neutral."
+            },
             "required_evidence" => %{
               "type" => "array",
               "maxItems" => length(@required_evidence),
-              "items" => %{"type" => "string", "enum" => @required_evidence}
+              "description" =>
+                "Tipos de evidencia que la siguiente fase necesita para responder sin inventar.",
+              "items" => %{
+                "type" => "string",
+                "enum" => @required_evidence,
+                "description" => "Tipo de evidencia requerida por este turno."
+              }
             },
-            "recommended_final_effort" => %{"type" => "string", "enum" => @final_efforts},
-            "answer_kind" => %{"type" => "string", "enum" => @answer_kinds}
+            "recommended_final_effort" => %{
+              "type" => "string",
+              "enum" => @final_efforts,
+              "description" =>
+                "Esfuerzo recomendado para la respuesta final: medium para casos directos, high para comparaciones o ambiguedad relevante."
+            },
+            "answer_kind" => %{
+              "type" => "string",
+              "enum" => @answer_kinds,
+              "description" =>
+                "Tipo general de respuesta que ayudara a la fase final a redactar de forma natural."
+            }
           },
           "required" => [
+            "turn_action",
             "completion_mode",
             "catalog_intent",
             "normalized_query",
@@ -99,9 +165,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   def from_response(%Response{content: content}), do: decode(content)
 
+  def turn_action(%{turn_action: action}) when action in @turn_actions, do: action
+  def turn_action(%{"turn_action" => action}) when action in @turn_actions, do: action
+
+  def turn_action(%{completion_mode: "answer_now"}), do: "answer_now"
+  def turn_action(%{completion_mode: "needs_clarification"}), do: "needs_clarification"
+  def turn_action(%{completion_mode: "cannot_answer_safely"}), do: "needs_clarification"
+  def turn_action(%{completion_mode: "needs_evidence", needs_tools: true}), do: "tool_assessment"
+  def turn_action(%{completion_mode: "needs_evidence"}), do: "needs_final_answer"
+  def turn_action(_decision), do: "needs_final_answer"
+
   def safe_metadata(decision) when is_map(decision) do
     %{
       "answer_kind" => decision.answer_kind,
+      "turn_action" => turn_action(decision),
       "completion_mode" => decision.completion_mode,
       "catalog_intent" => decision.catalog_intent,
       "needs_tool" => decision.needs_tools,
@@ -125,6 +202,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   def direct_default do
     %{
       answer_kind: "grounded",
+      turn_action: "tool_assessment",
       completion_mode: "needs_evidence",
       catalog_intent: "product_discovery",
       needs_tools: false,
@@ -226,6 +304,12 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
          {:ok, decision} <-
            %{
              answer_kind: normalize_answer_kind(envelope, completion_mode),
+             turn_action:
+               normalize_turn_action(
+                 envelope,
+                 completion_mode,
+                 Map.get(envelope, "needs_tools") == true or tool_plan != []
+               ),
              completion_mode: completion_mode,
              catalog_intent: catalog_intent,
              needs_tools: Map.get(envelope, "needs_tools") == true,
@@ -250,6 +334,58 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       {:ok, decision}
     else
       false -> {:error, :invalid_final_effort}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp validate(
+         %{
+           "turn_action" => turn_action,
+           "recommended_final_effort" => recommended_final_effort
+         } = envelope
+       )
+       when turn_action in @turn_actions and recommended_final_effort in @final_efforts do
+    normalized_query =
+      envelope
+      |> Map.get("normalized_query")
+      |> query_value()
+      |> String.slice(0, 180)
+
+    completion_mode = completion_mode_from_turn_action(turn_action)
+    answer_text = envelope |> Map.get("answer_text") |> string_value()
+
+    catalog_intent =
+      normalize_catalog_intent(Map.get(envelope, "catalog_intent"), completion_mode)
+
+    with {:ok, required_evidence} <-
+           normalize_required_evidence(Map.get(envelope, "required_evidence", [])),
+         {:ok, price_filter} <-
+           normalize_price_filter(
+             Map.get(envelope, "price_filter"),
+             price_filter_required?(catalog_intent, completion_mode)
+           ),
+         {:ok, decision} <-
+           %{
+             answer_kind: normalize_answer_kind(envelope, completion_mode),
+             turn_action: turn_action,
+             completion_mode: completion_mode,
+             catalog_intent: catalog_intent,
+             needs_tools: turn_action == "tool_assessment",
+             tool_plan: [],
+             needs_clarification: turn_action == "needs_clarification",
+             recommended_final_effort: recommended_final_effort,
+             normalized_query: normalized_query,
+             price_filter: price_filter,
+             ranking_strategy: normalize_ranking_strategy(Map.get(envelope, "ranking_strategy")),
+             required_evidence: required_evidence,
+             simple_answer_text:
+               visible_answer_text(turn_action, answer_text, envelope, "simple_answer_text"),
+             clarification_question:
+               visible_answer_text(turn_action, answer_text, envelope, "clarification_question")
+           }
+           |> new_turn_action_decision() do
+      {:ok, decision}
+    else
       {:error, reason} -> {:error, reason}
     end
   end
@@ -322,6 +458,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
     new_decision(%{
       answer_kind: answer_kind,
+      turn_action: turn_action_from_completion_mode(completion_mode, tool_plan != []),
       completion_mode: completion_mode,
       catalog_intent: legacy_catalog_intent(answer_kind),
       needs_tools: tool_plan != [],
@@ -359,6 +496,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
      %{
        decision
        | needs_tools: false,
+         turn_action: "answer_now",
          needs_clarification: false,
          tool_plan: [],
          catalog_intent: "none",
@@ -378,6 +516,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
      %{
        decision
        | needs_tools: false,
+         turn_action: "needs_clarification",
          needs_clarification: true,
          tool_plan: [],
          price_filter: decision.price_filter,
@@ -394,6 +533,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       new_decision(%{
         decision
         | completion_mode: "needs_clarification",
+          turn_action: "needs_clarification",
           catalog_intent: "price_filter",
           needs_tools: false,
           tool_plan: [],
@@ -420,7 +560,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
           decision
         end
 
-      {:ok, %{decision | needs_tools: true, needs_clarification: false}}
+      {:ok,
+       %{
+         decision
+         | needs_tools: true,
+           needs_clarification: false,
+           turn_action: Map.get(decision, :turn_action, "tool_assessment")
+       }}
     end
   end
 
@@ -439,7 +585,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp new_decision(%{completion_mode: "needs_evidence"} = decision) do
-    {:ok, %{decision | needs_tools: true, needs_clarification: false}}
+    {:ok,
+     %{
+       decision
+       | needs_tools: true,
+         needs_clarification: false,
+         turn_action: Map.get(decision, :turn_action, "tool_assessment")
+     }}
   end
 
   defp new_decision(%{completion_mode: "cannot_answer_safely", tool_plan: [_ | _]}),
@@ -453,6 +605,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
      %{
        decision
        | needs_tools: false,
+         turn_action: "needs_clarification",
          needs_clarification: true,
          tool_plan: [],
          price_filter: nil,
@@ -461,6 +614,75 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp new_decision(_decision), do: {:error, :invalid_shape}
+
+  defp new_turn_action_decision(%{turn_action: "answer_now", simple_answer_text: ""}),
+    do: {:error, :simple_answer_required}
+
+  defp new_turn_action_decision(%{turn_action: "answer_now"} = decision) do
+    {:ok,
+     %{
+       decision
+       | completion_mode: "answer_now",
+         needs_tools: false,
+         needs_clarification: false,
+         tool_plan: [],
+         catalog_intent: "none",
+         price_filter: nil,
+         required_evidence: []
+     }}
+  end
+
+  defp new_turn_action_decision(%{turn_action: "needs_clarification", clarification_question: ""}),
+    do: {:error, :clarification_required}
+
+  defp new_turn_action_decision(%{turn_action: "needs_clarification"} = decision) do
+    {:ok,
+     %{
+       decision
+       | completion_mode: "needs_clarification",
+         needs_tools: false,
+         needs_clarification: true,
+         tool_plan: [],
+         required_evidence: []
+     }}
+  end
+
+  defp new_turn_action_decision(%{turn_action: "tool_assessment", normalized_query: ""}),
+    do: {:error, :query_required}
+
+  defp new_turn_action_decision(%{turn_action: "tool_assessment"} = decision) do
+    if price_filter_currency_ambiguous?(decision.price_filter || %{}) do
+      new_turn_action_decision(%{
+        decision
+        | turn_action: "needs_clarification",
+          completion_mode: "needs_clarification",
+          catalog_intent: "price_filter",
+          needs_tools: false,
+          needs_clarification: true,
+          clarification_question: currency_clarification_question()
+      })
+    else
+      {:ok,
+       %{
+         decision
+         | completion_mode: "needs_evidence",
+           needs_tools: true,
+           needs_clarification: false,
+           tool_plan: []
+       }}
+    end
+  end
+
+  defp new_turn_action_decision(%{turn_action: "needs_final_answer"} = decision) do
+    {:ok,
+     %{
+       decision
+       | completion_mode: "needs_evidence",
+         needs_tools: false,
+         needs_clarification: false,
+         tool_plan: []
+     }}
+  end
 
   defp reconcile_completion_flags(
          %{
@@ -721,6 +943,44 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp normalize_answer_kind(_envelope, "needs_evidence"), do: "grounded"
   defp normalize_answer_kind(_envelope, "cannot_answer_safely"), do: "clarification"
 
+  defp normalize_turn_action(%{"turn_action" => action}, _completion_mode, _needs_tools)
+       when action in @turn_actions,
+       do: action
+
+  defp normalize_turn_action(_envelope, completion_mode, needs_tools),
+    do: turn_action_from_completion_mode(completion_mode, needs_tools)
+
+  defp turn_action_from_completion_mode("answer_now", _needs_tools), do: "answer_now"
+
+  defp turn_action_from_completion_mode("needs_clarification", _needs_tools),
+    do: "needs_clarification"
+
+  defp turn_action_from_completion_mode("cannot_answer_safely", _needs_tools),
+    do: "needs_clarification"
+
+  defp turn_action_from_completion_mode("needs_evidence", true), do: "tool_assessment"
+  defp turn_action_from_completion_mode("needs_evidence", false), do: "needs_final_answer"
+  defp turn_action_from_completion_mode(_completion_mode, _needs_tools), do: "needs_final_answer"
+
+  defp completion_mode_from_turn_action("answer_now"), do: "answer_now"
+  defp completion_mode_from_turn_action("needs_clarification"), do: "needs_clarification"
+  defp completion_mode_from_turn_action(_turn_action), do: "needs_evidence"
+
+  defp visible_answer_text(action, answer_text, envelope, fallback_key)
+       when action in ["answer_now", "needs_clarification"] do
+    case answer_text do
+      "" -> envelope |> Map.get(fallback_key) |> string_value() |> String.slice(0, 700)
+      text -> String.slice(text, 0, 700)
+    end
+  end
+
+  defp visible_answer_text(_action, _answer_text, envelope, fallback_key) do
+    envelope
+    |> Map.get(fallback_key)
+    |> string_value()
+    |> String.slice(0, 700)
+  end
+
   defp normalize_catalog_intent(intent, _completion_mode) when intent in @catalog_intents,
     do: intent
 
@@ -797,11 +1057,17 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     %{
       "type" => "array",
       "maxItems" => length(@planner_tools),
+      "description" =>
+        "Campo legado para herramientas server-side. En OpenRouter duty-separated usa turn_action=tool_assessment y deja este arreglo vacio.",
       "items" => %{
         "type" => "object",
         "additionalProperties" => false,
         "properties" => %{
-          "tool" => %{"type" => "string", "enum" => @planner_tools},
+          "tool" => %{
+            "type" => "string",
+            "enum" => @planner_tools,
+            "description" => "Nombre de herramienta legado permitido para compatibilidad."
+          },
           "query" => %{
             "type" => "string",
             "description" => "Busqueda corta y corregida para search_products."
@@ -809,7 +1075,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
           "limit" => %{
             "type" => "integer",
             "minimum" => 1,
-            "maximum" => @max_product_refs
+            "maximum" => @max_product_refs,
+            "description" => "Cantidad maxima de productos a recuperar en el camino legado."
           }
         },
         "required" => ["tool"]

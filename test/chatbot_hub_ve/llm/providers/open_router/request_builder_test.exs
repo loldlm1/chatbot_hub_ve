@@ -258,6 +258,30 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     refute Map.has_key?(body, "parallel_tool_calls")
   end
 
+  test "serializes Phase 42 tool-only orchestrator request shape" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Busca productos actuales")],
+        metadata: %{"workflow_phase" => "tool_orchestrator"}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               tools_enabled: true,
+               tool_choice: "auto",
+               provider_policy: %{require_parameters: true},
+               reasoning: %{effort: "medium", exclude: false}
+             )
+
+    assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
+    assert body["tool_choice"] == "auto"
+    refute Map.has_key?(body, "response_format")
+    refute Map.has_key?(body, "structured_outputs")
+    assert body["provider"][:require_parameters] == true
+    assert body["reasoning"] == %{effort: "medium", exclude: false}
+  end
+
   test "serializes documented OpenRouter strict final request shape" do
     request =
       Request.new!(scope_fixture(), %{

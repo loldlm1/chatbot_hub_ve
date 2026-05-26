@@ -323,7 +323,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
-    recent_messages = Keyword.get(opts, :recent_messages, [])
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
 
     messages =
@@ -333,25 +332,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         })
       ] ++
         build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
-        build_summary_messages(
-          Keyword.get(opts, :current_summary),
-          session,
-          summary_character_budget(budget)
-        ) ++
         planner_memory_messages(
           Keyword.get(opts, :memory),
           budget,
-          include_prior_topics: recent_messages == []
+          include_prior_topics: false
         ) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
-        planner_recent_messages(recent_messages, user_message, budget) ++
+        planner_decision_messages(Keyword.get(opts, :planner_state)) ++
+        tool_state_messages(Keyword.get(opts, :tool_state), "tool_orchestrator_tool_state") ++
         [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
 
     context_manifest =
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
-        current_summary: Keyword.get(opts, :current_summary),
-        transcript_messages: Keyword.get(opts, :recent_messages, []),
+        transcript_messages: [user_message],
         metadata: %{"prompt_kind" => "tool_orchestrator"}
       )
 
@@ -363,6 +357,46 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
        session_public_id: session.public_id,
        context_manifest: context_manifest
      }}
+  end
+
+  def build_planner_after_tools(
+        %Scope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts \\ []
+      ) do
+    with {:ok, prompt} <-
+           build_planner(scope, session, user_message,
+             assistant_profile: Keyword.get(opts, :assistant_profile),
+             memory: Keyword.get(opts, :memory),
+             prompt_budget: Keyword.get(opts, :prompt_budget),
+             current_summary: Keyword.get(opts, :current_summary),
+             recent_messages: Keyword.get(opts, :recent_messages, [])
+           ) do
+      tool_state_messages = tool_state_messages(Keyword.get(opts, :tool_state), "tool_state")
+      planner_decision_messages = planner_decision_messages(Keyword.get(opts, :planner_state))
+
+      messages =
+        prompt.messages
+        |> insert_before_latest_user(planner_decision_messages ++ tool_state_messages)
+
+      context_manifest =
+        PromptManifest.build(messages,
+          memory: Keyword.get(opts, :memory),
+          current_summary: Keyword.get(opts, :current_summary),
+          transcript_messages: Keyword.get(opts, :recent_messages, []),
+          metadata: %{"prompt_kind" => "planner_after_tools"}
+        )
+
+      {:ok,
+       %{
+         prompt
+         | messages: messages,
+           input_hash: input_hash(messages),
+           input_message_count: length(messages),
+           context_manifest: context_manifest
+       }}
+    end
   end
 
   def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
@@ -705,6 +739,179 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
       _other ->
         []
+    end
+  end
+
+  defp planner_decision_messages(%{decision: decision}) when is_map(decision) do
+    planner_decision_messages(decision)
+  end
+
+  defp planner_decision_messages(%{} = decision) do
+    payload =
+      %{
+        "turn_action" => Map.get(decision, :turn_action) || Map.get(decision, "turn_action"),
+        "completion_mode" =>
+          Map.get(decision, :completion_mode) || Map.get(decision, "completion_mode"),
+        "catalog_intent" =>
+          Map.get(decision, :catalog_intent) || Map.get(decision, "catalog_intent"),
+        "normalized_query" =>
+          Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query"),
+        "ranking_strategy" =>
+          Map.get(decision, :ranking_strategy) || Map.get(decision, "ranking_strategy"),
+        "required_evidence" =>
+          Map.get(decision, :required_evidence) || Map.get(decision, "required_evidence") || [],
+        "price_filter" =>
+          Map.get(decision, :price_filter) || Map.get(decision, "price_filter") || %{}
+      }
+      |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+      |> Map.new()
+
+    if payload == %{} do
+      []
+    else
+      [
+        tagged_message(
+          :system,
+          """
+          <planner_decision>
+          #{json_payload(payload)}
+          </planner_decision>
+          <planner_decision_usage_policy>
+          - Usa esta decision como contexto interno, no como texto visible.
+          - Si necesitas datos del catalogo, usa herramientas nativas read-only.
+          </planner_decision_usage_policy>
+          """
+          |> String.trim(),
+          "planner_decision"
+        )
+      ]
+    end
+  end
+
+  defp planner_decision_messages(_planner_state), do: []
+
+  defp tool_state_messages(%{} = tool_state, layer) do
+    payload =
+      %{
+        "tool_chain_summary" =>
+          tool_state
+          |> Map.get(:tool_chain_summary, Map.get(tool_state, "tool_chain_summary", %{}))
+          |> compact_tool_chain_summary(),
+        "tool_loop_conclusion" =>
+          Map.get(tool_state, :tool_loop_conclusion, Map.get(tool_state, "tool_loop_conclusion")),
+        "tools_evidence" =>
+          tool_state
+          |> Map.get(:tools_evidence, Map.get(tool_state, "tools_evidence", %{}))
+          |> compact_tools_evidence(),
+        "tool_rounds" => Map.get(tool_state, :tool_rounds, Map.get(tool_state, "tool_rounds"))
+      }
+      |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+      |> Map.new()
+
+    if payload == %{} do
+      []
+    else
+      [
+        tagged_message(
+          :system,
+          """
+          <#{layer}>
+          #{json_payload(payload)}
+          </#{layer}>
+          <#{layer}_usage_policy>
+          - Usa este estado para decidir si falta otra herramienta, una aclaracion o la respuesta final.
+          - No muestres claves internas, XML, JSON ni nombres de herramientas al cliente.
+          </#{layer}_usage_policy>
+          """
+          |> String.trim(),
+          layer
+        )
+      ]
+    end
+  end
+
+  defp tool_state_messages(_tool_state, _layer), do: []
+
+  defp compact_tool_chain_summary(%{} = summary) do
+    summary
+    |> Map.take([
+      "evidence_status",
+      "tools_called",
+      "tool_result_count",
+      "failed_tool_count",
+      "candidate_count",
+      "matched_count",
+      "filtered_count",
+      "ranking_strategy",
+      "ranking_basis",
+      "queries",
+      "limitations"
+    ])
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp compact_tool_chain_summary(_summary), do: %{}
+
+  defp compact_tools_evidence(%{} = evidence) do
+    products =
+      evidence
+      |> Map.get("products", [])
+      |> List.wrap()
+      |> Enum.take(5)
+      |> Enum.map(fn
+        %{} = product ->
+          product
+          |> Map.take([
+            "title",
+            "external_id",
+            "sku",
+            "currency",
+            "price",
+            "reference_currency",
+            "reference_price",
+            "in_stock",
+            "available"
+          ])
+          |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+          |> Map.new()
+
+        _other ->
+          %{}
+      end)
+      |> Enum.reject(&(&1 == %{}))
+
+    evidence
+    |> Map.take([
+      "evidence_status",
+      "tool_names",
+      "tool_result_count",
+      "failed_tool_count",
+      "candidate_count",
+      "matched_count",
+      "filtered_count",
+      "ranking_strategy",
+      "ranking_basis",
+      "price_filter",
+      "required_evidence",
+      "limitations"
+    ])
+    |> maybe_put_compact_products(products)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp compact_tools_evidence(_evidence), do: %{}
+
+  defp maybe_put_compact_products(map, []), do: map
+  defp maybe_put_compact_products(map, products), do: Map.put(map, "products", products)
+
+  defp insert_before_latest_user(messages, []), do: messages
+
+  defp insert_before_latest_user(messages, extra_messages) do
+    case Enum.split_while(messages, &(&1.metadata["context_layer"] != "latest_user_message")) do
+      {_prefix, []} -> messages ++ extra_messages
+      {prefix, suffix} -> prefix ++ extra_messages ++ suffix
     end
   end
 

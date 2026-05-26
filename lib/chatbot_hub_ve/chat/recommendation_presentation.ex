@@ -59,8 +59,16 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
                 "type" => "object",
                 "additionalProperties" => false,
                 "properties" => %{
-                  "external_id" => %{"type" => "string"},
-                  "sku" => %{"type" => "string"}
+                  "external_id" => %{
+                    "type" => "string",
+                    "description" =>
+                      "Identificador externo exacto de un producto presente en catalog_evidence."
+                  },
+                  "sku" => %{
+                    "type" => "string",
+                    "description" =>
+                      "SKU exacto de un producto presente en catalog_evidence cuando este disponible."
+                  }
                 }
               },
               "description" =>

@@ -45,26 +45,41 @@ defmodule ChatbotHubVe.Chat.OrchestrationDecision do
             },
             "evidence_status" => %{
               "type" => "string",
-              "enum" => @evidence_statuses
+              "enum" => @evidence_statuses,
+              "description" =>
+                "Estado interno de evidencia: unknown sin evaluacion, sufficient si sostiene la respuesta, partial si sirve con limites, insufficient si no alcanza."
             },
             "recommendation_intent" => %{
               "type" => "string",
-              "enum" => @recommendation_intents
+              "enum" => @recommendation_intents,
+              "description" =>
+                "Intencion semantica del turno: none, recommend, compare, clarify o answer_simple."
             },
             "semantic_fit" => %{
               "type" => "string",
-              "enum" => @semantic_fits
+              "enum" => @semantic_fits,
+              "description" =>
+                "Que tan bien coincide la evidencia disponible con la solicitud del cliente."
             },
             "missing_information" => %{
               "type" => "array",
-              "items" => %{"type" => "string"}
+              "description" =>
+                "Datos minimos faltantes para continuar, expresados como claves internas cortas.",
+              "items" => %{
+                "type" => "string",
+                "description" => "Clave interna del dato faltante, por ejemplo budget_currency."
+              }
             },
             "final_answer_guidance" => %{
               "type" => "string",
               "description" =>
                 "Guia interna breve para el intento final; no se muestra literalmente al cliente y nunca debe pedir catalog_evidence, XML, JSON, herramientas ni contexto interno al usuario."
             },
-            "should_answer_with_products" => %{"type" => "boolean"}
+            "should_answer_with_products" => %{
+              "type" => "boolean",
+              "description" =>
+                "Verdadero si la respuesta final deberia seleccionar tarjetas de productos validados."
+            }
           },
           "required" => [
             "turn_action",

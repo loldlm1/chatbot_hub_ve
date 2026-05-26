@@ -28,11 +28,20 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     llm_opts = Map.fetch!(opts, :llm_opts)
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
+    workflow_phase = Map.get(opts, :workflow_phase, "planner")
+    prior_attempts = Map.get(opts, :prior_attempts, [])
+    attempt_number = Map.get(opts, :attempt_number, length(prior_attempts) + 1)
 
     step =
-      call!(ops, :start_workflow_step).(scope, attrs, "planner", %{
-        "workflow_contract" => workflow_contract
-      })
+      call!(ops, :start_workflow_step).(
+        scope,
+        attrs,
+        "planner",
+        %{
+          "workflow_contract" => workflow_contract,
+          "workflow_phase" => workflow_phase
+        }
+      )
 
     request =
       call!(ops, :build_phase_request).(
@@ -41,10 +50,12 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         planner_prompt,
         attrs,
         grounding_context,
-        "planner",
+        workflow_phase,
         PlannerDecision.response_format(),
         ReasoningPolicy.for(:planner)
       )
+
+    llm_opts = planner_opts(llm_opts)
 
     with {:ok, response, started_attempt, failed_attempts} <-
            call!(ops, :complete_phase_with_fallback).(
@@ -55,7 +66,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              llm_opts,
              grounding_context,
              retrieval_trace,
-             1
+             attempt_number
            ),
          {:ok, result} <-
            handle_successful_response_with_retry(%{
@@ -65,10 +76,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              request: request,
              llm_opts: llm_opts,
              started_attempt: started_attempt,
-             attempts: failed_attempts,
+             attempts: prior_attempts ++ failed_attempts,
              response: response,
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
+             workflow_phase: workflow_phase,
              ops: ops
            }) do
       call!(ops, :complete_workflow_step).(
@@ -82,6 +94,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       {:ok, Map.take(result, [:decision, :attempts])}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
+        attempts = prior_attempts ++ attempts
         failed_attempt = List.last(attempts)
         call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 
@@ -107,13 +120,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     started_attempt = Map.fetch!(opts, :started_attempt)
     attempts = Map.fetch!(opts, :attempts)
     response = Map.fetch!(opts, :response)
+    workflow_phase = Map.get(opts, :workflow_phase, "planner")
 
     case PlannerDecision.from_response(response) do
       {:ok, decision} ->
         {:ok, planner_attempt} =
-          Attempts.mark_intermediate_succeeded(scope, started_attempt, response, %{
-            "workflow_phase" => "planner"
-          })
+          Attempts.mark_intermediate_succeeded(
+            scope,
+            started_attempt,
+            response,
+            %{"workflow_phase" => workflow_phase}
+            |> Map.merge(PlannerDecision.safe_metadata(decision))
+          )
 
         _ignored = StructuredOutputAudits.capture_response(scope, planner_attempt, response)
 
@@ -187,6 +205,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
 
       {:error, %{attempts: retry_attempts} = retry_failure} ->
         {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
+    end
+  end
+
+  defp planner_opts(llm_opts) do
+    if Keyword.get(llm_opts, :provider) in [:openrouter, "openrouter"] do
+      llm_opts
+      |> Keyword.put(:tools_enabled, false)
+      |> Keyword.put(:structured_outputs, true)
+    else
+      llm_opts
     end
   end
 

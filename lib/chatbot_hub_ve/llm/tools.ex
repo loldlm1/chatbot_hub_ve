@@ -56,21 +56,42 @@ defmodule ChatbotHubVe.LLM.Tools do
             "description" =>
               "Busqueda semantica corta, corregida y util para el catalogo. Preserva la intencion del cliente, restricciones, problema, uso, destinatario, compatibilidad y preferencias de presupuesto cuando existan."
           },
-          "limit" => %{"type" => "integer", "minimum" => 1, "maximum" => 5},
+          "limit" => %{
+            "type" => "integer",
+            "minimum" => 1,
+            "maximum" => 5,
+            "description" =>
+              "Cantidad maxima de productos candidatos a recuperar; usa pocos resultados para mantener evidencia compacta."
+          },
           "price_filter" => %{
             "type" => "object",
             "additionalProperties" => false,
+            "description" =>
+              "Filtro numerico de precio solo cuando el cliente dio monto y moneda clara; para economico/barato sin monto usa ranking_strategy.",
             "properties" => %{
               "operator" => %{
                 "type" => "string",
-                "enum" => ["none", "lt", "lte", "gt", "gte", "eq", "between"]
+                "enum" => ["none", "lt", "lte", "gt", "gte", "eq", "between"],
+                "description" => "Comparador numerico. Usa none cuando no existe un monto claro."
               },
-              "amount" => %{"type" => "string"},
-              "amount_max" => %{"type" => "string"},
-              "currency" => %{"type" => "string", "enum" => ["USD", "VES"]},
+              "amount" => %{
+                "type" => "string",
+                "description" => "Monto principal como texto decimal normalizado."
+              },
+              "amount_max" => %{
+                "type" => "string",
+                "description" => "Monto maximo solo para operator=between."
+              },
+              "currency" => %{
+                "type" => "string",
+                "enum" => ["USD", "VES"],
+                "description" => "Moneda clara del monto: USD o VES."
+              },
               "currency_source" => %{
                 "type" => "string",
-                "enum" => ["explicit", "inferred", "ambiguous", "none"]
+                "enum" => ["explicit", "inferred", "ambiguous", "none"],
+                "description" =>
+                  "Origen de la moneda. Si es ambiguous, pide aclaracion antes de llamar la herramienta."
               }
             }
           },
@@ -82,12 +103,20 @@ defmodule ChatbotHubVe.LLM.Tools do
               "most_expensive",
               "best_value",
               "neutral_comparison"
-            ]
+            ],
+            "description" =>
+              "Ordenamiento deseado: relevancia, mas economico, mas costoso, mejor valor o comparacion neutral."
           },
-          "availability_required" => %{"type" => "boolean"},
+          "availability_required" => %{
+            "type" => "boolean",
+            "description" =>
+              "Verdadero si el cliente pidio disponibilidad, stock o poder comprar/usar ahora."
+          },
           "required_evidence" => %{
             "type" => "array",
             "maxItems" => 6,
+            "description" =>
+              "Tipos de evidencia que deben estar presentes para sostener la respuesta.",
             "items" => %{
               "type" => "string",
               "enum" => [
@@ -97,7 +126,8 @@ defmodule ChatbotHubVe.LLM.Tools do
                 "currency",
                 "availability",
                 "policy"
-              ]
+              ],
+              "description" => "Tipo de evidencia requerida por el turno."
             }
           }
         }
@@ -114,8 +144,18 @@ defmodule ChatbotHubVe.LLM.Tools do
         "additionalProperties" => false,
         "required" => ["query"],
         "properties" => %{
-          "query" => %{"type" => "string", "minLength" => 1, "maxLength" => 300},
-          "limit" => %{"type" => "integer", "minimum" => 1, "maximum" => 5}
+          "query" => %{
+            "type" => "string",
+            "minLength" => 1,
+            "maxLength" => 300,
+            "description" => "Busqueda semantica corta para el catalogo local sincronizado."
+          },
+          "limit" => %{
+            "type" => "integer",
+            "minimum" => 1,
+            "maximum" => 5,
+            "description" => "Cantidad maxima de productos a recuperar."
+          }
         }
       }
     })
@@ -130,7 +170,12 @@ defmodule ChatbotHubVe.LLM.Tools do
         "additionalProperties" => false,
         "required" => ["external_id"],
         "properties" => %{
-          "external_id" => %{"type" => "string", "minLength" => 1, "maxLength" => 255}
+          "external_id" => %{
+            "type" => "string",
+            "minLength" => 1,
+            "maxLength" => 255,
+            "description" => "Identificador externo exacto de un producto recuperado previamente."
+          }
         }
       }
     })
@@ -150,12 +195,22 @@ defmodule ChatbotHubVe.LLM.Tools do
             "type" => "array",
             "minItems" => 1,
             "maxItems" => 5,
+            "description" =>
+              "Lista de productos recuperados para consultar hechos volatiles server-side.",
             "items" => %{
               "type" => "object",
               "additionalProperties" => false,
               "properties" => %{
-                "external_id" => %{"type" => "string", "maxLength" => 255},
-                "sku" => %{"type" => "string", "maxLength" => 255}
+                "external_id" => %{
+                  "type" => "string",
+                  "maxLength" => 255,
+                  "description" => "Identificador externo exacto del producto."
+                },
+                "sku" => %{
+                  "type" => "string",
+                  "maxLength" => 255,
+                  "description" => "SKU exacto del producto cuando este disponible."
+                }
               }
             }
           }

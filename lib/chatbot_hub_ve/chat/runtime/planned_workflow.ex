@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   public context facade.
   """
 
+  alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Runtime.EvidencePhase
   alias ChatbotHubVe.Chat.Runtime.FinalAnswerPhase
@@ -94,16 +95,98 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
 
+    with {:ok, planner_prompt} <-
+           PromptBuilder.build_planner(scope, session, user_message,
+             assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
+             memory: call!(ops, :get_session_memory).(scope, session),
+             prompt_budget: call!(ops, :prompt_budget).(attrs),
+             current_summary: current_summary,
+             recent_messages: planner_messages
+           ),
+         {:ok, planner_state} <-
+           PlannerPhase.run(%{
+             scope: scope,
+             session: session,
+             user_message: user_message,
+             planner_prompt: planner_prompt,
+             attrs: attrs,
+             grounding_context: grounding_context,
+             retrieval_trace: retrieval_trace,
+             llm_opts: llm_opts,
+             workflow_contract: workflow_contract,
+             ops: ops
+           }) do
+      complete_from_native_planner(opts, planner_state, planner_messages, current_summary)
+    end
+  end
+
+  defp complete_from_native_planner(
+         %{} = opts,
+         %{decision: decision} = planner_state,
+         planner_messages,
+         current_summary
+       ) do
+    case PlannerDecision.turn_action(decision) do
+      action when action in ["answer_now", "needs_clarification"] ->
+        complete_native_fast_path(opts, planner_state)
+
+      "needs_final_answer" ->
+        complete_from_native_tools(opts, empty_tool_state(planner_state, opts))
+
+      "tool_assessment" ->
+        run_native_tool_round(opts, planner_state, planner_messages, current_summary, 1)
+    end
+  end
+
+  defp complete_native_fast_path(%{} = opts, planner_state) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    attrs = Map.fetch!(opts, :attrs)
+    workflow_contract = Map.fetch!(opts, :workflow_contract)
+    ops = Map.fetch!(opts, :ops)
+
+    PlannerPhase.maybe_complete_fast_path(%{
+      scope: scope,
+      session: session,
+      user_message: user_message,
+      attrs: attrs,
+      workflow_contract: workflow_contract,
+      planner_state: planner_state,
+      ops: ops
+    })
+    |> case do
+      {:ok, result} -> {:ok, result}
+      :continue -> complete_from_native_tools(opts, empty_tool_state(planner_state, opts))
+    end
+  end
+
+  defp run_native_tool_round(
+         %{} = opts,
+         planner_state,
+         planner_messages,
+         current_summary,
+         round
+       ) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    attrs = Map.fetch!(opts, :attrs)
+    grounding_context = Map.fetch!(opts, :grounding_context)
+    retrieval_trace = Map.fetch!(opts, :retrieval_trace)
+    llm_opts = Map.fetch!(opts, :llm_opts)
+    workflow_contract = Map.fetch!(opts, :workflow_contract)
+    ops = Map.fetch!(opts, :ops)
+
     with {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
              memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
-             current_summary: current_summary,
-             recent_messages: planner_messages,
-             grounding_context: grounding_context
+             grounding_context: grounding_context,
+             planner_state: planner_state
            ),
-         {:ok, %{status: :needs_final, tool_state: tool_state}} <-
+         {:ok, %{status: :needs_planner_after_tools, tool_state: tool_state}} <-
            NativeToolOrchestratorPhase.run(%{
              scope: scope,
              session: session,
@@ -114,16 +197,77 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              retrieval_trace: retrieval_trace,
              llm_opts: llm_opts,
              workflow_contract: workflow_contract,
+             prior_attempts: planner_state.attempts,
+             tool_round: round,
+             ops: ops
+           }),
+         {:ok, after_prompt} <-
+           PromptBuilder.build_planner_after_tools(scope, session, user_message,
+             assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
+             memory: call!(ops, :get_session_memory).(scope, session),
+             prompt_budget: call!(ops, :prompt_budget).(attrs),
+             current_summary: current_summary,
+             recent_messages: planner_messages,
+             planner_state: planner_state,
+             tool_state: tool_state
+           ),
+         {:ok, after_planner_state} <-
+           PlannerPhase.run(%{
+             scope: scope,
+             session: session,
+             user_message: user_message,
+             planner_prompt: after_prompt,
+             attrs: attrs,
+             grounding_context: tool_state.grounding_context || grounding_context,
+             retrieval_trace: retrieval_trace,
+             llm_opts: llm_opts,
+             workflow_contract: workflow_contract,
+             workflow_phase: "planner_after_tools",
+             prior_attempts: tool_state.attempts,
+             attempt_number: length(tool_state.attempts) + 1,
              ops: ops
            }) do
-      complete_from_native_tools(opts, tool_state)
-    else
-      {:ok, %{status: :completed, result: result}} ->
-        {:ok, result}
+      case PlannerDecision.turn_action(after_planner_state.decision) do
+        action when action in ["answer_now", "needs_clarification"] ->
+          complete_native_fast_path(opts, after_planner_state)
 
-      {:error, error} ->
-        {:error, error}
+        "needs_final_answer" ->
+          complete_from_native_tools(
+            opts,
+            tool_state
+            |> Map.put(:attempts, after_planner_state.attempts)
+            |> Map.put(:planner_decision, after_planner_state.decision)
+          )
+
+        "tool_assessment" ->
+          run_native_tool_round(
+            %{opts | grounding_context: tool_state.grounding_context || grounding_context},
+            after_planner_state,
+            planner_messages,
+            current_summary,
+            round + 1
+          )
+      end
     end
+  end
+
+  defp empty_tool_state(planner_state, %{} = opts) do
+    grounding_context = Map.fetch!(opts, :grounding_context)
+
+    %{
+      attempts: planner_state.attempts,
+      tool_messages: [],
+      grounding_context: grounding_context,
+      tools_evidence: nil,
+      tool_results: [],
+      tool_names: [],
+      tool_loop_conclusion: nil,
+      tool_loop_assessment: %{},
+      tool_chain_summary: %{},
+      planner_decision: planner_state.decision,
+      tool_rounds: 0,
+      candidate_count: length((grounding_context && grounding_context.citations) || [])
+    }
   end
 
   defp complete_from_native_tools(%{} = opts, tool_state) do
@@ -165,7 +309,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         workflow_contract: workflow_contract,
         planner_state: %{
           native_tool_orchestration: true,
-          decision: %{recommended_final_effort: native_final_effort(tool_state)}
+          decision: final_planner_decision(tool_state)
         },
         tool_state: tool_state,
         ops: ops
@@ -275,6 +419,14 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     Keyword.get(llm_opts, :provider) in [:openrouter, "openrouter"] and
       Keyword.get(llm_opts, :native_tool_orchestration) == true
   end
+
+  defp final_planner_decision(%{
+         planner_decision: %{recommended_final_effort: _effort} = decision
+       }),
+       do: decision
+
+  defp final_planner_decision(tool_state),
+    do: %{recommended_final_effort: native_final_effort(tool_state)}
 
   defp native_final_effort(%{tools_evidence: %{"evidence_status" => "sufficient"}}), do: "medium"
   defp native_final_effort(_tool_state), do: "high"
