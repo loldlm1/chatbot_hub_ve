@@ -79,8 +79,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   implementation plan archived at
   `docs/archive/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
 - Phase 42 OpenRouter Duty-Separated Agentic Workflow And Token Economy:
-  planned. Detailed implementation plan at
-  `docs/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
 
 ## Planning Principles
 
@@ -1683,8 +1683,8 @@ audit JSON sanitization, staging deploy, and OpenRouter widget/admin audit QA.
 
 ## Phase 42: OpenRouter Duty-Separated Agentic Workflow And Token Economy
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
 
 **Goal:** Simplify the OpenRouter production chat runtime by separating planner,
 native tool orchestration, planner-after-tools, and final-answer duties while
@@ -1729,6 +1729,13 @@ keeping the workflow grounded, auditable, and token-conscious.
   `planner_after_tools`, and `final_answer` attempt paths with token/round
   accounting.
 - `mix precommit`, staging health, and a four-turn OpenRouter widget QA pass.
+
+**Completed:** Phase 42 delivered the OpenRouter duty-separated planner,
+tool-orchestrator, planner-after-tools, and final-answer workflow; compact
+phase-specific prompt context; strict planner/final structured-output contracts;
+native OpenRouter tool calls without mixed response schemas; clarification-safe
+planner reconciliation; vague price ranking normalization; staging deploy; and
+OpenRouter 4-turn widget QA.
 
 ## Phase Planning Rule
 

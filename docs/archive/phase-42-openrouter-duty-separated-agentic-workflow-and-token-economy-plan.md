@@ -2,7 +2,38 @@
 
 **Generated**: 2026-05-26
 **Estimated Complexity**: High
-**Status**: Planned
+**Status**: Complete
+
+## Completion Notes
+
+Phase 42 implementation completed on 2026-05-26 and was deployed to staging.
+
+- Final deployed commit: `41b2fd3` (`Normalize vague planner price filters`).
+- Staging health check passed: `GET http://82.39.186.26:34160/up`.
+- Local quality gate passed: `mix precommit` with `562 tests, 0 failures`.
+- Existing module-size warnings remain non-blocking under the current quality
+  gate: `test/chatbot_hub_ve/chat_response_test.exs` and
+  `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`.
+- Final OpenRouter-only 4-turn widget QA passed without terminal chat failure:
+  - QA run: `phase42_1779812743`
+  - Session: `chat_sess_dbTma73dy1RvDL7xhvmpBodO`
+  - Attempts: `884` through `888`
+  - Providers observed: `BaseTen`, `Google`, `Parasail`
+  - Token totals: `7207` input, `3640` output
+  - One planner timeout on attempt `885` was recovered by the existing
+    OpenRouter retry/fallback path.
+- Earlier staging QA run `phase42_1779812218` proved the separated native
+  `tool_orchestrator` path can emit a real `search_catalog` tool call. That run
+  exposed two planner-contract gaps that were fixed before final QA:
+  - post-tool clarification output could be mislabeled as `needs_evidence`;
+  - vague cheapest/ranking language could be malformed as a numeric
+    `price_filter`.
+
+Final product decision after implementation: do not make the planner mandatory
+`answer_now|tool_assessment`. `needs_clarification` remains a valid terminal
+planner action. The backend must not silently promote clarifications into tool
+assessment; it only reconciles internally contradictory structured fields when
+the model clearly supplied a visible clarification question.
 
 ## Overview
 
@@ -75,6 +106,8 @@ tests, without adding Cerebras-native tools in this phase.
 - `needs_clarification` is terminal and visible to the user. It is appropriate
   for product turns when the planner has enough context to know the minimum
   missing question.
+- Do not server-side promote planner `needs_clarification` into
+  `tool_assessment`; improve prompt/schema guidance and validation instead.
 - Product cards are selected only by `final_answer`; the planner never owns
   product-card rendering.
 - If an OpenRouter response contains valid `tool_calls`, tool calls win over
@@ -88,6 +121,9 @@ tests, without adding Cerebras-native tools in this phase.
   policy.
 - Prompt/token budgets should be generalized and product-safe, not
   tenant-configurable.
+- Vague price preferences such as cheaper, economical, premium, or best value
+  are ranking/context signals unless the user provides a numeric amount with a
+  clear currency.
 - Required QA must evaluate both token efficiency and behavior efficiency.
 
 ## Current Findings Driving This Phase
@@ -659,10 +695,12 @@ path.
 - **Dependencies**: Task 6.2.
 - **Acceptance Criteria**:
   - Turn 1: `Hola` completes as planner-only `answer_now`.
-  - Turn 2: broad product recommendation runs planner, tool orchestrator with
-    `search_catalog`, planner-after-tools, and final answer.
+  - Turn 2: broad product recommendation either asks a focused
+    `needs_clarification` or runs planner, tool orchestrator with
+    `search_catalog`, planner-after-tools, and final answer when the planner
+    determines evidence is needed.
   - Turn 3: follow-up cheapest/available question uses existing context and
-    tools only if needed, then final answer.
+    tools only if needed, then final answer or a focused clarification.
   - Turn 4: ambiguous budget/currency or insufficient evidence produces a
     friendly `needs_clarification`.
   - Each attempt has a working admin attempt detail path with request/output
