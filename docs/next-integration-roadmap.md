@@ -78,6 +78,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 41 LLM Attempt I/O Audit And Provider Debugging: complete. Detailed
   implementation plan archived at
   `docs/archive/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
+- Phase 42 OpenRouter Duty-Separated Agentic Workflow And Token Economy:
+  planned. Detailed implementation plan at
+  `docs/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
 
 ## Planning Principles
 
@@ -134,6 +137,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   render safety and evidence validation.
 - Keep final answers separate from tool orchestration: tool loops gather
   evidence, final attempts answer from that evidence with no further tool use.
+- Keep agentic workflow duties separated: structured planner attempts decide
+  the next action, native tool attempts execute read-only discovery, and strict
+  final-answer attempts render customer-visible text and product cards.
 
 ## Phase 0: Baseline Readiness
 
@@ -1674,6 +1680,55 @@ provider failures.
 **Completed:** Phase 41 delivered the attempt I/O audit table, admin attempt
 detail route, OpenRouter provider statistics, seven-day pruning, path-aware
 audit JSON sanitization, staging deploy, and OpenRouter widget/admin audit QA.
+
+## Phase 42: OpenRouter Duty-Separated Agentic Workflow And Token Economy
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
+
+**Goal:** Simplify the OpenRouter production chat runtime by separating planner,
+native tool orchestration, planner-after-tools, and final-answer duties while
+keeping the workflow grounded, auditable, and token-conscious.
+
+**Scope:**
+
+- Replace the mixed native request shape that combines `tools` with strict
+  response schemas in the same tool attempt.
+- Run `planner` and `planner_after_tools` as strict structured-output attempts
+  with no tools.
+- Run `tool_orchestrator` as an OpenRouter-native tool-calling attempt with
+  `tools`, `tool_choice:auto`, admitted sequential tool calls, and no
+  response schema.
+- Treat valid `tool_calls` as the executable signal even when content is
+  present; treat nonblank stop text as an internal tool conclusion for the
+  planner; treat blank stop/no tool calls as provider failure.
+- Keep `answer_now` for simple non-product direct answers, and
+  `needs_clarification` as a terminal visible question when the minimum missing
+  detail is known.
+- Keep product-card selection only in the strict `final_answer` phase.
+- Add model-facing schema description coverage for planner, final-answer, and
+  tool schemas.
+- Establish generalized non-tenant-configurable token budgets for planner,
+  tool, planner-after-tools, and final-answer prompts.
+- Add local/fake workflow evaluation and capped OpenRouter staging QA that
+  reports attempt counts, tool rounds, token estimates, provider usage, and
+  behavior outcomes.
+
+**Done when:**
+
+- Request-shape tests prove planner/final structured attempts send no tools and
+  tool attempts send no `response_format`/`structured_outputs`.
+- Runtime tests prove `tool_calls` take priority, stop text becomes internal
+  tool conclusion, blank stop fails/retries, and product-backed answers route to
+  final answer.
+- Prompt manifests show compact, phase-specific context windows rather than
+  full prompt duplication.
+- Schema-description tests cover all model-facing JSON schema fields and tool
+  parameters.
+- Admin audit shows clear `planner`, `tool_orchestrator`,
+  `planner_after_tools`, and `final_answer` attempt paths with token/round
+  accounting.
+- `mix precommit`, staging health, and a four-turn OpenRouter widget QA pass.
 
 ## Phase Planning Rule
 
