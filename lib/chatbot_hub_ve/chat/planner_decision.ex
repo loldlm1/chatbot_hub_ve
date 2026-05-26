@@ -36,7 +36,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Siguiente accion interna principal. Usa answer_now solo para turnos simples sin catalogo; needs_clarification para pedir el dato minimo visible; tool_assessment para buscar evidencia read-only; needs_final_answer cuando ya hay contexto suficiente para redactar respuesta final."
+                "Siguiente accion interna principal. Usa answer_now solo para turnos simples sin catalogo; tool_assessment para buscar evidencia read-only cuando exista una busqueda razonable, incluso en recomendaciones amplias; needs_clarification solo para pedir un dato critico antes de buscar; needs_final_answer cuando ya hay contexto suficiente para redactar respuesta final."
             },
             "completion_mode" => %{
               "type" => "string",
@@ -53,7 +53,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "normalized_query" => %{
               "type" => "string",
               "description" =>
-                "Busqueda corta normalizada en espanol venezolano. Debe estar llena para tool_assessment o needs_final_answer con catalogo; en seguimientos como 'esas opciones', reescribe la referencia usando productos, categoria o intencion activa del historial reciente."
+                "Busqueda corta normalizada en espanol venezolano. Debe estar llena para tool_assessment o needs_final_answer con catalogo; para recomendaciones amplias, convierte el pedido en una consulta general util; en seguimientos como 'esas opciones', reescribe la referencia usando productos, categoria o intencion activa del historial reciente."
             },
             "needs_tools" => %{
               "type" => "boolean",
@@ -64,12 +64,12 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "needs_clarification" => %{
               "type" => "boolean",
               "description" =>
-                "Verdadero cuando la respuesta visible debe pedir una aclaracion minima antes de buscar o finalizar."
+                "Verdadero solo cuando falta un dato critico antes de buscar o finalizar. No lo uses para pedir categoria, presupuesto, ocasion o preferencias opcionales si puedes hacer una busqueda inicial razonable."
             },
             "clarification_question" => %{
               "type" => "string",
               "description" =>
-                "Texto visible breve si completion_mode es needs_clarification o cannot_answer_safely."
+                "Texto visible breve si completion_mode es needs_clarification o cannot_answer_safely; debe pedir el dato minimo critico, no una lista de preferencias opcionales."
             },
             "simple_answer_text" => %{
               "type" => "string",

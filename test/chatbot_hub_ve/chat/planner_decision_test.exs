@@ -5,6 +5,19 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
 
+  test "planner schema keeps clarification valid but prefers broad product search first" do
+    properties =
+      PlannerDecision.response_format()
+      |> get_in(["json_schema", "schema", "properties"])
+
+    assert get_in(properties, ["turn_action", "description"]) =~ "recomendaciones amplias"
+    assert get_in(properties, ["turn_action", "description"]) =~ "needs_clarification"
+    assert get_in(properties, ["normalized_query", "description"]) =~ "consulta general util"
+
+    assert get_in(properties, ["needs_clarification", "description"]) =~
+             "busqueda inicial razonable"
+  end
+
   test "accepts only bounded structured planner envelopes" do
     response = %Response{
       content:

@@ -219,6 +219,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute prompt =~ "ropa"
   end
 
+  test "planner prompt keeps clarification valid without blocking broad catalog search" do
+    prompt = PromptBuilder.planner_prompt()
+
+    assert prompt =~ "solicitud amplia de producto o recomendacion"
+    assert prompt =~ "busqueda inicial"
+    assert prompt =~ "no preguntes categoria, presupuesto, ocasion o preferencias opcionales"
+    assert prompt =~ "pregunta solo si no hay ninguna busqueda significativa"
+    assert prompt =~ "ambiguedad critica"
+  end
+
   test "planner prompts include bounded recent sanitized context before the latest user message" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

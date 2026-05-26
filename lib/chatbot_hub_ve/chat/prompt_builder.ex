@@ -61,7 +61,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   <planner_judgment>
   - Usa el esquema estructurado adjunto para decidir el siguiente paso del turno; el esquema define los campos, tipos y valores permitidos.
   - Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
-  - Pide aclaracion solo cuando falte un dato que cambie de forma real la busqueda, comparacion o seguridad de la respuesta.
+  - Pide aclaracion solo cuando falte un dato critico que impida formar una busqueda segura, comparar con sentido o responder sin inventar.
   - Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.
   - Marca como no respondible con seguridad lo que salga del contrato actual de tienda o requiera mutaciones como carrito, compra, reserva, pedido o cambios de productos.
   </planner_judgment>
@@ -76,7 +76,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - El planificador corre antes de cualquier RAG o busqueda de catalogo.
   - Si hace falta catalogo o hechos conectados, pide busqueda server-side en el plan estructurado.
   - Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
-  - Si la solicitud es generica pero el contexto activo alcanza para buscar con sentido, usa ese contexto; si no alcanza, pregunta.
+  - Una solicitud amplia de producto o recomendacion ya es suficiente para una busqueda inicial si puedes normalizar una consulta general; no preguntes categoria, presupuesto, ocasion o preferencias opcionales antes de esa primera evidencia.
+  - Si la solicitud es generica, forma una consulta general con el texto del cliente y contexto activo; pregunta solo si no hay ninguna busqueda significativa.
+  - Usa aclaracion antes de herramientas solo para ambiguedad critica, como moneda incierta en un filtro numerico, referencia imposible de resolver o dato obligatorio de seguridad/compatibilidad.
   - El Hub enriquecera server-side los productos encontrados con contexto de producto y hechos en vivo cuando esten disponibles; no pidas herramientas fuera del contrato.
   </tool_planning_policy>
 
