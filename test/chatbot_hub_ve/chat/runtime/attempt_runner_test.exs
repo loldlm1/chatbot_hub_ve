@@ -101,6 +101,46 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
   end
 
+  defmodule TruncatedStructuredOutputThenSuccessProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      case Process.get(:truncated_structured_retry_seen?) do
+        true ->
+          {:ok,
+           %Response{
+             content:
+               Jason.encode!(%{
+                 "answer_text" => "Respuesta estructurada despues de reintentar truncamiento.",
+                 "card_mode" => "none",
+                 "selected_products" => []
+               }),
+             provider: "openrouter",
+             model: request.model,
+             latency_ms: 21,
+             usage: Usage.new(%{input_tokens: 13, output_tokens: 9}),
+             metadata: %{"finish_reason" => "stop"}
+           }}
+
+        _other ->
+          Process.put(:truncated_structured_retry_seen?, true)
+
+          {:error,
+           Error.invalid_response("OpenRouter response did not match the hub response shape", %{
+             "contract_failure" => "structured_output_truncated_no_content",
+             "response_parse_error" => "missing_content",
+             "finish_reason" => "length",
+             "provider_usage_input_tokens" => 1707,
+             "provider_usage_output_tokens" => 4096
+           })}
+      end
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
   defmodule SlowProvider do
     @behaviour ChatbotHubVe.LLM.Provider
 
@@ -316,6 +356,45 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert retry_attempt.metadata["retry_policy"] == "structured_contract_retry"
   after
     Process.delete(:blank_answer_retry_seen?)
+  end
+
+  test "retries truncated strict structured output once on the same OpenRouter route" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+    request = strict_openrouter_request(scope, session)
+
+    llm_opts =
+      openrouter_opts(
+        provider_module: TruncatedStructuredOutputThenSuccessProvider,
+        reasoning_policy: "request_metadata"
+      )
+
+    Process.delete(:truncated_structured_retry_seen?)
+
+    assert {:ok, response, retry_attempt, [failed_attempt]} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert response.content =~ "truncamiento"
+    assert failed_attempt.status == "failed"
+    assert failed_attempt.metadata["contract_failure"] == "structured_output_truncated_no_content"
+    assert failed_attempt.metadata["failure_category"] == "structured_output_truncated"
+
+    assert retry_attempt.status == "started"
+    assert retry_attempt.attempt_number == 2
+    assert retry_attempt.metadata["retry_attempt"] == true
+    assert retry_attempt.metadata["retry_policy"] == "structured_contract_retry"
+  after
+    Process.delete(:truncated_structured_retry_seen?)
   end
 
   test "does not retry blank structured answer when response retry budget is zero" do

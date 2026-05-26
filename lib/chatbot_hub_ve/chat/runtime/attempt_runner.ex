@@ -34,6 +34,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     missing_required_fields
     invalid_presentation_contract
     invalid_selected_products
+    structured_output_truncated_no_content
     unexpected_final_tool_calls
   )
 
