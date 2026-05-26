@@ -104,7 +104,7 @@ config :chatbot_hub_ve, :llm,
     },
     provider_strategies: %{},
     provider_ignores: %{
-      "openai/gpt-oss-120b" => ["deepinfra"]
+      "openai/gpt-oss-120b" => ["deepinfra", "nebius", "novita"]
     }
   ],
   cerebras: [
