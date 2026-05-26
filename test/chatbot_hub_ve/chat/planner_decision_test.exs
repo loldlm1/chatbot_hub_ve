@@ -213,6 +213,45 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
+  test "turns post-tool needs-evidence clarification flags into clarification decisions" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "answer_kind" => "clarification",
+          "catalog_intent" => "product_recommendation",
+          "clarification_question" => "¿El presupuesto está en USD o en VES?",
+          "completion_mode" => "needs_evidence",
+          "needs_clarification" => true,
+          "needs_tools" => false,
+          "normalized_query" => "",
+          "price_filter" => %{
+            "operator" => "lte",
+            "amount" => ".",
+            "amount_max" => "15",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "cheapest",
+          "recommended_final_effort" => "high",
+          "required_evidence" => ["price", "availability"],
+          "simple_answer_text" => "",
+          "tool_plan" => [],
+          "turn_action" => "tool_assessment"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.completion_mode == "needs_clarification"
+    assert decision.turn_action == "needs_clarification"
+    assert decision.clarification_question =~ "USD"
+    assert decision.required_evidence == []
+    assert decision.tool_plan == []
+    assert decision.needs_clarification
+    refute decision.needs_tools
+  end
+
   test "uses clarification question as visible answer text for answer-now greetings without clarification flag" do
     response = %Response{
       content:

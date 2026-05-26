@@ -702,6 +702,26 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     }
   end
 
+  defp reconcile_completion_flags(
+         %{
+           completion_mode: "needs_evidence",
+           needs_tools: false,
+           tool_plan: [],
+           needs_clarification: true,
+           clarification_question: clarification_question
+         } = decision
+       )
+       when clarification_question != "" do
+    %{
+      decision
+      | answer_kind: "clarification",
+        completion_mode: "needs_clarification",
+        turn_action: "needs_clarification",
+        required_evidence: [],
+        simple_answer_text: ""
+    }
+  end
+
   defp reconcile_completion_flags(decision), do: decision
 
   defp reconcile_tool_completion_mode(%{needs_tools: false, tool_plan: [_ | _]} = decision) do
