@@ -116,6 +116,7 @@ defmodule ChatbotHubVeWeb.Router do
       live "/tenants/:tenant_id/activity", ActivityLive.Show
       live "/tenants/:tenant_id/chat-sessions/:session_id", ChatSessionsLive.Show
       live "/tenants/:tenant_id/chat-turns/:turn_id", ChatTurnsLive.Show
+      live "/tenants/:tenant_id/llm-attempts/:attempt_id", LLMAttemptsLive.Show
       live "/jobs", JobsLive.Index
     end
   end

@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Usage.Workers.PruneWorker do
   use Oban.Worker, queue: :usage, max_attempts: 3
 
+  alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.LLM.ToolLoopAudits
   alias ChatbotHubVe.Usage
@@ -15,6 +16,7 @@ defmodule ChatbotHubVe.Usage.Workers.PruneWorker do
       |> Keyword.put(:dry_run, Map.get(args, "dry_run", false))
 
     {:ok, _count} = Usage.prune_events_before(cutoff, opts)
+    {:ok, _count} = AttemptIOAudits.prune_expired(opts)
     {:ok, _count} = StructuredOutputAudits.prune_expired(opts)
     {:ok, _count} = ToolLoopAudits.prune_expired(opts)
     :ok

@@ -4,6 +4,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
   import ChatbotHubVeWeb.AdminComponents
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.LLM.ProviderPathEvents
   alias ChatbotHubVe.Tenants
 
   @impl true
@@ -15,7 +16,8 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
      socket
      |> assign(:page_title, "Tenant Activity")
      |> assign(:tenant, tenant)
-     |> assign(:activity, AdminOperations.activity_summary(scope))}
+     |> assign(:activity, AdminOperations.activity_summary(scope))
+     |> assign(:provider_path_statistics, ProviderPathEvents.recent_statistics(scope, limit: 12))}
   end
 
   @impl true
@@ -206,7 +208,14 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
               </thead>
               <tbody>
                 <tr :for={attempt <- @activity.recent_llm_attempts}>
-                  <td>{attempt.id}</td>
+                  <td>
+                    <.link
+                      navigate={~p"/admin/tenants/#{@tenant.id}/llm-attempts/#{attempt.id}"}
+                      class="link link-primary"
+                    >
+                      {attempt.id}
+                    </.link>
+                  </td>
                   <td>
                     <.link
                       :if={attempt.turn_id}
@@ -227,6 +236,45 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 </tr>
                 <tr :if={@activity.recent_llm_attempts == []}>
                   <td colspan="9" class="text-base-content/60">No LLM attempts yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+          <div class="mb-3">
+            <h2 class="font-semibold">Provider reliability</h2>
+            <p class="text-xs text-base-content/60">
+              Seven-day provider-path outcomes for routing and retry-cost debugging.
+            </p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Model</th>
+                  <th>OpenRouter path</th>
+                  <th>Status</th>
+                  <th>Failure</th>
+                  <th>Count</th>
+                  <th>Retries</th>
+                  <th>Failed cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={row <- @provider_path_statistics}>
+                  <td>{row.provider}</td>
+                  <td>{row.requested_model}</td>
+                  <td>{row.openrouter_provider_name || "-"}</td>
+                  <td><.badge value={row.path_status} /></td>
+                  <td>{row.failure_category || "-"}</td>
+                  <td>{row.count}</td>
+                  <td>{row.retry_count || 0}</td>
+                  <td>{format_money_micros(row.failed_estimated_cost_micros || 0)}</td>
+                </tr>
+                <tr :if={@provider_path_statistics == []}>
+                  <td colspan="8" class="text-base-content/60">No provider path statistics yet.</td>
                 </tr>
               </tbody>
             </table>

@@ -2,6 +2,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.LLM.AttemptIOAudits
+  alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Providers.OpenRouter
@@ -271,6 +273,65 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert Enum.map(events, & &1.type) == [:started, :delta, :delta, :completed]
     assert %StreamEvent{type: :completed, response: response} = List.last(events)
     assert response.content == "Hola mundo"
+  end
+
+  test "captures sanitized attempt request and response bodies", %{bypass: bypass} do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    {:ok, attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        user_message_id: user_message.id,
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b",
+        attempt_number: 1,
+        input_hash: :crypto.hash(:sha256, "prompt"),
+        input_message_count: 2,
+        metadata: %{"workflow_phase" => "answer"}
+      })
+
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "gen_io",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{"finish_reason" => "stop", "message" => %{"role" => "assistant", "content" => "Hola"}}
+        ],
+        "usage" => %{"prompt_tokens" => 8, "completion_tokens" => 2, "total_tokens" => 10},
+        "provider_responses" => [
+          %{
+            "endpoint_id" => "endpoint-openrouter",
+            "model_permaslug" => "openai/gpt-oss-120b",
+            "provider_name" => "deepinfra/bf16",
+            "status" => 200
+          }
+        ]
+      })
+    end)
+
+    request =
+      Request.new!(scope, %{
+        session_public_id: session.public_id,
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, %Response{}} =
+             OpenRouter.complete(
+               request,
+               openrouter_opts(bypass)
+               |> Keyword.put(:models, ["openai/gpt-oss-120b"])
+               |> Keyword.put(:llm_attempt, attempt)
+             )
+
+    assert {:ok, audit} = AttemptIOAudits.get_for_attempt(scope, attempt.id)
+    assert audit.request_json_redacted["stream"] == false
+    assert audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
+    assert audit.response_json_redacted["id"] == "gen_io"
+    assert audit.openrouter_provider_name == "deepinfra/bf16"
+    assert audit.provider_http_status == 200
   end
 
   test "fails safely when the API key is missing" do

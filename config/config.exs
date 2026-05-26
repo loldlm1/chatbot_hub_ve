@@ -169,6 +169,7 @@ config :chatbot_hub_ve, :retention,
   retrieval_trace_retention_days: 30,
   structured_output_audit_retention_days: 7,
   provider_path_event_retention_days: 7,
+  attempt_io_audit_retention_days: 7,
   integration_event_retention_days: 90
 
 config :chatbot_hub_ve, :rate_limit,

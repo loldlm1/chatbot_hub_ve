@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.LLM
+  alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.LLM.ConcurrencyLimiter
@@ -291,6 +292,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
              retrieval_trace,
              route_opts
            ) do
+      route_opts = with_attempt_io(route_opts, started_attempt)
+
       case complete_with_capacity(scope, route, route_opts) do
         {:ok, response} ->
           {:ok, response, started_attempt, failed_attempts}
@@ -407,6 +410,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
              retrieval_trace,
              route_opts
            ) do
+      route_opts = with_attempt_io(route_opts, started_attempt)
+
       case complete_with_capacity(scope, route, route_opts) do
         {:ok, response} ->
           {:ok, response, started_attempt, failed_attempts}
@@ -514,6 +519,11 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   def complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
+
+  def with_attempt_io(llm_opts, %Attempt{} = attempt) when is_list(llm_opts),
+    do: Keyword.put(llm_opts, :llm_attempt, attempt)
+
+  def with_attempt_io(llm_opts, _attempt), do: llm_opts
 
   defp complete_prepared_with_timeout_guard(route, llm_opts) do
     case provider_call_timeout_ms(route.provider_name, llm_opts) do

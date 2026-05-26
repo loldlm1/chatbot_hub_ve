@@ -2,9 +2,12 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
+  alias ChatbotHubVe.LLM.AttemptIOAudits
+  alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.RAG
 
   test "tenant summaries are scoped and do not return message content" do
@@ -263,5 +266,37 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert [%{origin: "hub_runtime_job"}] = session_audit.runtime_diagnostics
     assert session_audit.failure_summary == %{}
     assert session_audit.runtime_failure_summary == %{"hub_runtime_job" => 1}
+  end
+
+  test "LLM attempt audit is tenant scoped and returns attempt I/O artifacts" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    {:ok, attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        user_message_id: user_message.id,
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b",
+        attempt_number: 1,
+        input_hash: :crypto.hash(:sha256, "prompt"),
+        input_message_count: 2,
+        metadata: %{"workflow_phase" => "planner", "route_id" => "openrouter/test"}
+      })
+
+    assert {:ok, _audit} =
+             AttemptIOAudits.capture_request(scope, attempt, %{
+               "models" => ["openai/gpt-oss-120b"],
+               "messages" => [%{"role" => "user", "content" => "Hola"}]
+             })
+
+    assert {:ok, audit} = LLMAttemptAudit.get(scope, attempt.id)
+    assert audit.attempt.id == attempt.id
+    assert audit.session.id == session.public_id
+    assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
+
+    assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end
 end

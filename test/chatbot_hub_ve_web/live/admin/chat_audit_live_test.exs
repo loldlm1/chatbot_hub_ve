@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.WorkflowStep
+  alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Repo
@@ -306,6 +307,99 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
+  end
+
+  test "attempt audit route renders sanitized provider request and response JSON", %{conn: conn} do
+    operator = operator_fixture()
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "attempt_io_audit_turn"
+             )
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "attempt io prompt"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => "answer",
+                 "route_id" => "openrouter/openai/gpt-oss-120b",
+                 "structured_output_requested" => true,
+                 "response_format_sent" => true
+               }
+             })
+
+    assert {:ok, _audit} =
+             AttemptIOAudits.capture_request(scope, attempt, %{
+               "models" => ["openai/gpt-oss-120b"],
+               "messages" => [%{"role" => "user", "content" => "ana@example.com"}],
+               "stream" => false
+             })
+
+    assert {:ok, _audit} =
+             AttemptIOAudits.capture_response(
+               scope,
+               attempt,
+               %{
+                 "id" => "gen_attempt_io",
+                 "choices" => [
+                   %{"finish_reason" => "stop", "message" => %{"content" => "Hola"}}
+                 ],
+                 "provider_responses" => [
+                   %{
+                     "provider_name" => "deepinfra/bf16",
+                     "endpoint_id" => "endpoint-io",
+                     "model_permaslug" => "openai/gpt-oss-120b",
+                     "status" => 200
+                   }
+                 ]
+               },
+               provider_http_status: 200
+             )
+
+    {:ok, %{message: assistant_message}} =
+      Chat.append_assistant_message(scope, session, "Hola", metadata: %{provider: "openrouter"})
+
+    assert {:ok, _attempt} =
+             Attempts.mark_succeeded(
+               scope,
+               attempt,
+               %ChatbotHubVe.LLM.Response{
+                 content: "Hola",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
+                 latency_ms: 10,
+                 usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 8, output_tokens: 2}),
+                 metadata: %{"finish_reason" => "stop"}
+               },
+               assistant_message
+             )
+
+    {:ok, _view, session_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-sessions/#{session.public_id}")
+
+    assert session_html =~ "/admin/tenants/#{scope.tenant_id}/llm-attempts/#{attempt.id}"
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-attempts/#{attempt.id}")
+
+    assert html =~ "LLM attempt audit"
+    assert html =~ "Provider request JSON"
+    assert html =~ "Provider output JSON"
+    assert html =~ "deepinfra/bf16"
+    assert html =~ "[EMAIL]"
+    assert html =~ "gen_attempt_io"
   end
 
   test "turn audit shows planner-only answer step as skipped without duplicated attempt cost", %{

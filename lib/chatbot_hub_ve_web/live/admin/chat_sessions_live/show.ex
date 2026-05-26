@@ -425,7 +425,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
               </thead>
               <tbody>
                 <tr :for={attempt <- @audit.attempts}>
-                  <td>{attempt.id}</td>
+                  <td>
+                    <.link
+                      navigate={~p"/admin/tenants/#{@tenant.id}/llm-attempts/#{attempt.id}"}
+                      class="link link-primary"
+                    >
+                      {attempt.id}
+                    </.link>
+                  </td>
                   <td>{attempt.workflow_phase || "-"}</td>
                   <td>{attempt.route_id || attempt.provider}</td>
                   <td><.badge value={attempt.status} /></td>
@@ -490,7 +497,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <th>Status</th>
                   <th>Failure</th>
                   <th>Count</th>
+                  <th>Retries</th>
                   <th>Avg latency</th>
+                  <th>Failed cost</th>
                 </tr>
               </thead>
               <tbody>
@@ -501,10 +510,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
                   <td><.badge value={row.path_status} /></td>
                   <td>{row.failure_category || "-"}</td>
                   <td>{row.count}</td>
+                  <td>{row.retry_count || 0}</td>
                   <td>{format_average_latency(row.average_latency_ms)}</td>
+                  <td>{format_money_micros(row.failed_estimated_cost_micros || 0)}</td>
                 </tr>
                 <tr :if={@audit.provider_path_statistics == []}>
-                  <td colspan="7" class="text-base-content/60">
+                  <td colspan="9" class="text-base-content/60">
                     No provider path statistics yet.
                   </td>
                 </tr>

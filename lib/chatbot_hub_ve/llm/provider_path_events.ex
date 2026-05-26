@@ -113,6 +113,7 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     ProviderPathEvent
     |> where([event], event.tenant_id == ^scope.tenant_id)
     |> where([event], event.inserted_at >= ^since)
+    |> filter_statistics(opts)
     |> group_by([event], [
       event.provider,
       event.requested_model,
@@ -127,7 +128,21 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
       path_status: event.path_status,
       failure_category: event.failure_category,
       count: count(event.id),
-      average_latency_ms: avg(event.latency_ms)
+      total_attempts: count(event.id),
+      retry_count:
+        fragment("sum(CASE WHEN ? = 'retrying' THEN 1 ELSE 0 END)", event.attempt_status),
+      average_latency_ms: avg(event.latency_ms),
+      max_latency_ms: max(event.latency_ms),
+      input_tokens: coalesce(sum(event.input_tokens), 0),
+      output_tokens: coalesce(sum(event.output_tokens), 0),
+      estimated_cost_micros: coalesce(sum(event.estimated_cost_micros), 0),
+      failed_estimated_cost_micros:
+        fragment(
+          "coalesce(sum(CASE WHEN ? = 'failed' OR ? IN ('failed', 'retrying') THEN ? ELSE 0 END), 0)",
+          event.path_status,
+          event.attempt_status,
+          event.estimated_cost_micros
+        )
     })
     |> order_by([event], desc: count(event.id))
     |> limit(^limit)
@@ -301,7 +316,34 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
   end
 
   defp normalize_statistics_row(row) do
-    %{row | average_latency_ms: decimal_to_integer(row.average_latency_ms)}
+    %{
+      row
+      | average_latency_ms: decimal_to_integer(row.average_latency_ms),
+        retry_count: decimal_to_integer(row.retry_count),
+        input_tokens: decimal_to_integer(row.input_tokens),
+        output_tokens: decimal_to_integer(row.output_tokens),
+        estimated_cost_micros: decimal_to_integer(row.estimated_cost_micros),
+        failed_estimated_cost_micros: decimal_to_integer(row.failed_estimated_cost_micros)
+    }
+  end
+
+  defp filter_statistics(query, opts) do
+    Enum.reduce(opts, query, fn
+      {:provider, provider}, query when is_binary(provider) and provider != "" ->
+        where(query, [event], event.provider == ^provider)
+
+      {:requested_model, model}, query when is_binary(model) and model != "" ->
+        where(query, [event], event.requested_model == ^model)
+
+      {:workflow_phase, phase}, query when is_binary(phase) and phase != "" ->
+        where(query, [event], event.workflow_phase == ^phase)
+
+      {:path_status, status}, query when is_binary(status) and status != "" ->
+        where(query, [event], event.path_status == ^status)
+
+      {_key, _value}, query ->
+        query
+    end)
   end
 
   defp event_metadata(metadata) when is_map(metadata) do

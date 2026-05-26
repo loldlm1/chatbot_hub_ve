@@ -75,6 +75,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 40 Human-Like Grounded Answer Integrity And Prompt Simplification:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
+- Phase 41 LLM Attempt I/O Audit And Provider Debugging: planned. Detailed
+  implementation plan at
+  `docs/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
 
 ## Planning Principles
 
@@ -1578,8 +1581,8 @@ answer.
 
 ## Phase 40: Human-Like Grounded Answer Integrity And Prompt Simplification
 
-**Status:** Planned. Detailed implementation plan at
-`docs/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-40-human-like-grounded-answer-integrity-and-prompt-simplification-plan.md`.
 
 **Goal:** Preserve valid LLM-authored customer-facing answers while keeping
 backend responsibilities focused on provider request contracts, retries,
@@ -1624,6 +1627,49 @@ tenant-safe product-card validation, audit clarity, and grounded catalog facts.
 - Admin audit clearly distinguishes raw retrieval from usable matched evidence.
 - `mix quality.agent`, `mix precommit`, staging health, and required four-turn
   OpenRouter widget QA all pass.
+
+## Phase 41: LLM Attempt I/O Audit And Provider Debugging
+
+**Status:** Planned. Detailed implementation plan at
+`docs/phase-41-llm-attempt-io-audit-and-provider-debugging-plan.md`.
+
+**Goal:** Add an authenticated admin attempt inspector that shows the exact
+sanitized provider request JSON and provider response/error JSON for every LLM
+attempt, plus provider path statistics for identifying expensive OpenRouter
+provider failures.
+
+**Scope:**
+
+- Store one seven-day, tenant-scoped attempt I/O audit row per LLM attempt.
+- Capture the exact provider request body sent after application redaction and
+  before the HTTP call.
+- Capture sanitized provider success bodies, HTTP error bodies, provider-shape
+  failure bodies, and transport error summaries.
+- Strip credentials, tokens, authorization material, raw secrets, and hidden
+  reasoning text while preserving safe reasoning metadata.
+- Add `/admin/tenants/:tenant_id/llm-attempts/:attempt_id` for authenticated
+  admin operators.
+- Link attempt ids from chat session and chat turn audit tables to the new
+  attempt detail path.
+- Add provider failure/success statistics grouped by OpenRouter provider path,
+  requested model, workflow phase, retry policy, status, cost, and latency.
+
+**Done when:**
+
+- OpenRouter and Cerebras focused tests prove request and response/error capture
+  for succeeded and failed attempts.
+- Sanitizer tests prove secrets and hidden reasoning are removed and useful
+  request/response fields remain.
+- Admin attempt detail LiveView shows request JSON, response/error JSON,
+  provider path labels, status, retry/fallback metadata, prompt manifest,
+  structured output, tool-loop audit, workflow steps, and linked messages.
+- Existing chat session and chat turn audit pages link every attempt id to the
+  attempt inspector.
+- Provider statistics identify repeated failures and estimated failed cost by
+  OpenRouter provider path.
+- Retention pruning removes attempt I/O rows after seven days.
+- `mix precommit`, staging health, and a real OpenRouter widget QA followed by
+  admin attempt inspection all pass.
 
 ## Phase Planning Rule
 

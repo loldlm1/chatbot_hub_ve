@@ -1,0 +1,263 @@
+defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
+  @moduledoc """
+  Tenant-scoped read model for one LLM attempt inspector page.
+  """
+
+  import Ecto.Query
+
+  alias ChatbotHubVe.Chat.ContextManifests
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.WorkflowStep
+  alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.AttemptIOAudits
+  alias ChatbotHubVe.LLM.ProviderPathEvents
+  alias ChatbotHubVe.LLM.StructuredOutputAudits
+  alias ChatbotHubVe.LLM.ToolLoopAudits
+  alias ChatbotHubVe.RAG.RetrievalTrace
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.Scope
+
+  def get(%Scope{} = scope, attempt_id) do
+    with {:ok, id} <- normalize_attempt_id(attempt_id),
+         %Attempt{} = attempt <- attempt(scope, id) do
+      attempt_ids = [attempt.id]
+
+      {:ok,
+       %{
+         attempt: safe_attempt(attempt),
+         session: safe_session(attempt.chat_session),
+         turn: safe_turn(turn_for_attempt(scope, attempt)),
+         user_message: safe_message(attempt.user_message),
+         assistant_message: safe_message(attempt.assistant_message),
+         io_audit: io_audit(scope, attempt),
+         context_manifests:
+           scope
+           |> ContextManifests.list_for_attempts(attempt_ids)
+           |> Enum.map(&safe_context_manifest/1),
+         structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
+         tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
+         provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
+         provider_path_statistics:
+           ProviderPathEvents.recent_statistics(scope,
+             provider: attempt.provider,
+             requested_model: requested_model(attempt),
+             limit: 12
+           ),
+         workflow_steps: workflow_steps(scope, attempt),
+         retrieval_traces: retrieval_traces(scope, attempt),
+         sibling_attempts: sibling_attempts(scope, attempt)
+       }}
+    else
+      {:error, :invalid_id} -> {:error, :not_found}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp normalize_attempt_id(id) when is_integer(id), do: {:ok, id}
+
+  defp normalize_attempt_id(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {integer, ""} -> {:ok, integer}
+      _other -> {:error, :invalid_id}
+    end
+  end
+
+  defp normalize_attempt_id(_id), do: {:error, :invalid_id}
+
+  defp attempt(%Scope{} = scope, id) do
+    Attempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.id == ^id)
+    |> preload([:chat_session, :user_message, :assistant_message])
+    |> Repo.one()
+  end
+
+  defp turn_for_attempt(%Scope{}, %Attempt{user_message_id: nil}), do: nil
+
+  defp turn_for_attempt(%Scope{} = scope, %Attempt{} = attempt) do
+    Turn
+    |> where([turn], turn.tenant_id == ^scope.tenant_id)
+    |> where([turn], turn.user_message_id == ^attempt.user_message_id)
+    |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  defp io_audit(%Scope{} = scope, %Attempt{} = attempt) do
+    case AttemptIOAudits.get_for_attempt(scope, attempt.id) do
+      {:ok, audit} -> audit
+      {:error, :not_found} -> nil
+    end
+  end
+
+  defp workflow_steps(%Scope{} = scope, %Attempt{} = attempt) do
+    WorkflowStep
+    |> where([step], step.tenant_id == ^scope.tenant_id)
+    |> where([step], step.llm_attempt_id == ^attempt.id)
+    |> order_by([step], asc: step.step_index, asc: step.id)
+    |> Repo.all()
+    |> Enum.map(&safe_workflow_step/1)
+  end
+
+  defp retrieval_traces(%Scope{}, %Attempt{user_message_id: nil}), do: []
+
+  defp retrieval_traces(%Scope{} = scope, %Attempt{} = attempt) do
+    RetrievalTrace
+    |> where([trace], trace.tenant_id == ^scope.tenant_id)
+    |> where([trace], trace.user_message_id == ^attempt.user_message_id)
+    |> order_by([trace], asc: trace.inserted_at, asc: trace.id)
+    |> Repo.all()
+    |> Enum.map(&safe_retrieval_trace/1)
+  end
+
+  defp sibling_attempts(%Scope{}, %Attempt{user_message_id: nil}), do: []
+
+  defp sibling_attempts(%Scope{} = scope, %Attempt{} = attempt) do
+    Attempt
+    |> where([row], row.tenant_id == ^scope.tenant_id)
+    |> where([row], row.chat_session_id == ^attempt.chat_session_id)
+    |> where([row], row.user_message_id == ^attempt.user_message_id)
+    |> order_by([row], asc: row.attempt_number, asc: row.id)
+    |> Repo.all()
+    |> Enum.map(&safe_attempt_row/1)
+  end
+
+  defp safe_attempt(%Attempt{} = attempt) do
+    metadata = attempt.metadata || %{}
+
+    %{
+      id: attempt.id,
+      provider: attempt.provider,
+      model: attempt.model,
+      status: attempt.status,
+      workflow_phase: metadata["workflow_phase"],
+      route_id: metadata["route_id"],
+      route_candidate_id: metadata["route_candidate_id"],
+      route_candidate_role: metadata["route_candidate_role"],
+      requested_model: requested_model(attempt),
+      attempt_number: attempt.attempt_number,
+      input_message_count: attempt.input_message_count,
+      input_tokens: attempt.input_tokens,
+      output_tokens: attempt.output_tokens,
+      estimated_cost_micros: attempt.estimated_cost_micros,
+      latency_ms: attempt.latency_ms,
+      error_type: attempt.error_type,
+      error_message: attempt.error_message,
+      finish_reason: metadata["finish_reason"],
+      contract_failure: metadata["contract_failure"],
+      failure_category: metadata["failure_category"],
+      response_parse_error: metadata["response_parse_error"],
+      provider_correlation: metadata["provider_correlation"] || %{},
+      openrouter: metadata["openrouter"] || %{},
+      provider_pacing: metadata["provider_pacing"] || %{},
+      provider_retry: metadata["provider_retry"] || %{},
+      metadata: metadata,
+      inserted_at: attempt.inserted_at,
+      updated_at: attempt.updated_at
+    }
+  end
+
+  defp safe_attempt_row(%Attempt{} = attempt) do
+    metadata = attempt.metadata || %{}
+
+    %{
+      id: attempt.id,
+      attempt_number: attempt.attempt_number,
+      workflow_phase: metadata["workflow_phase"],
+      provider: attempt.provider,
+      model: attempt.model,
+      status: attempt.status,
+      error_type: attempt.error_type,
+      contract_failure: metadata["contract_failure"],
+      latency_ms: attempt.latency_ms,
+      total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0)
+    }
+  end
+
+  defp safe_session(%Session{} = session) do
+    %{
+      id: session.public_id,
+      status: session.status,
+      origin: session.origin,
+      inserted_at: session.inserted_at,
+      last_seen_at: session.last_seen_at
+    }
+  end
+
+  defp safe_session(_session), do: nil
+
+  defp safe_turn(%Turn{} = turn) do
+    %{
+      id: turn.public_id,
+      status: turn.status,
+      public_status: turn.public_status,
+      retry_count: turn.retry_count,
+      inserted_at: turn.inserted_at,
+      completed_at: turn.completed_at
+    }
+  end
+
+  defp safe_turn(_turn), do: nil
+
+  defp safe_message(%Message{} = message) do
+    %{
+      id: message.id,
+      role: message.role,
+      sequence: message.sequence,
+      content_redacted: message.content_redacted,
+      inserted_at: message.inserted_at
+    }
+  end
+
+  defp safe_message(_message), do: nil
+
+  defp safe_context_manifest(manifest) do
+    %{
+      id: manifest.id,
+      llm_attempt_id: manifest.llm_attempt_id,
+      workflow_phase: manifest.workflow_phase,
+      input_message_count: manifest.input_message_count,
+      input_token_estimate: manifest.input_token_estimate,
+      layers: manifest.layers || [],
+      source_tokens: manifest.source_tokens || %{},
+      memory_snapshot: manifest.memory_snapshot || %{},
+      summary_snapshot: manifest.summary_snapshot || %{},
+      transcript_range: manifest.transcript_range || %{},
+      recall: manifest.recall || %{},
+      metadata: manifest.metadata || %{},
+      inserted_at: manifest.inserted_at
+    }
+  end
+
+  defp safe_workflow_step(%WorkflowStep{} = step) do
+    %{
+      id: step.id,
+      step_index: step.step_index,
+      stage: step.stage,
+      status: step.status,
+      metadata: step.metadata || %{},
+      inserted_at: step.inserted_at
+    }
+  end
+
+  defp safe_retrieval_trace(%RetrievalTrace{} = trace) do
+    %{
+      id: trace.public_id,
+      query_redacted: trace.query_redacted,
+      retrieval_mode: trace.retrieval_mode,
+      top_k: trace.top_k,
+      result_count: trace.result_count,
+      live_facts_status: trace.live_facts_status,
+      items: trace.items || [],
+      inserted_at: trace.inserted_at
+    }
+  end
+
+  defp requested_model(%Attempt{metadata: metadata, model: model}) when is_map(metadata) do
+    metadata["requested_model"] || model
+  end
+
+  defp requested_model(%Attempt{model: model}), do: model
+end

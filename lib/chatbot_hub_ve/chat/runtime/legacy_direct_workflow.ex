@@ -152,6 +152,8 @@ defmodule ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow do
           llm_opts
         )
 
+      llm_opts = AttemptRunner.with_attempt_io(llm_opts, started_attempt)
+
       case AttemptRunner.stream_with_capacity(scope, route, llm_opts) do
         {:ok, provider_stream} ->
           stream =
@@ -243,6 +245,8 @@ defmodule ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow do
         retrieval_trace,
         llm_opts
       )
+
+    llm_opts = AttemptRunner.with_attempt_io(llm_opts, started_attempt)
 
     case AttemptRunner.complete_with_capacity(scope, route, llm_opts) do
       {:ok, response} ->

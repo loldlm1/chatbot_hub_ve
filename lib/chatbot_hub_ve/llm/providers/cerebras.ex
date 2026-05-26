@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   @behaviour ChatbotHubVe.LLM.Provider
 
+  alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ProviderCorrelation
   alias ChatbotHubVe.LLM.ProviderResponseDiagnostics
@@ -23,10 +24,13 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
       started_at = System.monotonic_time(:millisecond)
       wall_started_at = DateTime.utc_now(:millisecond)
 
+      body = Map.put(body, "stream", false)
+      _ignored = capture_request(request, opts, body)
+
       config
       |> req()
-      |> Req.post(url: @chat_path, json: Map.put(body, "stream", false))
-      |> handle_completion_response(request, config, started_at, wall_started_at)
+      |> Req.post(url: @chat_path, json: body)
+      |> handle_completion_response(request, config, started_at, wall_started_at, opts)
     end
   end
 
@@ -89,10 +93,12 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
          %Request{} = request,
          _config,
          started_at,
-         wall_started_at
+         wall_started_at,
+         opts
        )
        when status >= 200 and status < 300 do
     elapsed_ms = elapsed_ms(started_at)
+    _ignored = capture_response(request, opts, body, status)
 
     with {:ok, content, tool_calls} <- response_parts_from_body(body),
          {:ok, usage} <- usage_from_body(body, request),
@@ -130,9 +136,11 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
          _request,
          config,
          started_at,
-         wall_started_at
+         wall_started_at,
+         opts
        ) do
     elapsed_ms = elapsed_ms(started_at)
+    _ignored = capture_error(opts, body, status)
 
     {:error, error_for_status(status, body)}
     |> put_error_metadata(
@@ -159,10 +167,12 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
          _request,
          config,
          started_at,
-         wall_started_at
+         wall_started_at,
+         opts
        ) do
     elapsed_ms = elapsed_ms(started_at)
     metadata = transport_metadata(reason, config, elapsed_ms)
+    _ignored = capture_transport_error(opts, config, reason, elapsed_ms)
 
     correlation =
       ProviderCorrelation.transport_error(
@@ -186,12 +196,24 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
          _request,
          _config,
          _started_at,
-         _wall_started_at
+         _wall_started_at,
+         opts
        ) do
+    _ignored = capture_decode_error(opts)
+
     {:error, Error.invalid_response("Cerebras returned invalid JSON")}
   end
 
-  defp handle_completion_response({:error, error}, _request, _config, started_at, wall_started_at) do
+  defp handle_completion_response(
+         {:error, error},
+         _request,
+         _config,
+         started_at,
+         wall_started_at,
+         opts
+       ) do
+    _ignored = capture_generic_error(opts, error, elapsed_ms(started_at))
+
     {:error, Error.provider_unavailable("Cerebras request failed", %{reason: inspect(error)})}
     |> put_error_metadata(
       %{},
@@ -336,4 +358,124 @@ defmodule ChatbotHubVe.LLM.Providers.Cerebras do
   end
 
   defp elapsed_ms(started_at), do: System.monotonic_time(:millisecond) - started_at
+
+  defp capture_request(%Request{} = request, opts, body) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_request(request.tenant_scope, attempt, body,
+          provider: @provider,
+          model: request.model
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp capture_response(%Request{} = request, opts, body, status) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_response(request.tenant_scope, attempt, body,
+          provider: @provider,
+          model: selected_model(body, request),
+          provider_http_status: status
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp capture_error(opts, body, status) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_error(scope_from_attempt(attempt), attempt, body,
+          provider: @provider,
+          model: attempt.model,
+          provider_http_status: status,
+          failure_category: error_failure_category(status)
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp capture_transport_error(opts, config, reason, elapsed_ms) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_error(
+          scope_from_attempt(attempt),
+          attempt,
+          %{
+            "error" => %{
+              "type" => "transport",
+              "reason" => Atom.to_string(reason),
+              "configured_timeout_ms" => config.timeout,
+              "elapsed_ms" => elapsed_ms
+            }
+          },
+          provider: @provider,
+          model: attempt.model,
+          failure_category: "transport"
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp capture_decode_error(opts) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_error(
+          scope_from_attempt(attempt),
+          attempt,
+          %{"error" => %{"type" => "decode_error", "message" => "invalid_json"}},
+          provider: @provider,
+          model: attempt.model,
+          failure_category: "invalid_json"
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp capture_generic_error(opts, error, elapsed_ms) do
+    case Keyword.get(opts, :llm_attempt) do
+      %ChatbotHubVe.LLM.Attempt{} = attempt ->
+        AttemptIOAudits.capture_error(
+          scope_from_attempt(attempt),
+          attempt,
+          %{
+            "error" => %{
+              "type" => "request_error",
+              "reason" => inspect(error),
+              "elapsed_ms" => elapsed_ms
+            }
+          },
+          provider: @provider,
+          model: attempt.model,
+          failure_category: "provider_unavailable"
+        )
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp scope_from_attempt(%ChatbotHubVe.LLM.Attempt{} = attempt) do
+    %ChatbotHubVe.Tenants.Scope{
+      tenant_id: attempt.tenant_id,
+      tenant_public_id: "unknown",
+      status: "unknown",
+      tier: "unknown"
+    }
+  end
+
+  defp error_failure_category(status) when status == 429, do: "rate_limited"
+  defp error_failure_category(status) when status in [408, 504], do: "receive_timeout"
+  defp error_failure_category(status) when status >= 500, do: "provider_unavailable"
+  defp error_failure_category(_status), do: "provider_http_error"
 end

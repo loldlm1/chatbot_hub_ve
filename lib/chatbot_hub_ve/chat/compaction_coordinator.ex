@@ -506,6 +506,8 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
              policy,
              compact_request
            ) do
+      route_opts = AttemptRunner.with_attempt_io(route_opts, started_attempt)
+
       case AttemptRunner.complete_with_capacity(scope, route, route_opts) do
         {:ok, response} ->
           {:ok, attempt} =

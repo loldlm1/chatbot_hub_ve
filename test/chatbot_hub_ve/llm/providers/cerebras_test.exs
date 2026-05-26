@@ -2,6 +2,8 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.LLM.AttemptIOAudits
+  alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.LLM.Providers.Cerebras
@@ -227,6 +229,64 @@ defmodule ChatbotHubVe.LLM.Providers.CerebrasTest do
 
     assert response.provider == "cerebras"
     assert response.content =~ "Respuesta completa"
+  end
+
+  test "captures sanitized attempt request and response bodies", %{bypass: bypass} do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    {:ok, attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        user_message_id: user_message.id,
+        provider: "cerebras",
+        model: "gpt-oss-120b",
+        attempt_number: 1,
+        input_hash: :crypto.hash(:sha256, "prompt"),
+        input_message_count: 2,
+        metadata: %{"workflow_phase" => "answer"}
+      })
+
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "chatcmpl_io",
+        "model" => "gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "stop",
+            "message" => %{
+              "role" => "assistant",
+              "content" =>
+                Jason.encode!(%{
+                  "answer_text" => "Hola",
+                  "card_mode" => "none",
+                  "selected_products" => []
+                })
+            }
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 7, "completion_tokens" => 3, "total_tokens" => 10}
+      })
+    end)
+
+    request =
+      Request.new!(scope, %{
+        session_public_id: session.public_id,
+        model: "gpt-oss-120b",
+        messages: [Message.new!(:system, "Sistema"), Message.new!(:user, "Hola")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, %Response{}} =
+             Cerebras.complete(request, cerebras_opts(bypass, llm_attempt: attempt))
+
+    assert {:ok, audit} = AttemptIOAudits.get_for_attempt(scope, attempt.id)
+    assert audit.request_json_redacted["stream"] == false
+    assert audit.request_json_redacted["model"] == "gpt-oss-120b"
+    assert audit.response_json_redacted["id"] == "chatcmpl_io"
+    assert audit.provider_body_id == "chatcmpl_io"
+    assert audit.provider_http_status == 200
   end
 
   defp request_fixture do
