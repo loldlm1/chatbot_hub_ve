@@ -40,6 +40,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       |> json(200, %{
         "id" => "gen_123",
         "model" => "openai/gpt-oss-120b",
+        "provider" => "Nebius",
+        "openrouter_metadata" => %{
+          "endpoints" => %{
+            "available" => [
+              %{"model" => "openai/gpt-oss-120b", "provider" => "Nebius", "selected" => true}
+            ]
+          }
+        },
         "choices" => [
           %{
             "finish_reason" => "stop",
@@ -71,6 +79,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert response.metadata["message_content_length"] == 4
     assert response.metadata["message_reasoning_details_count"] == 1
     assert response.metadata["message_refusal_present"] == false
+
+    assert response.metadata["openrouter"]["providers"] == [
+             %{
+               "provider_name" => "Nebius",
+               "model_permaslug" => "openai/gpt-oss-120b",
+               "status" => 200
+             }
+           ]
   end
 
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
@@ -163,6 +179,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       json(conn, 200, %{
         "id" => "gen_blank",
         "model" => "openai/gpt-oss-120b",
+        "provider" => "Nebius",
+        "openrouter_metadata" => %{
+          "endpoints" => %{
+            "available" => [
+              %{"model" => "openai/gpt-oss-120b", "provider" => "Nebius", "selected" => true}
+            ]
+          }
+        },
         "choices" => [
           %{
             "finish_reason" => "stop",
@@ -174,18 +198,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
             }
           }
         ],
-        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10},
-        "provider_responses" => [
-          %{
-            "endpoint_id" => "endpoint-1",
-            "id" => "chatcmpl-1",
-            "latency" => 167,
-            "model_permaslug" => "openai/gpt-oss-120b",
-            "provider_name" => "Provider A",
-            "status" => 200,
-            "provider_response" => "raw body must not persist"
-          }
-        ]
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 0, "total_tokens" => 10}
       })
     end)
 
@@ -206,7 +219,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert metadata["provider_usage_total_tokens"] == 10
     assert metadata["provider_correlation"]["body_id"] == "gen_blank"
 
-    assert [%{"provider_name" => "Provider A", "status" => 200}] =
+    assert [%{"provider_name" => "Nebius", "status" => 200}] =
              metadata["openrouter"]["providers"]
 
     refute inspect(metadata) =~ "content\" => \""

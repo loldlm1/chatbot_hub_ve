@@ -14,7 +14,12 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
         "reasoning" => %{effort: "medium", exclude: false},
         "provider_responses" => [
           %{"provider_name" => "deepinfra/bf16", "status" => 200}
-        ]
+        ],
+        "usage" => %{
+          "prompt_tokens" => 12,
+          "completion_tokens" => 4,
+          "total_tokens" => 16
+        }
       })
 
     assert result.payload["authorization"] == "[REDACTED]"
@@ -25,6 +30,12 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
     assert result.payload["provider_responses"] == [
              %{"provider_name" => "deepinfra/bf16", "status" => 200}
            ]
+
+    assert result.payload["usage"] == %{
+             "prompt_tokens" => 12,
+             "completion_tokens" => 4,
+             "total_tokens" => 16
+           }
 
     assert is_binary(result.sha256)
     assert result.bytes > 0

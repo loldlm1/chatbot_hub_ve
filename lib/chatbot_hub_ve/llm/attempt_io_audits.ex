@@ -332,9 +332,43 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
       %{"status" => status} when is_integer(status) and status >= 200 and status < 300 -> true
       _other -> false
     end)
+    |> case do
+      provider when provider != %{} -> provider
+      _empty -> selected_openrouter_provider(%{"provider_responses" => providers})
+    end
   end
 
+  defp first_openrouter_provider(%{} = body), do: selected_openrouter_provider(body)
   defp first_openrouter_provider(_body), do: %{}
+
+  defp selected_openrouter_provider(%{} = body) do
+    selected =
+      body
+      |> get_in(["openrouter_metadata", "endpoints", "available"])
+      |> selected_endpoint()
+
+    provider_name = body["provider"] || selected["provider"]
+    model = selected["model"] || body["model"]
+
+    if is_binary(provider_name) and provider_name != "" do
+      %{
+        "provider_name" => provider_name,
+        "model_permaslug" => model,
+        "status" => 200
+      }
+    else
+      %{}
+    end
+  end
+
+  defp selected_endpoint(endpoints) when is_list(endpoints) do
+    Enum.find(endpoints, %{}, fn
+      %{"selected" => true} -> true
+      _other -> false
+    end)
+  end
+
+  defp selected_endpoint(_endpoints), do: %{}
 
   defp first_attempt_openrouter_provider(%{"openrouter" => %{"providers" => providers}})
        when is_list(providers) do

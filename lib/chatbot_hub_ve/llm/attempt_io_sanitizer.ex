@@ -22,6 +22,17 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizer do
     thinking
     thoughts
   )
+  @safe_token_usage_keys ~w(
+    total_tokens
+    prompt_tokens
+    completion_tokens
+    input_tokens
+    output_tokens
+    prompt_tokens_details
+    completion_tokens_details
+    cached_tokens
+    reasoning_tokens
+  )
 
   def sanitize(payload, opts \\ []) do
     max_encoded_bytes = Keyword.get(opts, :max_encoded_bytes, @max_encoded_bytes)
@@ -100,6 +111,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizer do
   defp ensure_map(%{} = value), do: value
   defp ensure_map(value), do: %{"value" => value}
 
+  defp sensitive_key?(key) when key in @safe_token_usage_keys, do: false
   defp sensitive_key?(key), do: Regex.match?(@sensitive_key_regex, key)
   defp hidden_reasoning_key?(key), do: key in @reasoning_text_keys
 

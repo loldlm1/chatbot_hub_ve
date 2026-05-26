@@ -108,4 +108,53 @@ defmodule ChatbotHubVe.LLM.AttemptIOAuditsTest do
     assert {:ok, 1} = AttemptIOAudits.prune_expired()
     assert [] = Repo.all(AttemptIOAudit)
   end
+
+  test "captures OpenRouter selected provider when provider_responses are absent" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    {:ok, attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        user_message_id: user_message.id,
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b",
+        attempt_number: 1,
+        input_hash: :crypto.hash(:sha256, "prompt"),
+        input_message_count: 2,
+        metadata: %{"workflow_phase" => "tool_orchestrator"}
+      })
+
+    assert {:ok, _audit} =
+             AttemptIOAudits.capture_response(
+               scope,
+               attempt,
+               %{
+                 "id" => "gen_selected",
+                 "provider" => "Nebius",
+                 "model" => "openai/gpt-oss-120b",
+                 "choices" => [
+                   %{"finish_reason" => "stop", "message" => %{"content" => nil}}
+                 ],
+                 "openrouter_metadata" => %{
+                   "endpoints" => %{
+                     "available" => [
+                       %{
+                         "model" => "openai/gpt-oss-120b",
+                         "provider" => "Nebius",
+                         "selected" => true
+                       }
+                     ]
+                   }
+                 }
+               },
+               provider_http_status: 200
+             )
+
+    assert {:ok, audit} = AttemptIOAudits.get_for_attempt(scope, attempt.id)
+    assert audit.openrouter_provider_name == "Nebius"
+    assert audit.openrouter_model_permaslug == "openai/gpt-oss-120b"
+    assert audit.openrouter_status == 200
+  end
 end

@@ -122,7 +122,24 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
   defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 120)
   defp safe_reason(reason), do: reason |> inspect() |> String.slice(0, 120)
 
-  defp safe_openrouter_metadata(%{"provider_responses" => responses}) when is_list(responses) do
+  defp safe_openrouter_metadata(%{} = body) do
+    providers =
+      body
+      |> provider_response_rows()
+      |> case do
+        [] -> selected_provider_rows(body)
+        rows -> rows
+      end
+
+    case providers do
+      [] -> nil
+      providers -> %{"providers" => providers}
+    end
+  end
+
+  defp safe_openrouter_metadata(_body), do: nil
+
+  defp provider_response_rows(%{"provider_responses" => responses}) when is_list(responses) do
     responses
     |> Enum.filter(&is_map/1)
     |> Enum.map(fn response ->
@@ -131,13 +148,40 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
       |> Map.new(fn {key, value} -> {to_string(key), safe_metadata_value(value)} end)
     end)
     |> Enum.take(8)
-    |> case do
-      [] -> nil
-      providers -> %{"providers" => providers}
+  end
+
+  defp provider_response_rows(_body), do: []
+
+  defp selected_provider_rows(%{} = body) do
+    selected =
+      body
+      |> get_in(["openrouter_metadata", "endpoints", "available"])
+      |> selected_endpoint()
+
+    provider_name = body["provider"] || selected["provider"]
+    model = selected["model"] || body["model"]
+
+    if is_binary(provider_name) and provider_name != "" do
+      [
+        %{
+          "provider_name" => safe_metadata_value(provider_name),
+          "model_permaslug" => safe_metadata_value(model),
+          "status" => 200
+        }
+      ]
+    else
+      []
     end
   end
 
-  defp safe_openrouter_metadata(_body), do: nil
+  defp selected_endpoint(endpoints) when is_list(endpoints) do
+    Enum.find(endpoints, %{}, fn
+      %{"selected" => true} -> true
+      _other -> false
+    end)
+  end
+
+  defp selected_endpoint(_endpoints), do: %{}
 
   defp safe_metadata_value(value) when is_binary(value), do: String.slice(value, 0, 160)
 

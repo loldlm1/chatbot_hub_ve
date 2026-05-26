@@ -399,6 +399,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     body
     |> Map.get("openrouter_metadata", %{})
     |> safe_metadata_map()
+    |> maybe_put_selected_provider(body)
     |> maybe_put_provider_responses(body["provider_responses"])
   end
 
@@ -434,6 +435,41 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   end
 
   defp maybe_put_provider_responses(metadata, _responses), do: metadata
+
+  defp maybe_put_selected_provider(%{"providers" => providers} = metadata, _body)
+       when is_list(providers) and providers != [],
+       do: metadata
+
+  defp maybe_put_selected_provider(metadata, %{} = body) do
+    selected =
+      body
+      |> get_in(["openrouter_metadata", "endpoints", "available"])
+      |> selected_endpoint()
+
+    provider_name = body["provider"] || selected["provider"]
+    model = selected["model"] || body["model"]
+
+    if is_binary(provider_name) and provider_name != "" do
+      Map.put(metadata, "providers", [
+        %{
+          "provider_name" => safe_metadata_value(provider_name),
+          "model_permaslug" => safe_metadata_value(model),
+          "status" => 200
+        }
+      ])
+    else
+      metadata
+    end
+  end
+
+  defp selected_endpoint(endpoints) when is_list(endpoints) do
+    Enum.find(endpoints, %{}, fn
+      %{"selected" => true} -> true
+      _other -> false
+    end)
+  end
+
+  defp selected_endpoint(_endpoints), do: %{}
 
   defp safe_metadata_value(value) when is_binary(value), do: String.slice(value, 0, 160)
 
