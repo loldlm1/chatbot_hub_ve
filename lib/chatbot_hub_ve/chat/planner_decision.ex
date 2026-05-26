@@ -53,7 +53,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "normalized_query" => %{
               "type" => "string",
               "description" =>
-                "Busqueda corta normalizada en espanol venezolano, corrigiendo errores ortograficos probables sin inventar productos."
+                "Busqueda corta normalizada en espanol venezolano. Debe estar llena para tool_assessment o needs_final_answer con catalogo; en seguimientos como 'esas opciones', reescribe la referencia usando productos, categoria o intencion activa del historial reciente."
             },
             "needs_tools" => %{
               "type" => "boolean",
@@ -943,9 +943,21 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp normalize_answer_kind(_envelope, "needs_evidence"), do: "grounded"
   defp normalize_answer_kind(_envelope, "cannot_answer_safely"), do: "clarification"
 
-  defp normalize_turn_action(%{"turn_action" => action}, _completion_mode, _needs_tools)
-       when action in @turn_actions,
-       do: action
+  defp normalize_turn_action(%{"turn_action" => action}, completion_mode, needs_tools)
+       when action in @turn_actions do
+    expected_action = turn_action_from_completion_mode(completion_mode, needs_tools)
+
+    cond do
+      completion_mode in ["answer_now", "needs_clarification", "cannot_answer_safely"] ->
+        expected_action
+
+      completion_mode == "needs_evidence" and action in ["answer_now", "needs_clarification"] ->
+        expected_action
+
+      true ->
+        action
+    end
+  end
 
   defp normalize_turn_action(_envelope, completion_mode, needs_tools),
     do: turn_action_from_completion_mode(completion_mode, needs_tools)

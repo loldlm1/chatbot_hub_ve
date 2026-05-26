@@ -73,7 +73,12 @@ defmodule ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry do
          %LLMError{metadata: %{"contract_failure" => failure}},
          opts
        )
-       when failure in ["invalid_json", "missing_message_content", "missing_required_fields"] do
+       when failure in [
+              "invalid_json",
+              "missing_message_content",
+              "missing_required_fields",
+              "query_required"
+            ] do
     present_string?(primary_model(opts))
   end
 

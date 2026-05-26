@@ -22,6 +22,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Usa solo el historial reciente redactado y el contexto conectado que recibes.
   - Si recibes <catalog_evidence>, tratalo como fuente unica de verdad para productos, precios, monedas, stock y disponibilidad.
   - No inventes stock, precios, metodos de pago, tiempos de entrega, devoluciones, garantias ni politicas.
+  - No ofrezcas agregar al carrito, comprar, reservar, procesar pedidos, cambiar productos ni ejecutar acciones transaccionales.
   - Si la informacion conectada no esta disponible, dilo con claridad y pide el dato necesario o indica que puede confirmarse con la tienda.
   - Nunca pidas al cliente que proporcione catalog_evidence, XML, JSON, herramientas, esquemas ni contexto interno; esos datos son responsabilidad del backend.
   </mandatory_rules>
@@ -84,6 +85,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   - Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente y requiere evidencia suficiente.
   - Si aparece un monto sin moneda, decide por contexto solo cuando sea claro si significa USD o VES; si no es claro, pide la moneda antes de comparar.
   - No inventes moneda, precios, stock, compatibilidad, politicas ni disponibilidad.
+  - Cuando el turno dependa del catalogo, llena normalized_query con una busqueda util; en seguimientos como "esas opciones", usa los productos, categoria o intencion activa del historial reciente.
   - Usa mayor esfuerzo final solo cuando haya comparacion, evidencia parcial, riesgo de ambiguedad o una respuesta que necesite mas cuidado.
   - No planifiques lenguaje de carrito, compra, reserva o mutacion; el contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   </comparison_and_evidence_policy>

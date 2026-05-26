@@ -234,6 +234,44 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_clarification
   end
 
+  test "reconciles contradictory answer-now tool decisions into tool assessment" do
+    response = %Response{
+      content:
+        Jason.encode!(%{
+          "turn_action" => "answer_now",
+          "completion_mode" => "needs_evidence",
+          "catalog_intent" => "product_comparison",
+          "normalized_query" => "router wifi doble banda cinta metrica 5m",
+          "needs_tools" => true,
+          "tool_plan" => [%{"tool" => "search_products"}],
+          "needs_clarification" => false,
+          "clarification_question" => "",
+          "simple_answer_text" => "N/A",
+          "price_filter" => %{
+            "operator" => "none",
+            "amount" => "",
+            "amount_max" => "",
+            "currency" => "",
+            "currency_source" => "none"
+          },
+          "ranking_strategy" => "cheapest",
+          "required_evidence" => ["price", "availability"],
+          "recommended_final_effort" => "medium",
+          "answer_kind" => "comparison"
+        }),
+      provider: "mock",
+      model: "fake:test"
+    }
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "tool_assessment"
+    assert decision.completion_mode == "needs_evidence"
+    assert decision.needs_tools
+
+    assert [%{arguments: %{"query" => "router wifi doble banda cinta metrica 5m"}}] =
+             decision.tool_plan
+  end
+
   test "drops stale planner tool plans when the model explicitly says tools are not needed" do
     response = %Response{
       content:
