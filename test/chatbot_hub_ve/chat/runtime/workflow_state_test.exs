@@ -15,6 +15,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert state.tool_rounds_used == 0
     assert state.last_planner_decision["turn_action"] == "tool_assessment"
     assert state.last_planner_decision["normalized_query"] == "taladro compacto"
+    assert state.last_planner_decision["tool_objective"] == "buscar taladro compacto"
+    assert state.last_planner_decision["evidence_gap"] == "catalog_needed"
     assert state.allowed_next_actions == PlannerDecision.turn_actions()
 
     state =
@@ -81,6 +83,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert tool_render =~ "<workflow_state>"
     assert tool_render =~ "\"phase\":\"tool_orchestrator\""
     assert tool_render =~ "\"planner_objective\""
+    assert tool_render =~ "\"tool_objective\":\"buscar taladro compacto\""
     assert tool_render =~ "\"prior_tool_progress\""
     refute tool_render =~ "```"
     assert String.length(tool_render) <= WorkflowState.render_character_budget(:tool_orchestrator)
@@ -88,6 +91,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     after_tools_render = WorkflowState.render(:planner_after_tools, state)
     assert after_tools_render =~ "\"phase\":\"planner_after_tools\""
     assert after_tools_render =~ "\"evidence_status\":\"sufficient\""
+    assert after_tools_render =~ "\"evidence_gap\":\"catalog_needed\""
     assert after_tools_render =~ "\"tool_round_limit_reached\":true"
     assert after_tools_render =~ "\"allowed_next_actions\""
     assert after_tools_render =~ "Catalogo sin politicas conectadas"
@@ -106,6 +110,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert final_render =~ "\"terminal_decision\""
     assert final_render =~ "\"tool_chain_summary\""
     assert final_render =~ "\"terminal\""
+    refute final_render =~ "\"tool_objective\""
+    refute final_render =~ "\"evidence_gap\""
     refute final_render =~ "prior_tool_progress"
     refute final_render =~ "```"
     assert String.length(final_render) <= WorkflowState.render_character_budget(:final_answer)
@@ -210,6 +216,10 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
             "catalog_intent" => "product_recommendation",
             "normalized_query" => "taladro compacto",
             "answer_text" => answer_text,
+            "tool_objective" =>
+              if(turn_action == "tool_assessment", do: "buscar taladro compacto", else: ""),
+            "evidence_gap" =>
+              if(turn_action == "tool_assessment", do: "catalog_needed", else: "none"),
             "memory_patch" => %{}
           }),
         provider: "mock",

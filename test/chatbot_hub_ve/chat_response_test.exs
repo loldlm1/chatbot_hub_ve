@@ -830,6 +830,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert Keyword.get(opts, :tools_enabled) == true
       refute Keyword.get(opts, :structured_outputs)
 
+      planner_decision =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_decision"))
+
+      assert planner_decision.content =~ "\"tool_objective\":\"regalo util para oficina\""
+      assert planner_decision.content =~ "\"evidence_gap\":\"catalog_needed\""
+
       {:ok,
        %Response{
          content: "No hay evidencia suficiente; el planner debe decidir si pide un dato.",
@@ -1026,6 +1032,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert planner_snapshot.snapshot["workflow_contract"] == "planned_answer"
     assert planner_snapshot.snapshot["last_planner_decision"]["turn_action"] == "tool_assessment"
+
+    assert planner_snapshot.snapshot["last_planner_decision"]["tool_objective"] ==
+             "regalo util para oficina"
+
+    assert planner_snapshot.snapshot["last_planner_decision"]["evidence_gap"] ==
+             "catalog_needed"
 
     assert [%{"round_index" => 1, "tool_loop_conclusion" => conclusion}] =
              tool_snapshot.snapshot["tool_progress"]
@@ -1541,9 +1553,17 @@ defmodule ChatbotHubVe.ChatResponseTest do
       "catalog_intent" => catalog_intent,
       "normalized_query" => normalized_query,
       "answer_text" => answer_text,
+      "tool_objective" => default_tool_objective(turn_action, normalized_query),
+      "evidence_gap" => default_evidence_gap(turn_action),
       "memory_patch" => %{}
     })
   end
+
+  defp default_tool_objective("tool_assessment", normalized_query), do: normalized_query
+  defp default_tool_objective(_turn_action, _normalized_query), do: ""
+
+  defp default_evidence_gap("tool_assessment"), do: "catalog_needed"
+  defp default_evidence_gap(_turn_action), do: "none"
 
   defp native_openrouter_llm_opts(extra \\ []) do
     [

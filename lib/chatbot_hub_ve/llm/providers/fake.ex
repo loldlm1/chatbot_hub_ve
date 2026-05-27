@@ -90,6 +90,8 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "catalog_intent" => "none",
           "normalized_query" => "",
           "answer_text" => "Hola, dime que necesitas y te ayudo.",
+          "tool_objective" => "",
+          "evidence_gap" => "none",
           "memory_patch" => %{}
         })
 
@@ -99,6 +101,8 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "catalog_intent" => "product_recommendation",
           "normalized_query" => latest |> String.slice(0, 180),
           "answer_text" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
+          "tool_objective" => "",
+          "evidence_gap" => "price_or_stock_needed",
           "memory_patch" => %{}
         })
 
@@ -108,6 +112,8 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "catalog_intent" => catalog_intent(normalized),
           "normalized_query" => latest |> String.slice(0, 180),
           "answer_text" => "",
+          "tool_objective" => latest |> String.slice(0, 240),
+          "evidence_gap" => "catalog_needed",
           "memory_patch" => %{}
         })
 
@@ -118,6 +124,8 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "normalized_query" => "",
           "answer_text" =>
             "No tengo suficiente informacion conectada para afirmar eso. Dame un dato concreto y sigo.",
+          "tool_objective" => "",
+          "evidence_gap" => "none",
           "memory_patch" => %{}
         })
     end

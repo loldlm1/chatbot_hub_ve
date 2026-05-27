@@ -68,6 +68,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
   Una solicitud amplia de producto o recomendacion ya es suficiente para una busqueda inicial si puedes normalizar una consulta general.
   Si la solicitud es generica, forma una consulta general con el texto del cliente y contexto activo.
+  Llena tool_objective solo cuando turn_action sea tool_assessment: describe el objetivo de evidencia en una frase breve, sin nombres de herramientas ni argumentos.
+  Llena evidence_gap con el tipo de evidencia faltante permitido; usa none cuando no falta evidencia para el siguiente paso.
   Usa aclaracion antes de herramientas solo para ambiguedad critica, como moneda incierta, referencia imposible de resolver o dato obligatorio de seguridad/compatibilidad.
   No escribas nombres de herramientas, argumentos de herramientas, filtros, ranking ni listas de evidencia en el planificador.
   </politica_de_planificacion_herramientas>
@@ -758,7 +760,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         "catalog_intent" =>
           Map.get(decision, :catalog_intent) || Map.get(decision, "catalog_intent"),
         "normalized_query" =>
-          Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query")
+          Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query"),
+        "tool_objective" =>
+          Map.get(decision, :tool_objective) || Map.get(decision, "tool_objective"),
+        "evidence_gap" => Map.get(decision, :evidence_gap) || Map.get(decision, "evidence_gap")
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
       |> Map.new()

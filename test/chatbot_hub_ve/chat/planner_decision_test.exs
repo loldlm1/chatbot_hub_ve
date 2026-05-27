@@ -14,6 +14,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "catalog_intent",
              "normalized_query",
              "answer_text",
+             "tool_objective",
+             "evidence_gap",
              "memory_patch"
            ]
 
@@ -31,6 +33,17 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert get_in(properties, ["catalog_intent", "description"]) =~ "No define filtros"
     assert get_in(properties, ["normalized_query", "description"]) =~ "tool_assessment"
     assert get_in(properties, ["answer_text", "description"]) =~ "answer_now"
+    assert get_in(properties, ["tool_objective", "description"]) =~ "nombres de herramientas"
+
+    assert get_in(properties, ["evidence_gap", "enum"]) == [
+             "none",
+             "catalog_needed",
+             "price_or_stock_needed",
+             "compatibility_needed",
+             "policy_needed",
+             "weak_evidence",
+             "round_limit_reached"
+           ]
 
     refute Map.has_key?(properties, "completion_mode")
     refute Map.has_key?(properties, "needs_tools")
@@ -49,6 +62,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "regalo util para casa",
         "answer_text" => "",
+        "tool_objective" => "buscar regalos utiles para casa",
+        "evidence_gap" => "catalog_needed",
         "memory_patch" => %{}
       })
 
@@ -63,6 +78,81 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute Map.has_key?(decision, :required_evidence)
     refute Map.has_key?(decision, :recommended_final_effort)
     assert decision.normalized_query == "regalo util para casa"
+    assert decision.tool_objective == "buscar regalos utiles para casa"
+    assert decision.evidence_gap == "catalog_needed"
+  end
+
+  test "derives new planner fields for legacy fake provider responses" do
+    response =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "regalo util para casa",
+        "answer_text" => "",
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.tool_objective == "regalo util para casa"
+    assert decision.evidence_gap == "catalog_needed"
+  end
+
+  test "requires tool objective for explicit tool assessment contracts" do
+    response =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "regalo util",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "catalog_needed",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "tool_objective_required"}
+  end
+
+  test "bounds and redacts tool objectives" do
+    response =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "regalo util",
+        "answer_text" => "",
+        "tool_objective" =>
+          "buscar regalo para ana@example.com con token chv_wgt_abc123XYZ " <>
+            String.duplicate("muy util ", 80),
+        "evidence_gap" => "catalog_needed",
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert String.length(decision.tool_objective) <= 240
+    assert decision.tool_objective =~ "[EMAIL]"
+    assert decision.tool_objective =~ "[TOKEN]"
+    refute decision.tool_objective =~ "ana@example.com"
+    refute decision.tool_objective =~ "chv_wgt_abc123XYZ"
+  end
+
+  test "rejects explicit evidence gaps outside the bounded set" do
+    response =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "invent_new_policy",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{type: :invalid_response} = error} =
+             PlannerDecision.from_response(response)
+
+    assert error.metadata == %{"contract_failure" => "invalid_evidence_gap"}
   end
 
   test "accepts answer_now with visible text" do

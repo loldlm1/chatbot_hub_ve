@@ -163,6 +163,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
     assert Enum.at(prompt.messages, 0).content =~ "precio"
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
+    assert Enum.at(prompt.messages, 0).content =~ "tool_objective"
+    assert Enum.at(prompt.messages, 0).content =~ "evidence_gap"
+    refute Enum.at(prompt.messages, 0).content =~ "search_catalog"
+    refute Enum.at(prompt.messages, 0).content =~ "get_live_facts"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
     assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
@@ -319,7 +323,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
         catalog_intent: "product_recommendation",
         needs_tools: true,
         needs_clarification: false,
-        normalized_query: "herramientas para pared exterior"
+        normalized_query: "herramientas para pared exterior",
+        tool_objective: "buscar herramientas para pared exterior",
+        evidence_gap: "catalog_needed"
       })
 
     planner_state = List.last(prompt.messages)
@@ -329,6 +335,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert planner_state.content =~ "\"turn_action\":\"tool_assessment\""
     assert planner_state.content =~ "\"completion_mode\":\"needs_evidence\""
     assert planner_state.content =~ "\"normalized_query\":\"herramientas para pared exterior\""
+    refute planner_state.content =~ "\"tool_objective\""
+    refute planner_state.content =~ "\"evidence_gap\""
     refute planner_state.content =~ "\"tool\""
     refute planner_state.content =~ "```"
     assert planner_state.content =~ "<politica_de_uso_del_estado_del_planificador>"
@@ -345,7 +353,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       turn_action: "tool_assessment",
       completion_mode: "needs_evidence",
       catalog_intent: "product_recommendation",
-      normalized_query: "taladro compacto"
+      normalized_query: "taladro compacto",
+      tool_objective: "buscar taladros compactos recuperables",
+      evidence_gap: "catalog_needed"
     }
 
     tool_state = %{
@@ -402,6 +412,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       tool_orchestrator_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
     assert planner_decision_content =~ "\"normalized_query\":\"taladro compacto\""
+
+    assert planner_decision_content =~
+             "\"tool_objective\":\"buscar taladros compactos recuperables\""
+
+    assert planner_decision_content =~ "\"evidence_gap\":\"catalog_needed\""
     assert tool_orchestrator_state_content =~ "\"tool_chain_summary\""
     assert tool_orchestrator_state_content =~ "\"tool_rounds\":1"
 

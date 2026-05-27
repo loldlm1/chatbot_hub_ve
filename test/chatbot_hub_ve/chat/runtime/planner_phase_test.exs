@@ -351,7 +351,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       "catalog_intent" => Keyword.get(opts, :catalog_intent, "none"),
       "normalized_query" => Keyword.get(opts, :normalized_query, ""),
       "answer_text" => answer_text,
+      "tool_objective" =>
+        Keyword.get(opts, :tool_objective, default_tool_objective(turn_action, opts)),
+      "evidence_gap" => Keyword.get(opts, :evidence_gap, default_evidence_gap(turn_action)),
       "memory_patch" => %{}
     })
   end
+
+  defp default_tool_objective("tool_assessment", opts),
+    do: Keyword.get(opts, :normalized_query, "")
+
+  defp default_tool_objective(_turn_action, _opts), do: ""
+
+  defp default_evidence_gap("tool_assessment"), do: "catalog_needed"
+  defp default_evidence_gap(_turn_action), do: "none"
 end
