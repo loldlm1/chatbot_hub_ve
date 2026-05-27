@@ -180,7 +180,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "final_answer_reasoning_min_effort" => "medium",
           "final_answer_reasoning_max_effort" => "high",
           "llm_response_retry_budget" => "0",
-          "max_native_tool_rounds" => "2",
+          "max_native_tool_rounds" => "3",
           "openrouter_model_fallbacks" => "openai/gpt-oss-20b\ngoogle/gemma-4-26b-a4b-it",
           "openrouter_provider_strategy" => "capability_only",
           "openrouter_fallback_provider_strategy" => "capability_throughput_price",
@@ -204,7 +204,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.final_answer_reasoning_min_effort == "medium"
     assert settings.final_answer_reasoning_max_effort == "high"
     assert settings.llm_response_retry_budget == 0
-    assert settings.max_native_tool_rounds == 2
+    assert settings.max_native_tool_rounds == 3
 
     assert settings.openrouter_model_fallbacks == [
              "openai/gpt-oss-20b",
@@ -225,7 +225,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["final_answer_reasoning_min_effort"] == "medium"
     assert event.metadata["final_answer_reasoning_max_effort"] == "high"
     assert event.metadata["llm_retry_budget"] == 0
-    assert event.metadata["max_native_tool_rounds"] == 2
+    assert event.metadata["max_native_tool_rounds"] == 3
 
     assert event.metadata["openrouter_model_fallbacks"] == [
              "openai/gpt-oss-20b",

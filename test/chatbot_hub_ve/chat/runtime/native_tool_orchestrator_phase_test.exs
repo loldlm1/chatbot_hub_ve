@@ -86,6 +86,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
       tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
       assert tool_state.content =~ "No hay una herramienta util"
+      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
 
       {:ok,
        %Response{
@@ -119,6 +120,69 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert audit.conclusion_redacted ==
              "No hay una herramienta util sin saber para quien es el regalo."
+  end
+
+  test "OpenRouter after-tools planner sees tool round limit when the cap is reached" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("tool_assessment", "",
+             normalized_query: "producto economico",
+             catalog_intent: "product_recommendation"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :tool_choice) == "auto"
+
+      {:ok,
+       %Response{
+         content: "La evidencia disponible es limitada; conviene responder con esa limitacion.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+
+      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
+      assert tool_state.content =~ "\"tool_round_limit_reached\":true"
+      assert tool_state.content =~ "\"tool_rounds\":1"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "needs_clarification",
+             "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco algo economico",
+               workflow_contract: "planned_answer",
+               llm_opts: native_llm_opts(max_native_tool_rounds: 1)
+             )
+
+    assert result.assistant_message.content_redacted ==
+             "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?"
   end
 
   test "OpenRouter tool calls execute before planner follow-up and strict final answer" do
@@ -279,7 +343,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       provider_module: ChatbotHubVe.LLM.MockProvider,
       model: "openai/gpt-oss-120b",
       native_tool_orchestration: true,
-      max_native_tool_rounds: 2,
+      max_native_tool_rounds: 3,
       skip_budget: true,
       provider_pacing: false
     ]

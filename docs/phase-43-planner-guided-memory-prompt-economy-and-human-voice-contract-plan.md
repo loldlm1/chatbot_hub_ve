@@ -97,6 +97,7 @@ These are the expected workflow shapes for one user turn, before retries:
 | `planner -> final_answer` | 2 | Planner determines existing context is sufficient and schedules final synthesis. |
 | `planner -> tool_assessment -> planner -> final_answer` | 4 | One tool round, then planner approves final answer. |
 | `planner -> tool_assessment -> planner -> tool_assessment -> planner -> final_answer` | 6 | Two tool rounds, then planner approves final answer. |
+| `planner -> tool_assessment -> planner -> tool_assessment -> planner -> tool_assessment -> planner -> final_answer` | 8 | Three tool rounds, then planner approves final answer. |
 
 The only product ambiguity in this list is the 2-attempt
 `planner -> tool_assessment` path. A `tool_orchestrator` attempt should not
@@ -118,11 +119,13 @@ should proceed back to `planner`, then usually to `final_answer`.
    attempt, using the tool state and evidence as internal context.
 6. A non-initial `planner` attempt is valid only when the previous successful
    attempt type was `tool_orchestrator`.
-7. The workflow allows at most two tool rounds in this phase:
-   `planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner`.
-8. If the planner asks for a third tool round, stop and convert to a safe
-   `final_answer` or `needs_clarification` path based on available evidence, or
-   fail the turn with an audited contract error. Do not enter an unbounded loop.
+7. The workflow allows at most three tenant-configurable tool rounds in this
+   phase:
+   `planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner`.
+8. When the third tool round has completed, the next planner prompt receives
+   `tool_round_limit_reached=true` in the structured tool state. The planner
+   schema description instructs the model not to emit `tool_assessment` in that
+   case. Do not enter an unbounded loop.
 
 ## Retry Semantics
 
@@ -131,7 +134,7 @@ Retries are per LLM call, not per workflow.
 Definitions:
 
 - **Workflow shape count**: the expected number of successful logical LLM calls
-  for the route, such as 1, 2, 4, or 6.
+  for the route, such as 1, 2, 4, 6, or 8.
 - **Provider attempt row**: each persisted `llm_attempts` row, including failed
   retry attempts.
 - **Phase call**: one logical invocation of `planner`, `tool_orchestrator`, or
@@ -203,7 +206,7 @@ For the 6-call workflow
 - **Acceptance Criteria**:
   - The plan names only `planner`, `tool_orchestrator`, and `final_answer` as
     allowed LLM attempt types.
-  - The plan describes the 1, 2, 4, and 6 call workflow shapes.
+  - The plan describes the 1, 2, 4, 6, and 8 call workflow shapes.
   - The plan documents attempt-local retry behavior.
 - **Validation**:
   - Documentation review.
@@ -244,11 +247,11 @@ For the 6-call workflow
   back to planner.
 - **Dependencies**: Task 1.2.
 - **Acceptance Criteria**:
-  - Tests cover the 1, 2, 4, and 6 call shapes from this plan.
+  - Tests cover the 1, 2, 4, 6, and 8 call shapes from this plan.
   - Tests reject consecutive `tool_orchestrator` attempts.
   - Tests reject non-initial `planner` attempts that were not preceded by
     `tool_orchestrator`.
-  - Tests reject a third tool round.
+  - Tests reject a fourth tool round.
 - **Validation**:
   - Focused transition/runtime tests.
 
@@ -352,25 +355,50 @@ planner outcomes.
   - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
   - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
 
-### Task 3.2: Implement Two-Round Tool Cap
+### Task 3.2: Implement Three-Round Tool Cap
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
   - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
   - runtime tests
-- **Description**: Keep at most two successful tool rounds per user turn.
+- **Description**: Keep at most three tenant-configurable successful tool
+  rounds per user turn.
 - **Dependencies**: Task 3.1.
 - **Acceptance Criteria**:
   - One tool round supports the 4-call path.
   - Two tool rounds support the 6-call path.
-  - A third `tool_assessment` outcome is rejected or converted to a safe
+  - Three tool rounds support the 8-call path.
+  - A fourth `tool_assessment` outcome is rejected or converted to a safe
     terminal path with audit metadata.
   - Failed retries of a tool attempt do not increment the tool-round count.
 - **Validation**:
   - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
   - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
 
-### Task 3.3: Ensure Final Answer Is A Single Terminal Attempt
+### Task 3.3: Add Tool-Round Limit Signal For The Planner
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - prompt and runtime tests
+- **Description**: When the tenant-configured tool round cap has been reached,
+  include `tool_round_limit_reached=true` in the structured tool-state JSON
+  passed to the next planner. Keep the behavioral instruction in the planner
+  JSON schema description rather than adding more free-form system prompt text.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - `tool_round_limit_reached=true` is present only in structured tool-state
+    JSON when the current successful tool round reaches the configured cap.
+  - The planner schema description says not to emit `tool_assessment` when that
+    marker is true.
+  - Planner and tool-orchestrator system prompts do not mention the marker.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+
+### Task 3.4: Ensure Final Answer Is A Single Terminal Attempt
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
@@ -499,7 +527,7 @@ widget session.
 
 - Focused local regression tests pass.
 - `mix precommit` passes as a local gate.
-- Staging widget QA covers the 1, 2, 4, and 6 call paths where possible and is
+- Staging widget QA covers the 1, 2, 4, 6, and 8 call paths where possible and is
   the only QA signoff source.
 - Admin audit shows only the three attempt types for new attempts.
 
@@ -551,6 +579,8 @@ widget session.
     `planner -> tool_orchestrator -> planner -> final_answer`.
   - A two-tool-round follow-up or refinement completes as
     `planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner -> final_answer`.
+  - A three-tool-round cap path exposes `tool_round_limit_reached=true` to the
+    final planner and does not create a fourth tool round.
   - Any terminal `planner -> tool_orchestrator` degraded path is explicitly
     recorded with reason and customer-visible fallback behavior.
   - Admin audit for new attempts shows only `planner`, `tool_orchestrator`, and
@@ -615,8 +645,9 @@ widget session.
   - Mitigation: document both in admin audit and tests: global sequence for the
     user turn, phase-local retry index for the current LLM call.
 - Tool loops can become unbounded if planner keeps requesting tools.
-  - Mitigation: enforce two successful tool rounds and test the third-request
-    rejection path.
+  - Mitigation: enforce three successful tool rounds, expose
+    `tool_round_limit_reached=true` to the next planner, and test the
+    fourth-request rejection path.
 
 ## Rollback Plan
 

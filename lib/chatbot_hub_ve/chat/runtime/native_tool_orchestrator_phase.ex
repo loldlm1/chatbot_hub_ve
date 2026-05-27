@@ -87,7 +87,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
         attempts = state.attempts ++ attempts
-        call!(state.ops, :fail_workflow_step).(state.scope, step, error, List.last(attempts))
+        failed_attempt = List.last(attempts)
+        call!(state.ops, :fail_workflow_step).(state.scope, step, error, failed_attempt)
 
         {:error,
          %{
@@ -154,6 +155,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
            tool_loop_assessment: %{},
            tool_chain_summary: tool_chain_summary,
            tool_rounds: state.tool_round,
+           tool_round_limit_reached: tool_round_limit_reached?(state),
            candidate_count: candidate_count(grounding_context)
          }
        }}
@@ -220,6 +222,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
            tool_loop_assessment: %{},
            tool_chain_summary: tool_chain_summary,
            tool_rounds: state.tool_round,
+           tool_round_limit_reached: tool_round_limit_reached?(state),
            candidate_count: candidate_count(state.grounding_context)
          }
        }}
@@ -448,12 +451,15 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
   defp max_native_tool_rounds(llm_opts) do
     llm_opts
-    |> Keyword.get(:max_native_tool_rounds, 2)
+    |> Keyword.get(:max_native_tool_rounds, 3)
     |> normalize_rounds()
   end
 
-  defp normalize_rounds(value) when is_integer(value), do: value |> max(0) |> min(2)
-  defp normalize_rounds(_value), do: 2
+  defp normalize_rounds(value) when is_integer(value), do: value |> max(0) |> min(3)
+  defp normalize_rounds(_value), do: 3
+
+  defp tool_round_limit_reached?(%{} = state),
+    do: state.tool_round >= max_native_tool_rounds(state.llm_opts)
 
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value

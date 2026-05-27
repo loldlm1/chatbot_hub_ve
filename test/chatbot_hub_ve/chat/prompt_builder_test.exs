@@ -54,6 +54,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute prompt =~ "answer_text"
     refute prompt =~ "card_mode"
     refute prompt =~ "selected_citation_keys"
+    refute PromptBuilder.planner_prompt() =~ "tool_round_limit_reached"
+    refute PromptBuilder.tool_orchestrator_prompt() =~ "tool_round_limit_reached"
   end
 
   test "allows only bounded safe visible formatting in the final answer contract" do

@@ -99,10 +99,10 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
   defp native_tool_rounds(opts) do
     opts
-    |> Keyword.get(:max_native_tool_rounds, 2)
+    |> Keyword.get(:max_native_tool_rounds, 3)
     |> case do
-      value when is_integer(value) -> value |> max(0) |> min(2)
-      _value -> 2
+      value when is_integer(value) -> value |> max(0) |> min(3)
+      _value -> 3
     end
   end
 end

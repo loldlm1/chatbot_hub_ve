@@ -18,6 +18,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
            ]
 
     assert get_in(properties, ["turn_action", "description"]) =~ "unica fuente de verdad"
+    assert get_in(properties, ["turn_action", "description"]) =~ "tool_round_limit_reached=true"
 
     assert get_in(properties, ["turn_action", "enum"]) == [
              "answer_now",

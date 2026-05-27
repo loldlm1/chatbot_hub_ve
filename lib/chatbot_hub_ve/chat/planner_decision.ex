@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now para saludos, cierres o respuestas simples sin catalogo. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final."
+                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now para saludos, cierres o respuestas simples sin catalogo. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final. Si el estado de herramientas recibido incluye tool_round_limit_reached=true, no uses tool_assessment; elige answer_now, needs_clarification o final_answer segun la evidencia disponible."
             },
             "catalog_intent" => %{
               "type" => "string",

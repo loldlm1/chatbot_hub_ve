@@ -800,7 +800,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tool_state
           |> Map.get(:tools_evidence, Map.get(tool_state, "tools_evidence", %{}))
           |> compact_tools_evidence(),
-        "tool_rounds" => Map.get(tool_state, :tool_rounds, Map.get(tool_state, "tool_rounds"))
+        "tool_rounds" => Map.get(tool_state, :tool_rounds, Map.get(tool_state, "tool_rounds")),
+        "tool_round_limit_reached" =>
+          Map.get(
+            tool_state,
+            :tool_round_limit_reached,
+            Map.get(tool_state, "tool_round_limit_reached")
+          )
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
       |> Map.new()
