@@ -182,8 +182,11 @@ not as an answer-quality failure.
 | Workflow | Planner | Final reasoning | Tools | Primary use |
 | --- | --- | --- | --- | --- |
 | `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
-| `planned_answer` | tenant-configured structured planner with `tool_plan` | planner/runtime recommendation clamped by tenant bounds | planner-visible discovery plus deterministic server-side enrichment | normal production-like widget path |
-| `planned_tool_answer` | same as `planned_answer` | same as `planned_answer` | same as `planned_answer` | backwards-compatible alias for old settings/audits |
+| `planned_answer` | tenant-configured structured planner with bounded workflow state | planner/runtime recommendation clamped by tenant bounds | native OpenRouter tool orchestration when supported; planner-to-final fallback for demo, free, or non-native routes | normal production-like widget path |
+
+`planned_tool_answer` is historical terminology only. New settings expose
+`planned_answer`; legacy stored input should be normalized to that public
+contract instead of preserving a separate runtime branch.
 
 Tenant expertise belongs between the global system contract and grounding. Good
 profiles describe store domain, customer segments, jobs to be done, customer
@@ -385,17 +388,19 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
 The default operator harness runs `6` assistant-turn cases:
 
 - `3` prompt families: discovery, comparison, fallback.
-- `2` workflow modes: direct baseline and niche planned server-tools.
+- `2` workflow modes: direct baseline and niche planned workflow.
 - `1` safe staging route by default: `cerebras/gpt-oss-120b`.
 
-Because `planned_answer` now uses one planner request and one final-answer
-request while server-side tools consume no provider request, reserve up to `18`
-provider requests for the default 6-case, two-turn matrix. Larger authorized
-runs may expand the matrix to at least `30` bounded Cerebras requests when
-staging capacity allows. The command is dry-run by default and refuses to
-execute if semantic RAG is unhealthy, tenant expertise is not enabled, an
-unknown route is supplied, or the configured daily attempt budget cannot cover
-the worst-case request ceiling.
+With non-native routes, `planned_answer` uses one planner request and one
+final-answer request. Supported native OpenRouter routes can add a
+tool-orchestrator request plus an after-tool planner request for each bounded
+tool round, and `WorkflowState` carries the safe phase handoff. Reserve provider
+budget from the configured workflow ceiling rather than assuming server-side
+tools are free. Larger authorized runs may expand the matrix to at least `30`
+bounded Cerebras requests when staging capacity allows. The command is dry-run
+by default and refuses to execute if semantic RAG is unhealthy, tenant expertise
+is not enabled, an unknown route is supplied, or the configured daily attempt
+budget cannot cover the worst-case request ceiling.
 
 ```bash
 mix assistant.evaluate \

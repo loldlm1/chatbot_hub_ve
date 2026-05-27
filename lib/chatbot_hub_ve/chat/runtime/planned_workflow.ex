@@ -2,14 +2,13 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   @moduledoc """
   Planned-answer workflow coordinator.
 
-  This module composes planner, deterministic evidence, and final-answer phases
-  behind a single runtime entrypoint while `ChatbotHubVe.Chat` remains the
-  public context facade.
+  This module composes planner, optional native tool orchestration, and
+  final-answer phases behind a single runtime entrypoint while
+  `ChatbotHubVe.Chat` remains the public context facade.
   """
 
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.PromptBuilder
-  alias ChatbotHubVe.Chat.Runtime.EvidencePhase
   alias ChatbotHubVe.Chat.Runtime.FinalAnswerPhase
   alias ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase
   alias ChatbotHubVe.Chat.Runtime.PlannerPhase
@@ -23,7 +22,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     user_message = Map.fetch!(opts, :user_message)
     grounding_context = Map.fetch!(opts, :grounding_context)
     retrieval_trace = Map.fetch!(opts, :retrieval_trace)
-    llm_opts = Map.fetch!(opts, :llm_opts)
 
     with {:ok, session, planner_messages, current_summary} <-
            prepare_planner_context(opts) do
@@ -34,11 +32,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           retrieval_trace: retrieval_trace
       }
 
-      if native_tool_orchestration?(llm_opts) do
-        run_native_tool_workflow(opts, planner_messages, current_summary)
-      else
-        run_structured_planner_workflow(opts, planner_messages, current_summary)
-      end
+      run_planned_answer_workflow(opts, planner_messages, current_summary)
     else
       {:error, %{session: _session, user_message: _message} = error} ->
         {:error, error}
@@ -51,43 +45,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     end
   end
 
-  defp run_structured_planner_workflow(%{} = opts, planner_messages, current_summary) do
-    scope = Map.fetch!(opts, :scope)
-    session = Map.fetch!(opts, :session)
-    user_message = Map.fetch!(opts, :user_message)
-    attrs = Map.fetch!(opts, :attrs)
-    grounding_context = Map.fetch!(opts, :grounding_context)
-    retrieval_trace = Map.fetch!(opts, :retrieval_trace)
-    llm_opts = Map.fetch!(opts, :llm_opts)
-    workflow_contract = Map.fetch!(opts, :workflow_contract)
-    ops = Map.fetch!(opts, :ops)
-
-    with {:ok, planner_prompt} <-
-           PromptBuilder.build_planner(scope, session, user_message,
-             assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
-             memory: call!(ops, :get_session_memory).(scope, session),
-             prompt_budget: call!(ops, :prompt_budget).(attrs),
-             current_summary: current_summary,
-             recent_messages: planner_messages
-           ),
-         {:ok, planner_state} <-
-           PlannerPhase.run(%{
-             scope: scope,
-             session: session,
-             user_message: user_message,
-             planner_prompt: planner_prompt,
-             attrs: attrs,
-             grounding_context: grounding_context,
-             retrieval_trace: retrieval_trace,
-             llm_opts: llm_opts,
-             workflow_contract: workflow_contract,
-             ops: ops
-           }) do
-      complete_from_planner(opts, planner_state)
-    end
-  end
-
-  defp run_native_tool_workflow(%{} = opts, planner_messages, current_summary) do
+  defp run_planned_answer_workflow(%{} = opts, planner_messages, current_summary) do
     scope = Map.fetch!(opts, :scope)
     session = Map.fetch!(opts, :session)
     user_message = Map.fetch!(opts, :user_message)
@@ -154,14 +112,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
 
       "tool_assessment" ->
-        run_native_tool_round(
-          opts,
-          planner_state,
-          planner_messages,
-          current_summary,
-          1,
-          workflow_state
-        )
+        if native_tool_orchestration?(Map.fetch!(opts, :llm_opts)) do
+          run_native_tool_round(
+            opts,
+            planner_state,
+            planner_messages,
+            current_summary,
+            1,
+            workflow_state
+          )
+        else
+          complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
+        end
     end
   end
 
@@ -366,81 +328,13 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              retrieval_trace: retrieval_trace,
              llm_opts: llm_opts,
              workflow_contract: workflow_contract,
-             planner_state: %{
-               native_tool_orchestration: true,
-               decision: final_planner_decision(tool_state)
-             },
+             planner_state: final_answer_planner_state(llm_opts, tool_state),
              tool_state: tool_state,
              ops: ops
            }) do
       _workflow_state = record_final_workflow_state(opts, workflow_state, result)
 
       {:ok, result}
-    end
-  end
-
-  defp complete_from_planner(%{} = opts, planner_state) do
-    scope = Map.fetch!(opts, :scope)
-    session = Map.fetch!(opts, :session)
-    user_message = Map.fetch!(opts, :user_message)
-    attrs = Map.fetch!(opts, :attrs)
-    grounding_context = Map.fetch!(opts, :grounding_context)
-    retrieval_trace = Map.fetch!(opts, :retrieval_trace)
-    llm_opts = Map.fetch!(opts, :llm_opts)
-    workflow_contract = Map.fetch!(opts, :workflow_contract)
-    ops = Map.fetch!(opts, :ops)
-
-    case PlannerPhase.maybe_complete_fast_path(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           attrs: attrs,
-           workflow_contract: workflow_contract,
-           planner_state: planner_state,
-           ops: ops
-         }) do
-      {:ok, result} ->
-        {:ok, result}
-
-      :continue ->
-        with {:ok, tool_state} <-
-               EvidencePhase.run(%{
-                 scope: scope,
-                 session: session,
-                 user_message: user_message,
-                 attrs: attrs,
-                 grounding_context: grounding_context,
-                 retrieval_trace: retrieval_trace,
-                 llm_opts: llm_opts,
-                 workflow_contract: workflow_contract,
-                 planner_state: planner_state,
-                 ops: ops
-               }),
-             answer_grounding_context <- tool_state.grounding_context || grounding_context,
-             attrs <- put_attr(attrs, :tools_evidence, tool_state.tools_evidence),
-             {:ok, answer_prompt} <-
-               call!(ops, :build_final_prompt).(
-                 scope,
-                 session,
-                 answer_grounding_context,
-                 attrs,
-                 user_message
-               ) do
-          FinalAnswerPhase.run(%{
-            scope: scope,
-            session: session,
-            user_message: user_message,
-            final_prompt: answer_prompt,
-            attrs: attrs,
-            grounding_context: answer_grounding_context,
-            retrieval_trace: retrieval_trace,
-            llm_opts: llm_opts,
-            workflow_contract: workflow_contract,
-            planner_state: planner_state,
-            tool_state: tool_state,
-            ops: ops
-          })
-        end
     end
   end
 
@@ -673,6 +567,13 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   defp native_tool_orchestration?(llm_opts) do
     Keyword.get(llm_opts, :provider) in [:openrouter, "openrouter"] and
       Keyword.get(llm_opts, :native_tool_orchestration) == true
+  end
+
+  defp final_answer_planner_state(llm_opts, tool_state) do
+    %{
+      native_tool_orchestration: native_tool_orchestration?(llm_opts),
+      decision: final_planner_decision(tool_state)
+    }
   end
 
   defp final_planner_decision(%{planner_decision: %{} = decision}), do: decision

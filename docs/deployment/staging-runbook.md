@@ -105,18 +105,22 @@ Use explicit response mode plus workflow contract, not blended runtime profiles:
 
 - `Response mode = Demo response`: deterministic widget smoke with no provider quota.
 - `direct_answer`: one-step baseline.
-- `planned_answer`: low planner, planner-guided `search_products` discovery when
-  needed, deterministic server-side live-fact enrichment, then strict final
-  answer.
-- `planned_tool_answer`: backwards-compatible alias for the same planned
-  server-tools workflow.
+- `planned_answer`: structured planner, app-owned `WorkflowState`, optional
+  native OpenRouter tool orchestration when the selected route supports it, then
+  strict final answer. Demo, free, and non-native routes use the same public
+  contract but run planner-to-final without the removed structured server-tools
+  branch.
+
+`planned_tool_answer` is historical terminology only and should not be selected
+for new QA.
 
 Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
-enabled assistant expertise profile. The default harness is `6` assistant cases
-and can consume up to `18` provider requests because planned cases use one
-planner request plus one final-answer request per turn. Server-side tools do
-not consume provider attempts. Larger authorized runs can expand to `30+`
-bounded Cerebras attempts.
+enabled assistant expertise profile. The default harness is `6` assistant cases.
+Non-native planned turns use one planner request plus one final-answer request;
+native OpenRouter planned turns can add bounded tool-orchestrator and after-tool
+planner requests. Larger authorized runs can expand to `30+` bounded attempts
+when the selected route and daily attempt budget support the configured
+workflow ceiling.
 
 ## Phase 20 Strict Model Admission
 
@@ -241,16 +245,17 @@ Cerebras has a provider-specific JSON Schema subset. The app removes
 provider-unsupported `maxItems` from the Cerebras request schema and keeps the
 selected-card limit enforced by the local presentation validator.
 Cerebras also rejects `tools` and `response_format` in the same request. The
-Phase 22 workflow avoids that incompatibility by keeping provider tools disabled
-for normal widget turns: the planner returns a discovery plan, the hub runs
-`search_products` when needed, enriches candidate products deterministically
-server-side, and the final answer uses strict JSON with tools disabled.
+current planned workflow avoids that incompatibility by keeping provider tools
+disabled for non-native routes: the planner returns a structured decision,
+`WorkflowState` carries the safe handoff, and the final answer uses strict JSON
+with tools disabled. Use a paid OpenRouter route when native tool orchestration
+itself is under test.
 
 For manual QA:
 
 1. Open the tenant in Hub admin.
 2. Set `Response mode` to `Live routes`.
-3. Set `Workflow contract` to `Planned server tools answer`.
+3. Set `Workflow contract` to `Planned answer`.
 4. Put `cerebras/gpt-oss-120b` first in `Ordered LLM routes`.
 5. Run a small smoke first, then expand only if the first attempts expose
    actionable failures.
@@ -274,9 +279,9 @@ mix assistant.evaluate \
 For manual storefront QA:
 
 1. Use `direct_answer` first to inspect the one-step baseline.
-2. Switch to `planned_answer` / `Planned server tools answer` to compare the
-   same questions with planner-guided reasoning and deterministic server-side
-   tools.
+2. Switch to `planned_answer` / `Planned answer` to compare the same questions
+   with planner-guided reasoning. Use a paid OpenRouter route when the native
+   tool-orchestrator path is the thing being tested.
 3. Ask one discovery, one comparison, and one missing-fit prompt per pass.
 4. Record whether the answer is grounded, niche-aware, plain text, read-only,
    and honest when no suitable catalog evidence exists.
@@ -1070,9 +1075,12 @@ kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Ap
 
 ## Phase 26 Product Memory And Tool-Chain QA
 
-Phase 26 adds active/prior anchored product memory and deterministic
-`planner -> server tools -> answer` diagnostics. The terminal answer attempt
-still uses structured JSON and provider tools remain disabled.
+Phase 26 added active/prior anchored product memory and tool-chain diagnostics.
+After Phase 44, the active planned path records planner, optional native
+tool-orchestrator, after-tool planner, and final-answer state through
+`WorkflowState`. The terminal answer attempt still uses structured JSON and
+provider tools remain disabled outside the bounded native tool-orchestrator
+phase.
 
 Dry-run the bounded tool-stress smoke before spending provider requests:
 

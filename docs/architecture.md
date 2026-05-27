@@ -195,15 +195,20 @@ timestamps are explicit, and database IDs are not part of the widget contract.
 
 The current `LLM` boundary uses hub-owned request, message, response, usage,
 error, retry, and attempt structs. Phase 21 replaced blended runtime behavior
-with explicit workflow contracts. Phase 22 makes the normal live workflow
-deterministic: `planned_answer` means `planner -> server_tools -> answer`.
-`planned_tool_answer` remains a backwards-compatible alias for old settings and
-audit readability, but admin selectors should expose the planned server-tools
-workflow as one concept. Multiple provider calls do not share hidden memory;
-each phase rebuilds its request from app-owned state such as the stored
-sanitized user message, bounded recent history, structured topic-aware memory,
-current summary, optional bounded older-context recall, RAG context, structured
-planner output, and server-side tool results. Durable
+with explicit workflow contracts. Phase 44 keeps `planned_answer` as the public
+workflow contract while the runtime uses app-owned `WorkflowState` as the
+server-side glue between planner, optional native tool orchestration,
+after-tool planning, and final answer phases. Supported paid OpenRouter planned
+routes can run `planner -> tool_orchestrator -> planner -> final_answer`;
+demo, free, or non-native routes stay on the same coordinator but degrade to
+planner-to-final without the removed structured server-tools branch. Historical
+`planned_tool_answer` values are not exposed as a selector and should be treated
+only as legacy audit/configuration input normalized to `planned_answer`.
+Multiple provider calls do not share hidden memory; each phase rebuilds its
+request from app-owned state such as the stored sanitized user message, bounded
+recent history, structured topic-aware memory, current summary, optional
+bounded older-context recall, RAG context, structured planner output,
+server-owned workflow state, and native tool loop results when present. Durable
 `chat_turn_workflow_steps` store only safe structured step metadata, never
 another raw copy of the shopper question. LangChain-compatible provider work
 remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and

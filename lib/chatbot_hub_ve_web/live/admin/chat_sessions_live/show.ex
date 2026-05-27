@@ -319,7 +319,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
           <h2 class="font-semibold">Turns</h2>
           <p class="text-xs text-base-content/60">
             Child turns are shopper-visible widget turns. Each one can contain multiple internal
-            provider attempts and workflow phases for planner, server tools, and final answer.
+            provider attempts and workflow phases for planner, tool orchestration, and final answer.
           </p>
         </div>
         <div class="overflow-x-auto">
@@ -1114,11 +1114,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
     end
   end
 
-  defp workflow_step_phase(%{stage: "tool"}), do: "server tools"
+  defp workflow_step_phase(%{stage: "tool"}), do: "tool orchestrator"
   defp workflow_step_phase(%{stage: stage}) when is_binary(stage), do: stage
   defp workflow_step_phase(_step), do: nil
 
-  defp workflow_attempt_phase("tool"), do: "server tools"
+  defp workflow_attempt_phase("tool"), do: "tool orchestrator"
   defp workflow_attempt_phase(phase) when is_binary(phase), do: phase
   defp workflow_attempt_phase(_phase), do: nil
 

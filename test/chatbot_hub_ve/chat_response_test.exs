@@ -1157,7 +1157,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert result.assistant_message.metadata["provider"] == "mock"
   end
 
-  test "planned workflow uses the planner for explicit price filters before the final answer" do
+  test "planned workflow carries planner price filters into the final answer without legacy server tools" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -1181,10 +1181,20 @@ defmodule ChatbotHubVe.ChatResponseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "final_answer"
 
-      assert Enum.any?(
+      planner_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_state"))
+
+      assert planner_state.content =~ "opciones por menos de 15 USD"
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "\"phase\":\"final_answer\""
+      assert workflow_state.content =~ "opciones por menos de 15 USD"
+
+      refute Enum.any?(
                request.messages,
-               &(String.contains?(&1.content, "<evidencia_del_catalogo>") and
-                   String.contains?(&1.content, "opciones por menos de 15 USD"))
+               &String.contains?(&1.content, "<evidencia_del_catalogo>")
              )
 
       {:ok,

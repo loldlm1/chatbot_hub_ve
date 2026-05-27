@@ -1041,11 +1041,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
     end
   end
 
-  defp workflow_step_phase(%{stage: "tool"}), do: "server tools"
+  defp workflow_step_phase(%{stage: "tool"}), do: "tool orchestrator"
   defp workflow_step_phase(%{stage: stage}) when is_binary(stage), do: stage
   defp workflow_step_phase(_step), do: nil
 
-  defp workflow_attempt_phase("tool"), do: "server tools"
+  defp workflow_attempt_phase("tool"), do: "tool orchestrator"
   defp workflow_attempt_phase(phase) when is_binary(phase), do: phase
   defp workflow_attempt_phase(_phase), do: nil
 

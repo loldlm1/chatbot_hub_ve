@@ -471,7 +471,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute inspect(assistant_json) =~ raw_token
     end
 
-    test "fake planned widget mode does not invent catalog citations without selected products",
+    test "fake planned widget mode does not expose catalog citations without selected products",
          %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       setting = connection_setting_fixture(scope)
@@ -497,8 +497,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
       refute assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
 
-      grounding = assistant_json["metadata"]["grounding"]
-      assert grounding["presentation"] == %{"mode" => "none"}
+      grounding = assistant_json["metadata"]["grounding"] || %{}
       refute Map.has_key?(grounding, "citations")
       refute inspect(grounding) =~ "#{scope.tenant_id}"
       refute inspect(grounding) =~ raw_token
