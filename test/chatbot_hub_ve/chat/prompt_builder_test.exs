@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Tenants
 
@@ -204,6 +205,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "memory",
              "older_context_recall",
              "grounding_context",
+             "workflow_state",
              "planner_grounding",
              "recent_transcript",
              "planner_recent_transcript",
@@ -385,59 +387,81 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       tool_round_limit_reached: false
     }
 
+    workflow_state_before_tools =
+      WorkflowState.new(max_native_tool_rounds: 2)
+      |> WorkflowState.record_planner(planner_decision, %{attempt_id: 1})
+
+    workflow_state_after_tools =
+      WorkflowState.record_tool_round(workflow_state_before_tools, tool_state, %{
+        attempt_id: 2,
+        native_tool_round: 1
+      })
+
+    workflow_state_for_final =
+      WorkflowState.record_planner(
+        workflow_state_after_tools,
+        Map.merge(planner_decision, %{
+          turn_action: "final_answer",
+          completion_mode: "needs_evidence",
+          needs_tools: false,
+          evidence_gap: "none"
+        }),
+        %{attempt_id: 3}
+      )
+
     assert {:ok, tool_prompt} =
              PromptBuilder.build_tool_orchestrator(scope, session, user_message,
                planner_state: %{decision: planner_decision},
-               tool_state: tool_state
+               tool_state: tool_state,
+               workflow_state: workflow_state_before_tools
              )
 
-    assert tool_prompt.context_manifest["source_tokens"]["planner_decision"] > 0
-    assert tool_prompt.context_manifest["source_tokens"]["tool_orchestrator_tool_state"] > 0
+    assert tool_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
+    refute Map.has_key?(tool_prompt.context_manifest["source_tokens"], "planner_decision")
 
-    planner_decision_layer =
+    refute Map.has_key?(
+             tool_prompt.context_manifest["source_tokens"],
+             "tool_orchestrator_tool_state"
+           )
+
+    workflow_state_layer =
       Enum.find(
         tool_prompt.context_manifest["layers"],
-        &(&1["name"] == "planner_decision")
+        &(&1["name"] == "workflow_state")
       )
 
-    tool_orchestrator_state_layer =
-      Enum.find(
-        tool_prompt.context_manifest["layers"],
-        &(&1["name"] == "tool_orchestrator_tool_state")
-      )
+    workflow_state_content = workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    planner_decision_content = planner_decision_layer["messages"] |> hd() |> Map.fetch!("content")
+    assert workflow_state_content =~ "\"phase\":\"tool_orchestrator\""
+    assert workflow_state_content =~ "\"normalized_query\":\"taladro compacto\""
 
-    tool_orchestrator_state_content =
-      tool_orchestrator_state_layer["messages"] |> hd() |> Map.fetch!("content")
-
-    assert planner_decision_content =~ "\"normalized_query\":\"taladro compacto\""
-
-    assert planner_decision_content =~
+    assert workflow_state_content =~
              "\"tool_objective\":\"buscar taladros compactos recuperables\""
 
-    assert planner_decision_content =~ "\"evidence_gap\":\"catalog_needed\""
-    assert tool_orchestrator_state_content =~ "\"tool_chain_summary\""
-    assert tool_orchestrator_state_content =~ "\"tool_rounds\":1"
+    assert workflow_state_content =~ "\"evidence_gap\":\"catalog_needed\""
 
     assert {:ok, after_tools_prompt} =
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
                recent_messages: Chat.list_recent_messages(scope, session),
                planner_state: %{decision: planner_decision},
-               tool_state: tool_state
+               tool_state: tool_state,
+               workflow_state: workflow_state_after_tools
              )
 
-    assert after_tools_prompt.context_manifest["source_tokens"]["planner_decision"] > 0
-    assert after_tools_prompt.context_manifest["source_tokens"]["tool_state"] > 0
+    assert after_tools_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
+    refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "planner_decision")
+    refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "tool_state")
 
     after_tools_state_layer =
-      Enum.find(after_tools_prompt.context_manifest["layers"], &(&1["name"] == "tool_state"))
+      Enum.find(after_tools_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
 
     after_tools_state_content =
       after_tools_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    assert after_tools_state_content =~ "\"tool_loop_conclusion\""
-    assert after_tools_state_content =~ "Taladro compacto"
+    assert after_tools_state_content =~ "\"phase\":\"planner_after_tools\""
+    assert after_tools_state_content =~ "\"evidence_status\":\"sufficient\""
+    refute after_tools_state_content =~ "prod_native_drill"
+    refute after_tools_state_content =~ "SKU-NATIVE-DRILL"
 
     assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
 
@@ -450,11 +474,23 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              PromptBuilder.build(scope, session, [],
                tools_evidence: tool_state.tools_evidence,
                tool_chain_summary: tool_state.tool_chain_summary,
-               tool_loop_conclusion: tool_state.tool_loop_conclusion
+               tool_loop_conclusion: tool_state.tool_loop_conclusion,
+               workflow_state: workflow_state_for_final
              )
 
     assert final_prompt.context_manifest["source_tokens"]["grounding_context"] > 0
+    assert final_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
     refute Map.has_key?(final_prompt.context_manifest["source_tokens"], "tool_chain_summary")
+
+    final_workflow_state_layer =
+      Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
+
+    final_workflow_state_content =
+      final_workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert final_workflow_state_content =~ "\"phase\":\"final_answer\""
+    refute final_workflow_state_content =~ "\"tool_objective\""
+    refute final_workflow_state_content =~ "\"evidence_gap\""
 
     grounding_context_layer =
       Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "grounding_context"))

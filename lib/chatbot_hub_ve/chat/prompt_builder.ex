@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.AssistantVoice
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.PromptWindowPolicy
+  alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
@@ -147,12 +148,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> build_recall_messages()
 
     voice_messages = build_final_voice_messages()
+
+    workflow_state_messages =
+      workflow_state_messages(Keyword.get(opts, :workflow_state), :final_answer)
+
     chat_messages = PromptWindowPolicy.select(:final_answer, chat_messages)
 
     fixed_messages = [
       system_message
       | voice_messages ++
-          expertise_messages ++ summary_messages ++ memory_messages ++ recall_messages
+          expertise_messages ++
+          summary_messages ++
+          memory_messages ++
+          recall_messages ++
+          workflow_state_messages
     ]
 
     fixed_characters = fixed_character_count(fixed_messages)
@@ -184,6 +193,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             summary_messages ++
             memory_messages ++
             recall_messages ++
+            workflow_state_messages ++
             grounding_messages ++
             context_messages
       ]
@@ -247,6 +257,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           name: "grounding_context",
           description:
             "Evidencia de catalogo, resumen de herramientas y evaluacion semantica interna en una sola capa acotada."
+        },
+        %{
+          name: "workflow_state",
+          description:
+            "Estado compacto del flujo nativo: fase, hashes, rondas, objetivo, brechas y terminalidad."
         },
         %{
           name: "planner_grounding",
@@ -352,8 +367,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           include_prior_topics: false
         ) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
-        planner_decision_messages(Keyword.get(opts, :planner_state)) ++
-        tool_state_messages(Keyword.get(opts, :tool_state), "tool_orchestrator_tool_state") ++
+        tool_handoff_messages(opts, :tool_orchestrator, "tool_orchestrator_tool_state") ++
         [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
 
     context_manifest =
@@ -393,14 +407,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
              memory: Keyword.get(opts, :memory),
              prompt_budget: Keyword.get(opts, :prompt_budget),
              current_summary: Keyword.get(opts, :current_summary),
+             grounding_context: Keyword.get(opts, :grounding_context),
              recent_messages: recent_messages
            ) do
-      tool_state_messages = tool_state_messages(Keyword.get(opts, :tool_state), "tool_state")
-      planner_decision_messages = planner_decision_messages(Keyword.get(opts, :planner_state))
+      handoff_messages = tool_handoff_messages(opts, :planner_after_tools, "tool_state")
 
       messages =
         prompt.messages
-        |> insert_before_latest_user(planner_decision_messages ++ tool_state_messages)
+        |> insert_before_latest_user(handoff_messages)
 
       context_manifest =
         PromptManifest.build(messages,
@@ -746,6 +760,29 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         []
     end
   end
+
+  defp tool_handoff_messages(opts, workflow_phase, legacy_tool_state_layer) do
+    case workflow_state_messages(Keyword.get(opts, :workflow_state), workflow_phase) do
+      [_ | _] = messages ->
+        messages
+
+      [] ->
+        planner_decision_messages(Keyword.get(opts, :planner_state)) ++
+          tool_state_messages(Keyword.get(opts, :tool_state), legacy_tool_state_layer)
+    end
+  end
+
+  defp workflow_state_messages(%WorkflowState{} = state, workflow_phase) do
+    case WorkflowState.render(workflow_phase, state) do
+      content when is_binary(content) and content != "" ->
+        [tagged_message(:system, content, "workflow_state")]
+
+      _empty ->
+        []
+    end
+  end
+
+  defp workflow_state_messages(_state, _workflow_phase), do: []
 
   defp planner_decision_messages(%{decision: decision}) when is_map(decision) do
     planner_decision_messages(decision)

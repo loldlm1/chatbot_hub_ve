@@ -830,11 +830,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert Keyword.get(opts, :tools_enabled) == true
       refute Keyword.get(opts, :structured_outputs)
 
-      planner_decision =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_decision"))
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert planner_decision.content =~ "\"tool_objective\":\"regalo util para oficina\""
-      assert planner_decision.content =~ "\"evidence_gap\":\"catalog_needed\""
+      assert workflow_state.content =~ "\"phase\":\"tool_orchestrator\""
+      assert workflow_state.content =~ "\"tool_objective\":\"regalo util para oficina\""
+      assert workflow_state.content =~ "\"evidence_gap\":\"catalog_needed\""
 
       {:ok,
        %Response{
@@ -849,10 +850,12 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :phase_call_index) == 3
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "No hay evidencia suficiente"
-      assert tool_state.content =~ "\"tool_rounds\":1"
-      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "No hay evidencia suficiente"
+      assert workflow_state.content =~ "\"tool_rounds_used\":1"
+      refute workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       {:ok,
        %Response{

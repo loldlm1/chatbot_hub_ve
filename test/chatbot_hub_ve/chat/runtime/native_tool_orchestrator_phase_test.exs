@@ -84,9 +84,11 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "No hay una herramienta util"
-      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "No hay una herramienta util"
+      refute workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       {:ok,
        %Response{
@@ -158,9 +160,11 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "\"tool_round_limit_reached\":true"
-      assert tool_state.content =~ "\"tool_rounds\":1"
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
+      assert workflow_state.content =~ "\"tool_rounds_used\":1"
 
       {:ok,
        %Response{
@@ -264,9 +268,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "Martillo nativo"
-      assert tool_state.content =~ "search_catalog"
+      planner_grounding =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert planner_grounding.content =~ "Martillo nativo"
+      assert workflow_state.content =~ "search_catalog"
 
       {:ok,
        %Response{
@@ -414,11 +423,16 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :phase_call_index) == 3
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "Taladro compacto"
-      assert tool_state.content =~ "search_catalog"
-      assert tool_state.content =~ "\"tool_rounds\":1"
-      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
+      planner_grounding =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert planner_grounding.content =~ "Taladro compacto"
+      assert workflow_state.content =~ "search_catalog"
+      assert workflow_state.content =~ "\"tool_rounds_used\":1"
+      refute workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       {:ok,
        %Response{
@@ -466,10 +480,15 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :phase_call_index) == 5
 
-      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
-      assert tool_state.content =~ "Taladro compacto"
-      assert tool_state.content =~ "\"tool_rounds\":2"
-      assert tool_state.content =~ "\"tool_round_limit_reached\":true"
+      planner_grounding =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert planner_grounding.content =~ "Taladro compacto"
+      assert workflow_state.content =~ "\"tool_rounds_used\":2"
+      assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       {:ok,
        %Response{

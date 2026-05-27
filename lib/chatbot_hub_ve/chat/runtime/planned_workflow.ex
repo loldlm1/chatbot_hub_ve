@@ -240,7 +240,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
              grounding_context: grounding_context,
-             planner_state: planner_state
+             planner_state: planner_state,
+             workflow_state: workflow_state
            ),
          {:ok, %{status: :needs_planner, tool_state: tool_state}} <-
            NativeToolOrchestratorPhase.run(%{
@@ -266,8 +267,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                prompt_budget: call!(ops, :prompt_budget).(attrs),
                current_summary: current_summary,
                recent_messages: planner_messages,
+               grounding_context: tool_state.grounding_context || grounding_context,
                planner_state: planner_state,
-               tool_state: tool_state
+               tool_state: tool_state,
+               workflow_state: workflow_state
              ),
            {:ok, after_planner_state} <-
              PlannerPhase.run(%{
@@ -342,6 +345,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       |> put_attr(:tool_chain_summary, tool_state.tool_chain_summary)
       |> put_attr(:tool_loop_conclusion, tool_state.tool_loop_conclusion)
       |> put_attr(:tool_loop_assessment, Map.get(tool_state, :tool_loop_assessment))
+      |> put_attr(:workflow_state, workflow_state)
 
     with {:ok, answer_prompt} <-
            call!(ops, :build_final_prompt).(
