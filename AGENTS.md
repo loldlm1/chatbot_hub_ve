@@ -17,6 +17,55 @@ When instructions conflict, use this order:
 5. Existing local code conventions.
 6. General framework knowledge.
 
+## Research And MCP Usage
+
+Use MCPs only when local repo files, this `AGENTS.md`, project docs, and applicable
+skills are insufficient for the task. Prefer the smallest useful lookup and stop
+researching once the implementation decision is clear.
+
+MCP usage order:
+
+1. Local first: inspect existing code, tests, lockfiles, config, `docs/`, and
+   nearby conventions before using networked MCPs.
+2. `context7`: use for version-specific library/framework/API documentation,
+   especially Phoenix, LiveView, Ecto, Oban, Req, Tailwind, and JavaScript or
+   TypeScript APIs. Query the exact package or framework and ask only for the
+   topic needed for the current change.
+3. `tavily`: use for current or broader web research that local files and
+   `context7` cannot answer, such as vendor changes, security advisories,
+   compatibility notes, or comparing official integration options. Prefer
+   official sources and recent primary documentation over blog posts.
+4. `fetch`: use only when a specific URL is already known or a search result
+   needs exact page details. Do not use it as a general search tool.
+5. Stop early: after enough evidence exists to make or reject the change, proceed
+   with the narrowest implementation and verification.
+
+Token-budget rules for MCPs:
+
+- Start with one focused query; add more only when the first result is
+  insufficient or conflicting.
+- Prefer package/version-aware documentation over generic examples.
+- Capture only the useful facts: API names, required options, constraints,
+  source URL, and short rationale. Do not paste long external excerpts into
+  notes, commits, or handoffs.
+- Reuse context gathered earlier in the same task instead of repeating identical
+  lookups.
+- If external docs conflict with local lockfiles, code, or project docs, trust
+  the local project state unless the task is explicitly to upgrade or migrate.
+- Avoid MCP research for purely local refactors, formatting, naming, tests that
+  follow existing patterns, or project rules already covered in this file.
+- For security-sensitive work involving tenants, auth, token handling, browser
+  boundaries, provider calls, external HTTP, Oban jobs, or logging, verify the
+  relevant local rules and use official external docs when framework or provider
+  behavior is uncertain.
+- Never send secrets, raw tokens, credentials, private customer data, raw
+  transcripts, authorization headers, or `.env` values to MCP tools.
+- Do not fetch private, localhost, internal-network, cloud-metadata, admin,
+  signed, or credential-bearing URLs unless the user explicitly requests it and
+  the task cannot be completed safely another way.
+- In final handoffs, mention external MCP sources only when they materially
+  changed the implementation decision.
+
 ## Project Identity
 
 - OTP app: `chatbot_hub_ve`.
