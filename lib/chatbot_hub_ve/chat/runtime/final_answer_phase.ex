@@ -107,7 +107,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         "answer_source" => "final_provider"
       })
 
-      {:ok, result}
+      {:ok, Map.put(result, :workflow_step, step)}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error} = failure} ->
         failed_attempt = List.last(attempts)

@@ -146,6 +146,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
          status: :needs_planner,
          tool_state: %{
            attempts: state.attempts ++ [intermediate_attempt],
+           attempt: intermediate_attempt,
+           workflow_step: state.step,
            tool_messages: [],
            grounding_context: grounding_context,
            tools_evidence: tools_evidence,
@@ -213,6 +215,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
          status: :needs_planner,
          tool_state: %{
            attempts: state.attempts ++ [attempt],
+           attempt: attempt,
+           workflow_step: state.step,
            tool_messages: [],
            grounding_context: state.grounding_context,
            tools_evidence: nil,

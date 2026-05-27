@@ -94,7 +94,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         PlannerDecision.safe_metadata(result.decision)
       )
 
-      {:ok, Map.take(result, [:decision, :attempts])}
+      {:ok, result |> Map.take([:decision, :attempt, :attempts]) |> Map.put(:workflow_step, step)}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
         attempts = prior_attempts ++ attempts

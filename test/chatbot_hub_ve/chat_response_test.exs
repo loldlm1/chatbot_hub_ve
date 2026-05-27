@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.SessionSummary
+  alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
@@ -907,6 +908,144 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(result.attempts, & &1.metadata["phase_call_index"]) == [1, 2, 3, 4]
     assert Enum.at(result.attempts, 1).metadata["native_tool_round"] == 1
     assert List.last(result.attempts).metadata["structured_outputs_sent"] == true
+  end
+
+  test "planned_answer OpenRouter native widget path persists workflow state snapshots" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Busco un regalo util",
+               client_turn_id: "native_workflow_state_snapshots_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_recommendation",
+             "regalo util para oficina"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content: "No hay evidencia suficiente; el planner debe decidir si pide un dato.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "final_answer",
+             "product_recommendation",
+             "regalo util para oficina"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 4
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "Con la evidencia disponible no puedo recomendar un producto concreto todavia.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_answer",
+               llm_opts: native_openrouter_llm_opts()
+             )
+
+    assert completed_turn.status == "completed"
+
+    assert [_user_message, assistant_message] = Chat.list_recent_messages(scope, session)
+
+    assert assistant_message.content_redacted =~
+             "no puedo recomendar un producto concreto"
+
+    snapshots = WorkflowStateSnapshots.list_for_turn(scope, completed_turn)
+
+    assert Enum.map(snapshots, & &1.phase) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+
+    assert Enum.map(snapshots, & &1.phase_index) == [1, 2, 3, 4]
+    assert Enum.all?(snapshots, & &1.chat_turn_workflow_step_id)
+    assert Enum.all?(snapshots, & &1.llm_attempt_id)
+    assert Enum.all?(snapshots, &(byte_size(&1.state_hash) == 64))
+
+    assert Enum.map(snapshots, & &1.metadata["phase_index"]) == [1, 2, 3, 4]
+
+    assert Enum.map(snapshots, & &1.metadata["state_hash"]) ==
+             Enum.map(snapshots, & &1.state_hash)
+
+    planner_snapshot = hd(snapshots)
+    tool_snapshot = Enum.at(snapshots, 1)
+    final_snapshot = List.last(snapshots)
+
+    assert planner_snapshot.snapshot["workflow_contract"] == "planned_answer"
+    assert planner_snapshot.snapshot["last_planner_decision"]["turn_action"] == "tool_assessment"
+
+    assert [%{"round_index" => 1, "tool_loop_conclusion" => conclusion}] =
+             tool_snapshot.snapshot["tool_progress"]
+
+    assert conclusion =~ "No hay evidencia suficiente"
+    assert final_snapshot.snapshot["terminal"]["answer_source"] == "final_provider"
+    assert final_snapshot.snapshot["terminal"]["card_mode"] == "none"
+    assert final_snapshot.snapshot["terminal"]["selected_product_count"] == 0
+
+    attempts = Attempts.list_for_session(scope, session)
+
+    assert Enum.map(attempts, & &1.metadata["workflow_state_phase_index"]) == [1, 2, 3, 4]
+
+    assert Enum.map(attempts, & &1.metadata["workflow_state_hash"]) ==
+             Enum.map(snapshots, & &1.state_hash)
+
+    assert Enum.map(attempts, & &1.metadata["workflow_state_snapshot_phase"]) ==
+             Enum.map(snapshots, & &1.phase)
+
+    assert Enum.all?(attempts, &is_integer(&1.metadata["workflow_state_snapshot_id"]))
   end
 
   test "planned workflow lets the planner complete simple greetings without final answer requests" do

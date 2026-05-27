@@ -205,6 +205,23 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
+  def merge_metadata(%Scope{} = scope, %Attempt{} = attempt, metadata) when is_map(metadata) do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      attempt
+      |> Attempt.update_changeset(%{
+        metadata:
+          safe_metadata(
+            attempt.metadata
+            |> Kernel.||(%{})
+            |> Map.merge(metadata)
+          )
+      })
+      |> Repo.update()
+    end
+  end
+
+  def merge_metadata(%Scope{}, nil, _metadata), do: {:ok, nil}
+
   defp tap_structured_failure(
          {:ok, %Attempt{} = attempt} = result,
          %Scope{} = scope,
