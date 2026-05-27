@@ -23,9 +23,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     [system_message, voice_message, user_prompt_message] = prompt.messages
     assert system_message.role == "system"
-    assert system_message.content =~ "<assistant_role>"
+    assert system_message.content =~ "<rol_asistente>"
     assert system_message.content =~ "Venezuela"
-    assert system_message.content =~ "<mandatory_rules>"
+    assert system_message.content =~ "<reglas_obligatorias>"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
     assert system_message.content =~ "Nunca pidas al cliente que proporcione catalog_evidence"

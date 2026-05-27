@@ -86,38 +86,35 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
   defp final_answer_lines(profile) do
     [
-      "<assistant_expertise>",
-      json_payload(%{
-        "store_domain" => profile.store_domain,
-        "customer_segments" => clean_list(profile.customer_segments),
-        "jobs_to_be_done" => clean_list(profile.jobs_to_be_done),
-        "language_guidance" => clean_list(profile.language_guidance),
-        "selection_dimensions" => clean_list(profile.selection_dimensions),
-        "disambiguation_policy" => clean_list(profile.disambiguation_policy),
-        "niche_boundaries" => clean_list(profile.niche_boundaries)
-      }),
-      "</assistant_expertise>",
-      "<expertise_usage_policy>",
-      "- Usa este contexto solo para decidir como ayudar dentro de este nicho.",
-      "- No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo.",
-      "</expertise_usage_policy>"
+      "<nicho_del_asistente>",
+      "dominio_de_tienda: #{profile.store_domain}",
+      "segmentos_de_clientes: #{clean_list(profile.customer_segments) |> Enum.join("; ")}",
+      "trabajos_a_realizar: #{clean_list(profile.jobs_to_be_done) |> Enum.join("; ")}",
+      "guia_de_lenguaje: #{clean_list(profile.language_guidance) |> Enum.join("; ")}",
+      "dimensiones_de_seleccion: #{clean_list(profile.selection_dimensions) |> Enum.join("; ")}",
+      "politica_de_desambiguacion: #{clean_list(profile.disambiguation_policy) |> Enum.join("; ")}",
+      "limites_del_nicho: #{clean_list(profile.niche_boundaries) |> Enum.join("; ")}",
+      "</nicho_del_asistente>",
+      "<politica_del_nicho>",
+      "Usa este contexto solo para decidir como ayudar dentro de este nicho.",
+      "No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo.",
+      "</politica_del_nicho>"
     ]
   end
 
   defp planner_lines(profile) do
     [
-      "<planner_expertise>",
-      json_payload(%{
-        "store_domain" => profile.store_domain,
-        "jobs_to_be_done" => clean_list(profile.jobs_to_be_done),
-        "language_guidance" => clean_list(profile.language_guidance),
-        "selection_dimensions" => clean_list(profile.selection_dimensions),
-        "disambiguation_policy" => clean_list(profile.disambiguation_policy)
-      }),
-      "</planner_expertise>",
-      "<expertise_usage_policy>",
-      "- Usa este contexto solo para interpretar mejor la consulta actual.",
-      "</expertise_usage_policy>"
+      "<nicho_del_asistente>",
+      "dominio_de_tienda: #{profile.store_domain}",
+      "trabajos_a_realizar: #{clean_list(profile.jobs_to_be_done) |> Enum.join("; ")}",
+      "guia_de_lenguaje: #{clean_list(profile.language_guidance) |> Enum.join("; ")}",
+      "dimensiones_de_seleccion: #{clean_list(profile.selection_dimensions) |> Enum.join("; ")}",
+      "politica_de_desambiguacion: #{clean_list(profile.disambiguation_policy) |> Enum.join("; ")}",
+      "limites_del_nicho: #{clean_list(profile.niche_boundaries) |> Enum.join("; ")}",
+      "</nicho_del_asistente>",
+      "<politica_del_nicho>",
+      "Usa este contexto solo para interpretar mejor la consulta actual.",
+      "</politica_del_nicho>"
     ]
   end
 

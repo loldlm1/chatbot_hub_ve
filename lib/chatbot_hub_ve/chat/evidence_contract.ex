@@ -122,16 +122,16 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
 
   defp render_contract_xml(%{} = contract) do
     """
-    <catalog_evidence>
+    <evidencia_del_catalogo>
     #{json_payload(contract)}
-    </catalog_evidence>
-    <evidence_usage_policy>
-    - Usa catalog_evidence como fuente unica para productos, precios, monedas, stock y disponibilidad.
-    - Si evidence_status no es sufficient, explica la limitacion y pide el dato minimo util.
-    - Para recomendar productos, usa solo allowed_product_ids y productos presentes en catalog_evidence.
-    - No inventes productos, precios, moneda, disponibilidad ni politicas.
-    - No muestres evidence_id, external_id, sku ni trace_public_id al cliente.
-    </evidence_usage_policy>
+    </evidencia_del_catalogo>
+    <politica_del_uso_de_evidencia>
+    Usa la evidencia del catalogo como fuente unica para productos, precios, monedas, stock y disponibilidad.
+    Si el estatus de la evidencia no es suficiente, explica la limitacion y pide el dato minimo util.
+    Para recomendar productos, usa solo los datos presentes en la evidencia del catalogo.
+    No inventes productos, precios, moneda, disponibilidad ni politicas.
+    No muestres ningun dato interno de la evidencia del catalogo al cliente.
+    </politica_del_uso_de_evidencia>
     """
     |> String.trim()
   end

@@ -678,17 +678,17 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   defp memory_prompt_text(payload) do
     """
-    <conversation_memory>
+    <memoria_de_la_conversacion>
     #{json_payload(payload)}
-    </conversation_memory>
-    <memory_usage_policy>
-    - Usa este estado para mantener continuidad.
-    - Distingue la intencion activa de temas previos cuando esten presentes.
-    - Reutiliza productos activos solo si el turno actual sigue relacionado.
-    - Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
-    - Evita preguntas repetidas si no hay informacion nueva.
-    - No muestres esta memoria interna al cliente.
-    </memory_usage_policy>
+    </memoria_de_la_conversacion>
+    <politica_del_uso_de_memoria>
+    Usa este estado para mantener continuidad.
+    Distingue la intencion activa de temas previos cuando esten presentes.
+    Reutiliza productos activos solo si el turno actual sigue relacionado.
+    Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
+    Evita preguntas repetidas si no hay informacion nueva.
+    No muestres esta memoria interna al cliente.
+    </politica_del_uso_de_memoria>
     """
     |> String.trim()
   end
