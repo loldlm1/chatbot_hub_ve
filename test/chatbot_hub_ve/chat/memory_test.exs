@@ -154,7 +154,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     with_prior_topics = Memory.prompt_text(memory, include_prior_topics: true)
     without_prior_topics = Memory.prompt_text(memory, include_prior_topics: false)
 
-    assert with_prior_topics =~ "<conversation_memory>"
+    assert with_prior_topics =~ "<memoria_de_la_conversacion>"
     assert with_prior_topics =~ "\"prior_topics\":[\"quiero una camisa formal\"]"
     assert with_prior_topics =~ "quiero una camisa formal"
     refute without_prior_topics =~ "\"prior_topics\""
@@ -180,11 +180,13 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
 
     prompt_text = Memory.prompt_text(memory, character_budget: 360)
 
-    assert prompt_text =~ "<conversation_memory>"
-    assert prompt_text =~ "</conversation_memory>"
+    assert prompt_text =~ "<memoria_de_la_conversacion>"
+    assert prompt_text =~ "</memoria_de_la_conversacion>"
 
     [json] =
-      Regex.run(~r/<conversation_memory>\s*(.*?)\s*<\/conversation_memory>/s, prompt_text,
+      Regex.run(
+        ~r/<memoria_de_la_conversacion>\s*(.*?)\s*<\/memoria_de_la_conversacion>/s,
+        prompt_text,
         capture: :all_but_first
       )
 

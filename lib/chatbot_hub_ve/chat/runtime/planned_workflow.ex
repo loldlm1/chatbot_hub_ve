@@ -137,7 +137,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       "needs_clarification" ->
         complete_native_fast_path(opts, planner_state)
 
-      "needs_final_answer" ->
+      "final_answer" ->
         complete_from_native_tools(opts, empty_tool_state(planner_state, opts))
 
       "tool_assessment" ->
@@ -162,7 +162,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       "needs_clarification" ->
         complete_native_fast_path(opts, after_planner_state)
 
-      "needs_final_answer" ->
+      "final_answer" ->
         complete_from_native_tools(opts, tool_state)
 
       "tool_assessment" ->
@@ -218,7 +218,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              grounding_context: grounding_context,
              planner_state: planner_state
            ),
-         {:ok, %{status: :needs_planner_after_tools, tool_state: tool_state}} <-
+         {:ok, %{status: :needs_planner, tool_state: tool_state}} <-
            NativeToolOrchestratorPhase.run(%{
              scope: scope,
              session: session,
@@ -234,7 +234,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              ops: ops
            }),
          {:ok, after_prompt} <-
-           PromptBuilder.build_planner_after_tools(scope, session, user_message,
+           PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
              memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
@@ -254,7 +254,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              retrieval_trace: retrieval_trace,
              llm_opts: llm_opts,
              workflow_contract: workflow_contract,
-             workflow_phase: "planner_after_tools",
+             workflow_phase: "planner",
              prior_attempts: tool_state.attempts,
              attempt_number: length(tool_state.attempts) + 1,
              ops: ops

@@ -375,14 +375,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
      }}
   end
 
-  def build_planner_after_tools(
+  def build_planner_with_tool_state(
         %Scope{} = scope,
         %Session{} = session,
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
     recent_messages =
-      :planner_after_tools
+      :planner
       |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
 
     with {:ok, prompt} <-
@@ -407,8 +407,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           transcript_messages: recent_messages,
           metadata:
             Map.merge(
-              %{"prompt_kind" => "planner_after_tools"},
-              PromptWindowPolicy.manifest_metadata(:planner_after_tools, recent_messages)
+              %{"prompt_kind" => "planner", "prompt_variant" => "after_tools"},
+              PromptWindowPolicy.manifest_metadata(:planner, recent_messages,
+                phase_variant: "after_tools"
+              )
             )
         )
 
@@ -432,14 +434,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           tagged_message(
             :system,
             """
-            <planner_state>
+            <estado_del_planificador>
             #{json_payload(planner_state_contract(decision))}
-            </planner_state>
-            <planner_state_usage_policy>
+            </estado_del_planificador>
+            <politica_de_uso_del_estado_del_planificador>
             - Usa este estado solo para orientar la respuesta final.
             - No muestres este estado al cliente.
             - El contrato JSON del proveedor define los campos de salida permitidos.
-            </planner_state_usage_policy>
+            </politica_de_uso_del_estado_del_planificador>
             """
             |> String.trim(),
             "planner_state"
@@ -582,13 +584,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          <conversation_summary>
+          <resumen_de_conversacion>
           #{json_payload(%{"summary_text" => summary})}
-          </conversation_summary>
-          <summary_usage_policy>
+          </resumen_de_conversacion>
+          <politica_de_uso_del_resumen>
           - Usa este resumen solo para continuidad conversacional.
           - No lo muestres como memoria interna.
-          </summary_usage_policy>
+          </politica_de_uso_del_resumen>
           """
           |> String.trim(),
           "summary"
@@ -618,21 +620,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     else
       content =
         """
-        <grounding_context>
+        <contexto_de_evidencia>
         #{evidence_text}
         #{tool_chain_summary_xml(summary)}
         #{tool_loop_assessment_xml(assessment)}
         #{tool_loop_conclusion_xml(conclusion)}
-        <grounding_usage_policy>
-        - Usa catalog_evidence como fuente unica para nombres, precios, monedas, stock, disponibilidad y seleccion de productos.
-        - Usa tool_chain_summary y tool_loop_assessment solo para entender que herramientas se ejecutaron y como interpretar la evidencia.
+        <politica_de_uso_del_contexto_de_evidencia>
+        - Usa evidencia_del_catalogo como fuente unica para nombres, precios, monedas, stock, disponibilidad y seleccion de productos.
+        - Usa resumen_de_herramientas y evaluacion_del_bucle_de_herramientas solo para entender que herramientas se ejecutaron y como interpretar la evidencia.
         - La respuesta visible debe ser redactada por el modelo en espanol natural; el backend no reemplazara answer_text si el contrato es valido.
         - Selecciona selected_products solo con external_id o sku de productos validos del catalogo conectado.
-        - Si catalog_evidence no sostiene una recomendacion, explica la limitacion y pide el dato minimo util.
-        - No digas que necesitas ver el catalogo cuando catalog_evidence ya esta presente.
+        - Si evidencia_del_catalogo no sostiene una recomendacion, explica la limitacion y pide el dato minimo util.
+        - No digas que necesitas ver el catalogo cuando evidencia_del_catalogo ya esta presente.
         - No inventes productos, precios, monedas, disponibilidad ni politicas.
-        </grounding_usage_policy>
-        </grounding_context>
+        </politica_de_uso_del_contexto_de_evidencia>
+        </contexto_de_evidencia>
         """
         |> String.trim()
         |> String.slice(0, character_budget)
@@ -704,9 +706,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp tool_chain_summary_xml(summary) do
     """
-    <tool_chain_summary>
+    <resumen_de_herramientas>
     #{json_payload(summary)}
-    </tool_chain_summary>
+    </resumen_de_herramientas>
     """
     |> String.trim()
   end
@@ -715,9 +717,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp tool_loop_assessment_xml(assessment) do
     """
-    <tool_loop_assessment>
+    <evaluacion_del_bucle_de_herramientas>
     #{json_payload(assessment)}
-    </tool_loop_assessment>
+    </evaluacion_del_bucle_de_herramientas>
     """
     |> String.trim()
   end
@@ -726,9 +728,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp tool_loop_conclusion_xml(conclusion) do
     """
-    <tool_loop_conclusion>
+    <conclusion_del_bucle_de_herramientas>
     #{json_payload(%{"content" => conclusion})}
-    </tool_loop_conclusion>
+    </conclusion_del_bucle_de_herramientas>
     """
     |> String.trim()
   end
@@ -768,13 +770,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          <planner_decision>
+          <decision_del_planificador>
           #{json_payload(payload)}
-          </planner_decision>
-          <planner_decision_usage_policy>
+          </decision_del_planificador>
+          <politica_de_uso_de_la_decision_del_planificador>
           - Usa esta decision como contexto interno, no como texto visible.
           - Si necesitas datos del catalogo, usa herramientas nativas read-only.
-          </planner_decision_usage_policy>
+          </politica_de_uso_de_la_decision_del_planificador>
           """
           |> String.trim(),
           "planner_decision"
@@ -810,13 +812,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(
           :system,
           """
-          <#{layer}>
+          <estado_de_herramientas>
           #{json_payload(payload)}
-          </#{layer}>
-          <#{layer}_usage_policy>
+          </estado_de_herramientas>
+          <politica_de_uso_del_estado_de_herramientas>
           - Usa este estado para decidir si falta otra herramienta, una aclaracion o la respuesta final.
           - No muestres claves internas, XML, JSON ni nombres de herramientas al cliente.
-          </#{layer}_usage_policy>
+          </politica_de_uso_del_estado_de_herramientas>
           """
           |> String.trim(),
           layer
@@ -930,13 +932,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       tagged_message(
         :system,
         """
-        <planner_grounding>
+        <anclaje_de_productos_del_planificador>
         #{json_payload(%{"retrieval_mode" => retrieval_mode || "unknown", "retrieved_product_count" => length(citations || []), "visible_products" => citations_payload})}
-        </planner_grounding>
-        <planner_grounding_usage_policy>
+        </anclaje_de_productos_del_planificador>
+        <politica_de_uso_del_anclaje_de_productos>
         - Usa esta capa solo para resolver referencias a productos ya visibles.
         - No inventes productos ni atributos fuera de esta capa.
-        </planner_grounding_usage_policy>
+        </politica_de_uso_del_anclaje_de_productos>
         """
         |> String.trim(),
         "planner_grounding"
@@ -1074,7 +1076,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     LLMMessage.new!(role, content, metadata)
   end
 
-  defp transcript_message_content(role, content, sequence, layer) do
+  defp transcript_message_content(role, content, sequence, _layer) do
     tag = "mensaje_reciente_del_historial"
 
     """

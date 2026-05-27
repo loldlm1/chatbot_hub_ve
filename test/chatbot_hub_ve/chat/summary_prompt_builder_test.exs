@@ -29,13 +29,13 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
     assert prompt.source_end_sequence == 3
 
     prompt_text = List.last(prompt.messages).content
-    assert prompt_text =~ "<compaction_source>"
+    assert prompt_text =~ "<fuente_de_compactacion>"
     assert prompt_text =~ "\"sequence\":1"
     assert prompt_text =~ "\"role\":\"user\""
     assert prompt_text =~ "criterio actual de precio"
     assert prompt_text =~ "[EMAIL]"
     assert prompt_text =~ "[TOKEN]"
-    assert prompt_text =~ "<compaction_task>"
+    assert prompt_text =~ "<tarea_de_compactacion>"
     refute prompt_text =~ "ana1@example.com"
     refute prompt_text =~ "chv_wgt_abc123XYZ"
   end
@@ -57,13 +57,15 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
     prompt_text = List.last(prompt.messages).content
 
     [json] =
-      Regex.run(~r/<compaction_source>\s*(.*?)\s*<\/compaction_source>/s, prompt_text,
+      Regex.run(
+        ~r/<fuente_de_compactacion>\s*(.*?)\s*<\/fuente_de_compactacion>/s,
+        prompt_text,
         capture: :all_but_first
       )
 
     assert {:ok, decoded} = Jason.decode(json)
     assert is_list(decoded["redacted_messages"])
-    assert prompt_text =~ "</compaction_task>"
+    assert prompt_text =~ "</tarea_de_compactacion>"
   end
 
   test "validates and bounds summaries" do

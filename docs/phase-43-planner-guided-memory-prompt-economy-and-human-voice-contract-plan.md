@@ -1,4 +1,4 @@
-# Phase 43: Planner-Guided Memory, Prompt Economy, And Human Voice Contract
+# Phase 43: Three-Phase Chat Widget Workflow Simplification
 
 **Generated**: 2026-05-26
 **Estimated Complexity**: Medium
@@ -6,712 +6,627 @@
 
 ## Overview
 
-Phase 43 improves the current Phase 42 OpenRouter workflow without changing its
-core duty-separated architecture.
+Phase 43 simplifies the chat widget LLM workflow to three model-facing attempt
+types only:
 
-The goal is to make the chatbot more human-like, auditable, and token-efficient
-by:
+- `planner`
+- `tool_orchestrator`
+- `final_answer`
 
-1. Making transcript windows deterministic per workflow phase.
-2. Moving semantic memory fields to planner-guided structured output.
-3. Keeping backend-owned evidence fields server-side and validated.
-4. Slimming duplicated planner/tool-orchestrator prompt rules.
-5. Adding a compact global human voice contract to visible-answer phases only.
+The current runtime has accumulated extra phase names such as
+`planner_after_tools`, `answer`, `final_answer_tool_result`, and planner
+outcomes such as `needs_final_answer`. This phase should collapse those into a
+small transition table that is easy to audit, test, and reason about.
 
-This phase does not add another LLM attempt. The planner may emit optional
-memory hints inside its existing strict structured output. If the planner does
-not provide semantic memory hints, those semantic fields remain blank until a
-future planner turn fills them. The backend should not retry only to fill
-memory.
+The important distinction is:
+
+- **Attempt type**: the kind of LLM call persisted and audited. Only
+  `planner`, `tool_orchestrator`, and `final_answer` are allowed.
+- **Planner outcome**: the structured decision returned by a `planner` attempt.
+  Expected outcomes are `answer_now`, `needs_clarification`,
+  `tool_assessment`, and `final_answer`.
+
+`tool_assessment` is not an attempt type. It is the planner outcome that causes
+one `tool_orchestrator` attempt. A non-initial `planner` attempt must always be
+the step after a `tool_orchestrator` attempt.
+
+This phase does not add cart, checkout, order mutation, product mutation, or
+support handoff behavior. The e-commerce contract remains read-only.
 
 ## Confirmed Product Decisions
 
-- Phase 43 is active because Phase 42 is complete and archived.
-- Estimated complexity is Medium, not Hard.
-- Keep the Phase 42 workflow shape:
-  `planner -> answer_now|needs_clarification|tool_orchestrator -> planner_after_tools -> final_answer`.
-- Keep OpenRouter as the reference path for QA.
-- Do not add extra LLM attempts for memory.
-- Let the planner propose semantic memory fields from intelligence/context.
-- Do not use deterministic backend fallback for planner-owned semantic memory
-  fields. If the planner omits them, keep them blank.
-- Backend remains the source of truth for evidence-derived memory:
-  product IDs, prices, stock, availability, negative catalog facts, selected
-  cards, and tool-backed product context.
-- Use deterministic, auditable transcript windows instead of only character
-  budget behavior.
-- Do not make transcript windows tenant-configurable in this phase.
-- Slim `@tool_orchestrator_prompt` so it is not a duplicate planner.
-- Add a compact global human-like voice contract, merged with tenant expertise,
-  only where visible text can be produced:
-  planner `answer_now`, planner `needs_clarification`, and `final_answer`.
-- Do not add the human voice contract to `tool_orchestrator`.
-- Run a four-turn OpenRouter real widget QA after local tests and staging
-  deploy.
-- Keep `assistant_turn_plan` compact. The planner decides `turn_action`,
-  `catalog_intent`, `normalized_query`, visible `answer_text` when applicable,
-  and planner-owned `memory_patch` only.
-- Do not let planner structured output own tool arguments, price filters,
-  ranking strategy, required evidence, or final-answer reasoning effort.
-- Tool argument fields such as price/ranking belong only to native tool JSON
-  schemas and `tools + tool_choice:auto` provider requests.
-- Final-answer reasoning effort comes from tenant settings, not a fixed planner
-  enum.
-- Remove `ChatbotHubVe.Chat.OrchestrationDecision` and related probe/test
-  paths instead of preserving legacy planner/tool schemas.
-- Do not mention concrete tool names in the tool-orchestrator prompt; the model
-  should choose from the provider `tools` array.
+- The chat widget workflow should expose only three LLM attempt types:
+  `planner`, `tool_orchestrator`, and `final_answer`.
+- The workflow should not branch through a complex matrix of `@turn_actions`.
+  Use an explicit transition table instead.
+- The initial attempt in every user turn is always `planner`.
+- `answer_now` and `needs_clarification` are planner outcomes that complete the
+  user turn with the planner's visible text. They do not create a separate
+  `final_answer` attempt.
+- `tool_assessment` always maps to one `tool_orchestrator` attempt.
+- Any successful planner attempt after tools is still just `planner`, not a
+  separate `planner_after_tools` attempt type.
+- Any successful visible synthesis after planner approval is `final_answer`, not
+  `answer`, `needs_final_answer`, or `final_answer_tool_result`.
+- Attempt retry is scoped to the current LLM call, not the whole workflow.
+- Planner memory patches remain optional. Missing memory must not cause extra
+  LLM attempts.
+- Local tests are regression checks only. Staging OpenRouter widget QA and
+  staging admin audit are the source of truth for QA signoff.
+- System prompts should be Spanish-only, including XML-like tag names and
+  references to those tags, except for stable provider JSON/schema field names
+  where changing keys would break contracts.
+- Prompt structure should follow Anthropic-style XML guidance: clear sections,
+  meaningful tag names, consistent tag usage, and nesting when hierarchy helps.
+  Reference:
+  https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/use-xml-tags
 
-## Target Architecture
+## Target Workflow
 
-### Workflow Context Windows
+### Attempt Types
 
-Use fixed message-count windows, then keep existing hard token caps as safety
-limits.
+| Attempt type | Role | May produce customer-visible text? | Terminal? |
+|---|---|---:|---:|
+| `planner` | Decide the next workflow step and optionally produce simple visible text. | Yes, only for `answer_now` and `needs_clarification`. | Yes for `answer_now` and `needs_clarification`. |
+| `tool_orchestrator` | Build and execute read-only native tool calls, then return compact internal evidence. | No. | Only for terminal tool failure/degraded handling. |
+| `final_answer` | Produce grounded customer-visible answer and product-card selection from available evidence. | Yes. | Yes. |
 
-| Phase | Transcript Window | Other Context |
+### Planner Outcomes
+
+| Planner outcome | Next attempt | Notes |
+|---|---|---|
+| `answer_now` | None | One-call turn. For greetings, closings, thanks, or simple safe answers. |
+| `needs_clarification` | None | One-call turn. Ask the minimum useful customer question. |
+| `tool_assessment` | `tool_orchestrator` | The tool attempt gathers read-only evidence. It does not answer the customer. |
+| `final_answer` | `final_answer` | Use when current context/evidence is already enough to answer visibly. |
+
+`needs_final_answer` should be removed from the active planner schema and
+replaced by `final_answer`. If legacy audit rows or archived tests still mention
+`needs_final_answer`, keep compatibility only at the read/normalization edge and
+do not emit it in new model-facing schemas.
+
+### Allowed Workflow Shapes
+
+These are the expected workflow shapes for one user turn, before retries:
+
+| Shape | Attempt count | Meaning |
 |---|---:|---|
-| `planner` | Latest user message plus last 3 redacted transcript messages, excluding duplicate latest user. | Compact summary, planner-owned semantic memory, backend-owned evidence memory, active product references when needed. |
-| `tool_orchestrator` | Latest user message only. | Compact planner state, minimal active product references, native tool schemas, previous tool result only when continuing a tool round. |
-| `planner_after_tools` | Latest user message plus last 3 redacted transcript messages. | Compact summary, memory, prior planner state, compact tool state/conclusion. |
-| `final_answer` | Latest user message plus last 6 redacted transcript messages. | Compact summary, memory, catalog evidence, tool-chain summary, final-answer contract, tenant expertise. |
-| `final_answer_tool_result` | Latest user message only. | Minimal tool result evidence and final-answer schema contract. |
+| `planner -> answer_now` | 1 | Planner answers immediately. |
+| `planner -> needs_clarification` | 1 | Planner asks a focused clarification. |
+| `planner -> tool_assessment` | 2 | Planner requests tools and the tool attempt becomes terminal only for explicit degraded/failure handling. Successful evidence-gathering should normally continue to a planner. |
+| `planner -> final_answer` | 2 | Planner determines existing context is sufficient and schedules final synthesis. |
+| `planner -> tool_assessment -> planner -> final_answer` | 4 | One tool round, then planner approves final answer. |
+| `planner -> tool_assessment -> planner -> tool_assessment -> planner -> final_answer` | 6 | Two tool rounds, then planner approves final answer. |
 
-The message-count windows should be applied before character/token trimming.
-The existing prompt hard caps should remain as a final safety layer.
+The only product ambiguity in this list is the 2-attempt
+`planner -> tool_assessment` path. A `tool_orchestrator` attempt should not
+write visible customer text. Therefore this path should be treated as a
+terminal degraded/failure path unless the product explicitly wants a
+deterministic backend fallback response. Normal successful product discovery
+should proceed back to `planner`, then usually to `final_answer`.
 
-### Memory Ownership
+### Transition Rules
 
-Planner-owned semantic memory fields:
+1. Every turn starts with exactly one initial `planner` attempt.
+2. A `planner` outcome of `answer_now` or `needs_clarification` completes the
+   turn immediately.
+3. A `planner` outcome of `final_answer` schedules exactly one `final_answer`
+   attempt.
+4. A `planner` outcome of `tool_assessment` schedules exactly one
+   `tool_orchestrator` attempt.
+5. A successful `tool_orchestrator` attempt schedules the next `planner`
+   attempt, using the tool state and evidence as internal context.
+6. A non-initial `planner` attempt is valid only when the previous successful
+   attempt type was `tool_orchestrator`.
+7. The workflow allows at most two tool rounds in this phase:
+   `planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner`.
+8. If the planner asks for a third tool round, stop and convert to a safe
+   `final_answer` or `needs_clarification` path based on available evidence, or
+   fail the turn with an audited contract error. Do not enter an unbounded loop.
 
-- `active_intent`
-- `known_constraints`
-- `unresolved_question`
-- `preference_hints`
-- `followup_reference`
-- `conversation_goal`
-- `language_or_tone_hint`
+## Retry Semantics
 
-Backend-owned evidence memory fields:
+Retries are per LLM call, not per workflow.
 
-- `products_discussed`
-- `active_product_context`
-- `prior_product_context`
-- `negative_catalog_findings`
-- selected product/card IDs
-- prices, currencies, stock, availability, live facts
-- retrieval trace facts and tool-result counts
+Definitions:
 
-Planner-owned fields should be persisted only after backend validation:
+- **Workflow shape count**: the expected number of successful logical LLM calls
+  for the route, such as 1, 2, 4, or 6.
+- **Provider attempt row**: each persisted `llm_attempts` row, including failed
+  retry attempts.
+- **Phase call**: one logical invocation of `planner`, `tool_orchestrator`, or
+  `final_answer`. A phase call may have multiple provider attempt rows if retry
+  is needed.
 
-- enforce length limits;
-- enforce allowlisted field names;
-- strip internal prompt/schema/tool wording;
-- preserve tenant scoping;
-- store source metadata such as `source: "planner_memory_patch"`;
-- do not persist raw provider prompts or unredacted customer messages.
+Rules:
 
-### Prompt Duty Boundaries
+1. Each phase call receives its own retry budget from the configured retry
+   policy.
+2. A retry repeats the same phase call with the same attempt type and equivalent
+   input context, plus retry metadata.
+3. The retry budget resets when the workflow advances to the next phase call.
+4. Failed retries do not count as extra tool rounds or extra planner passes.
+5. Audit `attempt_number` can remain monotonic across the whole user turn, but
+   metadata should also expose phase-local data such as `phase_call_index`,
+   `phase_retry_index`, and `attempt_type`.
 
-`@planner_prompt` owns:
+Example:
 
-- route decision;
-- answer-now vs clarification vs tool assessment vs final answer;
-- language understanding;
-- semantic memory patch suggestions;
-- product evidence requirements;
-- when a visible clarification is justified.
+For the 6-call workflow
+`planner -> tool_assessment -> planner -> tool_assessment -> planner -> final_answer`:
 
-`@tool_orchestrator_prompt` owns only:
+- if the first `planner` phase call fails once then succeeds;
+- if the first `tool_orchestrator` phase call fails twice then succeeds;
+- if the final `final_answer` phase call fails twice then succeeds;
+- then the route is still a 6-call workflow shape, but audit may show 11
+  provider attempt rows: 6 successful rows plus 5 failed retry rows.
 
-- native tool-call duty;
-- `search_catalog` argument construction;
-- numeric price filter safety;
-- vague price/ranking handling;
-- read-only tool boundary;
-- what to do when tool calls are needed vs no useful tool call exists.
+## Prompt And Contract Rules
 
-`@system_prompt` for final answer owns:
+- Model-facing system prompts must be Spanish-only.
+- XML-like prompt tags should also be Spanish, for example
+  `<rol_planificador>`, `<politica_de_herramientas_nativas>`, and
+  `<estado_del_planificador>`.
+- Remove or rename English prompt tags such as `<planner_state>`,
+  `<tool_chain_summary>`, `<assistant_voice>`, `<latest_user_message>`, and
+  `<grounding_context>` when they are model-facing prompt text.
+- Stable JSON/schema keys may remain English when they are provider contracts,
+  persisted metadata, public API fields, or test fixtures that should not churn.
+  Their descriptions and surrounding prompt text should be Spanish.
+- Do not expose internal terms in visible customer text: schema, JSON, XML,
+  tools, prompts, traces, provider, planner, orchestrator, or evidence layer.
+- Do not include the human voice contract in `tool_orchestrator`.
+- Do not mention concrete tool names in prompt prose. The model should choose
+  from the provider `tools` array.
+- Keep `tool_orchestrator` prompt duties narrow: native tool call selection,
+  argument construction, read-only boundary, numeric price safety, vague
+  ranking/budget handling, and concise internal conclusion.
 
-- visible answer quality;
-- product-card selection;
-- evidence-grounded wording;
-- compact human-like voice behavior;
-- no internal terms.
+## Sprint 1: Plan Alignment And Characterization
 
-## Sprint 1: Plan, Roadmap, And Characterization
-
-**Goal**: Keep the roadmap consistent and capture current behavior before prompt
-and memory changes.
+**Goal**: Make the target workflow explicit before runtime changes.
 
 **Demo/Validation**:
 
-- Phase 43 plan exists under `docs/`.
-- Roadmap marks Phase 43 active.
-- Focused tests document current transcript, prompt, and memory behavior.
+- This phase plan defines the three attempt types and allowed workflow shapes.
+- Current tests document where old phase names are still emitted.
+- Runtime behavior is characterized before labels and transitions are changed.
 
-### Task 1.1: Add Phase 43 Plan And Roadmap Entry
+### Task 1.1: Align Roadmap And Active Phase Plan
 
 - **Location**:
   - `docs/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`
   - `docs/next-integration-roadmap.md`
-- **Description**: Add this active implementation plan and a concise roadmap
-  entry that points to it.
+- **Description**: Update Phase 43 documentation so the active goal is the
+  three-phase chat widget workflow simplification.
 - **Dependencies**: None.
 - **Acceptance Criteria**:
-  - Roadmap marks Phase 42 complete and Phase 43 active.
-  - Phase 43 scope, non-goals, sprints, tests, risks, and rollback are explicit.
+  - The plan names only `planner`, `tool_orchestrator`, and `final_answer` as
+    allowed LLM attempt types.
+  - The plan describes the 1, 2, 4, and 6 call workflow shapes.
+  - The plan documents attempt-local retry behavior.
 - **Validation**:
   - Documentation review.
 
-### Task 1.2: Characterize Current Phase Prompt Inputs
+### Task 1.2: Characterize Current Workflow Labels
 
 - **Location**:
-  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
   - `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+  - `test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+  - `test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
   - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-- **Description**: Add or update tests that make the current prompt layers and
-  transcript behavior visible before changing the windows.
+  - `lib/chatbot_hub_ve/chat/prompt_window_policy.ex`
+- **Description**: Add or update tests that list every emitted workflow phase,
+  prompt kind, and planner outcome before simplifying them.
 - **Dependencies**: Task 1.1.
 - **Acceptance Criteria**:
-  - Tests can identify the transcript message count included in planner,
-    tool-orchestrator, planner-after-tools, and final-answer prompts.
-  - Tests cover both short sessions and sessions with compact summaries.
+  - Tests identify current uses of `planner_after_tools`, `answer`,
+    `final_answer_tool_result`, and `needs_final_answer`.
+  - Tests identify which labels are model-facing, audit-only, or internal helper
+    names.
+  - No implementation behavior is changed in this characterization step.
 - **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
   - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
 
-### Task 1.3: Characterize Current Memory Persistence
+### Task 1.3: Define The Transition Table
 
 - **Location**:
-  - `test/chatbot_hub_ve/chat/memory_test.exs`
-  - `test/chatbot_hub_ve/chat/memory_coordinator_test.exs`
-  - `lib/chatbot_hub_ve/chat/memory.ex`
-  - `lib/chatbot_hub_ve/chat/memory_coordinator.ex`
-- **Description**: Add tests describing which memory fields are currently
-  deterministic and which fields should become planner-owned in this phase.
-- **Dependencies**: Task 1.1.
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - optional pure helper module if the logic becomes easier to test
+  - focused runtime tests
+- **Description**: Write the intended transition table as tests first: planner
+  outcomes map to zero or one next attempt, and successful tool attempts map
+  back to planner.
+- **Dependencies**: Task 1.2.
 - **Acceptance Criteria**:
-  - Tests name the semantic fields that should no longer be filled by
-    deterministic fallback.
-  - Tests distinguish semantic memory from backend-owned evidence memory.
+  - Tests cover the 1, 2, 4, and 6 call shapes from this plan.
+  - Tests reject consecutive `tool_orchestrator` attempts.
+  - Tests reject non-initial `planner` attempts that were not preceded by
+    `tool_orchestrator`.
+  - Tests reject a third tool round.
 - **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/memory_test.exs`
-  - `mix test test/chatbot_hub_ve/chat/memory_coordinator_test.exs`
+  - Focused transition/runtime tests.
 
-## Sprint 2: Deterministic Transcript Windows
+## Sprint 2: Normalize Planner Outcomes And Attempt Types
 
-**Goal**: Make context windows predictable and auditable per workflow phase.
+**Goal**: Make model-facing contracts emit only the desired attempt types and
+planner outcomes.
 
 **Demo/Validation**:
 
-- Prompt manifests show explicit per-phase transcript counts.
-- Admin attempt audit reflects bounded message counts.
-- Existing hard token caps still protect the prompt.
+- New LLM attempts have `attempt_type` or `workflow_phase` in
+  `planner`, `tool_orchestrator`, or `final_answer`.
+- Planner schema emits `final_answer`, not `needs_final_answer`.
+- Legacy terms are accepted only where needed to read historical records.
 
-### Task 2.1: Add Prompt Window Policy Module
+### Task 2.1: Replace `needs_final_answer` With `final_answer`
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - planner schema tests
+  - model-facing schema description tests
+- **Description**: Change the active planner outcome enum from
+  `needs_final_answer` to `final_answer`.
+- **Dependencies**: Sprint 1.
+- **Acceptance Criteria**:
+  - New planner schema exposes `final_answer`.
+  - Planner validation maps `final_answer` to final synthesis.
+  - Legacy `needs_final_answer` is supported only as a normalization fallback
+    for old data/tests during the migration.
+  - No new prompt text asks the model to emit `needs_final_answer`.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - model-facing schema tests.
+
+### Task 2.2: Normalize Attempt Metadata To Three Types
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+  - `lib/chatbot_hub_ve/chat/context_manifests.ex`
+  - attempt/context manifest tests
+- **Description**: Ensure new attempt metadata reports only
+  `planner`, `tool_orchestrator`, or `final_answer`.
+- **Dependencies**: Task 2.1.
+- **Acceptance Criteria**:
+  - No new attempts are persisted with `workflow_phase=planner_after_tools`.
+  - No new attempts are persisted with `workflow_phase=answer`.
+  - Prompt/context manifests use `prompt_kind` in the same three-value set.
+  - Extra detail moves to metadata such as `planner_pass`, `after_tools`,
+    `tool_round`, or `phase_variant`.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/context_manifests_test.exs`
+
+### Task 2.3: Update Prompt Window Policy To Three Attempt Types
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/prompt_window_policy.ex`
   - `test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
-- **Description**: Introduce a small policy module that selects bounded recent
-  messages by workflow phase before character trimming.
-- **Dependencies**: Sprint 1.
-- **Acceptance Criteria**:
-  - `planner` returns at most 3 prior transcript messages plus latest user.
-  - `tool_orchestrator` returns latest user only.
-  - `planner_after_tools` returns at most 3 prior transcript messages plus
-    latest user.
-  - `final_answer` returns at most 6 prior transcript messages plus latest user.
-  - `final_answer_tool_result` returns latest user only.
-  - System, summary, memory, and evidence layers are not counted as transcript
-    messages.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
-
-### Task 2.2: Apply Windows In PromptBuilder
-
-- **Location**:
   - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-  - related prompt-builder tests
-- **Description**: Use `PromptWindowPolicy` before existing
-  `build_context_messages/3` trimming for planner, planner-after-tools,
-  tool-orchestrator, and final-answer prompts.
-- **Dependencies**: Task 2.1.
-- **Acceptance Criteria**:
-  - Message-count limits are deterministic.
-  - Character/token trimming still applies after the window is selected.
-  - Context manifests report the bounded transcript messages, not the raw full
-    session list.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
-  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
-
-### Task 2.3: Audit Window Metadata
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/prompt_manifest.ex`
-  - admin attempt detail LiveView/templates if metadata is rendered there
-  - prompt manifest tests
-- **Description**: Add compact metadata showing prompt kind, transcript window
-  policy, selected message count, and selected sequence range.
+- **Description**: Replace special phase keys such as `planner_after_tools` and
+  `final_answer_tool_result` with three attempt types plus explicit variants.
 - **Dependencies**: Task 2.2.
 - **Acceptance Criteria**:
-  - Admin prompt manifests make it obvious why only N transcript messages were
-    included.
-  - No raw sensitive content is exposed beyond existing sanitized prompt audit
-    behavior.
+  - `planner` supports `initial` and `after_tool` variants with the same
+    attempt type.
+  - `tool_orchestrator` uses latest user message plus compact internal state.
+  - `final_answer` uses the final answer transcript window and evidence.
+  - Manifest metadata records the selected window and variant without creating
+    new attempt types.
 - **Validation**:
-  - Focused prompt manifest/admin tests.
-
-## Sprint 3: Planner-Guided Semantic Memory
-
-**Goal**: Let the planner fill semantic memory intelligently without adding a
-new model attempt.
-
-**Demo/Validation**:
-
-- Planner schema includes an optional validated memory patch.
-- Semantic memory fields are blank when the planner omits them.
-- Backend-owned evidence memory still comes only from validated evidence.
-
-### Task 3.1: Extend Planner Structured Contract With Memory Patch
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
-  - planner structured-output contract module/tests
-  - `lib/chatbot_hub_ve/chat/orchestration_decision.ex` only if shared schema
-    helpers are used
-- **Description**: Add optional planner output for semantic memory hints.
-- **Dependencies**: Sprint 2.
-- **Acceptance Criteria**:
-  - Schema fields have clear descriptions.
-  - Memory patch is optional and does not affect turn routing when absent.
-  - Missing memory patch does not fail the planner contract.
-  - Invalid memory patch fields are rejected or ignored with audit diagnostics.
-- **Validation**:
-  - Planner contract tests.
-  - Schema-description coverage tests.
-
-### Task 3.2: Add Memory Patch Validation And Sanitization
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/memory_patch.ex`
-  - `test/chatbot_hub_ve/chat/memory_patch_test.exs`
-- **Description**: Add a pure validation module for planner-owned memory fields.
-- **Dependencies**: Task 3.1.
-- **Acceptance Criteria**:
-  - Only allowlisted semantic fields are accepted.
-  - Values are redacted/sanitized and length-bounded.
-  - Internal terms such as JSON, XML, tools, schema, provider, prompt, or
-    evidence layer names are stripped or rejected.
-  - Product IDs, prices, stock, availability, and negative catalog facts are not
-    accepted from planner memory patches.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/memory_patch_test.exs`
-
-### Task 3.3: Persist Planner-Owned Semantic Memory
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/memory_coordinator.ex`
-  - `lib/chatbot_hub_ve/chat/memory.ex`
-  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
-  - memory coordinator tests
-- **Description**: Apply validated planner memory patches after a completed
-  turn, while preserving backend-owned evidence memory from existing trusted
-  sources.
-- **Dependencies**: Task 3.2.
-- **Acceptance Criteria**:
-  - Planner-owned semantic fields are updated only from validated planner patch.
-  - If planner patch is missing, semantic fields remain blank or unchanged
-    according to explicit merge policy.
-  - Backend-owned product/evidence fields continue to update from validated
-    grounding/tool evidence.
-  - No retry happens only because memory patch is absent.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/memory_coordinator_test.exs`
-  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
-
-### Task 3.4: Update Memory Prompt Payload
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/memory.ex`
-  - prompt-builder tests
-- **Description**: Render planner-owned semantic memory and backend-owned
-  evidence memory as clearly separate XML/JSON sections.
-- **Dependencies**: Task 3.3.
-- **Acceptance Criteria**:
-  - Prompt text identifies semantic memory as model-interpreted context.
-  - Prompt text identifies evidence memory as backend-validated context.
-  - The memory prompt remains compact within existing memory budgets.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/memory_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
   - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
 
-## Sprint 4: Prompt Economy And Duty Separation
+## Sprint 3: Simplify Runtime Flow
 
-**Goal**: Reduce duplicated rules and keep each prompt focused on its duty.
+**Goal**: Replace phase-name-specific branching with a small explicit loop.
 
 **Demo/Validation**:
 
-- Tool-orchestrator prompt is materially smaller.
-- Planner and final-answer prompts retain the necessary safety/product rules.
-- Request-shape tests still prove Phase 42 duty separation.
+- The runtime follows the transition rules in this plan.
+- `tool_orchestrator` never writes customer-visible text.
+- `final_answer` is the only separate final synthesis attempt.
 
-### Task 4.1: Slim Tool-Orchestrator Prompt
+### Task 3.1: Collapse Planner After Tools Into Planner
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - runtime tests
+- **Description**: Treat planner-after-tools as a `planner` attempt with
+  `planner_pass > 1` and `previous_attempt_type=tool_orchestrator`.
+- **Dependencies**: Sprint 2.
+- **Acceptance Criteria**:
+  - The helper may keep a private implementation name if useful, but model
+    request metadata and prompt manifests say `planner`.
+  - Tool state is inserted as internal planner context.
+  - Tests prove the previous successful attempt was `tool_orchestrator`.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+
+### Task 3.2: Implement Two-Round Tool Cap
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
+  - runtime tests
+- **Description**: Keep at most two successful tool rounds per user turn.
+- **Dependencies**: Task 3.1.
+- **Acceptance Criteria**:
+  - One tool round supports the 4-call path.
+  - Two tool rounds support the 6-call path.
+  - A third `tool_assessment` outcome is rejected or converted to a safe
+    terminal path with audit metadata.
+  - Failed retries of a tool attempt do not increment the tool-round count.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+
+### Task 3.3: Ensure Final Answer Is A Single Terminal Attempt
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - final-answer tests
+- **Description**: Ensure `final_answer` is scheduled only from a planner
+  outcome and is terminal after success.
+- **Dependencies**: Task 3.2.
+- **Acceptance Criteria**:
+  - No `final_answer` attempt calls tools.
+  - No `final_answer` attempt schedules another planner.
+  - Final-answer reasoning effort continues to come from tenant settings, not
+    planner schema.
+  - Product-card selection remains final-answer-owned.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+
+## Sprint 4: Attempt-Local Retry And Audit Clarity
+
+**Goal**: Make retries visibly scoped to the current phase call.
+
+**Demo/Validation**:
+
+- Audit can distinguish workflow shape count from provider attempt rows.
+- Retry counters reset between phase calls.
+- Failure examples from this plan are covered by tests.
+
+### Task 4.1: Add Phase-Local Retry Metadata
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+  - attempt tests
+- **Description**: Add compact metadata that identifies the logical phase call
+  and retry index independently of the global attempt number.
+- **Dependencies**: Sprint 3.
+- **Acceptance Criteria**:
+  - Metadata includes `attempt_type`, `phase_call_index`, and
+    `phase_retry_index` or equivalent names.
+  - Failed retry rows and successful rows for the same phase call share a
+    correlation value.
+  - Global `attempt_number` remains monotonic across the user turn.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`
+  - focused phase tests.
+
+### Task 4.2: Cover Per-Attempt Retry Examples
+
+- **Location**:
+  - runtime tests for planned workflow and final answer
+  - attempt runner tests
+- **Description**: Add tests proving retries are per phase call, not per whole
+  workflow route.
+- **Dependencies**: Task 4.1.
+- **Acceptance Criteria**:
+  - A failed first planner retry does not reduce retry budget for a later
+    `tool_orchestrator`.
+  - Failed `tool_orchestrator` retries do not reduce retry budget for later
+    `planner` or `final_answer`.
+  - Failed final-answer retries do not change tool-round count.
+  - A 6-call workflow with five failed retry rows is audited as six successful
+    logical calls plus failed phase-local retries.
+- **Validation**:
+  - Focused retry/runtime tests.
+
+## Sprint 5: Spanish-Only Prompt Audit
+
+**Goal**: Align model-facing prompts with the Spanish prompt contract and
+Anthropic-style XML structure.
+
+**Demo/Validation**:
+
+- System prompts, XML-like tags, and tag references are Spanish-only.
+- Provider schema keys remain stable where needed.
+- Tool orchestrator keeps no customer-visible voice instructions.
+
+### Task 5.1: Audit Model-Facing Tags And Prompt Text
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-  - prompt snapshot/contract tests
-- **Description**: Remove planner-like and final-answer-like duplicated rules
-  from `@tool_orchestrator_prompt`; keep only tool-call argument policy and
-  loop behavior.
-- **Dependencies**: Sprint 3.
+  - `lib/chatbot_hub_ve/chat/assistant_voice.ex`
+  - `lib/chatbot_hub_ve/chat/tenant_expertise.ex`
+  - `lib/chatbot_hub_ve/chat/memory.ex`
+  - `lib/chatbot_hub_ve/chat/evidence_contract.ex`
+  - `lib/chatbot_hub_ve/chat/context_recall.ex`
+  - `lib/chatbot_hub_ve/chat/summary_prompt_builder.ex`
+  - prompt-related tests
+- **Description**: Rename model-facing English tags and English prose to
+  Spanish equivalents.
+- **Dependencies**: Sprint 2.
 - **Acceptance Criteria**:
-  - Prompt no longer repeats greeting/simple-answer routing rules.
-  - Prompt no longer owns final visible answer voice.
-  - Prompt still includes read-only boundary, price filter safety, vague ranking
-    policy, and tool-call behavior.
-  - Tool prompt estimated input tokens decrease from the current baseline.
+  - No model-facing prompt section uses English tag names unless explicitly
+    documented as a stable provider/schema contract.
+  - Tag names are meaningful, consistent, and match the content they wrap.
+  - Prompt text refers to Spanish tag names when referencing sections.
+  - Tests do not force obsolete English tag names.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+  - prompt component tests.
+
+### Task 5.2: Keep Prompt Duties Separated
+
+- **Location**:
+  - prompt builder and runtime tests
+- **Description**: Re-check that Spanish prompt cleanup does not reintroduce
+  duplicated duties between planner, tool orchestrator, and final answer.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Planner owns routing and optional semantic memory patch suggestions.
+  - Tool orchestrator owns only native tool selection and internal evidence
+    summary.
+  - Final answer owns grounded visible response and product-card selection.
+  - Tool orchestrator has no human voice contract and no visible-answer prose.
 - **Validation**:
   - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
   - `mix test test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
 
-### Task 4.2: Add Planner Memory Duties To Planner Prompt
+## Sprint 6: QA, Deploy, And Completion Notes
 
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-  - planner contract tests
-- **Description**: Add concise planner instructions for producing semantic
-  memory hints only when useful and only inside the structured schema.
-- **Dependencies**: Task 3.1.
-- **Acceptance Criteria**:
-  - Planner prompt explains memory patch purpose without duplicating schema
-    field/type rules.
-  - Planner prompt does not tell the model to persist product facts from
-    untrusted text.
-  - Prompt remains generalized and not niche-specific.
-- **Validation**:
-  - Planner prompt tests/snapshots.
-
-### Task 4.3: Keep Final Answer Focused On Visible Output
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-  - final-answer contract tests
-- **Description**: Review final-answer prompt after memory and voice changes so
-  it remains focused on user-facing response quality and product-card selection.
-- **Dependencies**: Sprint 3.
-- **Acceptance Criteria**:
-  - Final answer does not duplicate planner route-selection rules.
-  - Final answer does not duplicate tool-orchestrator tool-call rules.
-  - Product-card selection remains final-answer-owned.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
-  - prompt-builder tests.
-
-## Sprint 5: Global Human Voice Contract
-
-**Goal**: Improve visible assistant tone without increasing internal prompt
-cost in tool phases.
+**Goal**: Prove the simplified workflow locally and with a real OpenRouter
+widget session.
 
 **Demo/Validation**:
 
-- Friendly clarifications and final answers are less robotic.
-- Tool orchestrator receives no voice contract.
-- Tenant expertise still merges cleanly.
+- Focused local regression tests pass.
+- `mix precommit` passes as a local gate.
+- Staging widget QA covers the 1, 2, 4, and 6 call paths where possible and is
+  the only QA signoff source.
+- Admin audit shows only the three attempt types for new attempts.
 
-### Task 5.1: Add Compact Voice Contract Builder
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/assistant_voice.ex`
-  - `test/chatbot_hub_ve/chat/assistant_voice_test.exs`
-- **Description**: Add a compact global voice contract with planner and
-  final-answer variants.
-- **Dependencies**: Sprint 4.
-- **Acceptance Criteria**:
-  - Planner variant is shorter and applies only to visible `answer_now` and
-    `needs_clarification` text.
-  - Final-answer variant includes the full compact voice policy.
-  - Tool-orchestrator receives neither variant.
-  - Contract is global in Phase 43 and not tenant-configurable.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/assistant_voice_test.exs`
-
-### Task 5.2: Merge Voice Contract With Tenant Expertise
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
-  - `lib/chatbot_hub_ve/chat/tenant_expertise.ex`
-  - prompt-builder tests
-- **Description**: Insert the appropriate global voice contract in planner and
-  final-answer prompts while preserving tenant expertise ordering and budgets.
-- **Dependencies**: Task 5.1.
-- **Acceptance Criteria**:
-  - Voice contract is present in planner/final-answer prompts.
-  - Voice contract is absent from tool-orchestrator prompts.
-  - Tenant expertise remains visible to planner/final-answer attempts.
-  - Prompt manifests label the voice layer clearly.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
-
-### Task 5.3: Add Human-Like Response Evaluation Cases
-
-- **Location**:
-  - local/fake workflow evaluation tests
-  - `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
-  - any existing assistant evaluation fixtures
-- **Description**: Add test/evaluation cases for friendly clarification,
-  greeting, broad recommendation, and follow-up memory continuity.
-- **Dependencies**: Task 5.2.
-- **Acceptance Criteria**:
-  - Fake provider tests prove voice contract does not break structured output.
-  - Evaluations assert no internal terms leak into visible text.
-  - Clarification text is concise and user-friendly.
-- **Validation**:
-  - Focused runtime/evaluation tests.
-
-## Sprint 6: Audit, QA, Deploy, And Archive Readiness
-
-**Goal**: Verify the new memory/prompt workflow locally and on staging with a
-real OpenRouter widget session.
-
-**Demo/Validation**:
-
-- `mix precommit` passes.
-- Staging deploy succeeds.
-- Four-turn OpenRouter widget QA passes.
-- Admin audit shows prompt windows, memory patches, and provider attempts.
-
-### Task 6.1: Add Admin Audit Visibility For Memory Patch And Windows
-
-- **Location**:
-  - admin attempt detail LiveViews/templates
-  - prompt manifest/audit rendering modules
-  - LiveView tests if present
-- **Description**: Show sanitized memory patch diagnostics and transcript-window
-  metadata in existing admin audit surfaces.
-- **Dependencies**: Sprints 2-5.
-- **Acceptance Criteria**:
-  - Operators can see whether a planner memory patch was present, accepted,
-    rejected, or absent.
-  - Operators can see selected transcript message counts/ranges per attempt.
-  - No raw secrets, raw prompts beyond existing sanitized audit, or unredacted
-    customer text are exposed.
-- **Validation**:
-  - Focused admin/prompt manifest tests.
-
-### Task 6.2: Run Local Quality Gates
+### Task 6.1: Run Focused Test Matrix
 
 - **Location**:
   - full repo
-- **Description**: Run focused tests first, then the project precommit gate.
-- **Dependencies**: Task 6.1.
+- **Description**: Run the focused tests that cover planner outcomes,
+  transition rules, prompt metadata, retry behavior, and prompt contracts.
+- **Dependencies**: Sprints 1-5.
 - **Acceptance Criteria**:
-  - Focused test files pass.
-  - `mix precommit` passes.
-  - Any non-blocking known quality warnings are documented.
+  - Focused runtime tests pass.
+  - Focused prompt tests pass.
+  - Focused retry tests pass.
 - **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs`
   - `mix test test/chatbot_hub_ve/chat/prompt_window_policy_test.exs`
-  - `mix test test/chatbot_hub_ve/chat/memory_patch_test.exs`
   - `mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs`
   - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
-  - `mix precommit`
+  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`
 
-### Task 6.3: Commit And Deploy Staging
+### Task 6.2: Run Full Quality Gate
 
 - **Location**:
-  - deployment files and runbooks already used by the project
-  - `docs/deployment/staging-runbook.md`
-- **Description**: Commit Phase 43 implementation and deploy staging.
-- **Dependencies**: Task 6.2.
+  - full repo
+- **Description**: Run the project quality gate after focused tests.
+- **Dependencies**: Task 6.1.
 - **Acceptance Criteria**:
-  - Commit contains only Phase 43 related code/docs/tests.
-  - Staging deploy succeeds.
-  - `/up` health check passes.
-  - Migrations are either absent or verified as production-safe.
+  - `mix precommit` passes.
+  - Any environment limitation is documented with the exact command to rerun.
 - **Validation**:
-  - Staging deploy command from runbook.
-  - `GET /up` health check.
+  - `mix precommit`
 
-### Task 6.4: Four-Turn OpenRouter Widget QA
+### Task 6.3: Staging OpenRouter Widget QA
 
 - **Location**:
   - staging widget
   - admin chat audit
   - admin attempt detail path
-- **Description**: Run one OpenRouter chat session through visible response,
-  memory, follow-up, and prompt-window behavior.
-- **Dependencies**: Task 6.3.
+- **Description**: Run a compact real-provider widget QA session after staging
+  deploy.
+- **Dependencies**: Task 6.2.
 - **Acceptance Criteria**:
-  - Turn 1: `Hola` completes with planner-only visible answer and friendly tone.
-  - Turn 2: broad product recommendation routes through tools/final answer or
-    asks a focused clarification when genuinely needed.
-  - Turn 3: follow-up reference uses planner memory/recent transcript correctly.
-  - Turn 4: ambiguous budget/currency or insufficient evidence produces a
-    concise human-like clarification.
-  - Admin audit shows per-attempt transcript window metadata.
-  - Admin audit shows planner memory patch accepted/rejected/absent state.
-  - Token totals and attempt counts are recorded in completion notes.
+  - A greeting or simple non-catalog turn completes as one `planner` attempt.
+  - A direct evidence-ready turn completes as `planner -> final_answer`.
+  - A one-tool-round recommendation completes as
+    `planner -> tool_orchestrator -> planner -> final_answer`.
+  - A two-tool-round follow-up or refinement completes as
+    `planner -> tool_orchestrator -> planner -> tool_orchestrator -> planner -> final_answer`.
+  - Any terminal `planner -> tool_orchestrator` degraded path is explicitly
+    recorded with reason and customer-visible fallback behavior.
+  - Admin audit for new attempts shows only `planner`, `tool_orchestrator`, and
+    `final_answer` as attempt types.
+  - Token totals, provider names, attempt IDs, and retry rows are recorded in
+    completion notes.
 - **Validation**:
   - Manual staging widget QA.
   - Admin attempt detail review.
 
-### Task 6.5: Completion Notes And Archive Handoff
+### Task 6.4: Completion Notes And Archive Handoff
 
 - **Location**:
   - this plan
   - `docs/next-integration-roadmap.md`
   - eventual archive path under `docs/archive/`
-- **Description**: After implementation and QA, record completion notes, move
-  the plan to archive, and mark Phase 43 complete in the roadmap.
-- **Dependencies**: Task 6.4.
+- **Description**: Record completion notes, mark Phase 43 complete, and archive
+  the plan only after local and staging validation.
+- **Dependencies**: Task 6.3.
 - **Acceptance Criteria**:
   - Completion notes include final commit, staging deploy result, health check,
-    test commands, QA session, attempt IDs, provider names, token totals, and
-    residual risks.
+    test commands, QA session, attempt IDs, provider names, token totals, retry
+    behavior, and residual risks.
   - Roadmap marks Phase 43 complete only after QA.
   - Active plan is archived.
 - **Validation**:
   - Documentation review.
 
-## Sprint 7: Compact Planner Schema And Native Tool Request Boundary
-
-### Task 7.1: Remove Planner-Owned Tool/Evidence Fields
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
-  - planner schema and tests
-- **Description**: Reduce `assistant_turn_plan` to the deterministic fields the
-  planner actually owns: `turn_action`, `catalog_intent`, `normalized_query`,
-  `answer_text`, and `memory_patch`.
-- **Acceptance Criteria**:
-  - Planner schema has no `tool_plan`, `price_filter`, `ranking_strategy`,
-    `required_evidence`, or `recommended_final_effort`.
-  - Planner validation does not inject those removed fields back into the
-    internal decision map.
-  - `turn_action` remains the only routing source of truth.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs`
-
-### Task 7.2: Keep Tool JSON Only On Native Tool Attempts
-
-- **Location**:
-  - OpenRouter request builder
-  - native tool-orchestrator phase
-  - structured-output contract metadata
-- **Description**: Ensure provider `tools` payloads are sent only for
-  `tools + tool_choice:auto` attempts and never combined with strict
-  `response_format` attempts.
-- **Acceptance Criteria**:
-  - Planner and final-answer attempts send strict structured output without
-    tool arrays.
-  - Tool-orchestrator attempts send native tools and `tool_choice:auto` without
-    structured response format.
-  - Audit metadata reflects that boundary.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/llm/providers/open_router/request_builder_test.exs`
-  - `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`
-
-### Task 7.3: Remove Legacy Orchestration Decision Paths
-
-- **Location**:
-  - `lib/chatbot_hub_ve/chat/orchestration_decision.ex`
-  - provider probes
-  - model-facing schema tests
-- **Description**: Delete the legacy tool/schema planner module and remove
-  capability probe scenarios that tested `tools + strict response_format` as one
-  mixed attempt.
-- **Acceptance Criteria**:
-  - `ChatbotHubVe.Chat.OrchestrationDecision` no longer exists.
-  - OpenRouter capability probes no longer advertise mixed tools/structured
-    attempts.
-  - Tests no longer expect the removed schema.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/operations/open_router_capability_probe_test.exs`
-  - `mix test test/chatbot_hub_ve/llm/model_facing_schema_description_test.exs`
-
-### Task 7.4: Final Reasoning From Tenant Settings
-
-- **Location**:
-  - final-answer phase
-  - widget tenant settings paths
-- **Description**: Make final-answer reasoning effort derive from tenant
-  min/max settings, not planner recommendations.
-- **Acceptance Criteria**:
-  - Workflow metadata records `final_effort_source=tenant_settings`.
-  - No planner schema enum controls final-answer effort.
-  - Local tests cover tenant-setting-driven final effort.
-- **Validation**:
-  - `mix test test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs`
-
-### Task 7.5: Focused Tests And Full Quality Gate
-
-- **Location**:
-  - all touched code and tests
-- **Description**: Run focused tests, the full suite, and local quality gate
-  before committing/deploying.
-- **Acceptance Criteria**:
-  - Focused runtime/provider tests pass.
-  - `mix test` passes.
-  - `mix precommit` passes or any remaining known baseline is explicitly
-    documented.
-- **Validation**:
-  - `mix test`
-  - `mix precommit`
-
 ## Testing Strategy
 
-- Start with characterization tests for current prompt inputs and memory.
-- Add unit tests for new pure modules:
-  - `PromptWindowPolicy`
-  - `MemoryPatch`
-  - `AssistantVoice`
-- Add contract tests for planner schema descriptions and optional memory patch.
-- Add prompt-builder tests proving:
-  - planner gets bounded recent transcript and planner voice;
-  - tool orchestrator gets latest user only and no voice layer;
-  - planner-after-tools gets bounded recent transcript plus compact tool state;
-  - final answer gets bounded larger transcript and final voice layer.
-- Add runtime tests proving missing planner memory patch does not fail or retry.
+- Start with characterization tests for current labels and routes.
+- Add transition-table tests for every allowed workflow shape.
+- Add planner contract tests proving `final_answer` replaces
+  `needs_final_answer`.
+- Add prompt/window tests proving only three attempt types appear in new
+  metadata.
+- Add retry tests proving failure budgets are phase-local.
+- Add prompt tests proving model-facing prompts and tags are Spanish-only.
 - Run focused tests after each sprint.
 - Run `mix precommit` before staging.
-- Run one four-turn real OpenRouter widget QA after deploy.
+- Run compact OpenRouter widget QA on staging before archive.
 
 ## Potential Risks And Gotchas
 
-- Planner memory can become stale or overconfident.
-  - Mitigation: persist only allowlisted semantic fields, keep values bounded,
-    and prioritize latest user message over memory in prompt rules.
-- Removing deterministic semantic fallback can temporarily reduce continuity
-  until planner patches are reliable.
-  - Mitigation: preserve backend-owned evidence memory and compact summaries;
-    audit absent memory patches clearly.
-- Tool-orchestrator prompt slimming can remove a rule that was accidentally
-  doing useful routing work.
-  - Mitigation: keep routing in planner tests and add request-shape/runtime
-    tests before slimming.
-- Fixed message-count windows can omit relevant long-context details.
-  - Mitigation: keep compact summaries and memory as the long-context mechanism;
-    final answer gets a larger six-message active window.
-- Voice rules can make structured attempts verbose.
-  - Mitigation: planner gets only a short visible-output voice rule, final
-    answer gets the full compact voice contract, tool orchestrator gets none.
-- Human-like tone can accidentally soften evidence boundaries.
-  - Mitigation: keep evidence and product-card rules stronger than style rules.
-- Admin audit can expose too much.
-  - Mitigation: reuse sanitized audit renderers and avoid raw provider secrets,
-    unredacted customer content, tokens, and private prompts beyond existing
-    retention rules.
+- The 2-attempt `planner -> tool_assessment` path is not a normal successful
+  customer-answer path because `tool_orchestrator` must not produce visible
+  customer text.
+  - Mitigation: treat it as degraded/failure handling unless a deterministic
+    backend fallback is explicitly designed.
+- Renaming `needs_final_answer` to `final_answer` can break tests, fixtures, or
+  historical audit readers.
+  - Mitigation: emit only `final_answer` going forward, but normalize legacy
+    `needs_final_answer` only at read boundaries.
+- Removing `planner_after_tools` from metadata can make old audit comparisons
+  harder.
+  - Mitigation: keep detail as `planner_pass`, `previous_attempt_type`, or
+    `phase_variant`, not as a fourth attempt type.
+- Spanish tag renames can cause large snapshot churn.
+  - Mitigation: update prompt tests around semantic duties and Spanish tag
+    presence instead of brittle full-string snapshots when possible.
+- Attempt-local retry metadata can be confused with global attempt numbers.
+  - Mitigation: document both in admin audit and tests: global sequence for the
+    user turn, phase-local retry index for the current LLM call.
+- Tool loops can become unbounded if planner keeps requesting tools.
+  - Mitigation: enforce two successful tool rounds and test the third-request
+    rejection path.
 
 ## Rollback Plan
 
-- Disable planner memory patch application and leave semantic fields blank.
-- Revert `PromptWindowPolicy` usage to previous budget-based prompt selection.
-- Restore the previous `@tool_orchestrator_prompt` if tool-call quality
-  regresses.
-- Remove the voice layer from prompt construction if structured output quality
-  regresses.
-- Keep Phase 42 workflow available as the stable architecture baseline.
-- If staging OpenRouter QA fails after deploy, rollback to the last known good
-  Phase 42 commit and preserve attempt audit data for diagnosis.
+- Keep legacy normalization for `needs_final_answer` while reverting active
+  schema emission to the previous contract if needed.
+- Re-enable `planner_after_tools` metadata only as an audit compatibility field,
+  not as a model-facing attempt type.
+- Restore the previous runtime branching if the transition table regresses live
+  OpenRouter behavior.
+- Restore previous prompt tags if Spanish tag migration causes provider
+  contract instability, while preserving Spanish prose.
+- If staging QA fails after deploy, rollback to the last known good Phase 42/43
+  commit and preserve attempt audit data for diagnosis.

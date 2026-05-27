@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert system_message.content =~ "<reglas_obligatorias>"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
-    assert system_message.content =~ "Nunca pidas al cliente que proporcione catalog_evidence"
+    assert system_message.content =~ "Nunca pidas al cliente que proporcione XML"
 
     assert system_message.content =~
              "texto plano desde el backend"
@@ -38,8 +38,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute system_message.content =~ "# Rol"
     assert user_prompt_message.role == "user"
     assert voice_message.metadata["context_layer"] == "assistant_voice"
-    assert voice_message.content =~ "<assistant_voice>"
-    assert user_prompt_message.content =~ "<recent_transcript_message>"
+    assert voice_message.content =~ "<voz_del_asistente>"
+    assert user_prompt_message.content =~ "<mensaje_reciente_del_historial>"
     assert user_prompt_message.content =~ "[EMAIL]"
     assert user_prompt_message.content =~ "[TOKEN]"
     refute inspect(prompt.messages) =~ "ana@example.com"
@@ -59,13 +59,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   test "allows only bounded safe visible formatting in the final answer contract" do
     prompt = PromptBuilder.system_prompt()
 
-    assert prompt =~ "listas cortas con `-`"
-    assert prompt =~ "pasos numerados `1.`"
+    assert prompt =~ "listas cortas con (-)"
+    assert prompt =~ "pasos numerados (1.)"
     assert prompt =~ "No uses HTML"
     assert prompt =~ "tablas"
     assert prompt =~ "claves de cita visibles"
-    assert prompt =~ "mas economico"
-    assert prompt =~ "mejor valor"
     assert prompt =~ "external_id"
   end
 
@@ -105,7 +103,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              PromptBuilder.build(scope, session, latest_messages, current_summary: summary)
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
-    assert Enum.at(prompt.messages, 2).content =~ "<conversation_summary>"
+    assert Enum.at(prompt.messages, 2).content =~ "<resumen_de_conversacion>"
     assert Enum.at(prompt.messages, 2).content =~ "\"summary_text\""
     assert List.last(prompt.messages).content =~ "Quiere talla 38"
   end
@@ -131,11 +129,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system"]
     assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
-    assert Enum.at(prompt.messages, 1).content =~ "<assistant_voice>"
-    assert Enum.at(prompt.messages, 2).content =~ "<assistant_expertise>"
+    assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
+    assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "Ferreteria"
-    assert Enum.at(prompt.messages, 2).content =~ "\"jobs_to_be_done\""
-    assert Enum.at(prompt.messages, 2).content =~ "\"selection_dimensions\""
+    assert Enum.at(prompt.messages, 2).content =~ "trabajos_a_realizar"
+    assert Enum.at(prompt.messages, 2).content =~ "dimensiones_de_seleccion"
     refute Enum.at(prompt.messages, 2).content =~ "No inventes stock"
   end
 
@@ -160,15 +158,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              PromptBuilder.build_planner(scope, session, user_message, assistant_profile: profile)
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
-    assert Enum.at(prompt.messages, 0).content =~ "errores ortograficos"
-    assert Enum.at(prompt.messages, 0).content =~ "comparar precios"
+    assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
+    assert Enum.at(prompt.messages, 0).content =~ "precio"
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
-    assert Enum.at(prompt.messages, 1).content =~ "<assistant_voice>"
-    assert Enum.at(prompt.messages, 2).content =~ "<planner_expertise>"
+    assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
+    assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "Moda"
-    assert Enum.at(prompt.messages, 2).content =~ "\"language_guidance\""
-    assert Enum.at(prompt.messages, 2).content =~ "\"disambiguation_policy\""
+    assert Enum.at(prompt.messages, 2).content =~ "guia_de_lenguaje"
+    assert Enum.at(prompt.messages, 2).content =~ "politica_de_desambiguacion"
   end
 
   test "exposes stable prompt layers for admin preview without dynamic transcript content" do
@@ -184,13 +182,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     preview = PromptBuilder.effective_prompt_preview(profile)
 
-    assert preview.compaction_contract =~ "<compaction_role>"
-    assert preview.compaction_contract =~ "<output_contract>"
-    assert preview.planner_contract =~ "<tool_planning_policy>"
-    refute preview.final_answer_contract =~ "<assistant_voice>"
-    assert preview.final_answer_voice_contract =~ "<assistant_voice>"
-    assert preview.planner_tenant_context =~ "<planner_expertise>"
-    assert preview.final_answer_tenant_expertise =~ "<assistant_expertise>"
+    assert preview.compaction_contract =~ "<rol_de_compactacion>"
+    assert preview.compaction_contract =~ "<contrato_de_salida>"
+    assert preview.planner_contract =~ "<politica_de_planificacion_herramientas>"
+    refute preview.final_answer_contract =~ "<voz_del_asistente>"
+    assert preview.final_answer_voice_contract =~ "<voz_del_asistente>"
+    assert preview.planner_tenant_context =~ "<nicho_del_asistente>"
+    assert preview.final_answer_tenant_expertise =~ "<nicho_del_asistente>"
     assert preview.planner_tenant_context_size.token_estimate > 0
     assert preview.final_answer_tenant_expertise_size.character_budget == 1_800
     assert [%{code: "keyword_list_language_guidance"}] = preview.assistant_profile_warnings
@@ -216,8 +214,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
     assert prompt =~ "Para recomendaciones amplias"
     refute prompt =~ "search_catalog"
-    assert prompt =~ "devuelve tool_calls"
-    assert prompt =~ "sin inventar un filtro numerico"
+    assert prompt =~ "devuelve las herramientas necesarias"
+    assert prompt =~ "Usa filtros numericos de precio"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "evidencia de herramientas es debil"
     refute prompt =~ "saludo"
@@ -231,8 +229,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert prompt =~ "solicitud amplia de producto o recomendacion"
     assert prompt =~ "busqueda inicial"
-    assert prompt =~ "no preguntes categoria, presupuesto, ocasion o preferencias opcionales"
-    assert prompt =~ "pregunta solo si no hay ninguna busqueda significativa"
     assert prompt =~ "ambiguedad critica"
   end
 
@@ -261,7 +257,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "latest_user_message"
            ]
 
-    assert Enum.at(prompt.messages, 2).content =~ "<planner_recent_transcript_message>"
+    assert Enum.at(prompt.messages, 2).content =~ "<mensaje_reciente_del_historial>"
     assert List.last(prompt.messages).content == user_message.content_redacted
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
 
@@ -327,13 +323,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     planner_state = List.last(prompt.messages)
 
     assert planner_state.metadata["context_layer"] == "planner_state"
-    assert planner_state.content =~ "<planner_state>"
+    assert planner_state.content =~ "<estado_del_planificador>"
     assert planner_state.content =~ "\"turn_action\":\"tool_assessment\""
     assert planner_state.content =~ "\"completion_mode\":\"needs_evidence\""
     assert planner_state.content =~ "\"normalized_query\":\"herramientas para pared exterior\""
     refute planner_state.content =~ "\"tool\""
     refute planner_state.content =~ "```"
-    assert planner_state.content =~ "<planner_state_usage_policy>"
+    assert planner_state.content =~ "<politica_de_uso_del_estado_del_planificador>"
   end
 
   test "renders tool evidence as XML-wrapped compact JSON for final answer prompts" do
@@ -380,8 +376,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
     assert grounding_context
-    assert grounding_context.content =~ "<grounding_context>"
-    assert grounding_context.content =~ "<catalog_evidence>"
+    assert grounding_context.content =~ "<contexto_de_evidencia>"
+    assert grounding_context.content =~ "<evidencia_del_catalogo>"
     assert grounding_context.content =~ "\"evidence_status\":\"sufficient\""
     assert grounding_context.content =~ "\"normalized_query\":\"nivel aluminio\""
     assert grounding_context.content =~ "\"tool_names\":[\"search_products\",\"get_live_facts\"]"
@@ -390,7 +386,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert grounding_context.content =~ "\"external_id\":\"spree_product_125\""
     assert grounding_context.content =~ "\"price\":\"5216.01\""
     assert grounding_context.content =~ "\"comparable_price\":\"9.90\""
-    assert grounding_context.content =~ "<evidence_usage_policy>"
+    assert grounding_context.content =~ "<politica_de_uso_del_contexto_de_evidencia>"
     assert grounding_context.content =~ "- No digas que necesitas ver el catalogo"
     assert grounding_context.content =~ "- Selecciona selected_products"
 
@@ -416,10 +412,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
     assert grounding_context
-    assert grounding_context.content =~ "<grounding_context>"
-    assert grounding_context.content =~ "<tool_chain_summary>"
+    assert grounding_context.content =~ "<contexto_de_evidencia>"
+    assert grounding_context.content =~ "<resumen_de_herramientas>"
     assert grounding_context.content =~ "\"tools_called\":[\"search_catalog\"]"
-    assert grounding_context.content =~ "<tool_loop_conclusion>"
+    assert grounding_context.content =~ "<conclusion_del_bucle_de_herramientas>"
     assert grounding_context.content =~ "Evidencia lista"
     assert grounding_context.content =~ "fuente unica"
     refute grounding_context.content =~ "```"

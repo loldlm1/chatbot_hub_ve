@@ -18,8 +18,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
       {:ok,
        %Response{
-         content:
-           planner_content("needs_final_answer", "product_recommendation", "recomendacion"),
+         content: planner_content("final_answer", "product_recommendation", "recomendacion"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -27,7 +26,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
@@ -45,7 +44,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert Keyword.get(opts, :structured_contract_retry)
       assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
@@ -80,8 +79,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
-             "answer",
-             "answer"
+             "final_answer",
+             "final_answer"
            ]
 
     assert Enum.at(result.attempts, 1).metadata["contract_failure"] == "blank_answer_text"
@@ -98,7 +97,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
       {:ok,
        %Response{
-         content: planner_content("needs_final_answer", "product_recommendation", "ropa formal"),
+         content: planner_content("final_answer", "product_recommendation", "ropa formal"),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -106,7 +105,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
       refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
 
@@ -130,7 +129,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b"]
       assert Keyword.get(opts, :openrouter_primary_model_contract_retry)

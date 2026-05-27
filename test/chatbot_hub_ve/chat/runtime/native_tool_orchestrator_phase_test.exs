@@ -79,7 +79,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "planner_after_tools"
+      assert request.metadata["workflow_phase"] == "planner"
       assert request.metadata["response_format"]["json_schema"]["name"] == "assistant_turn_plan"
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
@@ -112,7 +112,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
              "tool_orchestrator",
-             "planner_after_tools"
+             "planner"
            ]
 
     assert [audit] = ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
@@ -121,7 +121,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
              "No hay una herramienta util sin saber para quien es el regalo."
   end
 
-  test "OpenRouter tool calls execute before planner-after-tools and strict final answer" do
+  test "OpenRouter tool calls execute before planner follow-up and strict final answer" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     setting = connection_setting_fixture(scope)
@@ -196,7 +196,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "planner_after_tools"
+      assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
 
@@ -207,7 +207,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       {:ok,
        %Response{
          content:
-           planner_content("needs_final_answer", "",
+           planner_content("final_answer", "",
              normalized_query: "martillo reforzado",
              catalog_intent: "product_recommendation"
            ),
@@ -218,7 +218,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert request.metadata["response_format"]["json_schema"]["name"] == "assistant_answer"
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
@@ -226,7 +226,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       grounding_context =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
 
-      assert grounding_context.content =~ "<tool_chain_summary>"
+      assert grounding_context.content =~ "<resumen_de_herramientas>"
       assert grounding_context.content =~ "\"search_catalog\""
       assert grounding_context.content =~ "Martillo nativo"
 
@@ -259,13 +259,13 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
              "tool_orchestrator",
-             "planner_after_tools",
-             "answer"
+             "planner",
+             "final_answer"
            ]
 
     assert "search_catalog" in Enum.at(result.attempts, 1).metadata["native_tool_names"]
     assert Enum.at(result.attempts, 1).metadata["native_tool_status"] == "sufficient"
-    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "needs_final_answer"
+    assert Enum.at(result.attempts, 2).metadata["turn_action"] == "final_answer"
     assert Enum.at(result.attempts, 3).metadata["structured_outputs_sent"] == true
 
     assert [audit] = ToolLoopAudits.list_for_attempts(scope, [Enum.at(result.attempts, 1).id])
@@ -279,7 +279,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       provider_module: ChatbotHubVe.LLM.MockProvider,
       model: "openai/gpt-oss-120b",
       native_tool_orchestration: true,
-      max_native_tool_rounds: 3,
+      max_native_tool_rounds: 2,
       skip_budget: true,
       provider_pacing: false
     ]

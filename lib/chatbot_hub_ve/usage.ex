@@ -448,7 +448,7 @@ defmodule ChatbotHubVe.Usage do
 
   defp message_usage_row(attempts, pricing) do
     completed? =
-      Enum.any?(attempts, &(&1.status == "succeeded" and &1.workflow_phase == "answer"))
+      Enum.any?(attempts, &(&1.status == "succeeded" and final_answer_phase?(&1.workflow_phase)))
 
     visible_billable? =
       completed? or
@@ -481,6 +481,8 @@ defmodule ChatbotHubVe.Usage do
     do: true
 
   defp provider_runtime_failure?(_attempt), do: false
+
+  defp final_answer_phase?(phase), do: phase in ["answer", "final_answer"]
 
   defp aggregate_usage([]) do
     %{

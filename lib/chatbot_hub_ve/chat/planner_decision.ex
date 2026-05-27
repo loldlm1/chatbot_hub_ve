@@ -7,7 +7,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   alias ChatbotHubVe.LLM.Response
 
   @answer_kinds ~w(simple grounded clarification)
-  @turn_actions ~w(answer_now needs_clarification tool_assessment needs_final_answer)
+  @turn_actions ~w(answer_now needs_clarification tool_assessment final_answer)
+  @legacy_turn_actions %{"needs_final_answer" => "final_answer"}
   @catalog_intents ~w(none product_discovery product_recommendation product_comparison availability_check follow_up policy_or_store_question other)
 
   def answer_kinds, do: @answer_kinds
@@ -27,7 +28,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now para saludos, cierres o respuestas simples sin catalogo. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa needs_final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final."
+                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now para saludos, cierres o respuestas simples sin catalogo. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final."
             },
             "catalog_intent" => %{
               "type" => "string",
@@ -43,7 +44,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Texto visible solo para answer_now o needs_clarification. Para tool_assessment o needs_final_answer usa cadena vacia porque otra fase redactara la respuesta final."
+                "Texto visible solo para answer_now o needs_clarification. Para tool_assessment o final_answer usa cadena vacia porque otra fase redactara la respuesta final."
             },
             "memory_patch" => MemoryPatch.schema()
           },
@@ -63,11 +64,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   def turn_action(%{turn_action: action}) when action in @turn_actions, do: action
   def turn_action(%{"turn_action" => action}) when action in @turn_actions, do: action
+  def turn_action(%{turn_action: action}), do: normalize_turn_action(action) || "final_answer"
+  def turn_action(%{"turn_action" => action}), do: normalize_turn_action(action) || "final_answer"
   def turn_action(%{completion_mode: "answer_now"}), do: "answer_now"
   def turn_action(%{completion_mode: "needs_clarification"}), do: "needs_clarification"
   def turn_action(%{completion_mode: "needs_evidence", needs_tools: true}), do: "tool_assessment"
-  def turn_action(%{completion_mode: "needs_evidence"}), do: "needs_final_answer"
-  def turn_action(_decision), do: "needs_final_answer"
+  def turn_action(%{completion_mode: "needs_evidence"}), do: "final_answer"
+  def turn_action(_decision), do: "final_answer"
 
   def safe_metadata(decision) when is_map(decision) do
     %{
@@ -132,32 +135,36 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   defp validate(
          %{
-           "turn_action" => turn_action,
+           "turn_action" => raw_turn_action,
            "catalog_intent" => catalog_intent,
            "normalized_query" => normalized_query,
            "answer_text" => answer_text
          } = envelope
        )
-       when turn_action in @turn_actions and catalog_intent in @catalog_intents and
+       when is_binary(raw_turn_action) and catalog_intent in @catalog_intents and
               is_binary(normalized_query) and is_binary(answer_text) do
-    memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
+    with turn_action when turn_action in @turn_actions <- normalize_turn_action(raw_turn_action) do
+      memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
 
-    %{
-      answer_kind: answer_kind(turn_action, catalog_intent),
-      turn_action: turn_action,
-      completion_mode: completion_mode_from_turn_action(turn_action),
-      catalog_intent: catalog_intent,
-      needs_tools: turn_action == "tool_assessment",
-      needs_clarification: turn_action == "needs_clarification",
-      normalized_query: normalized_query |> query_value() |> String.slice(0, 180),
-      simple_answer_text: visible_answer_text(turn_action, answer_text, "answer_now"),
-      clarification_question:
-        visible_answer_text(turn_action, answer_text, "needs_clarification"),
-      memory_patch: memory_patch.patch,
-      memory_patch_status: memory_patch.status,
-      memory_patch_diagnostics: memory_patch.diagnostics
-    }
-    |> new_decision()
+      %{
+        answer_kind: answer_kind(turn_action, catalog_intent),
+        turn_action: turn_action,
+        completion_mode: completion_mode_from_turn_action(turn_action),
+        catalog_intent: catalog_intent,
+        needs_tools: turn_action == "tool_assessment",
+        needs_clarification: turn_action == "needs_clarification",
+        normalized_query: normalized_query |> query_value() |> String.slice(0, 180),
+        simple_answer_text: visible_answer_text(turn_action, answer_text, "answer_now"),
+        clarification_question:
+          visible_answer_text(turn_action, answer_text, "needs_clarification"),
+        memory_patch: memory_patch.patch,
+        memory_patch_status: memory_patch.status,
+        memory_patch_diagnostics: memory_patch.diagnostics
+      }
+      |> new_decision()
+    else
+      _invalid_action -> {:error, :invalid_shape}
+    end
   end
 
   defp validate(_envelope), do: {:error, :invalid_shape}
@@ -203,7 +210,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
      }}
   end
 
-  defp new_decision(%{turn_action: "needs_final_answer"} = decision) do
+  defp new_decision(%{turn_action: "final_answer"} = decision) do
     {:ok,
      %{
        decision
@@ -251,6 +258,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp safe_decode_error_token(nil), do: nil
   defp safe_decode_error_token(token) when is_binary(token), do: String.slice(token, 0, 80)
   defp safe_decode_error_token(token), do: token |> inspect() |> String.slice(0, 80)
+
+  defp normalize_turn_action(action) when action in @turn_actions, do: action
+
+  defp normalize_turn_action(action) when is_binary(action),
+    do: Map.get(@legacy_turn_actions, action)
+
+  defp normalize_turn_action(_action), do: nil
 
   defp completion_mode_from_turn_action("answer_now"), do: "answer_now"
   defp completion_mode_from_turn_action("needs_clarification"), do: "needs_clarification"

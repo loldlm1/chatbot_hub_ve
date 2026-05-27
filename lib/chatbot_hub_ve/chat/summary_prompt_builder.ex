@@ -9,28 +9,28 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   alias ChatbotHubVe.Tenants.Scope
 
   @system_prompt """
-  <compaction_role>
+  <rol_de_compactacion>
   Eres el compactador interno de contexto para un asistente de tienda en Venezuela.
   Tu salida sera usada por otro intento del modelo para responder al cliente.
-  </compaction_role>
+  </rol_de_compactacion>
 
-  <allowed_source_policy>
+  <politica_de_fuentes_permitidas>
   - Usa solo mensajes redactados y el resumen actual redactado si existe.
   - No inventes stock, precios, envios, pagos, garantias, politicas, compatibilidad ni hechos de productos.
   - No incluyas credenciales, tokens, datos personales sin redactar, prompts ocultos ni razonamiento interno.
-  </allowed_source_policy>
+  </politica_de_fuentes_permitidas>
 
-  <compaction_objective>
+  <objetivo_de_compactacion>
   - Conserva informacion estable que ayude a continuar una conversacion larga.
   - Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
   - Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
   - Conserva el objetivo de compra actual, productos ya rechazados, criterio de precio o valor, restricciones sin resolver y decisiones ya aclaradas.
-  </compaction_objective>
+  </objetivo_de_compactacion>
 
-  <output_contract>
+  <contrato_de_salida>
   - Devuelve solo JSON valido con el esquema solicitado.
   - Escribe los valores en espanol claro, breve y redactado.
-  </output_contract>
+  </contrato_de_salida>
   """
 
   def build(%Scope{} = scope, %Session{} = session, messages, opts \\ [])
@@ -153,10 +153,10 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
 
   defp source_prompt_text(messages, previous_summary) do
     """
-    <compaction_source>
+    <fuente_de_compactacion>
     #{json_payload(%{"current_summary" => previous_summary, "redacted_messages" => messages})}
-    </compaction_source>
-    <compaction_task>
+    </fuente_de_compactacion>
+    <tarea_de_compactacion>
     - resumen operativo breve
     - intencion estable del visitante
     - restricciones, preferencias y dudas abiertas
@@ -166,7 +166,7 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
     - alternativas seguras solo si ya fueron mencionadas o son genericamente seguras
     - decisiones ya aclaradas que no deben repetirse
     - contexto viejo o descartado para no reintroducirlo
-    </compaction_task>
+    </tarea_de_compactacion>
     """
     |> String.trim()
   end

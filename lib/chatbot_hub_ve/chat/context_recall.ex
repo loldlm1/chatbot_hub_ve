@@ -55,13 +55,13 @@ defmodule ChatbotHubVe.Chat.ContextRecall do
 
   def prompt_text(%{fragments: fragments}) when is_list(fragments) do
     """
-    <older_context_recall>
+    <recuerdo_de_contexto_anterior>
     #{json_payload(%{"fragments" => fragments})}
-    </older_context_recall>
-    <recall_usage_policy>
+    </recuerdo_de_contexto_anterior>
+    <politica_de_uso_del_recuerdo>
     - Usa solo lo que siga siendo relevante para el turno actual.
     - No lo muestres como memoria interna.
-    </recall_usage_policy>
+    </politica_de_uso_del_recuerdo>
     """
     |> String.trim()
   end

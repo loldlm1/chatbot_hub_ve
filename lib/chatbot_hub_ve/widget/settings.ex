@@ -17,7 +17,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   @llm_response_retry_budget_min 0
   @llm_response_retry_budget_max 2
   @max_native_tool_rounds_min 0
-  @max_native_tool_rounds_max 3
+  @max_native_tool_rounds_max 2
   @default_openrouter_model_fallbacks [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -54,7 +54,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :final_answer_reasoning_min_effort, :string, default: "medium"
     field :final_answer_reasoning_max_effort, :string, default: "high"
     field :llm_response_retry_budget, :integer, default: 1
-    field :max_native_tool_rounds, :integer, default: 3
+    field :max_native_tool_rounds, :integer, default: 2
 
     field :openrouter_model_fallbacks, {:array, :string},
       default: @default_openrouter_model_fallbacks
@@ -114,7 +114,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       final_answer_reasoning_min_effort: "medium",
       final_answer_reasoning_max_effort: "high",
       llm_response_retry_budget: 1,
-      max_native_tool_rounds: 3,
+      max_native_tool_rounds: 2,
       openrouter_model_fallbacks: @default_openrouter_model_fallbacks,
       openrouter_provider_strategy: "capability_throughput_price",
       openrouter_fallback_provider_strategy: "capability_throughput_price",

@@ -22,12 +22,12 @@ defmodule ChatbotHubVe.Chat.EvidenceContractTest do
 
     rendered = EvidenceContract.render_xml(contract, character_budget: 240)
 
-    assert rendered =~ "<catalog_evidence>"
-    assert rendered =~ "</catalog_evidence>"
-    assert rendered =~ "- Usa catalog_evidence como fuente unica"
+    assert rendered =~ "<evidencia_del_catalogo>"
+    assert rendered =~ "</evidencia_del_catalogo>"
+    assert rendered =~ "Usa la evidencia del catalogo como fuente unica"
 
     [json] =
-      Regex.run(~r/<catalog_evidence>\s*(.*?)\s*<\/catalog_evidence>/s, rendered,
+      Regex.run(~r/<evidencia_del_catalogo>\s*(.*?)\s*<\/evidencia_del_catalogo>/s, rendered,
         capture: :all_but_first
       )
 

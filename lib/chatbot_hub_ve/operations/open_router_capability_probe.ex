@@ -227,14 +227,14 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
   defp metadata(%{response_format?: true} = scenario) do
     %{
       "workflow_phase" =>
-        if(Map.get(scenario, :tools?, false), do: "tool_orchestrator", else: "answer"),
+        if(Map.get(scenario, :tools?, false), do: "tool_orchestrator", else: "final_answer"),
       "response_format" => RecommendationPresentation.response_format(),
       "reasoning" => scenario[:reasoning]
     }
   end
 
   defp metadata(scenario) do
-    %{"workflow_phase" => "answer", "reasoning" => scenario[:reasoning]}
+    %{"workflow_phase" => "final_answer", "reasoning" => scenario[:reasoning]}
   end
 
   defp llm_opts(scenario, model, opts) do

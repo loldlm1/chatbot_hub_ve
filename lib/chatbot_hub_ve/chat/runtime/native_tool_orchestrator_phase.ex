@@ -62,8 +62,13 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
         ReasoningPolicy.for(:planner)
       )
 
+    orchestrator_opts =
+      state.llm_opts
+      |> opts()
+      |> put_phase_call_metadata("tool_orchestrator", state.attempts)
+
     state =
-      Map.merge(state, %{step: step, request: request, orchestrator_opts: opts(state.llm_opts)})
+      Map.merge(state, %{step: step, request: request, orchestrator_opts: orchestrator_opts})
 
     case call!(state.ops, :complete_phase_with_fallback).(
            state.scope,
@@ -137,7 +142,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
       {:ok,
        %{
-         status: :needs_planner_after_tools,
+         status: :needs_planner,
          tool_state: %{
            attempts: state.attempts ++ [intermediate_attempt],
            tool_messages: [],
@@ -203,7 +208,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
       {:ok,
        %{
-         status: :needs_planner_after_tools,
+         status: :needs_planner,
          tool_state: %{
            attempts: state.attempts ++ [attempt],
            tool_messages: [],
@@ -443,15 +448,28 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
   defp max_native_tool_rounds(llm_opts) do
     llm_opts
-    |> Keyword.get(:max_native_tool_rounds, 3)
+    |> Keyword.get(:max_native_tool_rounds, 2)
     |> normalize_rounds()
   end
 
-  defp normalize_rounds(value) when is_integer(value), do: value |> max(0) |> min(3)
-  defp normalize_rounds(_value), do: 3
+  defp normalize_rounds(value) when is_integer(value), do: value |> max(0) |> min(2)
+  defp normalize_rounds(_value), do: 2
 
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
+
+  defp put_phase_call_metadata(llm_opts, attempt_type, prior_attempts) do
+    llm_opts
+    |> Keyword.put(:attempt_type, attempt_type)
+    |> Keyword.put(:phase_call_index, successful_attempt_count(prior_attempts) + 1)
+    |> Keyword.put_new(:phase_retry_index, 0)
+  end
+
+  defp successful_attempt_count(attempts) when is_list(attempts) do
+    Enum.count(attempts, &(&1.status == "succeeded"))
+  end
+
+  defp successful_attempt_count(_attempts), do: 0
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

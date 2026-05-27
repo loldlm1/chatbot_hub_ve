@@ -158,7 +158,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       system_text = Enum.map_join(request.messages, "\n", & &1.content)
-      assert system_text =~ "<conversation_memory>"
+      assert system_text =~ "<memoria_de_la_conversacion>"
       assert system_text =~ "\"evidence_memory\""
       assert system_text =~ "pocesa negra"
 
@@ -742,7 +742,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
        %Response{
          content:
            planner_content(
-             "needs_final_answer",
+             "final_answer",
              "product_comparison",
              "comparar opciones recuperadas"
            ),
@@ -753,7 +753,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert request.metadata["reasoning_effort"] == "medium"
 
       assert Enum.any?(
@@ -792,7 +792,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Puedo ayudarte a comparar las opciones recuperadas."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
-    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "final_answer"
+           ]
   end
 
   test "planned workflow lets the planner complete simple greetings without final answer requests" do
@@ -911,11 +915,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
 
       assert Enum.any?(
                request.messages,
-               &(String.contains?(&1.content, "<catalog_evidence>") and
+               &(String.contains?(&1.content, "<evidencia_del_catalogo>") and
                    String.contains?(&1.content, "opciones por menos de 15 USD"))
              )
 
@@ -947,7 +951,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "final_answer"
+           ]
+
     assert result.assistant_message.content_redacted =~ "evidencia suficiente"
   end
 
@@ -1016,7 +1024,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
 
       {:ok,
        %Response{
@@ -1046,7 +1054,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
                ]
              )
 
-    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == ["planner", "answer"]
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "final_answer"
+           ]
+
     assert result.assistant_message.content_redacted =~ "evidencia suficiente"
   end
 
@@ -1165,8 +1177,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       {:ok,
        %Response{
-         content:
-           planner_content("needs_final_answer", "product_comparison", "comparar opciones"),
+         content: planner_content("final_answer", "product_comparison", "comparar opciones"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 5})
@@ -1174,7 +1185,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
 
       {:ok,
        %Response{
@@ -1203,7 +1214,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert completed_turn.status == "completed"
 
-    assert ["planner", "answer"] =
+    assert ["planner", "final_answer"] =
              scope
              |> Attempts.list_for_session(session)
              |> Enum.map(& &1.metadata["workflow_phase"])
@@ -1218,8 +1229,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       {:ok,
        %Response{
-         content:
-           planner_content("needs_final_answer", "product_recommendation", "recomendacion"),
+         content: planner_content("final_answer", "product_recommendation", "recomendacion"),
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 10, output_tokens: 6})
@@ -1227,13 +1237,13 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-120b"
       {:error, Error.timeout("primary timed out")}
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "answer"
+      assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-20b"
 
       {:ok,

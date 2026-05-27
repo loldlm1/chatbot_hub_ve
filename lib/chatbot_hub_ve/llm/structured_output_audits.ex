@@ -227,12 +227,12 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
 
   defp workflow_phase(%Attempt{metadata: metadata}) when is_map(metadata) do
     case metadata["workflow_phase"] || metadata["structured_output_phase"] do
-      phase when phase in ["planner", "answer", "compaction"] -> phase
+      phase when phase in ["planner", "answer", "final_answer", "compaction"] -> phase
       _other -> "answer"
     end
   end
 
-  defp workflow_phase(_attempt), do: "answer"
+  defp workflow_phase(_attempt), do: "final_answer"
 
   defp failure_parse_status(%Error{metadata: %{"contract_failure" => "invalid_json"}}),
     do: "invalid_json"

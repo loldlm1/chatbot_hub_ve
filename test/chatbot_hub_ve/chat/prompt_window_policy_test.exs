@@ -36,12 +36,12 @@ defmodule ChatbotHubVe.Chat.PromptWindowPolicyTest do
     assert %{
              "transcript_window" => %{
                "policy" => "phase_43_fixed_count_v1",
-               "phase" => "planner_after_tools",
+               "phase" => "planner",
                "prior_message_limit" => 3,
                "selected_message_count" => 3,
                "selected_sequence_range" => %{"start_sequence" => 2, "end_sequence" => 4}
              }
-           } = PromptWindowPolicy.manifest_metadata(:planner_after_tools, selected)
+           } = PromptWindowPolicy.manifest_metadata(:planner, selected)
   end
 
   defp messages(range) do

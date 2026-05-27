@@ -19,18 +19,15 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     prompt = TenantExpertise.compile(profile)
 
-    assert prompt =~ "<assistant_expertise>"
-    assert prompt =~ "\"store_domain\":\"Ferreteria y herramientas\""
-    assert prompt =~ "\"customer_segments\":[\"hogares\",\"contratistas\"]"
-    assert prompt =~ "\"jobs_to_be_done\":[\"reparar fugas\",\"fijar objetos\"]"
-    assert prompt =~ "\"language_guidance\""
-
-    assert prompt =~
-             "\"selection_dimensions\":[\"medida\",\"material\",\"uso interior/exterior\"]"
-
-    assert prompt =~ "\"disambiguation_policy\""
-    assert prompt =~ "\"niche_boundaries\""
-    assert prompt =~ "<expertise_usage_policy>"
+    assert prompt =~ "<nicho_del_asistente>"
+    assert prompt =~ "dominio_de_tienda: Ferreteria y herramientas"
+    assert prompt =~ "segmentos_de_clientes: hogares; contratistas"
+    assert prompt =~ "trabajos_a_realizar: reparar fugas; fijar objetos"
+    assert prompt =~ "guia_de_lenguaje: interpretar terminos tecnicos incompletos"
+    assert prompt =~ "dimensiones_de_seleccion: medida; material; uso interior/exterior"
+    assert prompt =~ "politica_de_desambiguacion"
+    assert prompt =~ "limites_del_nicho"
+    assert prompt =~ "<politica_del_nicho>"
     refute prompt =~ "Nota interna"
     refute prompt =~ "No inventes stock"
   end
@@ -50,14 +47,14 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     prompt = TenantExpertise.compile_for_planner(profile)
 
-    assert prompt =~ "<planner_expertise>"
-    assert prompt =~ "\"store_domain\":\"Ferreteria\""
-    assert prompt =~ "\"jobs_to_be_done\":[\"obra liviana\"]"
-    assert prompt =~ "\"language_guidance\":[\"tolerar errores ortograficos\"]"
-    assert prompt =~ "\"selection_dimensions\":[\"medida\"]"
-    assert prompt =~ "\"disambiguation_policy\":[\"confirmar medida cuando falte\"]"
+    assert prompt =~ "<nicho_del_asistente>"
+    assert prompt =~ "dominio_de_tienda: Ferreteria"
+    assert prompt =~ "trabajos_a_realizar: obra liviana"
+    assert prompt =~ "guia_de_lenguaje: tolerar errores ortograficos"
+    assert prompt =~ "dimensiones_de_seleccion: medida"
+    assert prompt =~ "politica_de_desambiguacion: confirmar medida cuando falte"
     refute prompt =~ "contratistas"
-    refute prompt =~ "garantia"
+    assert prompt =~ "limites_del_nicho: no inferir garantia"
     refute prompt =~ "solo admin"
   end
 
@@ -72,7 +69,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
 
     preview = TenantExpertise.preview(profile, character_budget: 120)
 
-    assert preview.content =~ "<assistant_expertise>"
+    assert preview.content =~ "<nicho_del_asistente>"
     assert preview.character_count <= 120
     assert preview.token_estimate > 0
     assert preview.truncated?

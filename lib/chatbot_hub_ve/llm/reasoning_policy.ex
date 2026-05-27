@@ -107,7 +107,8 @@ defmodule ChatbotHubVe.LLM.ReasoningPolicy do
   defp phase_keys(phase) when is_binary(phase) do
     case phase do
       "planner" -> ["planner", :planner]
-      "answer" -> ["answer", :answer]
+      "answer" -> ["answer", :answer, "final_answer", :final_answer]
+      "final_answer" -> ["final_answer", :final_answer, "answer", :answer]
       "compaction" -> ["compaction", :compaction]
       value -> [value]
     end

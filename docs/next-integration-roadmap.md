@@ -81,7 +81,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 42 OpenRouter Duty-Separated Agentic Workflow And Token Economy:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
-- Phase 43 Planner-Guided Memory, Prompt Economy, And Human Voice Contract:
+- Phase 43 Three-Phase Chat Widget Workflow Simplification:
   active. Detailed implementation plan at
   `docs/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
 

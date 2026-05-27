@@ -18,6 +18,15 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
            ]
 
     assert get_in(properties, ["turn_action", "description"]) =~ "unica fuente de verdad"
+
+    assert get_in(properties, ["turn_action", "enum"]) == [
+             "answer_now",
+             "needs_clarification",
+             "tool_assessment",
+             "final_answer"
+           ]
+
+    refute get_in(properties, ["turn_action", "description"]) =~ "needs_final_answer"
     assert get_in(properties, ["catalog_intent", "description"]) =~ "No define filtros"
     assert get_in(properties, ["normalized_query", "description"]) =~ "tool_assessment"
     assert get_in(properties, ["answer_text", "description"]) =~ "answer_now"
@@ -70,6 +79,38 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.simple_answer_text == "Hola, claro. Estoy aqui para ayudarte."
     assert decision.catalog_intent == "none"
     refute decision.needs_tools
+  end
+
+  test "accepts final answer and derives backend routing fields" do
+    response =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "final_answer"
+    assert decision.completion_mode == "needs_evidence"
+    refute decision.needs_tools
+    refute decision.needs_clarification
+  end
+
+  test "normalizes legacy needs_final_answer without emitting it in the active schema" do
+    response =
+      response(%{
+        "turn_action" => "needs_final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "final_answer"
+    assert PlannerDecision.turn_action(%{turn_action: "needs_final_answer"}) == "final_answer"
   end
 
   test "accepts clarification with visible text" do

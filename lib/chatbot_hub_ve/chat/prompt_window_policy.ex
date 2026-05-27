@@ -6,10 +6,8 @@ defmodule ChatbotHubVe.Chat.PromptWindowPolicy do
   @policy_name "phase_43_fixed_count_v1"
   @prior_limits %{
     planner: 3,
-    planner_after_tools: 3,
     tool_orchestrator: 0,
-    final_answer: 6,
-    final_answer_tool_result: 0
+    final_answer: 6
   }
 
   def policy_name, do: @policy_name
@@ -33,27 +31,42 @@ defmodule ChatbotHubVe.Chat.PromptWindowPolicy do
     prior_messages ++ List.wrap(latest)
   end
 
-  def manifest_metadata(phase, selected_messages) when is_list(selected_messages) do
+  def manifest_metadata(phase, selected_messages, opts \\ []) when is_list(selected_messages) do
     %{
-      "transcript_window" => %{
-        "policy" => @policy_name,
-        "phase" => phase |> normalize_phase() |> Atom.to_string(),
-        "prior_message_limit" => prior_limit(phase),
-        "selected_message_count" => length(selected_messages),
-        "selected_sequence_range" => sequence_range(selected_messages)
-      }
+      "transcript_window" =>
+        %{
+          "policy" => @policy_name,
+          "phase" => phase |> normalize_phase() |> Atom.to_string(),
+          "phase_variant" => Keyword.get(opts, :phase_variant),
+          "prior_message_limit" => prior_limit(phase),
+          "selected_message_count" => length(selected_messages),
+          "selected_sequence_range" => sequence_range(selected_messages)
+        }
+        |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
+        |> Map.new()
     }
   end
 
-  defp normalize_phase(phase) when is_atom(phase), do: phase
+  defp normalize_phase(:planner_after_tools), do: :planner
+  defp normalize_phase(:final_answer_tool_result), do: :final_answer
+
+  defp normalize_phase(phase) when phase in [:planner, :tool_orchestrator, :final_answer],
+    do: phase
+
+  defp normalize_phase(phase) when is_atom(phase), do: :planner
 
   defp normalize_phase(phase) when is_binary(phase) do
     phase
     |> String.trim()
     |> String.replace("-", "_")
-    |> String.to_existing_atom()
-  rescue
-    ArgumentError -> :planner
+    |> case do
+      "planner_after_tools" -> :planner
+      "final_answer_tool_result" -> :final_answer
+      "planner" -> :planner
+      "tool_orchestrator" -> :tool_orchestrator
+      "final_answer" -> :final_answer
+      _other -> :planner
+    end
   end
 
   defp normalize_phase(_phase), do: :planner

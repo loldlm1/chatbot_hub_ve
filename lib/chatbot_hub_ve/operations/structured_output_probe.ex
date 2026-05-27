@@ -235,7 +235,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   defp response_format(:final_answer), do: RecommendationPresentation.response_format()
 
   defp workflow_phase(:planner), do: "planner"
-  defp workflow_phase(:final_answer), do: "answer"
+  defp workflow_phase(:final_answer), do: "final_answer"
 
   defp llm_opts("cerebras", model, opts) do
     [

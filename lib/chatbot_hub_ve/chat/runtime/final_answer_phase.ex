@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     ops = Map.fetch!(opts, :ops)
 
     step =
-      call!(ops, :start_workflow_step).(scope, attrs, "answer", %{
+      call!(ops, :start_workflow_step).(scope, attrs, "final_answer", %{
         "workflow_contract" => workflow_contract
       })
 
@@ -60,12 +60,16 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         final_prompt,
         attrs,
         grounding_context,
-        "answer",
+        "final_answer",
         RecommendationPresentation.response_format(),
         reasoning
       )
 
-    answer_opts = final_answer_opts(llm_opts)
+    answer_opts =
+      llm_opts
+      |> final_answer_opts()
+      |> put_phase_call_metadata("final_answer", tool_state.attempts)
+
     answer_attempt_number = length(tool_state.attempts) + 1
 
     with {:ok, response, started_attempt, failed_attempts} <-
@@ -254,6 +258,21 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     |> maybe_put_native_structured_outputs()
   end
 
+  defp put_phase_call_metadata(llm_opts, attempt_type, prior_attempts) do
+    llm_opts
+    |> Keyword.put(:attempt_type, attempt_type)
+    |> Keyword.put(:phase_call_index, successful_attempt_count(prior_attempts) + 1)
+    |> Keyword.put_new(:phase_retry_index, 0)
+  end
+
+  defp successful_attempt_count(attempts) when is_list(attempts) do
+    Enum.count(attempts, &(&1.status == "succeeded"))
+  end
+
+  defp successful_attempt_count(_attempts), do: 0
+
+  defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
+
   defp maybe_put_native_structured_outputs(llm_opts) do
     if native_tool_orchestration?(llm_opts) do
       Keyword.put(llm_opts, :structured_outputs, true)
@@ -304,7 +323,11 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
          } = opts,
          %{attempts: attempts}
        ) do
-    retry_opts = OpenRouterModelFallbackRetry.retry_opts(opts, answer_opts)
+    retry_opts =
+      opts
+      |> OpenRouterModelFallbackRetry.retry_opts(answer_opts)
+      |> Keyword.put(:phase_retry_index, retry_index(answer_opts))
+
     next_attempt_number = length(attempts) + 1
 
     case call!(ops, :complete_phase_with_fallback).(
@@ -367,6 +390,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
       |> Keyword.put(:retry_policy, "structured_contract_retry")
+      |> Keyword.put(:phase_retry_index, retry_index(answer_opts))
 
     next_attempt_number = length(attempts) + 1
 

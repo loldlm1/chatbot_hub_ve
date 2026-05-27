@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.Chat.AssistantVoiceTest do
   test "planner voice is compact and visible-output focused" do
     voice = AssistantVoice.planner()
 
-    assert voice =~ "<assistant_voice>"
+    assert voice =~ "<voz_del_asistente>"
     assert voice =~ "answer_now"
     assert voice =~ "needs_clarification"
     refute voice =~ "tool_calls"

@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudit do
   alias ChatbotHubVe.Tenants.Tenant
 
   @parse_statuses ~w(valid invalid_json invalid_contract missing)
-  @workflow_phases ~w(planner answer compaction)
+  @workflow_phases ~w(planner answer final_answer compaction)
 
   @type t :: %__MODULE__{}
 

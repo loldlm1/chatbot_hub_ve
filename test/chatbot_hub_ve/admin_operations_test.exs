@@ -216,7 +216,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
     assert {:ok, audit} = AdminOperations.turn_audit(scope, completed_turn.public_id)
 
-    assert manifest = Enum.find(audit.context_manifests, &(&1.workflow_phase == "answer"))
+    assert manifest = Enum.find(audit.context_manifests, &(&1.workflow_phase == "final_answer"))
     assert manifest.input_token_estimate > 0
     assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
     assert manifest.metadata["prompt_kind"] == "final_answer"

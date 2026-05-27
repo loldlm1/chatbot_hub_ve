@@ -63,6 +63,10 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                  "retrieval_trace_public_id" => trace_public_id(retrieval_trace),
                  "tool_round" => route.request.metadata["tool_round"],
                  "workflow_phase" => route.request.metadata["workflow_phase"],
+                 "attempt_type" =>
+                   attempt_type(route.request.metadata["workflow_phase"], route_opts),
+                 "phase_call_index" => Keyword.get(route_opts, :phase_call_index),
+                 "phase_retry_index" => phase_retry_index(route_opts),
                  "workflow_contract" => route.request.metadata["workflow_contract"],
                  "context_budget_mode" => route.request.metadata["prompt_budget_mode"],
                  "route_id" => route.request.metadata["route_id"],
@@ -398,6 +402,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       |> ResponseRetryBudget.consume()
       |> Keyword.put(:structured_contract_retry, true)
       |> Keyword.put(:retry_policy, "structured_contract_retry")
+      |> Keyword.put(:phase_retry_index, retry_index(route_opts))
 
     with :ok <- check_budget(scope, route, route_opts),
          {:ok, started_attempt} <-
@@ -782,6 +787,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         |> ResponseRetryBudget.consume()
         |> Keyword.put(:retry_policy, retry_policy)
         |> Keyword.put(:reasoning_preserved, true)
+        |> Keyword.put(:phase_retry_index, retry_index(route_opts))
 
       {route, route_opts}
     end)
@@ -903,6 +909,25 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         %{}
     end
   end
+
+  defp attempt_type(workflow_phase, route_opts) do
+    case Keyword.get(route_opts, :attempt_type) || workflow_phase do
+      "answer" -> "final_answer"
+      :answer -> "final_answer"
+      value when is_atom(value) -> Atom.to_string(value)
+      value when is_binary(value) -> value
+      _value -> nil
+    end
+  end
+
+  defp phase_retry_index(route_opts) do
+    case Keyword.get(route_opts, :phase_retry_index) do
+      value when is_integer(value) and value >= 0 -> value
+      _value -> if Keyword.get(route_opts, :retry_policy), do: 1, else: 0
+    end
+  end
+
+  defp retry_index(route_opts), do: Keyword.get(route_opts, :phase_retry_index, 0) + 1
 
   defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
   defp trace_public_id(_trace), do: nil

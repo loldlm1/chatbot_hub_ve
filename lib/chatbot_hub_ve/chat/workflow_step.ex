@@ -7,7 +7,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStep do
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.Tenants.Tenant
 
-  @stages ~w(compaction planner tool answer)
+  @stages ~w(compaction planner tool answer final_answer)
   @statuses ~w(started succeeded failed skipped)
 
   schema "chat_turn_workflow_steps" do

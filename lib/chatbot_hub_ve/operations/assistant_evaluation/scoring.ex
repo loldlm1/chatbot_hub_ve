@@ -336,7 +336,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
 
     answer_tokens =
       phase_tokens
-      |> Enum.filter(&(&1.workflow_phase == "answer"))
+      |> Enum.filter(&final_answer_phase?(&1.workflow_phase))
       |> Enum.map(& &1.input_token_estimate)
       |> Enum.sum()
 
@@ -348,6 +348,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     )
     |> Enum.reverse()
   end
+
+  defp final_answer_phase?(phase), do: phase in ["answer", "final_answer"]
 
   defp plain_text_status(content) do
     if String.contains?(content, ["**", "`", "###", "```"]) do

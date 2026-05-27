@@ -55,7 +55,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         ReasoningPolicy.for(:planner)
       )
 
-    llm_opts = planner_opts(llm_opts)
+    llm_opts =
+      llm_opts
+      |> planner_opts()
+      |> put_phase_call_metadata("planner", prior_attempts)
 
     with {:ok, response, started_attempt, failed_attempts} <-
            call!(ops, :complete_phase_with_fallback).(
@@ -182,7 +185,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
          } = opts,
          %{attempts: attempts}
        ) do
-    retry_opts = OpenRouterModelFallbackRetry.retry_opts(opts, llm_opts)
+    retry_opts =
+      opts
+      |> OpenRouterModelFallbackRetry.retry_opts(llm_opts)
+      |> Keyword.put(:phase_retry_index, retry_index(llm_opts))
+
     next_attempt_number = length(attempts) + 1
 
     case call!(ops, :complete_phase_with_fallback).(
@@ -217,6 +224,21 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       llm_opts
     end
   end
+
+  defp put_phase_call_metadata(llm_opts, attempt_type, prior_attempts) do
+    llm_opts
+    |> Keyword.put(:attempt_type, attempt_type)
+    |> Keyword.put(:phase_call_index, successful_attempt_count(prior_attempts) + 1)
+    |> Keyword.put_new(:phase_retry_index, 0)
+  end
+
+  defp successful_attempt_count(attempts) when is_list(attempts) do
+    Enum.count(attempts, &(&1.status == "succeeded"))
+  end
+
+  defp successful_attempt_count(_attempts), do: 0
+
+  defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
 
   def maybe_complete_fast_path(
         %{

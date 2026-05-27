@@ -174,16 +174,6 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
   defp clean_list(_values), do: []
 
-  defp json_payload(payload) do
-    payload
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
-    |> Map.new()
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
-  end
-
   defp keyword_list?(values) when is_list(values) do
     short_single_word_count =
       Enum.count(values, fn value ->
