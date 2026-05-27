@@ -1,0 +1,257 @@
+defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
+  use ExUnit.Case, async: true
+
+  alias ChatbotHubVe.Chat.PlannerDecision
+  alias ChatbotHubVe.Chat.Runtime.WorkflowState
+  alias ChatbotHubVe.LLM.Response
+
+  test "records planner, tool, and final answer transitions with server-owned counters" do
+    state =
+      [workflow_contract: "planned_answer", max_native_tool_rounds: 2]
+      |> WorkflowState.new()
+      |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{attempt_id: 10})
+
+    assert state.phase_index == 1
+    assert state.tool_rounds_used == 0
+    assert state.last_planner_decision["turn_action"] == "tool_assessment"
+    assert state.last_planner_decision["normalized_query"] == "taladro compacto"
+    assert state.allowed_next_actions == PlannerDecision.turn_actions()
+
+    state =
+      WorkflowState.record_tool_round(state, tool_state(round: 1), %{
+        attempt_id: 11,
+        native_tool_round: 1
+      })
+
+    assert state.phase_index == 2
+    assert state.tool_rounds_used == 1
+    assert WorkflowState.metadata(state)["tool_rounds_remaining"] == 1
+    assert WorkflowState.metadata(state)["tool_round_limit_reached"] == false
+    assert [%{"round_index" => 1, "tools_called" => ["search_catalog"]}] = state.tool_progress
+    assert state.evidence_status == "sufficient"
+
+    state =
+      state
+      |> WorkflowState.record_planner(validated_decision("final_answer"), %{attempt_id: 12})
+      |> WorkflowState.record_final_answer(
+        %{
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_drill"}]
+        },
+        %{attempt_id: 13, answer_source: "final_provider"}
+      )
+
+    assert state.phase_index == 4
+    assert state.allowed_next_actions == []
+    assert state.terminal["terminal_reason"] == "answered_with_products"
+    assert state.terminal["selected_product_count"] == 1
+    assert state.terminal["final_attempt_id"] == 13
+
+    assert Enum.map(state.compact_chain, & &1["phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+  end
+
+  test "removes tool assessment from allowed next actions when round limit is reached" do
+    state =
+      [max_native_tool_rounds: 1]
+      |> WorkflowState.new()
+      |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{})
+      |> WorkflowState.record_tool_round(tool_state(round: 1), %{native_tool_round: 1})
+
+    refute "tool_assessment" in state.allowed_next_actions
+    assert state.allowed_next_actions == ["answer_now", "needs_clarification", "final_answer"]
+    assert WorkflowState.metadata(state)["tool_round_limit_reached"] == true
+    assert WorkflowState.metadata(state)["tool_rounds_remaining"] == 0
+  end
+
+  test "renders phase-specific XML-wrapped compact JSON within budgets" do
+    state =
+      [max_native_tool_rounds: 1]
+      |> WorkflowState.new()
+      |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{})
+      |> WorkflowState.record_tool_round(tool_state(round: 1), %{native_tool_round: 1})
+
+    assert WorkflowState.render(:planner_initial, state) == ""
+
+    tool_render = WorkflowState.render(:tool_orchestrator, state)
+    assert tool_render =~ "<workflow_state>"
+    assert tool_render =~ "\"phase\":\"tool_orchestrator\""
+    assert tool_render =~ "\"planner_objective\""
+    assert tool_render =~ "\"prior_tool_progress\""
+    refute tool_render =~ "```"
+    assert String.length(tool_render) <= WorkflowState.render_character_budget(:tool_orchestrator)
+
+    after_tools_render = WorkflowState.render(:planner_after_tools, state)
+    assert after_tools_render =~ "\"phase\":\"planner_after_tools\""
+    assert after_tools_render =~ "\"evidence_status\":\"sufficient\""
+    assert after_tools_render =~ "\"tool_round_limit_reached\":true"
+    assert after_tools_render =~ "\"allowed_next_actions\""
+    assert after_tools_render =~ "Catalogo sin politicas conectadas"
+    refute after_tools_render =~ "```"
+
+    state =
+      state
+      |> WorkflowState.record_planner(validated_decision("final_answer"), %{})
+      |> WorkflowState.record_final_answer(
+        %{"card_mode" => "none", "selected_products" => []},
+        %{}
+      )
+
+    final_render = WorkflowState.render(:final_answer, state)
+    assert final_render =~ "\"phase\":\"final_answer\""
+    assert final_render =~ "\"terminal_decision\""
+    assert final_render =~ "\"tool_chain_summary\""
+    assert final_render =~ "\"terminal\""
+    refute final_render =~ "prior_tool_progress"
+    refute final_render =~ "```"
+    assert String.length(final_render) <= WorkflowState.render_character_budget(:final_answer)
+  end
+
+  test "serializes safe snapshots and deterministic hashes without raw payloads" do
+    raw_tool_state =
+      tool_state(round: 1)
+      |> Map.put(:raw_tool_arguments, %{"query" => "taladro para ana@example.com"})
+      |> Map.put(:raw_tool_results, [%{"content" => "raw result with chv_wgt_secret"}])
+      |> Map.put(:provider_response, %{"content" => "provider envelope"})
+
+    state =
+      WorkflowState.new(max_native_tool_rounds: 2)
+      |> WorkflowState.record_planner(
+        Map.merge(validated_decision("tool_assessment"), %{
+          raw_prompt: "prompt with ana@example.com",
+          hidden_reasoning: "private reasoning"
+        }),
+        %{attempt_id: 10}
+      )
+      |> WorkflowState.record_tool_round(raw_tool_state, %{attempt_id: 11})
+
+    snapshot = WorkflowState.compact_snapshot(state)
+
+    assert snapshot["state_version"] == "workflow_state_v1"
+    assert snapshot["workflow_contract"] == "planned_answer"
+    assert snapshot["state_hash"] == WorkflowState.state_hash(state)
+    assert byte_size(snapshot["state_hash"]) == 64
+
+    refute inspect(snapshot) =~ "ana@example.com"
+    refute inspect(snapshot) =~ "chv_wgt_secret"
+    refute inspect(snapshot) =~ "provider envelope"
+    refute inspect(snapshot) =~ "private reasoning"
+    refute inspect(snapshot) =~ "raw result"
+
+    assert WorkflowState.state_hash(state) ==
+             WorkflowState.state_hash(
+               WorkflowState.new(max_native_tool_rounds: 2)
+               |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{
+                 attempt_id: 10
+               })
+               |> WorkflowState.record_tool_round(tool_state(round: 1), %{attempt_id: 11})
+             )
+
+    changed =
+      WorkflowState.new(max_native_tool_rounds: 2)
+      |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{attempt_id: 10})
+      |> WorkflowState.record_tool_round(tool_state(round: 1, candidate_count: 5), %{
+        attempt_id: 11
+      })
+
+    refute WorkflowState.state_hash(state) == WorkflowState.state_hash(changed)
+  end
+
+  test "truncates excessive strings, lists, tool progress, and compact chain" do
+    long_query = String.duplicate("taladro ", 80)
+
+    decision =
+      validated_decision("tool_assessment")
+      |> Map.put(:normalized_query, long_query)
+
+    state =
+      WorkflowState.new(max_native_tool_rounds: 3)
+      |> WorkflowState.record_planner(decision, %{})
+
+    assert String.length(state.last_planner_decision["normalized_query"]) == 180
+
+    state =
+      Enum.reduce(1..8, state, fn round, acc ->
+        WorkflowState.record_tool_round(
+          acc,
+          tool_state(
+            round: round,
+            limitations: Enum.map(1..12, &"Limitacion #{&1}"),
+            tools_called: Enum.map(1..12, &"tool_#{&1}")
+          ),
+          %{native_tool_round: round}
+        )
+      end)
+
+    assert length(state.tool_progress) == 4
+    assert length(List.last(state.tool_progress)["limitations"]) == 6
+    assert length(List.last(state.tool_progress)["tools_called"]) == 8
+    assert state.tool_rounds_used == 3
+    assert length(state.compact_chain) <= 12
+  end
+
+  defp validated_decision(turn_action) do
+    answer_text =
+      case turn_action do
+        "answer_now" -> "Hola, puedo ayudarte."
+        "needs_clarification" -> "Que uso le daras?"
+        _other -> ""
+      end
+
+    {:ok, decision} =
+      %Response{
+        content:
+          Jason.encode!(%{
+            "turn_action" => turn_action,
+            "catalog_intent" => "product_recommendation",
+            "normalized_query" => "taladro compacto",
+            "answer_text" => answer_text,
+            "memory_patch" => %{}
+          }),
+        provider: "mock",
+        model: "fake:test"
+      }
+      |> PlannerDecision.from_response()
+
+    decision
+  end
+
+  defp tool_state(opts) do
+    round = Keyword.fetch!(opts, :round)
+    candidate_count = Keyword.get(opts, :candidate_count, 2)
+    tools_called = Keyword.get(opts, :tools_called, ["search_catalog"])
+    limitations = Keyword.get(opts, :limitations, ["Catalogo sin politicas conectadas."])
+
+    %{
+      tool_rounds: round,
+      tool_round_limit_reached: false,
+      candidate_count: candidate_count,
+      tool_names: tools_called,
+      tool_chain_summary: %{
+        "rounds" => round,
+        "tools_called" => tools_called,
+        "queries" => ["taladro compacto"],
+        "evidence_status" => "sufficient",
+        "candidate_count" => candidate_count,
+        "matched_count" => 1,
+        "filtered_count" => 0,
+        "failed_tool_count" => 0,
+        "limitations" => limitations
+      },
+      tools_evidence: %{
+        "evidence_status" => "sufficient",
+        "tool_names" => tools_called,
+        "candidate_count" => candidate_count,
+        "matched_count" => 1,
+        "filtered_count" => 0,
+        "failed_tool_count" => 0,
+        "limitations" => limitations
+      },
+      tool_loop_conclusion: "Evidencia suficiente para responder."
+    }
+  end
+end
