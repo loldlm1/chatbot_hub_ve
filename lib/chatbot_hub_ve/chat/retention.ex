@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.Retention do
 
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Repo
 
   def run(opts \\ []) do
@@ -16,8 +17,15 @@ defmodule ChatbotHubVe.Chat.Retention do
       |> Keyword.merge(dry_run: dry_run, limit: limit)
 
     with {:ok, expired_messages} <- prune_expired_messages(now, scoped_opts),
-         {:ok, expired_sessions} <- expire_stale_sessions(now, scoped_opts) do
-      {:ok, %{expired_messages: expired_messages, expired_sessions: expired_sessions}}
+         {:ok, expired_sessions} <- expire_stale_sessions(now, scoped_opts),
+         {:ok, expired_workflow_state_snapshots} <-
+           WorkflowStateSnapshots.prune_expired(Keyword.put(scoped_opts, :cutoff, now)) do
+      {:ok,
+       %{
+         expired_messages: expired_messages,
+         expired_sessions: expired_sessions,
+         expired_workflow_state_snapshots: expired_workflow_state_snapshots
+       }}
     end
   end
 
@@ -72,7 +80,9 @@ defmodule ChatbotHubVe.Chat.Retention do
 
     %{
       expired_messages: count_messages(now, opts),
-      stale_sessions: count_sessions(now, opts)
+      stale_sessions: count_sessions(now, opts),
+      expired_workflow_state_snapshots:
+        WorkflowStateSnapshots.backlog(Keyword.put(opts, :cutoff, now))
     }
   end
 

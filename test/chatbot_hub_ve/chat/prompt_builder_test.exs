@@ -334,6 +334,124 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert planner_state.content =~ "<politica_de_uso_del_estado_del_planificador>"
   end
 
+  test "prompt manifests capture current native workflow handoff layer baseline" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Necesito un taladro compacto")
+
+    planner_decision = %{
+      turn_action: "tool_assessment",
+      completion_mode: "needs_evidence",
+      catalog_intent: "product_recommendation",
+      normalized_query: "taladro compacto"
+    }
+
+    tool_state = %{
+      tool_chain_summary: %{
+        "rounds" => 1,
+        "tools_called" => ["search_catalog"],
+        "evidence_status" => "sufficient",
+        "candidate_count" => 1,
+        "queries" => ["taladro compacto"]
+      },
+      tools_evidence: %{
+        "evidence_status" => "sufficient",
+        "tool_names" => ["search_catalog"],
+        "candidate_count" => 1,
+        "products" => [
+          %{
+            "title" => "Taladro compacto",
+            "external_id" => "prod_native_drill",
+            "sku" => "SKU-NATIVE-DRILL",
+            "currency" => "USD",
+            "price" => "39.00"
+          }
+        ]
+      },
+      tool_loop_conclusion: "La evidencia recuperada sostiene recomendar el taladro.",
+      tool_rounds: 1,
+      tool_round_limit_reached: false
+    }
+
+    assert {:ok, tool_prompt} =
+             PromptBuilder.build_tool_orchestrator(scope, session, user_message,
+               planner_state: %{decision: planner_decision},
+               tool_state: tool_state
+             )
+
+    assert tool_prompt.context_manifest["source_tokens"]["planner_decision"] > 0
+    assert tool_prompt.context_manifest["source_tokens"]["tool_orchestrator_tool_state"] > 0
+
+    planner_decision_layer =
+      Enum.find(
+        tool_prompt.context_manifest["layers"],
+        &(&1["name"] == "planner_decision")
+      )
+
+    tool_orchestrator_state_layer =
+      Enum.find(
+        tool_prompt.context_manifest["layers"],
+        &(&1["name"] == "tool_orchestrator_tool_state")
+      )
+
+    planner_decision_content = planner_decision_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    tool_orchestrator_state_content =
+      tool_orchestrator_state_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert planner_decision_content =~ "\"normalized_query\":\"taladro compacto\""
+    assert tool_orchestrator_state_content =~ "\"tool_chain_summary\""
+    assert tool_orchestrator_state_content =~ "\"tool_rounds\":1"
+
+    assert {:ok, after_tools_prompt} =
+             PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+               recent_messages: Chat.list_recent_messages(scope, session),
+               planner_state: %{decision: planner_decision},
+               tool_state: tool_state
+             )
+
+    assert after_tools_prompt.context_manifest["source_tokens"]["planner_decision"] > 0
+    assert after_tools_prompt.context_manifest["source_tokens"]["tool_state"] > 0
+
+    after_tools_state_layer =
+      Enum.find(after_tools_prompt.context_manifest["layers"], &(&1["name"] == "tool_state"))
+
+    after_tools_state_content =
+      after_tools_state_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert after_tools_state_content =~ "\"tool_loop_conclusion\""
+    assert after_tools_state_content =~ "Taladro compacto"
+
+    assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
+
+    planner_prompt = PromptBuilder.append_planner_state(planner_prompt, planner_decision)
+
+    assert planner_prompt.context_manifest["source_tokens"]["planner_state"] > 0
+    assert List.last(planner_prompt.messages).metadata["context_layer"] == "planner_state"
+
+    assert {:ok, final_prompt} =
+             PromptBuilder.build(scope, session, [],
+               tools_evidence: tool_state.tools_evidence,
+               tool_chain_summary: tool_state.tool_chain_summary,
+               tool_loop_conclusion: tool_state.tool_loop_conclusion
+             )
+
+    assert final_prompt.context_manifest["source_tokens"]["grounding_context"] > 0
+    refute Map.has_key?(final_prompt.context_manifest["source_tokens"], "tool_chain_summary")
+
+    grounding_context_layer =
+      Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "grounding_context"))
+
+    grounding_context_content =
+      grounding_context_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert grounding_context_content =~ "<resumen_de_herramientas>"
+    assert grounding_context_content =~ "\"tools_called\":[\"search_catalog\"]"
+    assert grounding_context_content =~ "<conclusion_del_bucle_de_herramientas>"
+  end
+
   test "renders tool evidence as XML-wrapped compact JSON for final answer prompts" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

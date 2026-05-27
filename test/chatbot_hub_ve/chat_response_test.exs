@@ -799,6 +799,116 @@ defmodule ChatbotHubVe.ChatResponseTest do
            ]
   end
 
+  test "planned_answer OpenRouter native path records planner tool planner final chain metadata" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+      assert Keyword.get(opts, :structured_outputs) == true
+      assert Keyword.get(opts, :tools_enabled) == false
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_recommendation",
+             "regalo util para oficina"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+      assert Keyword.get(opts, :tools_enabled) == true
+      refute Keyword.get(opts, :structured_outputs)
+
+      {:ok,
+       %Response{
+         content: "No hay evidencia suficiente; el planner debe decidir si pide un dato.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
+      assert tool_state.content =~ "No hay evidencia suficiente"
+      assert tool_state.content =~ "\"tool_rounds\":1"
+      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "final_answer",
+             "product_recommendation",
+             "regalo util para oficina"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 4
+      assert Keyword.get(opts, :structured_outputs) == true
+      assert Keyword.get(opts, :tools_enabled) == false
+
+      grounding_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
+
+      assert grounding_context.content =~ "<resumen_de_herramientas>"
+      assert grounding_context.content =~ "<conclusion_del_bucle_de_herramientas>"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "Con la evidencia disponible no puedo recomendar un producto concreto todavia.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
+               workflow_contract: "planned_answer",
+               llm_opts: native_openrouter_llm_opts()
+             )
+
+    assert result.assistant_message.content_redacted =~
+             "no puedo recomendar un producto concreto"
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+
+    assert Enum.map(result.attempts, & &1.metadata["phase_call_index"]) == [1, 2, 3, 4]
+    assert Enum.at(result.attempts, 1).metadata["native_tool_round"] == 1
+    assert List.last(result.attempts).metadata["structured_outputs_sent"] == true
+  end
+
   test "planned workflow lets the planner complete simple greetings without final answer requests" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -1294,5 +1404,18 @@ defmodule ChatbotHubVe.ChatResponseTest do
       "answer_text" => answer_text,
       "memory_patch" => %{}
     })
+  end
+
+  defp native_openrouter_llm_opts(extra \\ []) do
+    [
+      provider: :openrouter,
+      provider_module: ChatbotHubVe.LLM.MockProvider,
+      model: "openai/gpt-oss-120b",
+      native_tool_orchestration: true,
+      max_native_tool_rounds: 3,
+      skip_budget: true,
+      provider_pacing: false
+    ]
+    |> Keyword.merge(extra)
   end
 end

@@ -337,6 +337,217 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
     assert "search_catalog" in audit.tool_names
   end
 
+  test "OpenRouter native workflow supports two tool rounds before strict final answer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    setting = connection_setting_fixture(scope)
+
+    assert {:ok, {:inserted, _product}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_native_drill",
+                 name: "Taladro compacto",
+                 description: "Taladro compacto para concreto y madera",
+                 sku: "SKU-NATIVE-DRILL",
+                 currency: "USD",
+                 price_min: "39.00",
+                 price_max: "39.00"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, 2, fn _connection, products, _opts ->
+      assert Enum.any?(products, &(&1.external_id == "prod_native_drill"))
+      {:ok, []}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("tool_assessment", "",
+             normalized_query: "taladro compacto",
+             catalog_intent: "product_recommendation"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+      assert Keyword.get(opts, :tool_choice) == "auto"
+
+      {:ok,
+       %Response{
+         content: "Primer lote de evidencia listo.",
+         provider: "openrouter",
+         model: request.model,
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_round_1",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" =>
+                 Jason.encode!(%{
+                   "query" => "taladro compacto",
+                   "limit" => 3,
+                   "ranking_strategy" => "relevance",
+                   "required_evidence" => ["product_match"]
+                 })
+             }
+           }
+         ],
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 4})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
+      assert tool_state.content =~ "Taladro compacto"
+      assert tool_state.content =~ "search_catalog"
+      assert tool_state.content =~ "\"tool_rounds\":1"
+      refute tool_state.content =~ "\"tool_round_limit_reached\":true"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("tool_assessment", "",
+             normalized_query: "taladro compacto con evidencia ampliada",
+             catalog_intent: "product_recommendation"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 22, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 4
+
+      {:ok,
+       %Response{
+         content: "Segundo lote de evidencia listo.",
+         provider: "openrouter",
+         model: request.model,
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_round_2",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" =>
+                 Jason.encode!(%{
+                   "query" => "taladro compacto",
+                   "limit" => 3,
+                   "ranking_strategy" => "relevance",
+                   "required_evidence" => ["product_match", "price"]
+                 })
+             }
+           }
+         ],
+         usage: Usage.new(%{input_tokens: 21, output_tokens: 4})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 5
+
+      tool_state = Enum.find(request.messages, &(&1.metadata["context_layer"] == "tool_state"))
+      assert tool_state.content =~ "Taladro compacto"
+      assert tool_state.content =~ "\"tool_rounds\":2"
+      assert tool_state.content =~ "\"tool_round_limit_reached\":true"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("final_answer", "",
+             normalized_query: "taladro compacto",
+             catalog_intent: "product_recommendation"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 24, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 6
+      assert Keyword.get(opts, :structured_outputs) == true
+      assert Keyword.get(opts, :tools_enabled) == false
+
+      grounding_context =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "grounding_context"))
+
+      assert grounding_context.content =~ "<resumen_de_herramientas>"
+      assert grounding_context.content =~ "\"search_catalog\""
+      assert grounding_context.content =~ "Taladro compacto"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "El taladro compacto es la opcion recuperada con evidencia.",
+             "card_mode" => "recommended",
+             "selected_products" => [
+               %{"external_id" => "prod_native_drill", "sku" => "SKU-NATIVE-DRILL"}
+             ]
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Necesito un taladro",
+               workflow_contract: "planned_answer",
+               rag_opts: [use_embeddings: false],
+               llm_opts: native_llm_opts(max_native_tool_rounds: 2, use_embeddings: false)
+             )
+
+    assert result.assistant_message.content_redacted ==
+             "El taladro compacto es la opcion recuperada con evidencia."
+
+    assert Enum.map(result.attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+
+    assert Enum.map(result.attempts, & &1.metadata["phase_call_index"]) == [1, 2, 3, 4, 5, 6]
+    assert Enum.at(result.attempts, 1).metadata["native_tool_round"] == 1
+    assert Enum.at(result.attempts, 3).metadata["native_tool_round"] == 2
+    assert List.last(result.attempts).metadata["structured_outputs_sent"] == true
+    assert List.last(result.attempts).status == "succeeded"
+
+    tool_attempt_ids = [
+      Enum.at(result.attempts, 1).id,
+      Enum.at(result.attempts, 3).id
+    ]
+
+    assert [first_audit, second_audit] = ToolLoopAudits.list_for_attempts(scope, tool_attempt_ids)
+    assert Enum.map([first_audit, second_audit], & &1.native_tool_round) == [1, 2]
+    assert Enum.all?([first_audit, second_audit], &("search_catalog" in &1.tool_names))
+  end
+
   defp native_llm_opts(extra \\ []) do
     [
       provider: :openrouter,
