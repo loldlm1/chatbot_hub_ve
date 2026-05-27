@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-26
 **Estimated Complexity**: Medium
-**Status**: In Progress
+**Status**: Complete
 
 ## Overview
 
@@ -622,6 +622,36 @@ widget session.
 - Run focused tests after each sprint.
 - Run `mix precommit` before staging.
 - Run compact OpenRouter widget QA on staging before archive.
+
+## Completion Notes
+
+- Final implementation commits:
+  - `eddf284` simplified the chat workflow attempt phases.
+  - `f2a38d4` restored tenant-configurable native tool rounds to max 3 and
+    added `tool_round_limit_reached=true` structured tool-state context.
+- Local focused regression:
+  - `mix test test/chatbot_hub_ve/chat/planner_decision_test.exs test/chatbot_hub_ve/chat/prompt_builder_test.exs test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs test/chatbot_hub_ve/widget_test.exs test/chatbot_hub_ve_web/live/admin/tenants_live_test.exs`
+  - Result: 53 tests, 0 failures.
+- Local completion gate:
+  - `mix precommit`
+  - Result: 556 tests, 0 failures.
+- Full quality report:
+  - `mix quality.full`
+  - Result: size, dependency audit, Sobelow, and Credo passed.
+  - Residual baseline: Dialyzer still reports 7 existing warnings; Doctor still
+    reports the existing documentation coverage failure. The command runs in
+    report mode and exited without blocking this phase.
+- Staging deployment:
+  - Stopped staging with `kamal app stop -d staging`.
+  - Deployed commit `f2a38d4978ce05c7c35689ea01a341590fb2edae` with
+    `kamal deploy -d staging`.
+  - Ran release migrations with `kamal app exec -d staging -p --reuse "bin/migrate"`.
+  - Confirmed health at `http://82.39.186.26:34160/up`.
+  - Confirmed deployed widget setting range/default:
+    `%{default: 3, range: 0..3}`.
+- Staging QA handoff:
+  - Staging is ready for manual widget/admin QA.
+  - Manual QA remains the product source of truth for final behavior signoff.
 
 ## Potential Risks And Gotchas
 

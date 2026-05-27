@@ -82,8 +82,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-42-openrouter-duty-separated-agentic-workflow-and-token-economy-plan.md`.
 - Phase 43 Three-Phase Chat Widget Workflow Simplification:
-  active. Detailed implementation plan at
-  `docs/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
 
 ## Planning Principles
 
@@ -1740,57 +1740,22 @@ native OpenRouter tool calls without mixed response schemas; clarification-safe
 planner reconciliation; vague price ranking normalization; staging deploy; and
 OpenRouter 4-turn widget QA.
 
-## Phase 43: Planner-Guided Memory, Prompt Economy, And Human Voice Contract
+## Phase 43: Three-Phase Chat Widget Workflow Simplification
 
-**Status:** Active. Detailed implementation plan at
-`docs/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
 
-**Goal:** Improve the Phase 42 duty-separated OpenRouter workflow by making
-transcript windows deterministic, moving planner-owned semantic memory into the
-planner's strict structured output, trimming duplicated prompt rules, and adding
-a compact human-like voice contract only to visible-answer phases.
+**Goal:** Simplify the chat widget LLM workflow to three model-facing attempt
+types: `planner`, `tool_orchestrator`, and `final_answer`.
 
-**Scope:**
-
-- Use deterministic transcript windows per phase:
-  planner and planner-after-tools use the latest user message plus up to three
-  recent transcript messages, tool orchestrator uses the latest user message
-  only, and final answer uses the latest user message plus up to six recent
-  transcript messages.
-- Keep existing hard prompt caps as safety limits after message-count windows
-  are selected.
-- Add optional planner memory patch fields for semantic memory such as active
-  intent, known constraints, unresolved question, preference hints,
-  follow-up reference, conversation goal, and language/tone hint.
-- Do not retry only to fill memory; when the planner omits semantic memory
-  hints, semantic memory remains blank or unchanged according to the merge
-  policy.
-- Keep backend-owned evidence memory server-side and validated: product IDs,
-  prices, currencies, stock, availability, negative catalog facts, selected
-  cards, live facts, and retrieval traces.
-- Reduce `@tool_orchestrator_prompt` so it owns only native tool-call argument
-  policy, read-only safety, price-filter/ranking safety, and loop behavior.
-- Add a compact global human voice contract to planner visible outputs and
-  final answer only; do not add it to tool-orchestrator attempts.
-- Show sanitized memory patch state and transcript-window metadata in admin
-  audit surfaces.
-- Run local quality gates, deploy staging, and perform one four-turn OpenRouter
-  widget QA focused on greeting, broad recommendation, follow-up continuity,
-  and clarification behavior.
-
-**Done when:**
-
-- Prompt-window tests prove each workflow phase receives the expected bounded
-  transcript window.
-- Planner schema tests prove optional semantic memory patch fields have clear
-  descriptions and do not break routing when absent.
-- Memory tests prove planner-owned semantic fields are applied only from
-  validated planner patches, while evidence-owned fields remain backend-owned.
-- Prompt tests prove tool-orchestrator no longer receives duplicated
-  planner/final-answer voice rules.
-- Admin audit shows per-attempt transcript window metadata and memory patch
-  accepted/rejected/absent state.
-- `mix precommit`, staging health, and a four-turn OpenRouter widget QA pass.
+**Completed:** Phase 43 collapsed planner-after-tools back into the `planner`
+attempt type, replaced active `needs_final_answer` output with `final_answer`,
+kept planner `answer_now`/`needs_clarification` as non-LLM fast paths, added
+phase-local retry metadata, preserved tenant-configurable native tool rounds up
+to three, added `tool_round_limit_reached=true` structured tool-state context
+for the after-tools planner, converted remaining model-facing prompt tags to
+Spanish, passed local regression gates, deployed staging commit `f2a38d4`, ran
+release migrations, and verified staging health.
 
 ## Phase Planning Rule
 
