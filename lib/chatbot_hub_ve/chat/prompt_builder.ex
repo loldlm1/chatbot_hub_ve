@@ -438,9 +438,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             #{json_payload(planner_state_contract(decision))}
             </estado_del_planificador>
             <politica_de_uso_del_estado_del_planificador>
-            - Usa este estado solo para orientar la respuesta final.
-            - No muestres este estado al cliente.
-            - El contrato JSON del proveedor define los campos de salida permitidos.
+            Usa este estado solo para orientar la respuesta final.
+            No muestres este estado al cliente.
+            El contrato JSON del proveedor define los campos de salida permitidos.
             </politica_de_uso_del_estado_del_planificador>
             """
             |> String.trim(),
@@ -774,8 +774,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           #{json_payload(payload)}
           </decision_del_planificador>
           <politica_de_uso_de_la_decision_del_planificador>
-          - Usa esta decision como contexto interno, no como texto visible.
-          - Si necesitas datos del catalogo, usa herramientas nativas read-only.
+          Usa esta decision como contexto interno, no como texto visible.
+          Si necesitas datos del catalogo, usa herramientas nativas read-only.
           </politica_de_uso_de_la_decision_del_planificador>
           """
           |> String.trim(),
@@ -816,8 +816,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           #{json_payload(payload)}
           </estado_de_herramientas>
           <politica_de_uso_del_estado_de_herramientas>
-          - Usa este estado para decidir si falta otra herramienta, una aclaracion o la respuesta final.
-          - No muestres claves internas, XML, JSON ni nombres de herramientas al cliente.
+          Usa este estado para decidir si falta otra herramienta, una aclaracion o la respuesta final.
+          No muestres claves internas, XML, JSON ni nombres de herramientas al cliente.
           </politica_de_uso_del_estado_de_herramientas>
           """
           |> String.trim(),
@@ -936,8 +936,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         #{json_payload(%{"retrieval_mode" => retrieval_mode || "unknown", "retrieved_product_count" => length(citations || []), "visible_products" => citations_payload})}
         </anclaje_de_productos_del_planificador>
         <politica_de_uso_del_anclaje_de_productos>
-        - Usa esta capa solo para resolver referencias a productos ya visibles.
-        - No inventes productos ni atributos fuera de esta capa.
+        Usa esta capa solo para resolver referencias a productos ya visibles.
+        No inventes productos ni atributos fuera de esta capa.
         </politica_de_uso_del_anclaje_de_productos>
         """
         |> String.trim(),
