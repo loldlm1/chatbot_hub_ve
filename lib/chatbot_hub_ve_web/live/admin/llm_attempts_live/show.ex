@@ -103,6 +103,20 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
+          <h2 class="font-semibold">Workflow state</h2>
+          <p class="text-xs text-base-content/60">
+            Compact server-owned phase state linked to this attempt.
+          </p>
+        </div>
+        <.workflow_state_timeline
+          snapshots={@audit.workflow_state_snapshots}
+          tenant_id={@tenant.id}
+          empty_label="No workflow-state snapshots are linked to this attempt."
+        />
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
           <h2 class="font-semibold">Provider request JSON</h2>
           <p class="text-xs text-base-content/60">
             Exact backend request body after audit sanitization, captured before the provider call.

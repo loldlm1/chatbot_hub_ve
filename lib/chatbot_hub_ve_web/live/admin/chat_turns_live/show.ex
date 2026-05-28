@@ -98,6 +98,19 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
+          <h2 class="font-semibold">Workflow state</h2>
+          <p class="text-xs text-base-content/60">
+            Ordered compact state chain for planner, tool orchestration, and final-answer phases.
+          </p>
+        </div>
+        <.workflow_state_timeline
+          snapshots={@audit.workflow_state_snapshots}
+          tenant_id={@tenant.id}
+        />
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
           <h2 class="font-semibold">Assistant response</h2>
           <p class="text-xs text-base-content/60">
             Final stored answer for this turn, after redaction and presentation filtering.
@@ -122,8 +135,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
         <div class="mb-3">
           <h2 class="font-semibold">Planner and workflow steps</h2>
           <p class="text-xs text-base-content/60">
-            Bounded structured state only. One shopper-visible turn can contain planner, server
-            tools, and final-answer phases. No raw provider prompt, hidden reasoning, or
+            Bounded structured state only. One shopper-visible turn can contain planner, tool
+            orchestration, and final-answer phases. No raw provider prompt, hidden reasoning, or
             credentials.
           </p>
         </div>

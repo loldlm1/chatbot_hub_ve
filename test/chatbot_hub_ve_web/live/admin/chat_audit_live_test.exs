@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
@@ -161,6 +162,41 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              })
              |> Repo.insert()
 
+    assert {:ok, _workflow_snapshot} =
+             WorkflowStateSnapshots.create(scope, turn, %{
+               llm_attempt: planner_attempt,
+               phase: "final_answer",
+               phase_index: 4,
+               state_version: "workflow_state_v1",
+               state_hash: String.duplicate("c", 64),
+               snapshot: %{
+                 "state_version" => "workflow_state_v1",
+                 "workflow_contract" => "planned_answer",
+                 "phase_index" => 4,
+                 "evidence_status" => "sufficient",
+                 "terminal" => %{
+                   "terminal_reason" => "answered",
+                   "card_mode" => "product_cards",
+                   "selected_product_count" => 2,
+                   "final_attempt_id" => planner_attempt.id,
+                   "evidence_status" => "sufficient"
+                 },
+                 "compact_chain" => [
+                   %{
+                     "phase" => "final_answer",
+                     "phase_index" => 4,
+                     "terminal_reason" => "answered",
+                     "card_mode" => "product_cards",
+                     "selected_product_count" => 2,
+                     "attempt_id" => planner_attempt.id
+                   }
+                 ],
+                 "raw_user_text" => "ana@example.com",
+                 "provider_prompt" => "secret prompt"
+               },
+               metadata: %{"token" => "secret-token"}
+             })
+
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
@@ -183,12 +219,21 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "planned_answer"
     assert html =~ "planner -&gt; tool orchestrator -&gt; answer"
     assert html =~ "One shopper-visible turn can contain planner"
+    assert html =~ "tool orchestration, and final-answer phases"
+    assert html =~ "Workflow state"
+    assert html =~ "Final answer"
+    assert html =~ "cccccccccccc"
+    assert html =~ "answered"
+    assert html =~ "product_cards"
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
     assert html =~ "search_products"
     assert html =~ "1 planned tool"
     assert html =~ "Sanitized tool plan"
+    refute html =~ "secret prompt"
+    refute html =~ "secret-token"
+    refute html =~ "ana@example.com"
   end
 
   test "session audit exposes evaluation runner and effective runtime", %{conn: conn} do
@@ -382,6 +427,45 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                assistant_message
              )
 
+    assert {:ok, _workflow_snapshot} =
+             WorkflowStateSnapshots.create(scope, turn, %{
+               llm_attempt: attempt,
+               phase: "tool_orchestrator",
+               phase_index: 2,
+               state_version: "workflow_state_v1",
+               state_hash: String.duplicate("d", 64),
+               snapshot: %{
+                 "state_version" => "workflow_state_v1",
+                 "workflow_contract" => "planned_answer",
+                 "phase_index" => 2,
+                 "tool_rounds_used" => 1,
+                 "evidence_status" => "insufficient",
+                 "last_planner_decision" => %{"turn_action" => "tool_assessment"},
+                 "tool_progress" => [
+                   %{
+                     "round_index" => 1,
+                     "evidence_status" => "insufficient",
+                     "candidate_count" => 2,
+                     "matched_count" => 1,
+                     "filtered_count" => 1,
+                     "failed_tool_count" => 0,
+                     "limitations" => ["no live inventory"],
+                     "raw_tool_results" => "private tool payload"
+                   }
+                 ],
+                 "compact_chain" => [
+                   %{
+                     "phase" => "tool_orchestrator",
+                     "phase_index" => 2,
+                     "round_index" => 1,
+                     "evidence_status" => "insufficient",
+                     "candidate_count" => 2
+                   }
+                 ]
+               },
+               metadata: %{"provider_prompt" => "secret prompt", "token" => "secret-token"}
+             })
+
     {:ok, _view, session_html} =
       conn
       |> log_in_operator(operator)
@@ -400,6 +484,16 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "deepinfra/bf16"
     assert html =~ "[EMAIL]"
     assert html =~ "gen_attempt_io"
+    assert html =~ "Workflow state"
+    assert html =~ "Tool orchestrator"
+    assert html =~ "dddddddddddd"
+    assert html =~ "tool_assessment"
+    assert html =~ "insufficient"
+    assert html =~ "2 candidates"
+    assert html =~ "no live inventory"
+    refute html =~ "private tool payload"
+    refute html =~ "secret prompt"
+    refute html =~ "secret-token"
   end
 
   test "turn audit shows planner-only answer step as skipped without duplicated attempt cost", %{

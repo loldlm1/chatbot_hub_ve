@@ -70,6 +70,101 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     """
   end
 
+  attr :snapshots, :list, required: true
+  attr :tenant_id, :any, default: nil
+  attr :empty_label, :string, default: "No workflow-state snapshots recorded."
+
+  def workflow_state_timeline(assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <article
+        :for={snapshot <- @snapshots}
+        class="rounded-md border border-base-300 bg-base-200/20 p-3"
+      >
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold">
+              {workflow_snapshot_phase(snapshot)}
+              <span class="text-base-content/50">
+                #{workflow_snapshot_metric(snapshot.phase_index)}
+              </span>
+            </p>
+            <p class="mt-1 break-all font-mono text-xs text-base-content/60">
+              {workflow_snapshot_metric(snapshot.state_hash_short)}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <.badge value={snapshot.evidence_status || "unknown"} />
+            <.link
+              :if={@tenant_id && snapshot.llm_attempt_id}
+              navigate={~p"/admin/tenants/#{@tenant_id}/llm-attempts/#{snapshot.llm_attempt_id}"}
+              class="link link-primary"
+            >
+              attempt {snapshot.llm_attempt_id}
+            </.link>
+            <span :if={!snapshot.llm_attempt_id} class="text-base-content/60">no attempt</span>
+          </div>
+        </div>
+
+        <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt class="text-base-content/60">Action</dt>
+            <dd class="break-words">{workflow_snapshot_metric(snapshot.action)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Round</dt>
+            <dd>{workflow_snapshot_metric(snapshot.round_index || snapshot.tool_rounds_used)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Candidates</dt>
+            <dd>{workflow_snapshot_counts(snapshot)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Terminal</dt>
+            <dd>{workflow_snapshot_metric(snapshot.terminal_reason)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Contract</dt>
+            <dd>{workflow_snapshot_metric(snapshot.workflow_contract)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Limit reached</dt>
+            <dd>{workflow_snapshot_metric(snapshot.tool_round_limit_reached)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Step</dt>
+            <dd>{workflow_snapshot_metric(snapshot.chat_turn_workflow_step_id)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Recorded</dt>
+            <dd>{format_datetime(snapshot.inserted_at)}</dd>
+          </div>
+        </dl>
+
+        <div :if={workflow_snapshot_limitations(snapshot) != []} class="mt-3">
+          <p class="text-xs font-semibold uppercase text-base-content/60">Limitations</p>
+          <ul class="mt-2 flex flex-wrap gap-2">
+            <li
+              :for={limitation <- workflow_snapshot_limitations(snapshot)}
+              class="rounded-full border border-base-300 bg-base-100 px-2 py-1 text-xs"
+            >
+              {limitation}
+            </li>
+          </ul>
+        </div>
+
+        <details :if={snapshot.details != %{}} class="mt-3">
+          <summary class="cursor-pointer text-xs font-semibold uppercase text-base-content/60">
+            Compact snapshot
+          </summary>
+          <pre class="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs">{safe_json(snapshot.details)}</pre>
+        </details>
+      </article>
+      <p :if={@snapshots == []} class="text-sm text-base-content/60">{@empty_label}</p>
+    </div>
+    """
+  end
+
   def format_datetime(nil), do: "-"
 
   def format_datetime(%DateTime{} = datetime) do
@@ -120,6 +215,40 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   end
 
   def total_count(_counts), do: 0
+
+  defp workflow_snapshot_phase(%{phase: "tool_orchestrator"}), do: "Tool orchestrator"
+  defp workflow_snapshot_phase(%{phase: "final_answer"}), do: "Final answer"
+  defp workflow_snapshot_phase(%{phase: "planner"}), do: "Planner"
+  defp workflow_snapshot_phase(%{phase: phase}) when is_binary(phase), do: phase
+  defp workflow_snapshot_phase(_snapshot), do: "Workflow state"
+
+  defp workflow_snapshot_metric(nil), do: "-"
+  defp workflow_snapshot_metric(""), do: "-"
+  defp workflow_snapshot_metric(value) when is_boolean(value), do: to_string(value)
+  defp workflow_snapshot_metric(value) when is_integer(value), do: to_string(value)
+  defp workflow_snapshot_metric(value), do: to_string(value)
+
+  defp workflow_snapshot_counts(snapshot) do
+    [
+      count_label("candidates", Map.get(snapshot, :candidate_count)),
+      count_label("matched", Map.get(snapshot, :matched_count)),
+      count_label("filtered", Map.get(snapshot, :filtered_count)),
+      count_label("failed", Map.get(snapshot, :failed_tool_count))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> "-"
+      labels -> Enum.join(labels, " · ")
+    end
+  end
+
+  defp count_label(_label, nil), do: nil
+  defp count_label(label, value), do: "#{value} #{label}"
+
+  defp workflow_snapshot_limitations(%{limitations: limitations}) when is_list(limitations),
+    do: limitations
+
+  defp workflow_snapshot_limitations(_snapshot), do: []
 
   defp badge_class(value) do
     case to_string(value || "") do

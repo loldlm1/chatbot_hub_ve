@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
@@ -45,6 +46,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
              requested_model: requested_model(attempt),
              limit: 12
            ),
+         workflow_state_snapshots: WorkflowStateAudit.list_for_attempts(scope, attempt_ids),
          workflow_steps: workflow_steps(scope, attempt),
          retrieval_traces: retrieval_traces(scope, attempt),
          sibling_attempts: sibling_attempts(scope, attempt)

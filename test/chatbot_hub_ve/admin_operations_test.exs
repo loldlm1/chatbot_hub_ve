@@ -6,6 +6,8 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
+  alias ChatbotHubVe.Chat.WorkflowStateSnapshots
+  alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.RAG
@@ -220,6 +222,130 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert manifest.input_token_estimate > 0
     assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
     assert manifest.metadata["prompt_kind"] == "final_answer"
+  end
+
+  test "turn and attempt audits expose compact workflow-state snapshots safely" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Mi correo ana@example.com",
+               client_turn_id: "workflow_state_admin_audit_123",
+               enqueue?: false
+             )
+
+    step = WorkflowStepStore.start(scope, [turn: turn], "tool", %{})
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "workflow-state-admin"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "tool_orchestrator"}
+             })
+
+    assert {:ok, _tool_snapshot} =
+             WorkflowStateSnapshots.create(scope, turn, %{
+               workflow_step: step,
+               llm_attempt: attempt,
+               phase: "tool_orchestrator",
+               phase_index: 2,
+               state_version: "workflow_state_v1",
+               state_hash: String.duplicate("b", 64),
+               snapshot: %{
+                 "state_version" => "workflow_state_v1",
+                 "workflow_contract" => "planned_answer",
+                 "phase_index" => 2,
+                 "tool_rounds_used" => 1,
+                 "tool_round_limit_reached" => false,
+                 "evidence_status" => "insufficient",
+                 "last_planner_decision" => %{
+                   "turn_action" => "tool_assessment",
+                   "normalized_query" => "poceta negra"
+                 },
+                 "tool_progress" => [
+                   %{
+                     "round_index" => 1,
+                     "evidence_status" => "insufficient",
+                     "candidate_count" => 3,
+                     "matched_count" => 1,
+                     "filtered_count" => 2,
+                     "failed_tool_count" => 0,
+                     "limitations" => ["no live inventory"],
+                     "raw_tool_results" => "private tool payload"
+                   }
+                 ],
+                 "compact_chain" => [
+                   %{
+                     "phase" => "tool_orchestrator",
+                     "phase_index" => 2,
+                     "round_index" => 1,
+                     "evidence_status" => "insufficient",
+                     "candidate_count" => 3
+                   }
+                 ],
+                 "raw_user_text" => "ana@example.com"
+               },
+               metadata: %{"provider_prompt" => "secret prompt", "token" => "secret-token"}
+             })
+
+    assert {:ok, _planner_snapshot} =
+             WorkflowStateSnapshots.create(scope, turn, %{
+               workflow_step: step,
+               llm_attempt: attempt,
+               phase: "planner",
+               phase_index: 1,
+               state_version: "workflow_state_v1",
+               state_hash: String.duplicate("a", 64),
+               snapshot: %{
+                 "state_version" => "workflow_state_v1",
+                 "workflow_contract" => "planned_answer",
+                 "phase_index" => 1,
+                 "last_planner_decision" => %{"turn_action" => "tool_assessment"},
+                 "compact_chain" => [
+                   %{
+                     "phase" => "planner",
+                     "phase_index" => 1,
+                     "turn_action" => "tool_assessment"
+                   }
+                 ]
+               },
+               metadata: %{}
+             })
+
+    assert {:ok, audit} = AdminOperations.turn_audit(scope, turn.public_id)
+    assert [%{phase: "planner"}, tool_snapshot] = audit.workflow_state_snapshots
+    assert tool_snapshot.phase == "tool_orchestrator"
+    assert tool_snapshot.state_hash_short == String.duplicate("b", 12)
+    assert tool_snapshot.workflow_contract == "planned_answer"
+    assert tool_snapshot.action == "tool_assessment"
+    assert tool_snapshot.round_index == 1
+    assert tool_snapshot.evidence_status == "insufficient"
+    assert tool_snapshot.candidate_count == 3
+    assert tool_snapshot.matched_count == 1
+    assert tool_snapshot.filtered_count == 2
+    assert tool_snapshot.failed_tool_count == 0
+    assert tool_snapshot.limitations == ["no live inventory"]
+
+    refute inspect(audit.workflow_state_snapshots) =~ "ana@example.com"
+    refute inspect(audit.workflow_state_snapshots) =~ "private tool payload"
+    refute inspect(audit.workflow_state_snapshots) =~ "secret prompt"
+    refute inspect(audit.workflow_state_snapshots) =~ "secret-token"
+
+    assert {:ok, attempt_audit} = LLMAttemptAudit.get(scope, attempt.id)
+
+    assert Enum.map(attempt_audit.workflow_state_snapshots, & &1.phase) == [
+             "planner",
+             "tool_orchestrator"
+           ]
+
+    assert {:error, :not_found} = AdminOperations.turn_audit(other_scope, turn.public_id)
+    assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end
 
   test "chat and turn audits expose Hub runtime failures separately from provider attempts" do

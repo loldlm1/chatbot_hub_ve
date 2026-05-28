@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.AdminOperations do
   import Ecto.Query
 
   alias ChatbotHubVe.ApiKeys.ApiKey
+  alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
@@ -355,6 +356,7 @@ defmodule ChatbotHubVe.AdminOperations do
            assistant_message: safe_message(turn.assistant_message),
            current_summary: current_session_summary(scope, turn.session),
            workflow_steps: workflow_steps_for_turn(scope, turn),
+           workflow_state_snapshots: WorkflowStateAudit.list_for_turn(scope, turn),
            attempts: attempts,
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
