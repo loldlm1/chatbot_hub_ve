@@ -146,15 +146,10 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   defp llm_opts(%{provider: :openrouter, model: model}, opts) do
-    models =
-      if String.ends_with?(model, ":free"),
-        do: [model],
-        else: paid_model_fallbacks(model, opts)
-
     base_opts = [
       provider: :openrouter,
       model: model,
-      models: models,
+      models: [model],
       reasoning_policy: "request_metadata"
     ]
 
@@ -200,62 +195,15 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   defp route_candidates(%{provider: :openrouter, model: model} = route, opts, candidate_offset) do
-    if String.ends_with?(model, ":free") do
-      [
-        candidate_attrs(
-          route,
-          candidate_offset + 1,
-          "primary",
-          [model],
-          llm_opts(route, opts)
-        )
-      ]
-    else
-      primary_opts =
-        openrouter_candidate_opts(
-          model,
-          [model],
-          Keyword.get(opts, :openrouter_provider_strategy)
-        )
-        |> Keyword.put(:reasoning_policy, "request_metadata")
-
-      primary_strategy = provider_strategy(primary_opts[:provider_policy])
-
-      fallback_strategy =
-        Keyword.get(opts, :openrouter_fallback_provider_strategy) ||
-          "capability_throughput_price"
-
-      fallback_models =
-        opts
-        |> configured_openrouter_model_fallbacks()
-        |> maybe_drop_primary_model_fallback(model, primary_strategy, fallback_strategy)
-
-      fallback_candidates =
-        case fallback_models do
-          [] ->
-            []
-
-          [fallback_model | _rest] ->
-            fallback_opts =
-              openrouter_candidate_opts(fallback_model, fallback_models, fallback_strategy)
-              |> Keyword.put(:reasoning_policy, "request_metadata")
-
-            [
-              candidate_attrs(
-                route,
-                candidate_offset + 2,
-                "model_fallback",
-                fallback_models,
-                fallback_opts
-              )
-            ]
-        end
-
-      [
-        candidate_attrs(route, candidate_offset + 1, "primary", [model], primary_opts)
-        | fallback_candidates
-      ]
-    end
+    [
+      candidate_attrs(
+        route,
+        candidate_offset + 1,
+        "primary",
+        [model],
+        llm_opts(route, opts)
+      )
+    ]
   end
 
   defp route_candidates(route, opts, candidate_offset) do
@@ -293,48 +241,9 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
     }
   end
 
-  defp openrouter_candidate_opts(model, models, provider_strategy) do
-    [
-      provider: :openrouter,
-      model: model,
-      models: models,
-      provider_policy:
-        LiveOpenRouter.paid_provider_policy(model, provider_strategy: provider_strategy)
-    ]
-  end
-
-  defp paid_model_fallbacks(model, opts) do
-    configured = configured_openrouter_model_fallbacks(opts)
-
-    [model | configured]
-    |> Enum.uniq()
-    |> case do
-      [] -> [model]
-      models -> models
-    end
-  end
-
-  defp configured_openrouter_model_fallbacks(opts) do
-    opts
-    |> Keyword.get(:openrouter_model_fallbacks, [])
-    |> List.wrap()
-    |> Enum.filter(&is_binary/1)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
-  end
-
   defp provider_strategy(%{} = provider_policy) do
     Map.get(provider_policy, :strategy) || Map.get(provider_policy, "strategy")
   end
 
   defp provider_strategy(_provider_policy), do: nil
-
-  defp maybe_drop_primary_model_fallback(models, model, primary_strategy, fallback_strategy)
-       when primary_strategy == fallback_strategy do
-    Enum.reject(models, &(&1 == model))
-  end
-
-  defp maybe_drop_primary_model_fallback(models, _model, _primary_strategy, _fallback_strategy),
-    do: models
 end

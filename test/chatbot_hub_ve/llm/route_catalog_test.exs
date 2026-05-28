@@ -35,7 +35,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
   end
 
-  test "serializes OpenRouter model fallback lists on paid routes" do
+  test "ignores legacy OpenRouter model fallback lists on paid routes" do
     assert {:ok, attrs} =
              RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b",
                openrouter_model_fallbacks: [
@@ -45,11 +45,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
                openrouter_provider_strategy: "capability_only"
              )
 
-    assert attrs.llm_opts[:models] == [
-             "openai/gpt-oss-120b",
-             "openai/gpt-oss-20b",
-             "google/gemma-4-26b-a4b-it"
-           ]
+    assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
 
     assert attrs.llm_opts[:provider_policy][:strategy] == "capability_only"
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
@@ -57,9 +53,14 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :ignore)
   end
 
-  test "builds app-owned OpenRouter route candidates with per-candidate provider policies" do
-    assert {:ok, [primary, fallback]} =
-             RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-5.4-nano"],
+  test "builds one app-owned OpenRouter route candidate per ordered route" do
+    assert {:ok, [primary, secondary, third]} =
+             RouteCatalog.route_candidate_attrs(
+               [
+                 "openrouter/openai/gpt-5.4-nano",
+                 "openrouter/openai/gpt-oss-120b",
+                 "openrouter/openai/gpt-oss-20b"
+               ],
                openrouter_model_fallbacks: [
                  "openai/gpt-oss-120b",
                  "openai/gpt-oss-20b"
@@ -74,16 +75,21 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
     refute Map.has_key?(primary.llm_opts[:provider_policy], :preferred_min_throughput)
 
-    assert fallback.model == "openai/gpt-oss-120b"
-    assert fallback.models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-    assert fallback.candidate_role == "model_fallback"
-    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_throughput_price"
-    assert fallback.llm_opts[:provider_policy][:preferred_min_throughput] == %{p90: 50}
-    assert fallback.llm_opts[:provider_policy][:sort] == %{by: "price", partition: "model"}
+    assert secondary.model == "openai/gpt-oss-120b"
+    assert secondary.models == ["openai/gpt-oss-120b"]
+    assert secondary.candidate_role == "primary"
+    assert secondary.candidate_index == 2
+
+    assert third.model == "openai/gpt-oss-20b"
+    assert third.models == ["openai/gpt-oss-20b"]
+    assert third.candidate_role == "primary"
+    assert third.candidate_index == 3
+
+    refute Enum.any?([primary, secondary, third], &(&1.candidate_role == "model_fallback"))
   end
 
-  test "keeps same-model fallback when the provider policy differs" do
-    assert {:ok, [primary, fallback]} =
+  test "keeps one primary candidate when legacy fallback policy differs" do
+    assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
                openrouter_model_fallbacks: [
                  "openai/gpt-oss-120b",
@@ -95,15 +101,12 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
 
     assert primary.model == "openai/gpt-oss-120b"
     assert primary.models == ["openai/gpt-oss-120b"]
+    assert primary.candidate_role == "primary"
     assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
-
-    assert fallback.model == "openai/gpt-oss-120b"
-    assert fallback.models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_throughput_price"
   end
 
-  test "drops same-model fallback when the provider policy is unchanged" do
-    assert {:ok, [primary, fallback]} =
+  test "keeps one primary candidate when legacy fallback policy is unchanged" do
+    assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
                openrouter_model_fallbacks: [
                  "openai/gpt-oss-120b",
@@ -114,9 +117,41 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              )
 
     assert primary.model == "openai/gpt-oss-120b"
-    assert fallback.model == "openai/gpt-oss-20b"
-    assert fallback.models == ["openai/gpt-oss-20b"]
-    assert fallback.llm_opts[:provider_policy][:strategy] == "capability_only"
+    assert primary.models == ["openai/gpt-oss-120b"]
+    assert primary.candidate_role == "primary"
+    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+  end
+
+  test "orders two routes as two primary one-model candidates" do
+    assert {:ok, [primary, secondary]} =
+             RouteCatalog.route_candidate_attrs([
+               "openrouter/openai/gpt-oss-120b",
+               "openrouter/openai/gpt-oss-20b"
+             ])
+
+    assert {primary.candidate_index, primary.candidate_role, primary.models} ==
+             {1, "primary", ["openai/gpt-oss-120b"]}
+
+    assert {secondary.candidate_index, secondary.candidate_role, secondary.models} ==
+             {2, "primary", ["openai/gpt-oss-20b"]}
+  end
+
+  test "supports more than five ordered routes without hidden fallback candidates" do
+    route_ids = [
+      "openrouter/openai/gpt-5.4-nano",
+      "openrouter/openai/gpt-oss-120b",
+      "openrouter/openai/gpt-oss-20b",
+      "openrouter/google/gemma-4-26b-a4b-it",
+      "openrouter/google/gemma-4-31b-it",
+      "cerebras/gpt-oss-120b"
+    ]
+
+    assert {:ok, candidates} = RouteCatalog.route_candidate_attrs(route_ids)
+
+    assert length(candidates) == length(route_ids)
+    assert Enum.map(candidates, & &1.candidate_index) == Enum.to_list(1..length(route_ids))
+    assert Enum.all?(candidates, &(&1.candidate_role == "primary"))
+    assert Enum.all?(candidates, &(&1.models == [&1.model]))
   end
 
   test "keeps free OpenRouter routes capped to free providers" do

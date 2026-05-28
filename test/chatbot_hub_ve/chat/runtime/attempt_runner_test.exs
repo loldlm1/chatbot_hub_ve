@@ -65,6 +65,25 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
   end
 
+  defmodule OpenRouterAlwaysMissingContentProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(_request, _opts) do
+      {:error,
+       Error.invalid_response("OpenRouter response did not match the hub response shape", %{
+         "contract_failure" => "missing_message_content",
+         "response_parse_error" => "missing_content",
+         "finish_reason" => "stop",
+         "message_content_type" => "string",
+         "message_content_length" => 0
+       })}
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
   defmodule BlankAnswerThenSuccessProvider do
     @behaviour ChatbotHubVe.LLM.Provider
 
@@ -180,6 +199,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
       models: ["openai/gpt-oss-120b"],
       provider_policy: %{require_parameters: true},
       reasoning_policy: "request_metadata",
+      llm_response_retry_budget: 0,
       skip_budget: true,
       provider_pacing: false
     ]
@@ -210,7 +230,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
              "disabled_after_openrouter_missing_content"
   end
 
-  test "moves OpenRouter missing content to the next candidate with reasoning preserved" do
+  test "retries OpenRouter missing content on the same route before the next ordered route" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
@@ -219,9 +239,68 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     llm_opts =
       openrouter_opts(
         provider_module: OpenRouterMissingContentThenSuccessOnFallbackProvider,
-        route_ids: ["openrouter/openai/gpt-oss-120b"],
-        openrouter_model_fallbacks: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+        route_ids: ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"],
         llm_response_retry_budget: 1,
+        reasoning_policy: "request_metadata"
+      )
+
+    assert {:ok, response, fallback_attempt, [first_failed_attempt, retry_failed_attempt]} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert response.content =~ "razonamiento preservado"
+    assert first_failed_attempt.status == "failed"
+    assert first_failed_attempt.attempt_number == 1
+    assert first_failed_attempt.model == "openai/gpt-oss-120b"
+    assert first_failed_attempt.metadata["reasoning_enabled"] == true
+    assert first_failed_attempt.metadata["response_retry_decision"] == "route_retry"
+    assert first_failed_attempt.metadata["llm_response_retry_remaining"] == 1
+    assert first_failed_attempt.metadata["route_candidate_role"] == "primary"
+
+    assert retry_failed_attempt.status == "failed"
+    assert retry_failed_attempt.attempt_number == 2
+    assert retry_failed_attempt.model == "openai/gpt-oss-120b"
+    assert retry_failed_attempt.metadata["retry_policy"] == "structured_contract_retry"
+    assert retry_failed_attempt.metadata["response_retry_decision"] == "ordered_route_fallback"
+    assert retry_failed_attempt.metadata["llm_response_retry_remaining"] == 0
+    assert retry_failed_attempt.metadata["route_candidate_role"] == "primary"
+
+    assert fallback_attempt.status == "started"
+    assert fallback_attempt.model == "openai/gpt-oss-20b"
+    assert fallback_attempt.attempt_number == 3
+    assert fallback_attempt.metadata["retry_policy"] == "ordered_route_fallback"
+
+    assert fallback_attempt.metadata["reasoning_enabled"] == true
+    assert fallback_attempt.metadata["reasoning_preserved"] == true
+    assert fallback_attempt.metadata["llm_response_retry_remaining"] == 1
+    assert fallback_attempt.metadata["route_candidate_role"] == "primary"
+    assert fallback_attempt.metadata["route_candidate_index"] == 2
+
+    refute Enum.any?(
+             [first_failed_attempt, retry_failed_attempt, fallback_attempt],
+             &(&1.metadata["route_candidate_role"] == "model_fallback")
+           )
+  end
+
+  test "uses one attempt per ordered route when response retry budget is zero" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+    request = strict_openrouter_request(scope, session)
+
+    llm_opts =
+      openrouter_opts(
+        provider_module: OpenRouterMissingContentThenSuccessOnFallbackProvider,
+        route_ids: ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"],
+        llm_response_retry_budget: 0,
         reasoning_policy: "request_metadata"
       )
 
@@ -238,26 +317,17 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
              )
 
     assert response.content =~ "razonamiento preservado"
-    assert failed_attempt.status == "failed"
-    assert failed_attempt.attempt_number == 1
-    assert failed_attempt.metadata["reasoning_enabled"] == true
-    assert failed_attempt.metadata["response_retry_decision"] == "route_candidate_fallback"
-    assert failed_attempt.metadata["llm_response_retry_remaining"] == 1
-
-    assert fallback_attempt.status == "started"
+    assert failed_attempt.metadata["response_retry_decision"] == "ordered_route_fallback"
+    assert failed_attempt.metadata["llm_response_retry_budget"] == 0
+    assert failed_attempt.metadata["llm_response_retry_remaining"] == 0
     assert fallback_attempt.model == "openai/gpt-oss-20b"
     assert fallback_attempt.attempt_number == 2
-
-    assert fallback_attempt.metadata["retry_policy"] ==
-             "openrouter_missing_content_candidate_retry"
-
-    assert fallback_attempt.metadata["reasoning_enabled"] == true
-    assert fallback_attempt.metadata["reasoning_preserved"] == true
+    assert fallback_attempt.metadata["llm_response_retry_budget"] == 0
     assert fallback_attempt.metadata["llm_response_retry_remaining"] == 0
-    assert fallback_attempt.metadata["route_candidate_role"] == "model_fallback"
+    assert fallback_attempt.metadata["route_candidate_role"] == "primary"
   end
 
-  test "honors zero response retry budget for OpenRouter missing content" do
+  test "caps strict schema failures at routes times retry budget plus first attempt" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
@@ -265,14 +335,17 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
 
     llm_opts =
       openrouter_opts(
-        provider_module: OpenRouterMissingContentThenSuccessOnFallbackProvider,
-        route_ids: ["openrouter/openai/gpt-oss-120b"],
-        openrouter_model_fallbacks: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
-        llm_response_retry_budget: 0,
+        provider_module: OpenRouterAlwaysMissingContentProvider,
+        route_ids: [
+          "openrouter/openai/gpt-oss-120b",
+          "openrouter/openai/gpt-oss-20b",
+          "openrouter/google/gemma-4-26b-a4b-it"
+        ],
+        llm_response_retry_budget: 1,
         reasoning_policy: "request_metadata"
       )
 
-    assert {:error, %{attempts: [failed_attempt], reason: error}} =
+    assert {:error, %{attempts: failed_attempts, reason: error}} =
              AttemptRunner.complete_phase_with_fallback(
                scope,
                session,
@@ -284,9 +357,39 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
                1
              )
 
+    assert length(failed_attempts) == 6
+
+    assert Enum.map(failed_attempts, & &1.model) == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b",
+             "openai/gpt-oss-20b",
+             "google/gemma-4-26b-a4b-it",
+             "google/gemma-4-26b-a4b-it"
+           ]
+
+    assert Enum.map(failed_attempts, & &1.attempt_number) == Enum.to_list(1..6)
+
+    assert Enum.map(failed_attempts, & &1.metadata["llm_response_retry_remaining"]) == [
+             1,
+             0,
+             1,
+             0,
+             1,
+             0
+           ]
+
+    assert Enum.map(failed_attempts, & &1.metadata["response_retry_decision"]) == [
+             "route_retry",
+             "ordered_route_fallback",
+             "route_retry",
+             "ordered_route_fallback",
+             "route_retry",
+             "terminal"
+           ]
+
+    assert Enum.all?(failed_attempts, &(&1.metadata["route_candidate_role"] == "primary"))
     assert error.metadata["response_retry_decision"] == "terminal"
-    assert failed_attempt.metadata["llm_response_retry_budget"] == 0
-    assert failed_attempt.metadata["llm_response_retry_remaining"] == 0
   end
 
   test "does not degrade OpenRouter strict structured output when refusal is present" do

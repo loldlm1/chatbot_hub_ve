@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 1 complete; Sprint 2 is the next natural execution point
+**Status**: Sprint 2 complete; Sprint 3 is the next natural execution point
 
 ## Completion Notes
 
@@ -18,8 +18,19 @@
   broader `failure_category` values: `invalid_json`, `invalid_shape`,
   `missing_message_content`, `structured_output_truncated`, `timeout`,
   `route_admission_failed`, and `provider_http_error`.
-- The next sprint should be Sprint 2: remove hidden OpenRouter model fallback
-  runtime so ordered routes become the only model fallback system.
+- Sprint 2 removed the hidden OpenRouter model fallback runtime from the
+  ordered-route path. `RouteCatalog.route_candidate_attrs/2` now emits one
+  primary candidate per ordered route, OpenRouter candidates send
+  `models: [route_model]`, and no new ordered-route attempt uses
+  `route_candidate_role = "model_fallback"`.
+- Sprint 2 made strict schema retry budget route-local in `AttemptRunner`.
+  Missing content and other retryable strict schema failures first retry the
+  current route while budget remains, then move to the next ordered route with
+  `response_retry_decision` values of `route_retry`,
+  `ordered_route_fallback`, or `terminal`.
+- The next sprint should be Sprint 3: explicitly request OpenRouter Response
+  Healing for strict non-streaming schema calls and audit that the plugin was
+  sent.
 
 ## Overview
 
@@ -310,6 +321,8 @@ staging audit artifacts before changing runtime behavior.
 
 ## Sprint 2: Remove Hidden OpenRouter Model Fallback Runtime
 
+**Status**: Complete.
+
 **Goal**: Make ordered routes the only model fallback system.
 
 **Demo/Validation**:
@@ -319,6 +332,21 @@ staging audit artifacts before changing runtime behavior.
 - Each OpenRouter request sends exactly one model in `models`.
 - No attempt has `route_candidate_role = "model_fallback"` in the new ordered
   route path.
+
+**Completion Notes**:
+
+- `lib/chatbot_hub_ve/llm/route_catalog.ex` no longer derives OpenRouter
+  request `models` arrays or hidden candidates from
+  `openrouter_model_fallbacks`.
+- `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex` uses one retry policy for
+  retryable strict schema failures: current route retry while budget remains,
+  ordered-route fallback after route budget exhaustion.
+- Missing-content fallback no longer consumes the next route's retry budget or
+  records `route_candidate_fallback`; ordered-route attempts keep their own
+  `llm_response_retry_remaining` values.
+- Focused validation covered two, three, and more than five ordered routes;
+  budget 0 one-attempt-per-route behavior; budget 1 two-attempts-per-route
+  behavior; and the three-route/six-attempt ceiling.
 
 ### Task 2.1: Change RouteCatalog To Produce One Candidate Per Route
 

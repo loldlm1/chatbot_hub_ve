@@ -89,9 +89,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   `docs/archive/phase-44-workflow-state-and-prompt-handoff-architecture-plan.md`.
 - Phase 45 OpenRouter Strict Schema Ordered Routes And Healing:
   in progress. Sprint 1 is complete with a safe strict-schema attempt report and
-  strict-schema-specific failure labels. Sprint 2, removing hidden OpenRouter
-  model fallback runtime so ordered routes are the only fallback system, is the
-  next natural execution point. Detailed implementation plan archived at
+  strict-schema-specific failure labels. Sprint 2 is complete: ordered routes
+  now emit one primary candidate per route, OpenRouter ordered-route requests
+  use one model per request, and strict schema retry budget is route-local.
+  Sprint 3, adding OpenRouter Response Healing for strict non-streaming schema
+  calls and auditing that it was sent, is the next natural execution point.
+  Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 
 ## Planning Principles

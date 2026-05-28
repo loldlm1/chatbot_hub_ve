@@ -28,13 +28,19 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.Tenants.Scope
 
   @retryable_structured_contract_failures ~w(
+    answer_text_required
     blank_answer_text
+    invalid_evidence_gap
     invalid_answer_text
+    invalid_shape
     invalid_json
     missing_required_fields
+    missing_message_content
     invalid_presentation_contract
     invalid_selected_products
+    query_required
     structured_output_truncated_no_content
+    tool_objective_required
     unexpected_final_tool_calls
   )
 
@@ -308,22 +314,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
 
           cond do
-            openrouter_missing_content_candidate_retry?(route, route_opts, error, rest) ->
-              retry_candidates =
-                rest
-                |> consume_response_retry_budget("openrouter_missing_content_candidate_retry")
-
-              do_complete_phase_with_fallback(
-                retry_candidates,
-                scope,
-                session,
-                user_message,
-                grounding_context,
-                retrieval_trace,
-                attempt_number + 1,
-                failed_attempts ++ [failed_attempt]
-              )
-
             retryable_structured_contract_failure?(route, route_opts, error) ->
               complete_structured_contract_retry(
                 route,
@@ -338,9 +328,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                 rest
               )
 
-            fallbackable_route_error?(error) and rest != [] ->
+            ordered_route_fallbackable_error?(route, error, rest) ->
               do_complete_phase_with_fallback(
-                rest,
+                ordered_route_fallback_candidates(rest, error),
                 scope,
                 session,
                 user_message,
@@ -423,12 +413,13 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
           {:ok, response, started_attempt, failed_attempts}
 
         {:error, %LLMError{} = error} ->
+          error = enrich_response_shape_error(route, route_opts, error, remaining_candidates)
           {:ok, failed_attempt} = Attempts.mark_failed(scope, started_attempt, error)
           failed_attempts = failed_attempts ++ [failed_attempt]
 
-          if fallbackable_route_error?(error) and remaining_candidates != [] do
+          if ordered_route_fallbackable_error?(route, error, remaining_candidates) do
             do_complete_phase_with_fallback(
-              remaining_candidates,
+              ordered_route_fallback_candidates(remaining_candidates, error),
               scope,
               session,
               user_message,
@@ -449,9 +440,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       end
     else
       {:error, %LLMError{} = error} ->
-        if fallbackable_route_error?(error) and remaining_candidates != [] do
+        if ordered_route_fallbackable_error?(route, error, remaining_candidates) do
           do_complete_phase_with_fallback(
-            remaining_candidates,
+            ordered_route_fallback_candidates(remaining_candidates, error),
             scope,
             session,
             user_message,
@@ -700,44 +691,34 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   def fallbackable_route_error?(_error), do: false
 
-  defp retryable_structured_contract_failure?(
-         %{request: request},
-         route_opts,
-         %LLMError{
-           type: :invalid_response,
-           metadata: %{"contract_failure" => contract_failure}
-         }
-       )
-       when contract_failure in @retryable_structured_contract_failures do
+  defp retryable_structured_contract_failure?(route, route_opts, %LLMError{} = error) do
     Keyword.get(route_opts, :structured_contract_retry) != true and
       ResponseRetryBudget.allowed?(route_opts) and
-      StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
+      retryable_structured_contract_error?(route, error)
   end
 
   defp retryable_structured_contract_failure?(_route, _route_opts, _error), do: false
 
-  defp openrouter_missing_content_candidate_retry?(
-         %{provider_name: "openrouter", request: request},
-         route_opts,
-         %LLMError{type: :invalid_response, metadata: metadata},
-         remaining_candidates
-       ) do
+  defp ordered_route_fallbackable_error?(route, %LLMError{} = error, remaining_candidates) do
     remaining_candidates != [] and
-      ResponseRetryBudget.allowed?(route_opts) and
-      Keyword.get(route_opts, :reasoning) != false and
-      StructuredOutputContract.structured_response_format?(request.metadata["response_format"]) and
-      metadata["contract_failure"] == "missing_message_content" and
-      metadata["response_parse_error"] == "missing_content" and
-      metadata["message_refusal_present"] not in [true, "true"]
+      (fallbackable_route_error?(error) or retryable_structured_contract_error?(route, error))
   end
 
-  defp openrouter_missing_content_candidate_retry?(
-         _route,
-         _route_opts,
-         _error,
-         _remaining_candidates
-       ),
-       do: false
+  defp ordered_route_fallbackable_error?(_route, _error, _remaining_candidates), do: false
+
+  defp retryable_structured_contract_error?(
+         %{request: request},
+         %LLMError{
+           type: :invalid_response,
+           metadata: %{"contract_failure" => contract_failure} = metadata
+         }
+       )
+       when contract_failure in @retryable_structured_contract_failures do
+    metadata["message_refusal_present"] not in [true, "true"] and
+      StructuredOutputContract.structured_response_format?(request.metadata["response_format"])
+  end
+
+  defp retryable_structured_contract_error?(_route, _error), do: false
 
   defp enrich_response_shape_error(
          %{provider_name: "openrouter"} = route,
@@ -745,15 +726,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
          %LLMError{type: :invalid_response, metadata: metadata} = error,
          remaining_candidates
        ) do
-    if metadata["contract_failure"] == "missing_message_content" do
-      retryable? =
-        openrouter_missing_content_candidate_retry?(
-          route,
-          route_opts,
-          error,
-          remaining_candidates
-        )
-
+    if metadata["contract_failure"] in @retryable_structured_contract_failures do
       %{
         error
         | metadata:
@@ -764,7 +737,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
             |> Map.put("route_candidate_index", Keyword.get(route_opts, :route_candidate_index))
             |> Map.put(
               "response_retry_decision",
-              if(retryable?, do: "route_candidate_fallback", else: "terminal")
+              response_retry_decision(route, route_opts, error, remaining_candidates)
             )
       }
     else
@@ -780,14 +753,26 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
        ),
        do: error
 
-  defp consume_response_retry_budget(candidates, retry_policy) do
+  defp response_retry_decision(route, route_opts, %LLMError{} = error, remaining_candidates) do
+    cond do
+      retryable_structured_contract_failure?(route, route_opts, error) ->
+        "route_retry"
+
+      ordered_route_fallbackable_error?(route, error, remaining_candidates) ->
+        "ordered_route_fallback"
+
+      true ->
+        "terminal"
+    end
+  end
+
+  defp ordered_route_fallback_candidates(candidates, %LLMError{} = error) do
     Enum.map(candidates, fn {route, route_opts} ->
       route_opts =
         route_opts
-        |> ResponseRetryBudget.consume()
-        |> Keyword.put(:retry_policy, retry_policy)
-        |> Keyword.put(:reasoning_preserved, true)
-        |> Keyword.put(:phase_retry_index, retry_index(route_opts))
+        |> Keyword.put(:retry_policy, "ordered_route_fallback")
+        |> maybe_put_opt(:ordered_route_fallback_reason, error.metadata["contract_failure"])
+        |> maybe_put_opt(:reasoning_preserved, error.metadata["reasoning_preserved"])
 
       {route, route_opts}
     end)
@@ -824,6 +809,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       :error -> opts
     end
   end
+
+  defp maybe_put_opt(opts, _key, nil), do: opts
+  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp merge_pacing_on_terminal_event(stream, scope, route, llm_opts, pacing_metadata) do
     Stream.map(stream, fn

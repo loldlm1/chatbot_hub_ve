@@ -243,11 +243,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:model] == "openai/gpt-oss-120b"
       assert attrs[:llm_opts][:provider] == :openrouter
 
-      assert attrs[:llm_opts][:models] == [
-               "openai/gpt-oss-120b",
-               "openai/gpt-oss-20b",
-               "google/gemma-4-26b-a4b-it"
-             ]
+      assert attrs[:llm_opts][:models] == ["openai/gpt-oss-120b"]
 
       refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
       assert attrs[:llm_opts][:reasoning_policy] == "tenant_phase_reasoning"

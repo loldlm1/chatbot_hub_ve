@@ -321,10 +321,11 @@ labels are:
 - `route_admission_failed`
 - `provider_http_error`
 
-Phase 45's next runtime sprint removes hidden OpenRouter model fallback
-candidates and makes ordered routes the only fallback system. The target runtime
-semantics are one model per route request, route-local retry budget, and no
-OpenRouter multi-model `models` fallback list for ordered-route execution.
+Phase 45 Sprint 2 removed hidden OpenRouter model fallback candidates from the
+ordered-route path. Ordered routes are now the runtime fallback system: each
+route emits one primary candidate, each OpenRouter ordered-route request sends
+one model, and retryable strict schema failures use route-local retry budget
+before moving to the next ordered route.
 
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
