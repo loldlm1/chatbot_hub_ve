@@ -572,12 +572,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   defp final_answer_planner_state(llm_opts, tool_state) do
     %{
       native_tool_orchestration: native_tool_orchestration?(llm_opts),
-      decision: final_planner_decision(tool_state)
+      decision: tool_state.planner_decision
     }
   end
-
-  defp final_planner_decision(%{planner_decision: %{} = decision}), do: decision
-  defp final_planner_decision(_tool_state), do: %{}
 
   defp simple_native_answer?(decision) when is_map(decision) do
     catalog_intent =
@@ -593,8 +590,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       needs_tools != true and
       blank?(normalized_query)
   end
-
-  defp simple_native_answer?(_decision), do: false
 
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(nil), do: true

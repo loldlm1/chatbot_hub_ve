@@ -19,8 +19,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     "incomplete_action_language"
   ]
 
+  @spec dimensions() :: [String.t()]
   def dimensions, do: @dimensions
 
+  @spec score_case(any(), any(), any(), any()) :: map()
   def score_case(evaluation_case, answer_text, turn_results, audit)
       when is_map(evaluation_case) and is_binary(answer_text) do
     expectations = Map.get(evaluation_case, :expectations, %{})

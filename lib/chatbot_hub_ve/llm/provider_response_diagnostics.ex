@@ -137,8 +137,6 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
     end
   end
 
-  defp safe_openrouter_metadata(_body), do: nil
-
   defp provider_response_rows(%{"provider_responses" => responses}) when is_list(responses) do
     responses
     |> Enum.filter(&is_map/1)

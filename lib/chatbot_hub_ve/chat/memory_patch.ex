@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
 
   @text_fields ~w(active_intent unresolved_question followup_reference conversation_goal language_or_tone_hint)
   @list_fields ~w(known_constraints preference_hints)
-  @allowed_fields MapSet.new(@text_fields ++ @list_fields)
+  @allowed_fields @text_fields ++ @list_fields
   @internal_terms ~w(
     catalog_evidence context_manifest json schema prompt provider tools tool_calls xml
     response_format structured_outputs llm backend
@@ -48,7 +48,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
         key = to_string(key)
 
         cond do
-          not MapSet.member?(@allowed_fields, key) ->
+          key not in @allowed_fields ->
             {acc, diagnostics ++ ["ignored_unknown_field:#{key}"]}
 
           key in @text_fields ->

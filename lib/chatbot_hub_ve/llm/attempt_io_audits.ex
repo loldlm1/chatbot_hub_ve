@@ -339,7 +339,6 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
   end
 
   defp first_openrouter_provider(%{} = body), do: selected_openrouter_provider(body)
-  defp first_openrouter_provider(_body), do: %{}
 
   defp selected_openrouter_provider(%{} = body) do
     selected =

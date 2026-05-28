@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
   @moduledoc false
 
+  @spec build(map(), [map()], keyword()) :: map()
   def build(prepared, results, opts \\ []) when is_map(prepared) and is_list(results) do
     %{
       generated_at: DateTime.utc_now(:second),
@@ -28,6 +29,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
   end
 
   # sobelow_skip ["Traversal.FileModule"]
+  @spec write(map(), keyword()) :: {:ok, Path.t()}
   def write(report, opts \\ []) when is_map(report) do
     report_dir = Keyword.get(opts, :report_dir, "tmp/assistant_evaluation")
     File.mkdir_p!(report_dir)

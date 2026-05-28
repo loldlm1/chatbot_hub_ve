@@ -236,8 +236,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     Enum.count(attempts, &(&1.status == "succeeded"))
   end
 
-  defp successful_attempt_count(_attempts), do: 0
-
   defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
 
   def maybe_complete_fast_path(
@@ -382,8 +380,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       {grounding_context, [planner_memory_patch: patch, planner_memory_patch_status: status]}
     end
   end
-
-  defp memory_update_context(grounding_context, _decision), do: grounding_context
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

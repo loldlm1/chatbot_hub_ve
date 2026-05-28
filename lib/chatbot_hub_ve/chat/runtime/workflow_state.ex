@@ -572,8 +572,6 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     |> redact_forbidden_payload()
   end
 
-  defp sanitize_map(value, _kind), do: value
-
   defp redact_forbidden_payload(%{} = map) do
     Map.new(map, fn {key, value} ->
       key = to_string(key)

@@ -138,14 +138,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       {:error, %Jason.DecodeError{} = error} ->
         invalid_json_contract_error(content, error)
 
-      {:error, %Error{} = error} ->
-        {:error, error}
-
       {:error, reason} when is_atom(reason) ->
         invalid_contract_error(reason)
-
-      _error ->
-        invalid_contract_error("invalid_planner_contract")
     end
   end
 
@@ -358,6 +352,4 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     |> elem(0)
     |> String.slice(0, max)
   end
-
-  defp safe_text(_value, _max), do: ""
 end
