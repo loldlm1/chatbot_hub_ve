@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 2 complete; Sprint 3 is the next natural execution point
+**Status**: Sprint 3 complete; Sprint 4 is the next natural execution point
 
 ## Completion Notes
 
@@ -28,9 +28,17 @@
   current route while budget remains, then move to the next ordered route with
   `response_retry_decision` values of `route_retry`,
   `ordered_route_fallback`, or `terminal`.
-- The next sprint should be Sprint 3: explicitly request OpenRouter Response
-  Healing for strict non-streaming schema calls and audit that the plugin was
-  sent.
+- Sprint 3 explicitly requests OpenRouter Response Healing for strict
+  non-streaming OpenRouter schema calls with
+  `plugins: [%{"id" => "response-healing"}]`. Streaming and tool-only requests
+  do not receive the plugin.
+- Sprint 3 added safe audit proof fields for plugin usage:
+  `plugins_sent`, `plugin_ids`, and `response_healing_requested`, and confirmed
+  sanitized request I/O preserves plugin ids without exposing secrets or raw
+  prompts.
+- The next sprint should be Sprint 4: characterize and improve phase-local
+  retry continuation so a later phase failure does not replay successful prior
+  phases.
 
 ## Overview
 
@@ -424,6 +432,8 @@ staging audit artifacts before changing runtime behavior.
 
 ## Sprint 3: Add OpenRouter Response Healing For Strict Schema Requests
 
+**Status**: Complete.
+
 **Goal**: Explicitly request Response Healing for non-streaming OpenRouter
 strict schema phases and audit that it was sent.
 
@@ -434,6 +444,22 @@ strict schema phases and audit that it was sent.
 - Tool-only and streaming requests do not include the plugin.
 - Attempt metadata and attempt I/O audit make plugin usage visible without
   exposing secrets or raw prompts.
+
+**Completion Notes**:
+
+- `lib/chatbot_hub_ve/llm/providers/open_router/request_builder.ex` now
+  hard-enables `response-healing` for strict non-streaming OpenRouter requests,
+  avoids duplicates, removes it for streaming/non-strict calls, and supports an
+  emergency `openrouter_response_healing: false` opt-out by sending the
+  documented disabled plugin shape.
+- `lib/chatbot_hub_ve/llm/structured_output_contract.ex` records
+  `plugins_sent`, `plugin_ids`, and `response_healing_requested` without raw
+  prompts or schema bodies.
+- `lib/chatbot_hub_ve/operations/strict_schema_report.ex` respects explicit
+  disabled plugin entries when reporting `response_healing_requested`.
+- Provider tests confirm healed-like valid JSON continues through the normal
+  provider response path and invalid/missing content remains a strict response
+  failure for the existing retry/fallback engine.
 
 ### Task 3.1: Serialize Response Healing Plugin In RequestBuilder
 

@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.Plugins
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
@@ -26,6 +27,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
        |> maybe_put_structured_outputs(request, opts)
        |> maybe_put_tools(opts)
        |> maybe_put_tool_choice_without_tools(opts)
+       |> maybe_put_plugins(opts)
        |> reject_empty()}
     end
   end
@@ -194,6 +196,20 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
       Map.put(body, "structured_outputs", true)
     else
       body
+    end
+  end
+
+  defp maybe_put_plugins(body, opts) do
+    plugins =
+      Plugins.request_plugins(
+        body["response_format"],
+        Keyword.put(opts, :stream, body["stream"] == true)
+      )
+
+    if plugins == [] do
+      body
+    else
+      Map.put(body, "plugins", plugins)
     end
   end
 

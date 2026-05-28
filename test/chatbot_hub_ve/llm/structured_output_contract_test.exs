@@ -67,8 +67,59 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["reasoning_effort"] == "high"
     assert metadata["reasoning_exclude"] == false
     assert metadata["reasoning_policy"] == "tenant_phase_reasoning"
+    assert metadata["plugins_sent"] == true
+    assert metadata["plugin_ids"] == ["response-healing"]
+    assert metadata["response_healing_requested"] == true
     refute Map.has_key?(metadata, "schema")
     refute inspect(metadata) =~ "properties"
+  end
+
+  test "omits OpenRouter response healing proof for streaming strict requests" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{
+          "workflow_phase" => "planner",
+          "response_format" => PlannerDecision.response_format()
+        }
+      })
+
+    metadata =
+      StructuredOutputContract.attempt_metadata(
+        %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
+        stream: true,
+        plugins: [%{"id" => "response-healing"}, %{"id" => "other-plugin"}]
+      )
+
+    assert metadata["stream"] == true
+    assert metadata["plugins_sent"] == true
+    assert metadata["plugin_ids"] == ["other-plugin"]
+    assert metadata["response_healing_requested"] == false
+  end
+
+  test "records explicit OpenRouter response healing opt-out" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{
+          "workflow_phase" => "planner",
+          "response_format" => PlannerDecision.response_format()
+        }
+      })
+
+    metadata =
+      StructuredOutputContract.attempt_metadata(
+        %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
+        openrouter_response_healing: false
+      )
+
+    assert metadata["plugins_sent"] == true
+    assert metadata["plugin_ids"] == ["response-healing"]
+    assert metadata["response_healing_requested"] == false
   end
 
   test "normalizes OpenRouter schema for cross-provider strict output compatibility" do

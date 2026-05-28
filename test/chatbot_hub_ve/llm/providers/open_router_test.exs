@@ -172,6 +172,42 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     refute Map.has_key?(response.metadata, "tool_calls")
   end
 
+  test "sends response healing plugin for strict non-streaming requests", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+      payload = Jason.decode!(body)
+
+      assert payload["stream"] == false
+      assert payload["response_format"]["type"] == "json_schema"
+      assert payload["plugins"] == [%{"id" => "response-healing"}]
+
+      json(conn, 200, %{
+        "id" => "gen_healed",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{
+            "finish_reason" => "stop",
+            "message" => %{
+              "role" => "assistant",
+              "content" =>
+                Jason.encode!(%{
+                  "answer_text" => "Respuesta JSON valida.",
+                  "card_mode" => "none",
+                  "selected_products" => []
+                })
+            }
+          }
+        ],
+        "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 8, "total_tokens" => 18}
+      })
+    end)
+
+    assert {:ok, %Response{} = response} =
+             OpenRouter.complete(structured_request_fixture(), openrouter_opts(bypass))
+
+    assert response.content =~ "Respuesta JSON valida"
+  end
+
   test "keeps safe response-shape diagnostics for structured 2xx responses without content", %{
     bypass: bypass
   } do
@@ -257,7 +293,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
   test "streams deltas and completion events", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
       assert {:ok, body, conn} = Plug.Conn.read_body(conn)
-      assert Jason.decode!(body)["stream"] == true
+      payload = Jason.decode!(body)
+      assert payload["stream"] == true
+      refute Map.has_key?(payload, "plugins")
 
       conn =
         conn

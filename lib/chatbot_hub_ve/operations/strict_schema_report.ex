@@ -89,6 +89,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReport do
     metadata = attempt.metadata || %{}
     request = request_body(io_audit)
     plugin_ids = plugin_ids(metadata, request)
+    response_healing_requested = response_healing_requested?(metadata, request, plugin_ids)
     provider_path = selected_provider_path(io_audit, path_events)
     strict_schema_failure = strict_schema_failure_category(metadata)
 
@@ -135,7 +136,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReport do
       tool_choice_value: metadata["tool_choice_value"] || request["tool_choice"],
       plugins_sent: plugin_ids != [],
       plugin_ids: plugin_ids,
-      response_healing_requested: "response-healing" in plugin_ids,
+      response_healing_requested: response_healing_requested,
       request_models: request_models(request),
       request_bytes: audit_value(io_audit, :request_bytes),
       response_bytes: audit_value(io_audit, :response_bytes),
@@ -225,6 +226,32 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReport do
     (metadata_ids ++ request_ids)
     |> Enum.map(&String.slice(&1, 0, 120))
     |> Enum.uniq()
+  end
+
+  defp response_healing_requested?(metadata, request, plugin_ids) do
+    case Map.fetch(metadata, "response_healing_requested") do
+      {:ok, value} ->
+        truthy?(value)
+
+      :error ->
+        request_response_healing_requested?(request) || "response-healing" in plugin_ids
+    end
+  end
+
+  defp request_response_healing_requested?(request) do
+    request
+    |> Map.get("plugins", [])
+    |> List.wrap()
+    |> Enum.any?(fn
+      %{"id" => "response-healing", "enabled" => false} -> false
+      %{"id" => "response-healing", "enabled" => "false"} -> false
+      %{"id" => "response-healing"} -> true
+      %{id: "response-healing", enabled: false} -> false
+      %{id: "response-healing", enabled: "false"} -> false
+      %{id: "response-healing"} -> true
+      "response-healing" -> true
+      _plugin -> false
+    end)
   end
 
   defp request_models(request), do: normalize_string_list(request["models"])

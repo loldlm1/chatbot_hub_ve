@@ -84,6 +84,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
     assert body["tool_choice"] == "auto"
     refute inspect(body["tools"]) =~ "checkout"
+    refute Map.has_key?(body, "plugins")
   end
 
   test "uses request-level reasoning policy when present" do
@@ -190,6 +191,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     refute Map.has_key?(body, "tools")
     refute Map.has_key?(body, "tool_choice")
     refute Map.has_key?(body, "structured_outputs")
+    assert body["plugins"] == [%{"id" => "response-healing"}]
 
     assert body["response_format"]["json_schema"]["schema"]["required"] == [
              "answer_text",
@@ -220,8 +222,57 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["tool_choice"] == "auto"
     refute Map.has_key?(body, "response_format")
     refute Map.has_key?(body, "structured_outputs")
+    refute Map.has_key?(body, "plugins")
     assert body["provider"][:require_parameters] == true
     assert body["reasoning"] == %{effort: "medium", exclude: false}
+  end
+
+  test "serializes response healing once for strict non-streaming requests" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Responde en JSON")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               plugins: [%{"id" => "response-healing"}, %{id: "other-plugin"}]
+             )
+
+    assert body["plugins"] == [%{"id" => "response-healing"}, %{"id" => "other-plugin"}]
+  end
+
+  test "omits response healing for streaming strict requests" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Responde en JSON")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               stream: true,
+               plugins: [%{"id" => "response-healing"}, %{id: "other-plugin"}]
+             )
+
+    assert body["stream"] == true
+    assert body["plugins"] == [%{"id" => "other-plugin"}]
+  end
+
+  test "serializes explicit response healing opt-out for strict non-streaming requests" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Responde en JSON")],
+        metadata: %{"response_format" => RecommendationPresentation.response_format()}
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request, openrouter_response_healing: false)
+
+    assert body["plugins"] == [%{"id" => "response-healing", "enabled" => false}]
   end
 
   test "serializes documented OpenRouter strict final request shape" do
@@ -242,6 +293,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["response_format"]["json_schema"]["strict"] == true
     assert body["structured_outputs"] == true
     assert body["tool_choice"] == "none"
+    assert body["plugins"] == [%{"id" => "response-healing"}]
     refute Map.has_key?(body, "tools")
   end
 end

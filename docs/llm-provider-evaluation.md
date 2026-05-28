@@ -331,10 +331,11 @@ Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
 as `invalid_json`, `missing_required_fields`, `blank_answer_text`,
 `invalid_presentation_keys`, and `route_admission_failed`; do not persist raw
-completions, reasoning text, or prompts to debug these cases. OpenRouter
-response healing is a possible non-streaming experiment, not a default behavior,
-until a bounded live matrix shows that it reduces malformed envelopes without
-hiding semantic failures or adding unacceptable latency.
+completions, reasoning text, or prompts to debug these cases. Phase 45 Sprint 3
+now requests OpenRouter Response Healing by default for strict non-streaming
+schema calls and audits `plugins_sent`, `plugin_ids`, and
+`response_healing_requested` so live comparisons can measure whether malformed
+envelopes drop without hiding semantic failures or adding unacceptable latency.
 
 ### Phase 33 Structured-Output Contract Probe
 

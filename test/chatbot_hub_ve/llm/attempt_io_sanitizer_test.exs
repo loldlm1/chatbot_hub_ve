@@ -17,6 +17,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
           %{"role" => "assistant", "reasoning" => "private chain", "content" => "Hola"}
         ],
         "reasoning" => %{effort: "medium", exclude: false},
+        "plugins" => [%{"id" => "response-healing"}],
         "provider_responses" => [
           %{"provider_name" => "deepinfra/bf16", "status" => 200}
         ],
@@ -36,6 +37,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOSanitizerTest do
 
     assert assistant["reasoning"]["_redacted"] == "hidden_reasoning"
     assert result.payload["reasoning"] == %{"effort" => "medium", "exclude" => false}
+    assert result.payload["plugins"] == [%{"id" => "response-healing"}]
 
     assert result.payload["provider_responses"] == [
              %{"provider_name" => "deepinfra/bf16", "status" => 200}

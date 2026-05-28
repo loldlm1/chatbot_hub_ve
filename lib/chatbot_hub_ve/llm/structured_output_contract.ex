@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   """
 
   alias ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig, as: CerebrasRuntimeConfig
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.Plugins, as: OpenRouterPlugins
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig, as: OpenRouterRuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request
@@ -24,6 +25,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
     schema_json = safe_json(schema)
     provider_policy = provider_policy(provider, opts)
     reasoning = reasoning_metadata(provider, request, opts)
+    plugin_ids = plugin_ids(provider, response_format, opts)
 
     %{
       "structured_output_contract_version" => @version,
@@ -44,6 +46,10 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
         final_tool_choice_none_sent?(provider, response_format, opts),
       "parallel_tool_calls_sent" => Keyword.has_key?(opts, :parallel_tool_calls),
       "stream" => Keyword.get(opts, :stream, false),
+      "plugins_sent" => plugin_ids != [],
+      "plugin_ids" => plugin_ids,
+      "response_healing_requested" =>
+        response_healing_requested?(provider, response_format, opts),
       "provider_require_parameters" => require_parameters?(provider_policy),
       "reasoning_enabled" => reasoning.enabled?,
       "reasoning_effort" => reasoning.effort,
@@ -119,6 +125,19 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   defp final_tool_choice_none_sent?(provider, response_format, opts) do
     provider == "openrouter" and structured_response_format?(response_format) and
       tool_choice_value(provider, response_format, opts) == "none"
+  end
+
+  defp plugin_ids(provider, response_format, opts) do
+    if provider == "openrouter" do
+      OpenRouterPlugins.plugin_ids(response_format, opts)
+    else
+      []
+    end
+  end
+
+  defp response_healing_requested?(provider, response_format, opts) do
+    provider == "openrouter" and
+      OpenRouterPlugins.response_healing_requested?(response_format, opts)
   end
 
   defp request_tools(opts) do
