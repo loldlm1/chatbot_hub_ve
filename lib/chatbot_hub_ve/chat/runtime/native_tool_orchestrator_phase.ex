@@ -70,16 +70,16 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     state =
       Map.merge(state, %{step: step, request: request, orchestrator_opts: orchestrator_opts})
 
-    case call!(state.ops, :complete_phase_with_fallback).(
-           state.scope,
-           state.session,
-           state.user_message,
-           request,
-           state.orchestrator_opts,
-           state.grounding_context,
-           state.retrieval_trace,
-           length(state.attempts) + 1
-         ) do
+    case call!(state.ops, :complete_phase).(%{
+           scope: state.scope,
+           session: state.session,
+           user_message: state.user_message,
+           request: request,
+           llm_opts: state.orchestrator_opts,
+           grounding_context: state.grounding_context,
+           retrieval_trace: state.retrieval_trace,
+           attempt_number: length(state.attempts) + 1
+         }) do
       {:ok, response, started_attempt, failed_attempts} ->
         state
         |> Map.put(:attempts, state.attempts ++ failed_attempts)

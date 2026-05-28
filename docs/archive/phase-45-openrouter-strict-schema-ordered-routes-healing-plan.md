@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 3 complete; Sprint 4 is the next natural execution point
+**Status**: Sprint 4 complete; Sprint 5 is the next natural execution point
 
 ## Completion Notes
 
@@ -36,9 +36,13 @@
   `plugins_sent`, `plugin_ids`, and `response_healing_requested`, and confirmed
   sanitized request I/O preserves plugin ids without exposing secrets or raw
   prompts.
-- The next sprint should be Sprint 4: characterize and improve phase-local
-  retry continuation so a later phase failure does not replay successful prior
-  phases.
+- Sprint 4 added a phase-scoped attempt runner entrypoint, characterized
+  final-answer and tool-orchestrator continuation behavior, linked failed
+  phase attempts to the latest safe workflow-state handoff metadata, and lets
+  widget manual retry resume the failed final-answer phase from a planner
+  snapshot when no native tool round state must be reconstructed.
+- The next sprint should be Sprint 5: model catalog and ordered-route
+  configuration.
 
 ## Overview
 
@@ -519,6 +523,8 @@ strict schema phases and audit that it was sent.
 
 ## Sprint 4: Phase-Local Retry Continuation
 
+**Status**: Complete.
+
 **Goal**: Preserve successful workflow phases and retry/fallback only the failed
 strict phase where possible.
 
@@ -527,6 +533,28 @@ strict phase where possible.
 - Planner success is not replayed when tool orchestration or final answer fails.
 - Tool results and workflow state are reused safely when final answer retries.
 - Manual retry remains available after terminal phase failure.
+
+**Completion Notes**:
+
+- `AttemptRunner.complete_phase/1` now gives planner, tool-orchestrator, and
+  final-answer phases an explicit phase-scoped entrypoint while preserving the
+  existing ordered-route retry engine and direct test coverage for
+  `complete_phase_with_fallback/8`.
+- Failed tool-orchestrator, after-tools planner, and final-answer attempts now
+  receive safe `workflow_state_resume_*` metadata when a prior workflow state
+  exists. Widget failures link to the latest tenant-scoped workflow-state
+  snapshot id, phase, and hash without storing raw prompts, raw customer text,
+  or raw tool payloads.
+- Widget manual retry resumes the failed final-answer phase from the latest
+  planner snapshot when the failed turn has no native tool rounds to
+  reconstruct and no succeeded final answer. This avoids replaying the planner
+  in the safe no-tool final-answer case while falling back to the full planned
+  workflow for more complex states.
+- Runtime tests prove final-answer contract retries keep
+  `phase_call_index = 2` and increment `phase_retry_index`, tool-orchestrator
+  failures preserve planner success, and widget manual retry completes with
+  attempts `[planner, final_answer, final_answer]` instead of replaying the
+  planner.
 
 ### Task 4.1: Characterize Current Phase Resumption Behavior
 

@@ -281,6 +281,28 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     end
   end
 
+  def complete_phase(%{
+        scope: %Scope{} = scope,
+        session: %Session{} = session,
+        user_message: %Message{} = user_message,
+        request: request,
+        llm_opts: llm_opts,
+        grounding_context: grounding_context,
+        retrieval_trace: retrieval_trace,
+        attempt_number: attempt_number
+      }) do
+    complete_phase_with_fallback(
+      scope,
+      session,
+      user_message,
+      request,
+      llm_opts,
+      grounding_context,
+      retrieval_trace,
+      attempt_number
+    )
+  end
+
   defp do_complete_phase_with_fallback(
          [{route, route_opts} | rest],
          scope,

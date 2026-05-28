@@ -128,6 +128,20 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
 
   def list_for_turn(%Scope{}, _turn), do: []
 
+  def latest_for_turn(%Scope{} = scope, %Turn{} = turn) do
+    if turn.tenant_id == scope.tenant_id do
+      latest_for_turn_query(scope, turn.id)
+      |> Repo.one()
+    end
+  end
+
+  def latest_for_turn(%Scope{} = scope, turn_id) when is_integer(turn_id) do
+    latest_for_turn_query(scope, turn_id)
+    |> Repo.one()
+  end
+
+  def latest_for_turn(%Scope{}, _turn), do: nil
+
   def list_for_attempts(%Scope{} = scope, attempt_ids) when is_list(attempt_ids) do
     ids =
       attempt_ids
@@ -174,6 +188,18 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     |> where([snapshot], snapshot.expires_at <= ^cutoff)
     |> maybe_scope_tenant(Keyword.get(opts, :tenant_id))
     |> Repo.aggregate(:count, :id)
+  end
+
+  defp latest_for_turn_query(%Scope{} = scope, turn_id) do
+    WorkflowStateSnapshot
+    |> where([snapshot], snapshot.tenant_id == ^scope.tenant_id)
+    |> where([snapshot], snapshot.chat_turn_id == ^turn_id)
+    |> order_by([snapshot],
+      desc: snapshot.phase_index,
+      desc: snapshot.inserted_at,
+      desc: snapshot.id
+    )
+    |> limit(1)
   end
 
   defp linked_session_id(%Scope{} = scope, %Turn{} = turn, attrs) do

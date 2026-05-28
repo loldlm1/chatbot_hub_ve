@@ -189,6 +189,60 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
              "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?"
   end
 
+  test "OpenRouter tool failure preserves planner success and links the failed phase to planner state" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("tool_assessment", "",
+             normalized_query: "regalo util",
+             catalog_intent: "product_recommendation"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 1})
+       }}
+    end)
+
+    assert {:error, %{attempts: attempts}} =
+             Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
+               workflow_contract: "planned_answer",
+               llm_opts: native_llm_opts()
+             )
+
+    assert Enum.map(attempts, & &1.status) == ["succeeded", "failed"]
+
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator"
+           ]
+
+    failed_tool_attempt = List.last(attempts)
+    assert failed_tool_attempt.metadata["contract_failure"] == "missing_message_content"
+    assert failed_tool_attempt.metadata["workflow_state_resume_available"] == true
+    assert failed_tool_attempt.metadata["workflow_state_resume_phase_index"] == 1
+    assert byte_size(failed_tool_attempt.metadata["workflow_state_resume_hash"]) == 64
+  end
+
   test "OpenRouter tool calls execute before planner follow-up and strict final answer" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

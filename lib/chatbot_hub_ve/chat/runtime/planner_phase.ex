@@ -61,16 +61,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       |> put_phase_call_metadata("planner", prior_attempts)
 
     with {:ok, response, started_attempt, failed_attempts} <-
-           call!(ops, :complete_phase_with_fallback).(
-             scope,
-             session,
-             user_message,
-             request,
-             llm_opts,
-             grounding_context,
-             retrieval_trace,
-             attempt_number
-           ),
+           call!(ops, :complete_phase).(%{
+             scope: scope,
+             session: session,
+             user_message: user_message,
+             request: request,
+             llm_opts: llm_opts,
+             grounding_context: grounding_context,
+             retrieval_trace: retrieval_trace,
+             attempt_number: attempt_number
+           }),
          {:ok, result} <-
            handle_successful_response_with_retry(%{
              scope: scope,
@@ -192,16 +192,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
 
     next_attempt_number = length(attempts) + 1
 
-    case call!(ops, :complete_phase_with_fallback).(
-           scope,
-           session,
-           user_message,
-           request,
-           retry_opts,
-           grounding_context,
-           retrieval_trace,
-           next_attempt_number
-         ) do
+    case call!(ops, :complete_phase).(%{
+           scope: scope,
+           session: session,
+           user_message: user_message,
+           request: request,
+           llm_opts: retry_opts,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
+           attempt_number: next_attempt_number
+         }) do
       {:ok, response, started_attempt, retry_failed_attempts} ->
         opts
         |> Map.put(:llm_opts, retry_opts)

@@ -93,9 +93,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   now emit one primary candidate per route, OpenRouter ordered-route requests
   use one model per request, and strict schema retry budget is route-local.
   Sprint 3 is complete: strict non-streaming OpenRouter schema calls request
-  Response Healing and attempts record safe plugin proof. Sprint 4,
-  characterizing phase-local retry continuation and avoiding replay of
-  successful prior phases, is the next natural execution point.
+  Response Healing and attempts record safe plugin proof. Sprint 4 is complete:
+  phase calls use a phase-scoped attempt runner entrypoint, failed phase
+  attempts link to safe workflow-state handoff metadata, and widget manual retry
+  can resume the failed final-answer phase from a planner snapshot when no
+  native tool state must be reconstructed. Sprint 5, model catalog and
+  ordered-route configuration, is the next natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

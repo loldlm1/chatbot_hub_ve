@@ -111,6 +111,36 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshotsTest do
              )
   end
 
+  test "returns latest snapshot for a turn tenant-safely" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    turn = turn_fixture(scope, session, "workflow_state_latest_123")
+
+    {:ok, planner_snapshot} =
+      WorkflowStateSnapshots.create(
+        scope,
+        turn,
+        valid_attrs(phase: "planner", phase_index: 1, state_hash: String.duplicate("b", 64))
+      )
+
+    {:ok, final_snapshot} =
+      WorkflowStateSnapshots.create(
+        scope,
+        turn,
+        valid_attrs(
+          phase: "final_answer",
+          phase_index: 2,
+          state_hash: String.duplicate("c", 64)
+        )
+      )
+
+    assert WorkflowStateSnapshots.latest_for_turn(scope, turn).id == final_snapshot.id
+    assert WorkflowStateSnapshots.latest_for_turn(scope, turn.id).id == final_snapshot.id
+    assert WorkflowStateSnapshots.latest_for_turn(other_scope, turn) == nil
+    refute WorkflowStateSnapshots.latest_for_turn(scope, turn).id == planner_snapshot.id
+  end
+
   test "validates maps and truncates snapshot strings before persistence" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

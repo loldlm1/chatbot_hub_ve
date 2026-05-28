@@ -32,7 +32,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           retrieval_trace: retrieval_trace
       }
 
-      run_planned_answer_workflow(opts, planner_messages, current_summary)
+      case maybe_resume_retried_final_answer(opts) do
+        {:resume, result} -> result
+        :full_run -> run_planned_answer_workflow(opts, planner_messages, current_summary)
+      end
     else
       {:error, %{session: _session, user_message: _message} = error} ->
         {:error, error}
@@ -89,6 +92,94 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       )
     end
   end
+
+  defp maybe_resume_retried_final_answer(%{} = opts) do
+    attrs = Map.fetch!(opts, :attrs)
+    llm_opts = Map.fetch!(opts, :llm_opts)
+    turn = fetch_attr(attrs, :turn)
+
+    cond do
+      option(llm_opts, :phase_local_retry_resume, true) == false ->
+        :full_run
+
+      not retried_turn?(turn) ->
+        :full_run
+
+      true ->
+        resume_retried_final_answer(opts, turn)
+    end
+  end
+
+  defp resume_retried_final_answer(%{} = opts, turn) do
+    scope = Map.fetch!(opts, :scope)
+
+    case WorkflowStateSnapshots.latest_for_turn(scope, turn) do
+      %{snapshot: snapshot} = workflow_snapshot ->
+        if final_answer_resume_snapshot?(workflow_snapshot, snapshot) do
+          case do_resume_retried_final_answer(opts, workflow_snapshot, snapshot) do
+            :full_run -> :full_run
+            result -> {:resume, result}
+          end
+        else
+          :full_run
+        end
+
+      _other ->
+        :full_run
+    end
+  end
+
+  defp do_resume_retried_final_answer(%{} = opts, workflow_snapshot, snapshot) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+
+    prior_attempts =
+      scope
+      |> Attempts.list_for_session(session)
+      |> Enum.filter(&(&1.user_message_id == user_message.id))
+
+    unless final_answer_failed?(prior_attempts) and not final_answer_succeeded?(prior_attempts) do
+      :full_run
+    else
+      resume_final_answer_from_snapshot(opts, workflow_snapshot, snapshot, prior_attempts)
+    end
+  end
+
+  defp resume_final_answer_from_snapshot(%{} = opts, workflow_snapshot, snapshot, prior_attempts) do
+    decision = snapshot["last_planner_decision"] || %{}
+
+    workflow_state =
+      opts
+      |> initial_workflow_state()
+      |> WorkflowState.record_planner(decision,
+        attempt_id: workflow_snapshot.llm_attempt_id,
+        status: "succeeded"
+      )
+
+    planner_state = %{
+      decision: decision,
+      attempts: prior_attempts,
+      attempt: planner_attempt(prior_attempts, workflow_snapshot)
+    }
+
+    complete_from_native_tools(
+      opts,
+      empty_tool_state(planner_state, opts),
+      workflow_state
+    )
+  end
+
+  defp final_answer_resume_snapshot?(%{phase: "planner"}, snapshot) when is_map(snapshot) do
+    decision = snapshot["last_planner_decision"] || %{}
+
+    snapshot_integer(snapshot["tool_rounds_used"]) == 0 and
+      not Enum.any?(snapshot["terminal"] || %{}) and
+      PlannerDecision.turn_action(decision) in ["answer_now", "final_answer"] and
+      not simple_native_answer?(decision)
+  end
+
+  defp final_answer_resume_snapshot?(_workflow_snapshot, _snapshot), do: false
 
   defp complete_from_native_planner(
          %{} = opts,
@@ -266,7 +357,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           result ->
             result
         end
+      else
+        {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
+          {:error, link_failed_phase_attempts(opts, workflow_state, "planner", failure)}
+
+        error ->
+          error
       end
+    else
+      {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
+        {:error, link_failed_phase_attempts(opts, workflow_state, "tool_orchestrator", failure)}
+
+      error ->
+        error
     end
   end
 
@@ -335,6 +438,12 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       _workflow_state = record_final_workflow_state(opts, workflow_state, result)
 
       {:ok, result}
+    else
+      {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
+        {:error, link_failed_phase_attempts(opts, workflow_state, "final_answer", failure)}
+
+      error ->
+        error
     end
   end
 
@@ -475,6 +584,100 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
     :ok
   end
+
+  defp link_failed_phase_attempts(
+         %{} = opts,
+         %WorkflowState{} = workflow_state,
+         failed_phase,
+         %{attempts: attempts} = failure
+       ) do
+    metadata = WorkflowState.metadata(workflow_state)
+    snapshot = latest_snapshot_for_turn(opts)
+
+    resume_metadata =
+      %{
+        "workflow_state_resume_hash" => metadata["state_hash"],
+        "workflow_state_resume_phase_index" => metadata["phase_index"],
+        "workflow_state_resume_available" => true
+      }
+      |> maybe_put(
+        "workflow_state_resume_snapshot_id",
+        snapshot && snapshot.id
+      )
+      |> maybe_put(
+        "workflow_state_resume_snapshot_phase",
+        snapshot && snapshot.phase
+      )
+      |> maybe_put(
+        "workflow_state_resume_snapshot_hash",
+        snapshot && snapshot.state_hash
+      )
+
+    attempts =
+      Enum.map(attempts, fn attempt ->
+        if failed_phase_attempt?(attempt, failed_phase) do
+          case Attempts.merge_metadata(Map.fetch!(opts, :scope), attempt, resume_metadata) do
+            {:ok, updated_attempt} -> updated_attempt
+            _error -> attempt
+          end
+        else
+          attempt
+        end
+      end)
+
+    %{failure | attempts: attempts}
+  end
+
+  defp latest_snapshot_for_turn(%{} = opts) do
+    attrs = Map.fetch!(opts, :attrs)
+
+    case fetch_attr(attrs, :turn) do
+      %{} = turn -> WorkflowStateSnapshots.latest_for_turn(Map.fetch!(opts, :scope), turn)
+      _other -> nil
+    end
+  end
+
+  defp failed_phase_attempt?(%{status: "failed", metadata: metadata}, phase)
+       when is_map(metadata) do
+    fetch_attr(metadata, :workflow_phase) == phase
+  end
+
+  defp failed_phase_attempt?(_attempt, _phase), do: false
+
+  defp final_answer_failed?(attempts) when is_list(attempts),
+    do: Enum.any?(attempts, &failed_phase_attempt?(&1, "final_answer"))
+
+  defp final_answer_succeeded?(attempts) when is_list(attempts) do
+    Enum.any?(attempts, fn
+      %{status: "succeeded", metadata: metadata} when is_map(metadata) ->
+        fetch_attr(metadata, :workflow_phase) == "final_answer"
+
+      _attempt ->
+        false
+    end)
+  end
+
+  defp retried_turn?(%{retry_count: retry_count}) when is_integer(retry_count),
+    do: retry_count > 0
+
+  defp retried_turn?(_turn), do: false
+
+  defp planner_attempt(attempts, workflow_snapshot) when is_list(attempts) do
+    Enum.find(attempts, fn attempt ->
+      attempt.id == workflow_snapshot.llm_attempt_id
+    end)
+  end
+
+  defp snapshot_integer(value) when is_integer(value), do: value
+
+  defp snapshot_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> integer
+      _other -> 0
+    end
+  end
+
+  defp snapshot_integer(_value), do: 0
 
   defp final_answer_payload(result) do
     metadata =
