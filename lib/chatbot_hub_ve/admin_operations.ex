@@ -450,6 +450,7 @@ defmodule ChatbotHubVe.AdminOperations do
            summaries: summaries_for_session(scope, session),
            turns: turns,
            workflow_steps: workflow_steps,
+           workflow_state_snapshots: WorkflowStateAudit.list_for_attempts(scope, attempt_ids),
            attempts: attempts,
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),

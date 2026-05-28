@@ -85,6 +85,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         price_evidence_count: length(price_evidence),
         price_currencies: price_currencies(price_evidence),
         compaction: compaction_evidence(audit),
+        workflow_state: workflow_state_summary(audit),
         prompt_context: prompt_context
       }
     }
@@ -100,6 +101,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         retrieval_item_count: length(retrieval_items(audit)),
         price_evidence_count: 0,
         price_currencies: [],
+        workflow_state: workflow_state_summary(audit),
         prompt_context: prompt_context_summary(audit)
       }
     }
@@ -320,12 +322,154 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     %{
       manifest_count: length(phase_tokens),
       phase_tokens: phase_tokens,
+      workflow_state: prompt_workflow_state_summary(phase_tokens),
+      source_token_comparison: source_token_comparison(phase_tokens),
       review_flags: prompt_context_review_flags(phase_tokens)
     }
   end
 
   defp prompt_context_summary(_audit),
-    do: %{manifest_count: 0, phase_tokens: [], review_flags: []}
+    do: %{
+      manifest_count: 0,
+      phase_tokens: [],
+      workflow_state: %{total_tokens: 0, phases: []},
+      source_token_comparison: [],
+      review_flags: []
+    }
+
+  defp prompt_workflow_state_summary(phase_tokens) do
+    phases =
+      phase_tokens
+      |> Enum.map(fn phase ->
+        %{
+          workflow_phase: phase.workflow_phase,
+          tokens: source_token_value(phase.source_tokens, "workflow_state")
+        }
+      end)
+      |> Enum.filter(&(&1.tokens > 0))
+
+    %{
+      total_tokens: Enum.sum(Enum.map(phases, & &1.tokens)),
+      phases: phases
+    }
+  end
+
+  defp source_token_comparison(phase_tokens) do
+    phase_tokens
+    |> Enum.map(fn phase ->
+      workflow_state_tokens = source_token_value(phase.source_tokens, "workflow_state")
+      total_source_tokens = total_source_tokens(phase.source_tokens)
+
+      %{
+        workflow_phase: phase.workflow_phase,
+        total_source_tokens: total_source_tokens,
+        without_workflow_state_tokens: max(total_source_tokens - workflow_state_tokens, 0),
+        workflow_state_tokens: workflow_state_tokens,
+        delta_tokens: workflow_state_tokens
+      }
+    end)
+    |> Enum.filter(&(&1.total_source_tokens > 0 or &1.workflow_state_tokens > 0))
+  end
+
+  defp total_source_tokens(source_tokens) when is_map(source_tokens) do
+    source_tokens
+    |> Map.values()
+    |> Enum.map(&safe_integer/1)
+    |> Enum.sum()
+  end
+
+  defp total_source_tokens(_source_tokens), do: 0
+
+  defp source_token_value(source_tokens, key) when is_map(source_tokens) do
+    case Map.fetch(source_tokens, key) do
+      {:ok, value} -> safe_integer(value)
+      :error -> source_token_atom_value(source_tokens, key)
+    end
+  end
+
+  defp source_token_value(_source_tokens, _key), do: 0
+
+  defp source_token_atom_value(source_tokens, key) do
+    atom_key = String.to_existing_atom(key)
+
+    case Map.fetch(source_tokens, atom_key) do
+      {:ok, value} -> safe_integer(value)
+      :error -> 0
+    end
+  rescue
+    ArgumentError -> 0
+  end
+
+  defp workflow_state_summary(%{workflow_state_snapshots: snapshots}) when is_list(snapshots) do
+    safe_snapshots =
+      snapshots
+      |> Enum.filter(&is_map/1)
+      |> Enum.map(&safe_workflow_snapshot/1)
+
+    %{
+      snapshot_count: length(safe_snapshots),
+      phase_sequence: Enum.map(safe_snapshots, & &1.phase) |> Enum.reject(&is_nil/1),
+      max_phase_index: safe_snapshots |> Enum.map(& &1.phase_index) |> max_integer(),
+      tool_round_count: safe_snapshots |> Enum.map(& &1.round_index) |> max_integer(default: 0),
+      evidence_statuses:
+        safe_snapshots
+        |> Enum.map(& &1.evidence_status)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq(),
+      terminal_reasons:
+        safe_snapshots
+        |> Enum.map(& &1.terminal_reason)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+    }
+  end
+
+  defp workflow_state_summary(_audit) do
+    %{
+      snapshot_count: 0,
+      phase_sequence: [],
+      max_phase_index: nil,
+      tool_round_count: 0,
+      evidence_statuses: [],
+      terminal_reasons: []
+    }
+  end
+
+  defp safe_workflow_snapshot(snapshot) do
+    %{
+      phase: map_value(snapshot, :phase),
+      phase_index: safe_integer(map_value(snapshot, :phase_index)),
+      round_index: safe_integer(map_value(snapshot, :round_index)),
+      evidence_status: map_value(snapshot, :evidence_status),
+      terminal_reason: map_value(snapshot, :terminal_reason)
+    }
+  end
+
+  defp map_value(map, key) when is_map(map) do
+    case Map.fetch(map, key) do
+      {:ok, value} -> value
+      :error -> Map.get(map, to_string(key))
+    end
+  end
+
+  defp max_integer(values, opts \\ []) do
+    default = Keyword.get(opts, :default)
+
+    values
+    |> Enum.filter(&is_integer/1)
+    |> Enum.max(fn -> default end)
+  end
+
+  defp safe_integer(value) when is_integer(value), do: value
+
+  defp safe_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> integer
+      _other -> 0
+    end
+  end
+
+  defp safe_integer(_value), do: 0
 
   defp prompt_context_review_flags(phase_tokens) do
     planner_tokens =

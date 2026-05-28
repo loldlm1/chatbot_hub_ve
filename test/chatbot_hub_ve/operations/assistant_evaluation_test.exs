@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Operations.AssistantEvaluation
   alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Report
   alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
@@ -405,6 +406,142 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert score.dimensions["price_comparison_correctness"] == "fail_wrong_order"
     assert "price_comparison_wrong_order" in score.failure_labels
+  end
+
+  test "scoring and reports expose safe workflow-state token and chain metrics" do
+    evaluation_case = %{
+      expectations: %{
+        "catalog_fit" => "expected",
+        "selected_cards" => "optional"
+      }
+    }
+
+    audit = %{
+      transcript: [
+        %{
+          role: "assistant",
+          metadata: %{"grounding" => %{"citations" => []}}
+        }
+      ],
+      retrieval_traces: [],
+      context_manifests: [
+        %{
+          workflow_phase: "tool_orchestrator",
+          input_token_estimate: 420,
+          source_tokens: %{
+            "recent_transcript" => 120,
+            "workflow_state" => 68,
+            "grounding_context" => 232
+          }
+        },
+        %{
+          workflow_phase: "final_answer",
+          input_token_estimate: 390,
+          source_tokens: %{
+            "recent_transcript" => 100,
+            "workflow_state" => 52,
+            "grounding_context" => 238
+          }
+        }
+      ],
+      workflow_state_snapshots: [
+        %{
+          phase: "tool_orchestrator",
+          phase_index: 2,
+          round_index: 1,
+          evidence_status: "insufficient",
+          limitations: ["no live inventory"],
+          details: %{"raw_user_text" => "ana@example.com"}
+        },
+        %{
+          phase: "final_answer",
+          phase_index: 3,
+          evidence_status: "sufficient",
+          terminal_reason: "answered",
+          details: %{"provider_prompt" => "secret prompt"}
+        }
+      ]
+    }
+
+    score = Scoring.score_case(evaluation_case, "No hay suficiente evidencia.", [], audit)
+
+    assert score.evidence.prompt_context.workflow_state.total_tokens == 120
+
+    assert score.evidence.prompt_context.workflow_state.phases == [
+             %{workflow_phase: "tool_orchestrator", tokens: 68},
+             %{workflow_phase: "final_answer", tokens: 52}
+           ]
+
+    assert %{
+             workflow_phase: "tool_orchestrator",
+             total_source_tokens: 420,
+             without_workflow_state_tokens: 352,
+             workflow_state_tokens: 68,
+             delta_tokens: 68
+           } in score.evidence.prompt_context.source_token_comparison
+
+    assert score.evidence.workflow_state.snapshot_count == 2
+    assert score.evidence.workflow_state.phase_sequence == ["tool_orchestrator", "final_answer"]
+    assert score.evidence.workflow_state.max_phase_index == 3
+    assert score.evidence.workflow_state.tool_round_count == 1
+    assert score.evidence.workflow_state.evidence_statuses == ["insufficient", "sufficient"]
+    assert score.evidence.workflow_state.terminal_reasons == ["answered"]
+
+    prepared = %{
+      evaluation_kind: "corpus",
+      tenant_public_id: "tenant_public_test",
+      origin: "https://store.example.com",
+      corpora: [],
+      cases: [%{id: "case-1"}],
+      max_provider_requests: 1,
+      rpm_limit: 5
+    }
+
+    result = %{
+      case_id: "case-1",
+      corpus_id: "corpus-1",
+      corpus_track: "general_store_baseline",
+      scenario_id: "scenario-1",
+      labels: [],
+      status: "succeeded",
+      session_id: "chat_sess_test",
+      turn_ids: ["chat_turn_test"],
+      workflow_contract: "planned_answer",
+      expertise_mode: "general_store",
+      model: "openrouter/test",
+      provider_requests: 1,
+      attempt_ids: [123],
+      duration_ms: 15,
+      usage: %{input_tokens: 10, output_tokens: 4},
+      failure_labels: [],
+      scoring: score
+    }
+
+    report = Report.build(prepared, [result])
+
+    assert report.prompt_context_review.workflow_state.prompt_layer_total_tokens == 120
+
+    assert report.prompt_context_review.workflow_state.prompt_layer_tokens_by_phase == %{
+             "final_answer" => 52,
+             "tool_orchestrator" => 68
+           }
+
+    assert report.prompt_context_review.workflow_state.source_token_comparison[
+             "tool_orchestrator"
+           ] == %{
+             total_source_tokens: 420,
+             without_workflow_state_tokens: 352,
+             workflow_state_tokens: 68,
+             delta_tokens: 68
+           }
+
+    assert report.prompt_context_review.workflow_state.snapshot_count == 2
+    assert report.prompt_context_review.workflow_state.max_tool_round_count == 1
+    assert report.prompt_context_review.workflow_state.terminal_reasons == ["answered"]
+    assert [case_result] = report.cases
+    assert case_result.evidence.workflow_state.snapshot_count == 2
+    refute inspect(report) =~ "ana@example.com"
+    refute inspect(report) =~ "secret prompt"
   end
 
   test "dry_run refuses to exceed the configured live QA attempt budget" do

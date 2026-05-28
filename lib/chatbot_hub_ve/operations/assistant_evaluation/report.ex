@@ -78,7 +78,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       end)
       |> Enum.frequencies()
 
-    %{flags: flags}
+    %{
+      flags: flags,
+      workflow_state: aggregate_workflow_state_review(results)
+    }
   end
 
   defp safe_case_result(result) do
@@ -113,9 +116,92 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       :price_evidence_count,
       :price_currencies,
       :compaction,
+      :workflow_state,
       :prompt_context
     ])
   end
+
+  defp aggregate_workflow_state_review(results) do
+    prompt_contexts =
+      results
+      |> Enum.map(&get_in(&1, [:scoring, :evidence, :prompt_context]))
+      |> Enum.filter(&is_map/1)
+
+    chain_summaries =
+      results
+      |> Enum.map(&get_in(&1, [:scoring, :evidence, :workflow_state]))
+      |> Enum.filter(&is_map/1)
+
+    %{
+      prompt_layer_tokens_by_phase: aggregate_prompt_layer_tokens(prompt_contexts),
+      prompt_layer_total_tokens:
+        prompt_contexts
+        |> Enum.map(&get_in(&1, [:workflow_state, :total_tokens]))
+        |> Enum.map(&safe_integer/1)
+        |> Enum.sum(),
+      source_token_comparison: aggregate_source_token_comparison(prompt_contexts),
+      snapshot_count:
+        chain_summaries
+        |> Enum.map(&Map.get(&1, :snapshot_count, 0))
+        |> Enum.map(&safe_integer/1)
+        |> Enum.sum(),
+      max_tool_round_count:
+        chain_summaries
+        |> Enum.map(&Map.get(&1, :tool_round_count))
+        |> Enum.filter(&is_integer/1)
+        |> Enum.max(fn -> 0 end),
+      evidence_statuses:
+        chain_summaries
+        |> Enum.flat_map(&List.wrap(Map.get(&1, :evidence_statuses, [])))
+        |> Enum.uniq(),
+      terminal_reasons:
+        chain_summaries
+        |> Enum.flat_map(&List.wrap(Map.get(&1, :terminal_reasons, [])))
+        |> Enum.uniq()
+    }
+  end
+
+  defp aggregate_prompt_layer_tokens(prompt_contexts) do
+    prompt_contexts
+    |> Enum.flat_map(&(get_in(&1, [:workflow_state, :phases]) || []))
+    |> Enum.group_by(&Map.get(&1, :workflow_phase))
+    |> Map.new(fn {phase, rows} ->
+      {phase, Enum.sum(Enum.map(rows, &safe_integer(Map.get(&1, :tokens))))}
+    end)
+  end
+
+  defp aggregate_source_token_comparison(prompt_contexts) do
+    prompt_contexts
+    |> Enum.flat_map(&Map.get(&1, :source_token_comparison, []))
+    |> Enum.group_by(&Map.get(&1, :workflow_phase))
+    |> Map.new(fn {phase, rows} ->
+      {phase,
+       %{
+         total_source_tokens: sum_key(rows, :total_source_tokens),
+         without_workflow_state_tokens: sum_key(rows, :without_workflow_state_tokens),
+         workflow_state_tokens: sum_key(rows, :workflow_state_tokens),
+         delta_tokens: sum_key(rows, :delta_tokens)
+       }}
+    end)
+  end
+
+  defp sum_key(rows, key) do
+    rows
+    |> Enum.map(&Map.get(&1, key))
+    |> Enum.map(&safe_integer/1)
+    |> Enum.sum()
+  end
+
+  defp safe_integer(value) when is_integer(value), do: value
+
+  defp safe_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> integer
+      _other -> 0
+    end
+  end
+
+  defp safe_integer(_value), do: 0
 
   defp timestamp_slug do
     DateTime.utc_now(:second)

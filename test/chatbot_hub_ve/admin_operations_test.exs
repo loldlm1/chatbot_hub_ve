@@ -344,6 +344,13 @@ defmodule ChatbotHubVe.AdminOperationsTest do
              "tool_orchestrator"
            ]
 
+    assert {:ok, session_audit} = AdminOperations.chat_session_audit(scope, session.public_id)
+
+    assert Enum.map(session_audit.workflow_state_snapshots, & &1.phase) == [
+             "planner",
+             "tool_orchestrator"
+           ]
+
     assert {:error, :not_found} = AdminOperations.turn_audit(other_scope, turn.public_id)
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end

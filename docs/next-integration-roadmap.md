@@ -84,6 +84,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 43 Three-Phase Chat Widget Workflow Simplification:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-43-planner-guided-memory-prompt-economy-and-human-voice-contract-plan.md`.
+- Phase 44 Workflow State And Prompt Handoff Architecture:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-44-workflow-state-and-prompt-handoff-architecture-plan.md`.
 
 ## Planning Principles
 
@@ -143,6 +146,11 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Keep agentic workflow duties separated: structured planner attempts decide
   the next action, native tool attempts execute read-only discovery, and strict
   final-answer attempts render customer-visible text and product cards.
+- Treat workflow state as server-owned control context, not conversation memory:
+  LLM attempts may contribute validated decisions, native tool calls, and final
+  answer JSON, but Elixir reducers own the canonical phase chain, tool-round
+  counters, allowed next actions, state hashes, persisted snapshots, and compact
+  phase-specific prompt handoffs.
 
 ## Phase 0: Baseline Readiness
 
@@ -1756,6 +1764,85 @@ to three, added `tool_round_limit_reached=true` structured tool-state context
 for the after-tools planner, converted remaining model-facing prompt tags to
 Spanish, passed local regression gates, deployed staging commit `f2a38d4`, ran
 release migrations, and verified staging health.
+
+## Phase 44: Workflow State And Prompt Handoff Architecture
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-44-workflow-state-and-prompt-handoff-architecture-plan.md`.
+
+**Goal:** Add a server-owned workflow-state control layer for the active
+OpenRouter-native chat workflow so planner, tool-orchestrator, repeated planner
+reconciliation, and final-answer phases receive compact phase-specific handoff
+state without duplicating prompt context.
+
+**Scope:**
+
+- Add `ChatbotHubVe.Chat.Runtime.WorkflowState` as a pure runtime reducer for
+  validated planner decisions, native tool progress, final-answer terminal
+  state, phase indexes, round indexes, allowed next actions, and state hashes.
+- Add tenant-scoped persisted workflow-state snapshots linked to turns, workflow
+  steps, and LLM attempts so the admin LLM attempt path can show the internal
+  phase chain without storing raw prompts, raw customer text, raw tool
+  arguments/results, provider envelopes, credentials, tokens, or hidden
+  reasoning.
+- Render `WorkflowState` into compact phase-specific prompt layers for
+  `tool_orchestrator`, planner-after-tools, and `final_answer`, while keeping
+  static phase prompts duty-specific and trimming redundant dynamic handoff
+  snippets.
+- Extend the planner structured output contract with bounded handoff fields
+  such as `tool_objective` and `evidence_gap` without adding free-form hidden
+  reasoning.
+- Target only the active OpenRouter native workflow path:
+  `planner -> tool_orchestrator -> planner -> ... -> final_answer`.
+- Remove legacy structured planner/server-tools runtime branches and stale
+  documentation that no longer represent the production widget path.
+- Expose compact workflow-state timelines in admin attempt/turn audit views and
+  add evaluation/reporting metrics for workflow-state token cost and phase
+  chain behavior.
+
+**Done when:**
+
+- Multi-round native workflow tests prove every phase receives the correct
+  compact workflow-state view and persists safe state snapshots.
+- Prompt manifests show workflow-state source-token estimates and reduced
+  redundant handoff layers.
+- Planner schema tests cover `tool_objective` and `evidence_gap`.
+- Legacy structured server-tools runtime code is removed or explicitly isolated
+  from the active widget path.
+- Admin attempt audit shows linked workflow-state snapshots with no sensitive
+  data exposure.
+- Focused Mix tests, `mix precommit`, admin browser QA, staging health, and one
+  capped OpenRouter widget/admin audit QA pass.
+
+**Completion Notes (2026-05-28):**
+
+- Added the tenant-scoped `chat_turn_workflow_state_snapshots` migration and
+  safe workflow-state persistence linked to turns, workflow steps, and LLM
+  attempts.
+- Added server-owned `WorkflowState` reducers, state hashes, bounded renderers,
+  and prompt manifest accounting for planner, tool-orchestrator,
+  planner-after-tools, and final-answer phases.
+- Extended planner handoff fields with bounded `tool_objective` and
+  `evidence_gap` data, then fed those validated fields into workflow state.
+- Removed the legacy structured server-tools runtime path from the active
+  widget workflow so `planned_answer` uses the OpenRouter-native workflow-state
+  architecture.
+- Added admin attempt and turn audit workflow-state timelines, plus safe
+  evaluation/reporting metrics for workflow-state token cost, tool rounds,
+  evidence status, and terminal reason.
+- Validation passed focused runtime, prompt, snapshot, admin, and evaluation
+  tests; `mix precommit` passed with 575 tests; local admin browser QA passed.
+- Staging deployed commit `f373194` with the workflow-state migration applied;
+  `/up` returned 200; the successful capped OpenRouter widget tool smoke used
+  route `openrouter/openai/gpt-oss-20b`, session
+  `chat_sess_e2Xf-ErBiCISDKwtCk8h68I1`, attempts `925..943`, 19 provider
+  attempts, 5 server-tool turns, and 3 final-answer attempts.
+- Staging admin audit confirmed 19 linked workflow-state snapshots, including
+  planner, tool-orchestrator, and final-answer phases. Prompt source-token
+  totals recorded workflow-state tokens by phase: planner `1312`,
+  tool-orchestrator `810`, final-answer `481`.
+- Staging browser QA passed on the admin LLM attempt audit path for tenant `2`
+  and attempt `925`.
 
 ## Phase Planning Rule
 
