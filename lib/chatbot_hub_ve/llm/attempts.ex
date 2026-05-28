@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ProviderPathEvents
   alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StrictSchemaFailure
   alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
@@ -144,19 +145,20 @@ defmodule ChatbotHubVe.LLM.Attempts do
 
   def mark_failed(%Scope{} = scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
+      metadata =
+        attempt.metadata
+        |> Kernel.||(%{})
+        |> Map.merge(error.metadata)
+        |> Map.put("failure_category", Error.failure_category(error))
+        |> StrictSchemaFailure.put_metadata(error)
+
       attempt
       |> Attempt.update_changeset(
         %{
           status: status,
           error_type: Atom.to_string(error.type),
           error_message: Error.sanitize_message(error.message),
-          metadata:
-            safe_metadata(
-              attempt.metadata
-              |> Kernel.||(%{})
-              |> Map.merge(error.metadata)
-              |> Map.put("failure_category", Error.failure_category(error))
-            )
+          metadata: safe_metadata(metadata)
         }
         |> Map.merge(failed_usage_attrs(error.metadata))
       )
@@ -178,6 +180,15 @@ defmodule ChatbotHubVe.LLM.Attempts do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
       usage = response.usage
 
+      metadata =
+        attempt.metadata
+        |> Kernel.||(%{})
+        |> Map.merge(response.metadata)
+        |> Map.merge(usage.metadata)
+        |> Map.merge(error.metadata)
+        |> Map.put("failure_category", Error.failure_category(error))
+        |> StrictSchemaFailure.put_metadata(error)
+
       attempt
       |> Attempt.update_changeset(%{
         status: status,
@@ -188,15 +199,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         estimated_cost_micros: usage.estimated_cost_micros,
         error_type: Atom.to_string(error.type),
         error_message: Error.sanitize_message(error.message),
-        metadata:
-          safe_metadata(
-            attempt.metadata
-            |> Kernel.||(%{})
-            |> Map.merge(response.metadata)
-            |> Map.merge(usage.metadata)
-            |> Map.merge(error.metadata)
-            |> Map.put("failure_category", Error.failure_category(error))
-          )
+        metadata: safe_metadata(metadata)
       })
       |> Repo.update()
       |> tap_attempt_io_outcome(scope)

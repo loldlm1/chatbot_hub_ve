@@ -60,6 +60,7 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     response_top_level_keys
     message_keys
     provider_usage_total_tokens
+    strict_schema_failure_category
     total_tokens
     llm_response_retry_budget
     llm_response_retry_remaining

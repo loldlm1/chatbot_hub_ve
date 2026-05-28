@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
 
   alias ChatbotHubVe.LLM.ProviderCorrelation
   alias ChatbotHubVe.LLM.Request
+  alias ChatbotHubVe.LLM.StrictSchemaFailure
   alias ChatbotHubVe.LLM.StructuredOutputContract
 
   def success_parse_error_metadata(
@@ -27,6 +28,7 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
       |> Map.merge(response_shape_metadata(body))
       |> Map.merge(usage_shape(body))
       |> maybe_put_contract_failure(request, reason)
+      |> maybe_put_strict_schema_failure()
       |> ProviderCorrelation.merge_metadata(
         ProviderCorrelation.success(provider, body, response, wall_started_at, elapsed_ms)
       )
@@ -50,6 +52,15 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
     do: "structured_output_truncated_no_content"
 
   defp structured_contract_failure(_metadata), do: "missing_message_content"
+
+  defp maybe_put_strict_schema_failure(%{"contract_failure" => _failure} = metadata) do
+    case StrictSchemaFailure.classify(metadata) do
+      nil -> metadata
+      category -> Map.put(metadata, "strict_schema_failure_category", category)
+    end
+  end
+
+  defp maybe_put_strict_schema_failure(metadata), do: metadata
 
   defp structured_request?(%Request{} = request) do
     StructuredOutputContract.structured_response_format?(request.metadata["response_format"])

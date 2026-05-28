@@ -28,10 +28,10 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              data_collection: "deny",
              strategy: "capability_throughput_price",
              preferred_min_throughput: %{p90: 50},
-             sort: %{by: "price", partition: "model"},
-             ignore: ["deepinfra", "nebius", "novita"]
+             sort: %{by: "price", partition: "model"}
            }
 
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :ignore)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
   end
 
@@ -54,7 +54,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert attrs.llm_opts[:provider_policy][:strategy] == "capability_only"
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
-    assert attrs.llm_opts[:provider_policy][:ignore] == ["deepinfra", "nebius", "novita"]
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :ignore)
   end
 
   test "builds app-owned OpenRouter route candidates with per-candidate provider policies" do

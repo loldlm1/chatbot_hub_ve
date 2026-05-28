@@ -87,6 +87,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 44 Workflow State And Prompt Handoff Architecture:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-44-workflow-state-and-prompt-handoff-architecture-plan.md`.
+- Phase 45 OpenRouter Strict Schema Ordered Routes And Healing:
+  in progress. Sprint 1 is complete with a safe strict-schema attempt report and
+  strict-schema-specific failure labels. Sprint 2, removing hidden OpenRouter
+  model fallback runtime so ordered routes are the only fallback system, is the
+  next natural execution point. Detailed implementation plan archived at
+  `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 
 ## Planning Principles
 
@@ -151,6 +157,11 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   answer JSON, but Elixir reducers own the canonical phase chain, tool-round
   counters, allowed next actions, state hashes, persisted snapshots, and compact
   phase-specific prompt handoffs.
+- Keep strict-schema route debugging safe and provider-path specific: report
+  request-shape proof, selected OpenRouter provider, plugin flags, retry labels,
+  token counts, latency, and schema failure class without exposing raw prompts,
+  customer text, provider payloads, credentials, widget tokens, or hidden
+  reasoning.
 
 ## Phase 0: Baseline Readiness
 

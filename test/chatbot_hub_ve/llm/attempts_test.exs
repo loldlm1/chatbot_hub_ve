@@ -162,6 +162,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              )
 
     assert failed.metadata["failure_category"] == "invalid_structured_output"
+    assert failed.metadata["strict_schema_failure_category"] == "invalid_json"
   end
 
   test "records safe provider usage when a 2xx provider response fails before normalization" do
@@ -252,6 +253,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.metadata["provider_correlation"] == %{"http_status" => 200}
     assert failed.metadata["contract_failure"] == "invalid_json"
     assert failed.metadata["failure_category"] == "invalid_structured_output"
+    assert failed.metadata["strict_schema_failure_category"] == "structured_output_truncated"
     refute Map.has_key?(failed.metadata, "provider_response")
   end
 end

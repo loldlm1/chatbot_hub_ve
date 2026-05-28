@@ -285,6 +285,47 @@ deterministically enriches merged candidates with available live facts
 server-side, and the final answer phase sends the strict schema with provider
 tools disabled. The same logical workflow is used for OpenRouter and Cerebras.
 
+### Phase 45 Strict Schema Audit Baseline
+
+Phase 45 starts from the staging finding that the app is already sending the
+important strict OpenRouter request flags for required schema phases:
+`response_format.type=json_schema`, `json_schema.strict=true`,
+`structured_outputs=true`, `provider.require_parameters=true`, and no tools on
+strict planner/final-answer schema calls. The main observed failures are model
+or provider conformance, missing message content, truncation, timeout, and the
+older hidden OpenRouter model-fallback candidate.
+
+Operators can generate a safe per-session report with:
+
+```bash
+mix llm.strict_schema_report --chat-session-public-id chat_sess_...
+mix llm.strict_schema_report --chat-session-public-id chat_sess_... --format json
+```
+
+The report resolves tenant scope from the session, includes only operational
+metadata, and omits raw prompts, raw customer text, raw provider payloads,
+credentials, widget tokens, and hidden reasoning. It summarizes attempt ids,
+workflow phase, ordered route metadata, selected OpenRouter provider path,
+strict request flags, plugin flags, finish reason, token counts, latency, broad
+`failure_category`, and the Phase 45 strict-schema-specific label.
+
+Strict-schema-specific labels are intentionally separate from historical
+`failure_category` values so existing dashboards stay stable. The route-decision
+labels are:
+
+- `invalid_json`
+- `invalid_shape`
+- `missing_message_content`
+- `structured_output_truncated`
+- `timeout`
+- `route_admission_failed`
+- `provider_http_error`
+
+Phase 45's next runtime sprint removes hidden OpenRouter model fallback
+candidates and makes ordered routes the only fallback system. The target runtime
+semantics are one model per route request, route-local retry budget, and no
+OpenRouter multi-model `models` fallback list for ordered-route execution.
+
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
 as `invalid_json`, `missing_required_fields`, `blank_answer_text`,
