@@ -40,6 +40,16 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       model: "openai/gpt-oss-20b",
       label: "OpenRouter GPT OSS 20B"
     },
+    "openrouter/deepseek/deepseek-v4-flash" => %{
+      provider: :openrouter,
+      model: "deepseek/deepseek-v4-flash",
+      label: "OpenRouter DeepSeek V4 Flash"
+    },
+    "openrouter/google/gemini-3.1-flash-lite" => %{
+      provider: :openrouter,
+      model: "google/gemini-3.1-flash-lite",
+      label: "OpenRouter Gemini 3.1 Flash Lite"
+    },
     "openrouter/google/gemma-4-26b-a4b-it" => %{
       provider: :openrouter,
       model: "google/gemma-4-26b-a4b-it",

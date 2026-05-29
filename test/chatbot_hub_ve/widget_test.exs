@@ -27,6 +27,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.final_answer_reasoning_max_effort == "high"
       assert settings.llm_response_retry_budget == 1
       assert settings.max_native_tool_rounds == 3
+      assert Settings.live_llm_routes_max() == 10
 
       assert settings.openrouter_model_fallbacks == [
                "openai/gpt-oss-120b",
@@ -152,6 +153,39 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end
 
+    test "accepts up to ten ordered live LLM routes" do
+      scope = scope_fixture()
+      {:ok, settings} = Widget.get_or_create_settings(scope)
+
+      ten_routes = [
+        "openrouter/deepseek/deepseek-v4-flash",
+        "openrouter/openai/gpt-5.4-nano",
+        "openrouter/openai/gpt-oss-120b",
+        "openrouter/openai/gpt-oss-20b",
+        "openrouter/google/gemini-3.1-flash-lite",
+        "openrouter/google/gemma-4-26b-a4b-it",
+        "openrouter/google/gemma-4-31b-it",
+        "cerebras/gpt-oss-120b",
+        "openrouter/google/gemma-4-26b-a4b-it:free",
+        "openrouter/openai/gpt-oss-120b:free"
+      ]
+
+      assert {:ok, updated} =
+               Widget.update_settings(scope, settings, %{
+                 workflow_contract: "planned_answer",
+                 live_llm_routes: ten_routes
+               })
+
+      assert updated.live_llm_routes == ten_routes
+
+      eleven_routes = ten_routes ++ ["openrouter/openai/gpt-oss-20b:free"]
+
+      assert {:error, changeset} =
+               Widget.update_settings(scope, updated, %{live_llm_routes: eleven_routes})
+
+      assert "should have at most 10 item(s)" in errors_on(changeset).live_llm_routes
+    end
+
     test "update_settings/3 enforces tenant isolation" do
       scope_a = scope_fixture()
       scope_b = scope_fixture()
@@ -253,6 +287,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:llm_response_retry_budget] == 1
       assert attrs[:llm_opts][:max_native_tool_rounds] == 3
       assert attrs[:llm_opts][:native_tool_orchestration] == true
+      refute Keyword.has_key?(attrs[:llm_opts], :openrouter_model_fallbacks)
 
       assert attrs[:llm_opts][:openrouter_provider_strategy] ==
                "capability_throughput_price"

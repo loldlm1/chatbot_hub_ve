@@ -18,6 +18,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   @llm_response_retry_budget_max 2
   @max_native_tool_rounds_min 0
   @max_native_tool_rounds_max 3
+  @live_llm_routes_max 10
   @default_openrouter_model_fallbacks [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -91,6 +92,7 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   def openrouter_model_fallbacks, do: @default_openrouter_model_fallbacks
   def openrouter_model_options, do: ModelCatalog.strict_openrouter_model_options()
+  def live_llm_routes_max, do: @live_llm_routes_max
 
   def default_attrs do
     %{
@@ -220,7 +222,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_subset(:openrouter_model_fallbacks, ModelCatalog.strict_openrouter_model_ids())
     |> validate_length(:openrouter_model_fallbacks, min: 1, max: 5)
     |> validate_subset(:live_llm_routes, live_llm_routes())
-    |> validate_length(:live_llm_routes, min: 1, max: 5)
+    |> validate_length(:live_llm_routes, min: 1, max: @live_llm_routes_max)
     |> validate_number(:live_llm_daily_attempt_limit,
       greater_than_or_equal_to: 1,
       less_than_or_equal_to: LiveOpenRouter.max_daily_attempt_limit()
@@ -239,6 +241,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:position, name: :widget_settings_position_check)
     |> check_constraint(:primary_color, name: :widget_settings_primary_color_check)
     |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
+    |> check_constraint(:live_llm_model, name: :widget_settings_live_llm_model_check)
     |> check_constraint(:workflow_contract, name: :widget_settings_workflow_contract_check)
     |> check_constraint(:prompt_budget_mode, name: :widget_settings_prompt_budget_mode_check)
     |> check_constraint(:planner_reasoning_effort,

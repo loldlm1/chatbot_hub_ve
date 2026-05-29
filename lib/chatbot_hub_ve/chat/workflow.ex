@@ -47,7 +47,6 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
     case RouteCatalog.first_route_attrs(route_ids,
            daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit),
-           openrouter_model_fallbacks: Keyword.get(opts, :openrouter_model_fallbacks),
            openrouter_provider_strategy: Keyword.get(opts, :openrouter_provider_strategy),
            openrouter_fallback_provider_strategy:
              Keyword.get(opts, :openrouter_fallback_provider_strategy)
@@ -60,10 +59,6 @@ defmodule ChatbotHubVe.Chat.Workflow do
             llm_opts
             |> Keyword.put(:workflow_contract, contract)
             |> Keyword.put(:route_ids, route_ids)
-            |> Keyword.put(
-              :openrouter_model_fallbacks,
-              Keyword.get(opts, :openrouter_model_fallbacks)
-            )
             |> Keyword.put(
               :openrouter_provider_strategy,
               Keyword.get(opts, :openrouter_provider_strategy)

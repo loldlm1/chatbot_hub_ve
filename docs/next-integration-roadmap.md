@@ -97,8 +97,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   phase calls use a phase-scoped attempt runner entrypoint, failed phase
   attempts link to safe workflow-state handoff metadata, and widget manual retry
   can resume the failed final-answer phase from a planner snapshot when no
-  native tool state must be reconstructed. Sprint 5, model catalog and
-  ordered-route configuration, is the next natural execution point.
+  native tool state must be reconstructed. Sprint 5 is complete:
+  `deepseek/deepseek-v4-flash` and `google/gemini-3.1-flash-lite` are admitted
+  paid OpenRouter routes, backend ordered-route settings accept up to 10 routes,
+  and legacy OpenRouter fallback models are no longer passed into runtime attrs.
+  Sprint 6, admin UX split and ordered-route form persistence, is the next
+  natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

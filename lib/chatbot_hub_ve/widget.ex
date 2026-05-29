@@ -65,7 +65,6 @@ defmodule ChatbotHubVe.Widget do
 
     Workflow.chat_response_attrs(mode, settings.workflow_contract, settings.live_llm_routes,
       daily_attempt_limit: settings.live_llm_daily_attempt_limit,
-      openrouter_model_fallbacks: effective_openrouter_model_fallbacks(settings),
       openrouter_provider_strategy: settings.openrouter_provider_strategy,
       openrouter_fallback_provider_strategy: settings.openrouter_fallback_provider_strategy,
       llm_response_retry_budget: settings.llm_response_retry_budget,
@@ -95,13 +94,6 @@ defmodule ChatbotHubVe.Widget do
 
   defp maybe_put_reasoning_policy(attrs, %Settings{} = settings) do
     Keyword.update(attrs, :llm_opts, [], &put_reasoning_policy(&1, settings))
-  end
-
-  defp effective_openrouter_model_fallbacks(%Settings{} = settings) do
-    case settings.openrouter_model_fallbacks do
-      models when is_list(models) and models != [] -> models
-      _other -> Settings.openrouter_model_fallbacks()
-    end
   end
 
   defp create_default_settings(%Scope{} = scope) do

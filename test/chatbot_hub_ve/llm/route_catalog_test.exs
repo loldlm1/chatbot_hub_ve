@@ -9,6 +9,14 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert openrouter.provider == :openrouter
     assert openrouter.model == "openai/gpt-oss-120b"
 
+    assert {:ok, deepseek} = RouteCatalog.fetch("openrouter/deepseek/deepseek-v4-flash")
+    assert deepseek.provider == :openrouter
+    assert deepseek.model == "deepseek/deepseek-v4-flash"
+
+    assert {:ok, gemini} = RouteCatalog.fetch("openrouter/google/gemini-3.1-flash-lite")
+    assert gemini.provider == :openrouter
+    assert gemini.model == "google/gemini-3.1-flash-lite"
+
     assert {:ok, cerebras} = RouteCatalog.fetch("cerebras/gpt-oss-120b")
     assert cerebras.provider == :cerebras
     assert cerebras.model == "gpt-oss-120b"
@@ -54,12 +62,13 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
   end
 
   test "builds one app-owned OpenRouter route candidate per ordered route" do
-    assert {:ok, [primary, secondary, third]} =
+    assert {:ok, [primary, secondary, third, fourth]} =
              RouteCatalog.route_candidate_attrs(
                [
+                 "openrouter/deepseek/deepseek-v4-flash",
                  "openrouter/openai/gpt-5.4-nano",
                  "openrouter/openai/gpt-oss-120b",
-                 "openrouter/openai/gpt-oss-20b"
+                 "openrouter/google/gemini-3.1-flash-lite"
                ],
                openrouter_model_fallbacks: [
                  "openai/gpt-oss-120b",
@@ -69,23 +78,31 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
                openrouter_fallback_provider_strategy: "capability_throughput_price"
              )
 
-    assert primary.model == "openai/gpt-5.4-nano"
-    assert primary.models == ["openai/gpt-5.4-nano"]
+    assert primary.model == "deepseek/deepseek-v4-flash"
+    assert primary.models == ["deepseek/deepseek-v4-flash"]
     assert primary.candidate_role == "primary"
     assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
     refute Map.has_key?(primary.llm_opts[:provider_policy], :preferred_min_throughput)
 
-    assert secondary.model == "openai/gpt-oss-120b"
-    assert secondary.models == ["openai/gpt-oss-120b"]
+    assert secondary.model == "openai/gpt-5.4-nano"
+    assert secondary.models == ["openai/gpt-5.4-nano"]
     assert secondary.candidate_role == "primary"
     assert secondary.candidate_index == 2
 
-    assert third.model == "openai/gpt-oss-20b"
-    assert third.models == ["openai/gpt-oss-20b"]
+    assert third.model == "openai/gpt-oss-120b"
+    assert third.models == ["openai/gpt-oss-120b"]
     assert third.candidate_role == "primary"
     assert third.candidate_index == 3
 
-    refute Enum.any?([primary, secondary, third], &(&1.candidate_role == "model_fallback"))
+    assert fourth.model == "google/gemini-3.1-flash-lite"
+    assert fourth.models == ["google/gemini-3.1-flash-lite"]
+    assert fourth.candidate_role == "primary"
+    assert fourth.candidate_index == 4
+
+    refute Enum.any?(
+             [primary, secondary, third, fourth],
+             &(&1.candidate_role == "model_fallback")
+           )
   end
 
   test "keeps one primary candidate when legacy fallback policy differs" do
@@ -138,9 +155,11 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
 
   test "supports more than five ordered routes without hidden fallback candidates" do
     route_ids = [
+      "openrouter/deepseek/deepseek-v4-flash",
       "openrouter/openai/gpt-5.4-nano",
       "openrouter/openai/gpt-oss-120b",
       "openrouter/openai/gpt-oss-20b",
+      "openrouter/google/gemini-3.1-flash-lite",
       "openrouter/google/gemma-4-26b-a4b-it",
       "openrouter/google/gemma-4-31b-it",
       "cerebras/gpt-oss-120b"

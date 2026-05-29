@@ -13,6 +13,20 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert model.capabilities.response_format
     assert model.route_status == :strict_approved
 
+    assert {:ok, deepseek} = ModelCatalog.fetch("deepseek/deepseek-v4-flash")
+    assert deepseek.prompt_micros_per_million == 100_000
+    assert deepseek.completion_micros_per_million == 200_000
+    assert deepseek.context_length == 1_048_576
+    assert deepseek.max_completion_tokens == 16_384
+    assert deepseek.capabilities.structured_outputs
+
+    assert {:ok, gemini} = ModelCatalog.fetch("google/gemini-3.1-flash-lite")
+    assert gemini.prompt_micros_per_million == 250_000
+    assert gemini.completion_micros_per_million == 1_500_000
+    assert gemini.context_length == 1_048_576
+    assert gemini.max_completion_tokens == 65_536
+    assert gemini.capabilities.response_format
+
     assert {:ok, cerebras_model} = ModelCatalog.fetch("gpt-oss-120b")
     assert cerebras_model.prompt_micros_per_million == 250_000
     assert cerebras_model.completion_micros_per_million == 690_000
@@ -76,6 +90,8 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
 
   test "lists only strict approved routes as admitted" do
     assert ModelCatalog.strict_approved_ids() == [
+             "deepseek/deepseek-v4-flash",
+             "google/gemini-3.1-flash-lite",
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
              "gpt-oss-120b",

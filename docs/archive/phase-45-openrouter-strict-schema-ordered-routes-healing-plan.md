@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 4 complete; Sprint 5 is the next natural execution point
+**Status**: Sprint 5 complete; Sprint 6 is the next natural execution point
 
 ## Completion Notes
 
@@ -41,8 +41,13 @@
   phase attempts to the latest safe workflow-state handoff metadata, and lets
   widget manual retry resume the failed final-answer phase from a planner
   snapshot when no native tool round state must be reconstructed.
-- The next sprint should be Sprint 5: model catalog and ordered-route
-  configuration.
+- Sprint 5 refreshed the paid OpenRouter model and route catalogs from the
+  public OpenRouter model metadata, added `deepseek/deepseek-v4-flash` and
+  `google/gemini-3.1-flash-lite` as strict-approved ordered routes, raised the
+  backend ordered-route cap to 10, and stopped passing legacy
+  `openrouter_model_fallbacks` into runtime attrs.
+- The next sprint should be Sprint 6: admin UX split for widget experience and
+  LLM routing.
 
 ## Overview
 
@@ -250,12 +255,14 @@ Initial paid ordered route candidates:
 
 Evaluation notes:
 
-- `deepseek/deepseek-v4-flash` and `google/gemini-3.1-flash-lite` must be added
-  to the local model and route catalogs only after current OpenRouter model
-  metadata confirms they support the required strict parameters.
-- `openai/gpt-5.4-nano` is already present locally, but it needs an admission
-  probe because endpoint token-parameter behavior may differ by OpenRouter
-  provider path.
+- `deepseek/deepseek-v4-flash` and `google/gemini-3.1-flash-lite` were added
+  to the local model and route catalogs in Sprint 5 after OpenRouter's public
+  model metadata confirmed support for `reasoning`, `response_format`,
+  `structured_outputs`, `tool_choice`, and `tools`.
+- `openai/gpt-5.4-nano` remains in the catalog. OpenRouter's public model
+  metadata currently confirms the required strict parameters; a paid staging
+  conformance run should still measure actual provider-path behavior before
+  promoting the final order.
 - Keep `openai/gpt-oss-120b` in the matrix because the current evidence shows
   one retry success and several failure classes; it is useful as a known
   baseline, not necessarily as the first route.
@@ -612,6 +619,8 @@ strict phase where possible.
 
 ## Sprint 5: Model Catalog And Ordered Route Configuration
 
+**Status**: Complete.
+
 **Goal**: Allow the desired paid OpenRouter models to be configured in any
 ordered route count while keeping model admission explicit and auditable.
 
@@ -620,6 +629,25 @@ ordered route count while keeping model admission explicit and auditable.
 - Admin can save the target route list.
 - Backend accepts more than five ordered routes.
 - Unknown or unapproved route ids fail with useful validation errors.
+
+**Completion Notes**:
+
+- OpenRouter public model metadata was checked on 2026-05-28 for
+  `deepseek/deepseek-v4-flash`, `google/gemini-3.1-flash-lite`,
+  `openai/gpt-5.4-nano`, and `openai/gpt-oss-120b`. The two new model ids list
+  the required strict runtime parameters and were added as `:strict_approved`
+  paid OpenRouter models.
+- Added provider-prefixed route ids
+  `openrouter/deepseek/deepseek-v4-flash` and
+  `openrouter/google/gemini-3.1-flash-lite`.
+- Raised backend `live_llm_routes` validation from 5 to 10 and updated the
+  legacy `live_llm_model` database check so the first selected route can be one
+  of the new paid models while `live_llm_routes` remains the runtime source.
+- Stopped passing `openrouter_model_fallbacks` from widget settings into
+  `Workflow.chat_response_attrs/4` and removed the runtime
+  `:openrouter_model_fallbacks` llm option.
+- No paid live provider request was run in Sprint 5; provider-path conformance
+  remains part of the later evaluation/observability work.
 
 ### Task 5.1: Refresh OpenRouter Model Metadata
 
