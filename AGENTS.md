@@ -66,6 +66,36 @@ Token-budget rules for MCPs:
 - In final handoffs, mention external MCP sources only when they materially
   changed the implementation decision.
 
+## Planner Execution Discipline
+
+When executing a plan created by `$planner` or any equivalent sprint-based
+plan, treat the plan as the execution contract, not as background context.
+
+Before implementation, read `docs/planner-execution-discipline.md` and follow
+its batch sizing, Sprint order, validation, commit, and handoff rules.
+
+Default execution policy:
+
+- Execute Sprints strictly in the order written.
+- Use contiguous Sprint batches only; never skip ahead.
+- Low complexity: may execute the full plan only when it has 1-2 Sprints and no
+  high-risk areas.
+- Medium complexity: execute at most 50% of total Sprints per batch.
+- High complexity: execute at most 33% of total Sprints per batch, usually with
+  a practical cap of 3 Sprints per batch.
+- Critical or security-sensitive plans: execute one Sprint per batch.
+- Complete validation and create one commit per Sprint before moving forward.
+- Stop after each batch and provide a handoff unless the user explicitly asked
+  to execute the full plan.
+
+Reduce batch size when work touches migrations, tenant isolation, auth, tokens,
+browser security, external integrations, background jobs, public APIs, data
+contracts, or large refactors.
+
+If the plan becomes stale, unsafe, ambiguous, or incomplete during
+implementation, stop and update or request revision of the plan before
+continuing.
+
 ## Project Identity
 
 - OTP app: `chatbot_hub_ve`.
@@ -203,3 +233,4 @@ E-commerce contexts planned for this app:
 - `docs/ecommerce-integration-contract.md`: read-only MVP e-commerce API contract.
 - `docs/llm-provider-evaluation.md`: LLM provider routing and evaluation strategy.
 - `docs/next-integration-roadmap.md`: phased roadmap for the next integration work.
+- `docs/planner-execution-discipline.md`: required Sprint batching, commit, validation, and handoff rules for `$planner` execution.
