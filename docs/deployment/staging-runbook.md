@@ -200,12 +200,30 @@ turns. `eb0b3fe` raises the configurable LLM/provider/probe output budget to
 `2,000`; the follow-up staging QA passed for Cerebras and OpenRouter with
 planner-only greetings plus catalog planner/tool/final-answer turns.
 
-Sprint 8 removes semantic regex filtering/mutation from production final-answer
-text. Manual QA should now treat structural failures such as `invalid_json`,
-`missing_required_fields`, and `blank_answer_text` as backend/provider contract
-issues, while answer-quality wording issues should be reported as QA findings
-instead of expected `structured_contract_failure` rows. Deterministic
-security/privacy redaction remains in scope.
+Sprint 8 adds a paid OpenRouter strict-schema route matrix runner. Use it before
+changing ordered paid routes:
+
+```bash
+mix openrouter.strict_schema_probe \
+  --tenant-public-id ten_... \
+  --routes openrouter/openai/gpt-oss-120b,openrouter/deepseek/deepseek-v4-flash,openrouter/google/gemini-3.1-flash-lite \
+  --phase planner,final_answer \
+  --healing both \
+  --samples 2 \
+  --max-live-attempts 24 \
+  --daily-attempt-limit 1000 \
+  --execute \
+  --format json > /tmp/openrouter-strict-schema-probe-phase45-sprint8.json
+```
+
+The 2026-05-30 paid matrix produced 24/24 strict-schema passes, with raw strict
+success 12/12 and healed strict success 12/12. No `missing_message_content`,
+`finish_reason=length`, or strict schema failure labels were observed. The
+recommended next staging route order is
+`openrouter/google/gemini-3.1-flash-lite`,
+`openrouter/deepseek/deepseek-v4-flash`, then
+`openrouter/openai/gpt-oss-120b`. Run one full widget workflow QA pass before
+treating that order as the deployed tenant default.
 
 Phase 36 adds tenant-level advanced reasoning controls and paid OpenRouter
 fallback-model routing. Production OpenRouter widget settings should use paid

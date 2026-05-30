@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 7 complete; Sprint 8 is the next natural execution point
+**Status**: Sprint 8 complete; Sprint 9 is the next natural execution point
 
 ## Completion Notes
 
@@ -60,8 +60,19 @@
   where safe. The provider evaluation docs now require repeated strict-contract
   evidence, a date-stamped reason, and a rollback path before adding OpenRouter
   provider deny/only filters.
-- The next sprint should be Sprint 8: paid live probe runner for strict schema
-  routes.
+- Sprint 8 added `mix openrouter.strict_schema_probe` for tenant-scoped dry-run
+  and paid strict-schema route matrices across ordered routes, planner and
+  final-answer phases, and raw/healed strict modes. The 2026-05-30 paid QA
+  matrix ran 24 guarded OpenRouter probes against three paid routes with 24/24
+  strict-schema passes, 12/12 raw strict success, 12/12 healed strict success,
+  and no `missing_message_content`, `finish_reason=length`, or strict schema
+  failure labels. The measured recommendation for the next staging route order
+  is `openrouter/google/gemini-3.1-flash-lite`,
+  `openrouter/deepseek/deepseek-v4-flash`, then
+  `openrouter/openai/gpt-oss-120b`; one full widget workflow QA pass should
+  still be run before making that a deployed tenant default.
+- The next sprint should be Sprint 9: migration cleanup and backward
+  compatibility.
 
 ## Overview
 
@@ -885,6 +896,8 @@ performance and conformance signals.
   - Manual doc review.
 
 ## Sprint 8: Paid Live Probe Runner For Strict Schema Routes
+
+**Status**: Complete.
 
 **Goal**: Measure raw and healed strict schema success across the target route
 matrix using paid OpenRouter attempts.

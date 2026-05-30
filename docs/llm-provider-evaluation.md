@@ -367,6 +367,68 @@ schema calls and audits `plugins_sent`, `plugin_ids`, and
 `response_healing_requested` so live comparisons can measure whether malformed
 envelopes drop without hiding semantic failures or adding unacceptable latency.
 
+Phase 45 Sprint 8 adds a paid strict-schema route matrix runner:
+
+```bash
+mix openrouter.strict_schema_probe \
+  --tenant-public-id ten_... \
+  --routes openrouter/openai/gpt-oss-120b,openrouter/deepseek/deepseek-v4-flash,openrouter/google/gemini-3.1-flash-lite \
+  --phase planner,final_answer \
+  --healing both \
+  --samples 2 \
+  --max-live-attempts 24 \
+  --daily-attempt-limit 1000
+
+mix openrouter.strict_schema_probe \
+  --tenant-public-id ten_... \
+  --routes openrouter/openai/gpt-oss-120b,openrouter/deepseek/deepseek-v4-flash,openrouter/google/gemini-3.1-flash-lite \
+  --phase planner,final_answer \
+  --healing both \
+  --samples 2 \
+  --max-live-attempts 24 \
+  --daily-attempt-limit 1000 \
+  --execute \
+  --format json > /tmp/openrouter-strict-schema-probe-phase45-sprint8.json
+```
+
+The runner is dry-run by default. Execute mode refuses to run when the planned
+matrix exceeds `--max-live-attempts` or the tenant daily OpenRouter attempt
+guard. Reports include only safe metadata: route id, phase, sample, healing
+mode, strict request flags, plugin proof, selected OpenRouter provider,
+finish reason, token counts, cost, latency/TPS, and failure classes.
+
+Latest Phase 45 Sprint 8 paid matrix, captured on 2026-05-30 from the QA tenant
+`ten_vg_12xwWFQ-My3oo`, used three paid OpenRouter routes, planner and
+final-answer schemas, raw strict mode, and Response Healing mode:
+
+- Report artifact:
+  `/tmp/openrouter-strict-schema-probe-phase45-sprint8.json`
+- Result: 24 planned probes, 24 executed probes, 24 passed probes.
+- Raw strict success: 12/12.
+- Healed strict success: 12/12.
+- No `missing_message_content`, no `finish_reason=length`, and no strict schema
+  failure labels were observed.
+- Route summary:
+  - `openrouter/google/gemini-3.1-flash-lite`: 8/8 passed, provider `Google`,
+    average latency 2,632 ms, max latency 8,572 ms, average TPS 92.30.
+  - `openrouter/deepseek/deepseek-v4-flash`: 8/8 passed, provider `Alibaba`,
+    average latency 3,565 ms, max latency 5,705 ms, average TPS 71.37.
+  - `openrouter/openai/gpt-oss-120b`: 8/8 passed, provider `DeepInfra`,
+    average latency 10,403 ms, max latency 44,843 ms, average TPS 39.11.
+
+Recommended ordered route for the next staging widget setting:
+
+1. `openrouter/google/gemini-3.1-flash-lite`
+2. `openrouter/deepseek/deepseek-v4-flash`
+3. `openrouter/openai/gpt-oss-120b`
+
+This recommendation is based on strict-schema success and practical throughput.
+Keep `openai/gpt-oss-120b` as the slower high-capacity fallback rather than the
+first route. Do not add provider deny rules from this run; all selected
+providers passed strict planner and final-answer probes. A full widget workflow
+QA pass should still be run before treating the order as a deployed tenant
+default.
+
 ### Phase 33 Structured-Output Contract Probe
 
 Phase 33 adds a bounded probe for strict planner/final-answer schemas. Use it
@@ -448,13 +510,10 @@ Latest Phase 33 staging live probe results from 2026-05-22 after Sprint 6:
   - All attempts succeeded with strict structured-output proof. OpenRouter
     attempts kept `provider.require_parameters=true`; no retries or failed
     attempts were observed.
-- Sprint 8 changes the production answer-handling policy after manual QA found
-  a useful strict final-answer response could still be rejected by semantic
-  regex as `incomplete_tool_intent_visible`. Structural contract failures remain
-  hard failures, but natural-language answer quality is now controlled by
-  generalized prompt/schema rules and QA/evaluation instead of regex filtering
-  or rewriting on top of `answer_text`. Security/privacy redaction remains
-  allowed for secrets and sensitive operational data.
+- Phase 45 Sprint 8 route-matrix results supersede the older single-route
+  OpenRouter strict probe notes above for ordered route selection. Use the
+  matrix runner when comparing raw strict and healed strict behavior across
+  paid candidate routes.
 
 ## Phase 22 Assistant Evaluation
 

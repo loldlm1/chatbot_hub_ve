@@ -108,8 +108,15 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   route attempts now record route-local retry/fallback/terminal metadata,
   provider-path statistics aggregate by route and phase, wall time and provider
   elapsed time are kept separate from output TPS, and provider deny guidance is
-  evidence-based instead of latency-only. Sprint 8, paid live probe runner for
-  strict schema routes, is the next natural execution point.
+  evidence-based instead of latency-only. Sprint 8 is complete: the paid
+  OpenRouter strict-schema probe runner supports tenant-scoped dry-run/execute
+  matrices across routes, planner/final phases, and raw/healed modes; the
+  2026-05-30 guarded matrix ran 24/24 strict-schema passes and recommends
+  `openrouter/google/gemini-3.1-flash-lite`,
+  `openrouter/deepseek/deepseek-v4-flash`, then
+  `openrouter/openai/gpt-oss-120b` for the next staging route order pending one
+  full widget workflow QA pass. Sprint 9, migration cleanup and backward
+  compatibility, is the next natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 
