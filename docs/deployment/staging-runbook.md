@@ -1017,10 +1017,14 @@ semantic RAG gate is green and current OpenRouter Free-model quota has been
 confirmed.
 
 For the current paid OpenRouter production path, set **Assistant mode** to live
-routes, keep the explicit route `openrouter/openai/gpt-oss-120b`, and configure
-the OpenRouter fallback model list with approved paid model ids such as
-`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and
-`google/gemma-4-26b-a4b-it`. Keep direct Cerebras only for parity QA sessions.
+routes and configure the **Ordered LLM routes** list directly. Do not configure
+OpenRouter fallback-model settings; Phase 45 removed those legacy fields from
+runtime and the database. The latest measured paid route order is
+`openrouter/google/gemini-3.1-flash-lite`,
+`openrouter/deepseek/deepseek-v4-flash`, then
+`openrouter/openai/gpt-oss-120b`, pending one full widget workflow QA pass
+before it becomes the deployed tenant default. Keep direct Cerebras only for
+parity QA sessions.
 
 To run a manual staging widget QA pass:
 

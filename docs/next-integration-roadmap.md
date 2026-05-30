@@ -115,8 +115,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   `openrouter/google/gemini-3.1-flash-lite`,
   `openrouter/deepseek/deepseek-v4-flash`, then
   `openrouter/openai/gpt-oss-120b` for the next staging route order pending one
-  full widget workflow QA pass. Sprint 9, migration cleanup and backward
-  compatibility, is the next natural execution point.
+  full widget workflow QA pass. Sprint 9 is complete: legacy OpenRouter
+  fallback-model settings are removed from the active schema, changesets,
+  runtime attrs, route candidate construction, and new admin audit metadata, and
+  a reversible migration drops the obsolete columns after ordered routes became
+  the only runtime fallback system. Sprint 10, final verification and staging
+  rollout, is the next natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

@@ -357,6 +357,14 @@ route emits one primary candidate, each OpenRouter ordered-route request sends
 one model, and retryable strict schema failures use route-local retry budget
 before moving to the next ordered route.
 
+Phase 45 Sprint 9 removes the legacy OpenRouter fallback-model settings from
+the active Widget schema, changesets, runtime attrs, route candidate generation,
+and new admin audit events. The database cleanup drops the obsolete fallback
+columns after ordered routes have become the only runtime fallback mechanism.
+Rollback recreates the columns with safe historical defaults, but historical
+per-tenant fallback values are intentionally not restored because they no longer
+affect runtime behavior.
+
 Malformed final envelopes remain provider-response failures even when the prose
 inside them looks useful to a human reviewer. Store only safe diagnostics such
 as `invalid_json`, `missing_required_fields`, `blank_answer_text`,

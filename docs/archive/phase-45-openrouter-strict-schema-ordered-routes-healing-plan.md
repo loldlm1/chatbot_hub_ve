@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 8 complete; Sprint 9 is the next natural execution point
+**Status**: Sprint 9 complete; Sprint 10 is the next natural execution point
 
 ## Completion Notes
 
@@ -71,8 +71,12 @@
   `openrouter/deepseek/deepseek-v4-flash`, then
   `openrouter/openai/gpt-oss-120b`; one full widget workflow QA pass should
   still be run before making that a deployed tenant default.
-- The next sprint should be Sprint 9: migration cleanup and backward
-  compatibility.
+- Sprint 9 removed legacy OpenRouter fallback-model settings from the active
+  Widget schema, changesets, runtime attrs, route candidate construction, and
+  admin audit writes. A reversible migration drops the two legacy columns after
+  runtime/UI no longer read them and recreates them with safe defaults on
+  rollback.
+- The next sprint should be Sprint 10: final verification and staging rollout.
 
 ## Overview
 
@@ -960,8 +964,24 @@ matrix using paid OpenRouter attempts.
 
 ## Sprint 9: Migration Cleanup And Backward Compatibility
 
+**Status**: Complete.
+
 **Goal**: Remove or safely deprecate old fallback settings after runtime and UI
 no longer use them.
+
+**Completion Notes**:
+
+- Removed `openrouter_model_fallbacks` and
+  `openrouter_fallback_provider_strategy` from the active Widget schema,
+  changeset casting/validation, default attrs, runtime `Workflow` attrs, and
+  ordered-route candidate option passing.
+- Added a reversible migration that drops the legacy fallback-model columns and
+  constraints. Rollback recreates the columns with their previous safe defaults;
+  historical per-tenant fallback values are intentionally not restored because
+  ordered routes are now the only runtime fallback system.
+- Admin LLM routing audit events continue to write ordered route count, ordered
+  routes, retry budget, provider strategy, reasoning settings, context budget,
+  and daily cap, without deprecated fallback metadata.
 
 **Demo/Validation**:
 

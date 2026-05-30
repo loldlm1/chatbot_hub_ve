@@ -4,7 +4,6 @@ defmodule ChatbotHubVe.Widget.Settings do
   import Ecto.Changeset
 
   alias ChatbotHubVe.LLM.LiveOpenRouter
-  alias ChatbotHubVe.LLM.ModelCatalog
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Chat.Workflow
@@ -19,11 +18,6 @@ defmodule ChatbotHubVe.Widget.Settings do
   @max_native_tool_rounds_min 0
   @max_native_tool_rounds_max 3
   @live_llm_routes_max 10
-  @default_openrouter_model_fallbacks [
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "google/gemma-4-26b-a4b-it"
-  ]
   @default_prompts [
     "Busco un producto especifico",
     "Que opciones me recomiendas?",
@@ -57,11 +51,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :llm_response_retry_budget, :integer, default: 1
     field :max_native_tool_rounds, :integer, default: 3
 
-    field :openrouter_model_fallbacks, {:array, :string},
-      default: @default_openrouter_model_fallbacks
-
     field :openrouter_provider_strategy, :string, default: "capability_throughput_price"
-    field :openrouter_fallback_provider_strategy, :string, default: "capability_throughput_price"
 
     field :live_llm_routes, {:array, :string},
       default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
@@ -90,8 +80,6 @@ defmodule ChatbotHubVe.Widget.Settings do
   def max_native_tool_rounds_range,
     do: @max_native_tool_rounds_min..@max_native_tool_rounds_max
 
-  def openrouter_model_fallbacks, do: @default_openrouter_model_fallbacks
-  def openrouter_model_options, do: ModelCatalog.strict_openrouter_model_options()
   def live_llm_routes_max, do: @live_llm_routes_max
 
   def default_attrs do
@@ -117,9 +105,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       final_answer_reasoning_max_effort: "high",
       llm_response_retry_budget: 1,
       max_native_tool_rounds: 3,
-      openrouter_model_fallbacks: @default_openrouter_model_fallbacks,
       openrouter_provider_strategy: "capability_throughput_price",
-      openrouter_fallback_provider_strategy: "capability_throughput_price",
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
@@ -149,9 +135,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       :final_answer_reasoning_max_effort,
       :llm_response_retry_budget,
       :max_native_tool_rounds,
-      :openrouter_model_fallbacks,
       :openrouter_provider_strategy,
-      :openrouter_fallback_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit,
       :metadata
@@ -171,7 +155,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:final_answer_reasoning_min_effort)
     |> normalize_text(:final_answer_reasoning_max_effort)
     |> normalize_text(:openrouter_provider_strategy)
-    |> normalize_openrouter_model_fallbacks()
     |> normalize_routes()
     |> normalize_prompts()
     |> sync_legacy_runtime_fields()
@@ -195,9 +178,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       :final_answer_reasoning_max_effort,
       :llm_response_retry_budget,
       :max_native_tool_rounds,
-      :openrouter_model_fallbacks,
       :openrouter_provider_strategy,
-      :openrouter_fallback_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit
     ])
@@ -218,9 +199,6 @@ defmodule ChatbotHubVe.Widget.Settings do
       less_than_or_equal_to: @max_native_tool_rounds_max
     )
     |> validate_inclusion(:openrouter_provider_strategy, @openrouter_provider_strategies)
-    |> validate_inclusion(:openrouter_fallback_provider_strategy, @openrouter_provider_strategies)
-    |> validate_subset(:openrouter_model_fallbacks, ModelCatalog.strict_openrouter_model_ids())
-    |> validate_length(:openrouter_model_fallbacks, min: 1, max: 5)
     |> validate_subset(:live_llm_routes, live_llm_routes())
     |> validate_length(:live_llm_routes, min: 1, max: @live_llm_routes_max)
     |> validate_number(:live_llm_daily_attempt_limit,
@@ -256,14 +234,8 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:final_answer_reasoning_min_effort,
       name: :widget_settings_final_answer_reasoning_bounds_check
     )
-    |> check_constraint(:openrouter_model_fallbacks,
-      name: :widget_settings_openrouter_model_fallbacks_nonempty_check
-    )
     |> check_constraint(:openrouter_provider_strategy,
       name: :widget_settings_openrouter_provider_strategy_check
-    )
-    |> check_constraint(:openrouter_fallback_provider_strategy,
-      name: :widget_settings_openrouter_fallback_provider_strategy_check
     )
     |> check_constraint(:llm_response_retry_budget,
       name: :widget_settings_llm_response_retry_budget_check
@@ -324,20 +296,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     update_change(changeset, :live_llm_routes, fn
       routes when is_list(routes) -> RouteCatalog.normalize_route_ids(routes)
       routes -> routes
-    end)
-  end
-
-  defp normalize_openrouter_model_fallbacks(changeset) do
-    update_change(changeset, :openrouter_model_fallbacks, fn
-      models when is_list(models) ->
-        models
-        |> Enum.filter(&is_binary/1)
-        |> Enum.map(&String.trim/1)
-        |> Enum.reject(&(&1 == ""))
-        |> Enum.uniq()
-
-      models ->
-        models
     end)
   end
 

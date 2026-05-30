@@ -43,13 +43,9 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
   end
 
-  test "ignores legacy OpenRouter model fallback lists on paid routes" do
+  test "uses the route model as the only OpenRouter model on paid routes" do
     assert {:ok, attrs} =
              RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b",
-               openrouter_model_fallbacks: [
-                 "openai/gpt-oss-20b",
-                 "google/gemma-4-26b-a4b-it"
-               ],
                openrouter_provider_strategy: "capability_only"
              )
 
@@ -70,12 +66,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
                  "openrouter/openai/gpt-oss-120b",
                  "openrouter/google/gemini-3.1-flash-lite"
                ],
-               openrouter_model_fallbacks: [
-                 "openai/gpt-oss-120b",
-                 "openai/gpt-oss-20b"
-               ],
-               openrouter_provider_strategy: "capability_only",
-               openrouter_fallback_provider_strategy: "capability_throughput_price"
+               openrouter_provider_strategy: "capability_only"
              )
 
     assert primary.model == "deepseek/deepseek-v4-flash"
@@ -105,15 +96,10 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
            )
   end
 
-  test "keeps one primary candidate when legacy fallback policy differs" do
+  test "keeps one primary candidate for a single ordered route" do
     assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
-               openrouter_model_fallbacks: [
-                 "openai/gpt-oss-120b",
-                 "openai/gpt-oss-20b"
-               ],
-               openrouter_provider_strategy: "capability_only",
-               openrouter_fallback_provider_strategy: "capability_throughput_price"
+               openrouter_provider_strategy: "capability_only"
              )
 
     assert primary.model == "openai/gpt-oss-120b"
@@ -122,15 +108,10 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
   end
 
-  test "keeps one primary candidate when legacy fallback policy is unchanged" do
+  test "keeps one primary candidate when provider strategy is unchanged" do
     assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
-               openrouter_model_fallbacks: [
-                 "openai/gpt-oss-120b",
-                 "openai/gpt-oss-20b"
-               ],
-               openrouter_provider_strategy: "capability_only",
-               openrouter_fallback_provider_strategy: "capability_only"
+               openrouter_provider_strategy: "capability_only"
              )
 
     assert primary.model == "openai/gpt-oss-120b"

@@ -492,11 +492,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         with {:ok, candidate_attrs} <-
                RouteCatalog.route_candidate_attrs(route_ids,
                  daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit),
-                 openrouter_model_fallbacks: Keyword.get(llm_opts, :openrouter_model_fallbacks),
                  openrouter_provider_strategy:
-                   Keyword.get(llm_opts, :openrouter_provider_strategy),
-                 openrouter_fallback_provider_strategy:
-                   Keyword.get(llm_opts, :openrouter_fallback_provider_strategy)
+                   Keyword.get(llm_opts, :openrouter_provider_strategy)
                ) do
           route_count = length(candidate_attrs)
 
@@ -857,7 +854,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     |> maybe_keep_opt(base_opts, :final_answer_reasoning_min_effort)
     |> maybe_keep_opt(base_opts, :final_answer_reasoning_max_effort)
     |> maybe_keep_opt(base_opts, :openrouter_provider_strategy)
-    |> maybe_keep_opt(base_opts, :openrouter_fallback_provider_strategy)
     |> maybe_keep_opt(base_opts, :llm_response_retry_budget)
     |> maybe_keep_opt(base_opts, :llm_response_retry_budget_remaining)
     |> maybe_keep_opt(base_opts, :workflow_contract)

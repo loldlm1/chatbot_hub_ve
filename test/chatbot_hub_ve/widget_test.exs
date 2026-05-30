@@ -29,14 +29,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.max_native_tool_rounds == 3
       assert Settings.live_llm_routes_max() == 10
 
-      assert settings.openrouter_model_fallbacks == [
-               "openai/gpt-oss-120b",
-               "openai/gpt-oss-20b",
-               "google/gemma-4-26b-a4b-it"
-             ]
-
       assert settings.openrouter_provider_strategy == "capability_throughput_price"
-      assert settings.openrouter_fallback_provider_strategy == "capability_throughput_price"
       assert Widget.effective_prompt_budget_mode(settings) == "8k"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -64,12 +57,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_max_effort: "high",
                  llm_response_retry_budget: 0,
                  max_native_tool_rounds: 3,
-                 openrouter_model_fallbacks: [
-                   "openai/gpt-oss-20b",
-                   "google/gemma-4-26b-a4b-it"
-                 ],
                  openrouter_provider_strategy: "capability_only",
-                 openrouter_fallback_provider_strategy: "capability_throughput_price",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
@@ -90,14 +78,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.final_answer_reasoning_max_effort == "high"
       assert updated.llm_response_retry_budget == 0
       assert updated.max_native_tool_rounds == 3
-
-      assert updated.openrouter_model_fallbacks == [
-               "openai/gpt-oss-20b",
-               "google/gemma-4-26b-a4b-it"
-             ]
-
       assert updated.openrouter_provider_strategy == "capability_only"
-      assert updated.openrouter_fallback_provider_strategy == "capability_throughput_price"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
@@ -125,9 +106,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_max_effort: "medium",
                  llm_response_retry_budget: 3,
                  max_native_tool_rounds: 4,
-                 openrouter_model_fallbacks: ["auto"],
                  openrouter_provider_strategy: "fastest",
-                 openrouter_fallback_provider_strategy: "slowest",
                  live_llm_routes: ["missing/provider-model"],
                  live_llm_daily_attempt_limit: 0
                })
@@ -142,9 +121,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert "must be less than or equal to max effort" in errors_on(changeset).final_answer_reasoning_min_effort
 
-      assert "has an invalid entry" in errors_on(changeset).openrouter_model_fallbacks
       assert "is invalid" in errors_on(changeset).openrouter_provider_strategy
-      assert "is invalid" in errors_on(changeset).openrouter_fallback_provider_strategy
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be less than or equal to 2" in errors_on(changeset).llm_response_retry_budget
@@ -244,7 +221,6 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(config, :planner_reasoning_effort)
       refute Map.has_key?(config, :llm_response_retry_budget)
       refute Map.has_key?(config, :max_native_tool_rounds)
-      refute Map.has_key?(config, :openrouter_model_fallbacks)
     end
 
     test "chat_response_attrs/1 routes fake mode explicitly" do
@@ -309,12 +285,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:llm_response_retry_budget] == 1
       assert attrs[:llm_opts][:max_native_tool_rounds] == 3
       assert attrs[:llm_opts][:native_tool_orchestration] == true
-      refute Keyword.has_key?(attrs[:llm_opts], :openrouter_model_fallbacks)
 
       assert attrs[:llm_opts][:openrouter_provider_strategy] ==
-               "capability_throughput_price"
-
-      assert attrs[:llm_opts][:openrouter_fallback_provider_strategy] ==
                "capability_throughput_price"
 
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true

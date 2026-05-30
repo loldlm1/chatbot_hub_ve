@@ -66,7 +66,6 @@ defmodule ChatbotHubVe.Widget do
     Workflow.chat_response_attrs(mode, settings.workflow_contract, settings.live_llm_routes,
       daily_attempt_limit: settings.live_llm_daily_attempt_limit,
       openrouter_provider_strategy: settings.openrouter_provider_strategy,
-      openrouter_fallback_provider_strategy: settings.openrouter_fallback_provider_strategy,
       llm_response_retry_budget: settings.llm_response_retry_budget,
       max_native_tool_rounds: settings.max_native_tool_rounds
     )
