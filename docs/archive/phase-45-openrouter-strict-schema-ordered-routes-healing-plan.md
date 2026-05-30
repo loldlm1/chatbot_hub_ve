@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 9 complete; Sprint 10 is the next natural execution point
+**Status**: Complete
 
 ## Completion Notes
 
@@ -76,7 +76,25 @@
   admin audit writes. A reversible migration drops the two legacy columns after
   runtime/UI no longer read them and recreates them with safe defaults on
   rollback.
-- The next sprint should be Sprint 10: final verification and staging rollout.
+- Sprint 10 deployed Sprint 9 to staging, applied the Phase 45 route and
+  fallback-settings migrations, persisted the measured staging route order
+  `openrouter/google/gemini-3.1-flash-lite`,
+  `openrouter/deepseek/deepseek-v4-flash`, then
+  `openrouter/openai/gpt-oss-120b`, and validated the route order with a paid
+  12-attempt strict-schema matrix on the deployed tenant. The matrix passed
+  12/12 attempts, including 6/6 raw strict and 6/6 Response Healing strict
+  attempts, with no strict-schema failure labels.
+- Sprint 10 browser QA passed the admin LLM routing form across desktop,
+  tablet, phone, and short-phone viewports, then staging widget QA completed one
+  real storefront `/turns/stream` interaction with no retry or visible error
+  controls. The newest widget session audit showed strict planner JSON Schema
+  request flags, Response Healing plugin proof, and zero hidden
+  `model_fallback` candidates.
+- `xiaomi/mimo-v2.5` was checked against OpenRouter's public model metadata on
+  2026-05-30. It was not added because the metadata did not advertise the
+  `structured_outputs` request parameter required by the current strict route
+  admission contract, and the existing local probe path rejected it before a
+  live strict request could be built.
 
 ## Overview
 
@@ -1031,8 +1049,38 @@ no longer use them.
 
 ## Sprint 10: Final Verification And Staging Rollout
 
+**Status**: Complete.
+
 **Goal**: Prove Phase 45 works locally and on staging before selecting further
 model/prompt tuning work.
+
+**Completion Notes**:
+
+- Focused Sprint 10 native checks passed with 76 tests and no failures.
+- `mix precommit` passed with 605 tests and no failures after one transient
+  ecommerce timeout-test failure was isolated by a passing focused rerun.
+- Local admin browser QA passed `.qa/web/tests/admin-llm-routing.spec.mjs` on
+  chromium, tablet, phone, and short-phone projects: 8/8 passed.
+- Staging deploy of commit `630035c` required the documented direct-port
+  maintenance path: the first deploy built/pushed the image but could not bind
+  `34160` while the old app held the port, so the app was stopped and redeployed
+  successfully. `/up` returned healthy after migrations.
+- Staging migrations applied `20260528224329` and `20260530224808`, including
+  the Sprint 9 cleanup migration that removes legacy fallback-model columns.
+- The active staging tenant `ten_g6PuNsp2Cjaz4cpT` now persists the ordered
+  route list `openrouter/google/gemini-3.1-flash-lite`,
+  `openrouter/deepseek/deepseek-v4-flash`, then
+  `openrouter/openai/gpt-oss-120b`, with retry budget 1 and daily cap 1000.
+- The deployed staging strict-schema matrix passed 12/12 paid attempts across
+  planner/final-answer phases and raw/healed modes. Raw strict success was 6/6;
+  healed strict success was 6/6; no strict-schema failure labels were observed.
+- Staging widget shell smoke passed on the real storefront, and a live widget
+  `/turns/stream` interaction returned HTTP 200 with an assistant response and
+  no retry or visible error controls. Safe audit report for
+  `chat_sess__9oGxgHRnm146i1WtZVi6y7P` showed strict schema flags,
+  `response_format`, `structured_outputs`, `provider.require_parameters`,
+  Response Healing plugin proof, provider `Google`, and
+  `hidden_model_fallback_count = 0`.
 
 **Demo/Validation**:
 

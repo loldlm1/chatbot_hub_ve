@@ -88,7 +88,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-44-workflow-state-and-prompt-handoff-architecture-plan.md`.
 - Phase 45 OpenRouter Strict Schema Ordered Routes And Healing:
-  in progress. Sprint 1 is complete with a safe strict-schema attempt report and
+  complete. Sprint 1 is complete with a safe strict-schema attempt report and
   strict-schema-specific failure labels. Sprint 2 is complete: ordered routes
   now emit one primary candidate per route, OpenRouter ordered-route requests
   use one model per request, and strict schema retry budget is route-local.
@@ -119,8 +119,15 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   fallback-model settings are removed from the active schema, changesets,
   runtime attrs, route candidate construction, and new admin audit metadata, and
   a reversible migration drops the obsolete columns after ordered routes became
-  the only runtime fallback system. Sprint 10, final verification and staging
-  rollout, is the next natural execution point.
+  the only runtime fallback system. Sprint 10 is complete: focused native
+  checks and `mix precommit` passed, admin browser QA passed across desktop and
+  mobile viewports, staging deployed commit `630035c`, migrations applied, the
+  active staging tenant persists the measured ordered route list, the deployed
+  strict-schema matrix passed 12/12 paid attempts, and one real storefront
+  widget `/turns/stream` interaction completed with safe audit proof of strict
+  schema flags, Response Healing, and no hidden `model_fallback` candidates.
+  `xiaomi/mimo-v2.5` was not added because OpenRouter metadata did not advertise
+  `structured_outputs`, which is required by the current strict route contract.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

@@ -216,30 +216,35 @@ mix openrouter.strict_schema_probe \
   --format json > /tmp/openrouter-strict-schema-probe-phase45-sprint8.json
 ```
 
-The 2026-05-30 paid matrix produced 24/24 strict-schema passes, with raw strict
-success 12/12 and healed strict success 12/12. No `missing_message_content`,
-`finish_reason=length`, or strict schema failure labels were observed. The
-recommended next staging route order is
+The 2026-05-30 Sprint 8 paid matrix produced 24/24 strict-schema passes, with
+raw strict success 12/12 and healed strict success 12/12. No
+`missing_message_content`, `finish_reason=length`, or strict schema failure
+labels were observed. The recommended next staging route order was
 `openrouter/google/gemini-3.1-flash-lite`,
 `openrouter/deepseek/deepseek-v4-flash`, then
-`openrouter/openai/gpt-oss-120b`. Run one full widget workflow QA pass before
-treating that order as the deployed tenant default.
+`openrouter/openai/gpt-oss-120b`.
 
-Phase 36 adds tenant-level advanced reasoning controls and paid OpenRouter
-fallback-model routing. Production OpenRouter widget settings should use paid
-OpenRouter model ids in fallback order, planner reasoning `medium`, final-answer
-minimum `medium`, final-answer maximum `high`, and provider policy
+Sprint 10 deployed the Phase 45 cleanup to staging and promoted that route order
+for tenant `ten_g6PuNsp2Cjaz4cpT`. The deployed staging matrix passed 12/12 paid
+strict-schema attempts, with raw strict success 6/6 and healed strict success
+6/6. No strict-schema failure labels were observed. One real storefront widget
+`/turns/stream` interaction also completed, and safe audit for
+`chat_sess__9oGxgHRnm146i1WtZVi6y7P` showed strict schema request flags,
+Response Healing plugin proof, selected provider `Google`, and
+`hidden_model_fallback_count = 0`.
+
+OpenRouter fallback-model settings are removed. Production OpenRouter widget
+settings should use ordered route ids directly, planner reasoning `medium`,
+final-answer minimum `medium`, final-answer maximum `high`, and provider policy
 `capability_throughput_price` unless a route-specific probe says otherwise. The
 backend turn watchdog should mark rare stale queued/running turns failed before
 the 120 second public stream guard. Admin turn/session audits now include
 sanitized structured-output JSON rows for seven days; use those rows to inspect
 validated planner/final JSON without reading raw provider responses.
-Paid OpenRouter routes use model-partitioned price sorting so each model's
-providers are exhausted before lower-priority model fallbacks. Provider slugs
-that fail live strict-output probes can be denied with app config
-`provider_ignores`; as of the current staging policy,
-`openai/gpt-oss-120b` ignores `deepinfra` until that endpoint is re-admitted by
-a passing strict planner/final-answer probe.
+Paid OpenRouter routes use model-partitioned price sorting within each explicit
+route. Provider slugs that fail live strict-output probes can be denied with app
+config `provider_ignores`, but current Phase 45 guidance requires repeated
+strict-contract failures plus a rollback note before adding a deny rule.
 Live provider calls are also guarded by an app-side timeout shorter than the
 backend turn deadline, so stuck provider requests should fail and audit the LLM
 attempt before the public 120 second stream guard.
@@ -1019,21 +1024,18 @@ confirmed.
 For the current paid OpenRouter production path, set **Assistant mode** to live
 routes and configure the **Ordered LLM routes** list directly. Do not configure
 OpenRouter fallback-model settings; Phase 45 removed those legacy fields from
-runtime and the database. The latest measured paid route order is
+runtime and the database. The current deployed staging route order is
 `openrouter/google/gemini-3.1-flash-lite`,
 `openrouter/deepseek/deepseek-v4-flash`, then
-`openrouter/openai/gpt-oss-120b`, pending one full widget workflow QA pass
-before it becomes the deployed tenant default. Keep direct Cerebras only for
-parity QA sessions.
+`openrouter/openai/gpt-oss-120b`. Keep direct Cerebras only for parity QA
+sessions.
 
 To run a manual staging widget QA pass:
 
 1. Open Hub admin for tenant `ten_g6PuNsp2Cjaz4cpT`.
-2. In **Widget experience**, set **Assistant mode** to
-   `Live OpenRouter Free`.
-3. Select exactly one Free model:
-   `nvidia/nemotron-nano-9b-v2:free`, `openai/gpt-oss-20b:free`,
-   `google/gemma-4-26b-a4b-it:free`, or `openai/gpt-oss-120b:free`.
+2. In **LLM routing**, set **Response mode** to live routes.
+3. Set **Ordered LLM routes** to the current measured route order, one route per
+   line.
 4. Set **Daily live cap** to the number of attempts reserved for the manual QA
    window.
 5. Use the Spree staging widget at `http://82.39.186.26:34159` and ask one
@@ -1041,9 +1043,10 @@ To run a manual staging widget QA pass:
 6. Verify the answer is helpful, grounded in catalog context, and read-only. It
    must not claim to create carts, checkout, orders, product mutations, or
    support handoffs.
-7. Repeat one model at a time from weaker to stronger if quota allows.
-8. Return **Assistant mode** to `Demo response` when the demo or QA window is
-   finished.
+7. Review the safe strict-schema report for the new session to confirm strict
+   request flags, Response Healing, and no hidden `model_fallback` candidates.
+8. Return **Response mode** to demo only when the QA window should stop spending
+   live provider quota.
 
 Check the tenant OpenRouter attempt count without printing prompts or answers:
 

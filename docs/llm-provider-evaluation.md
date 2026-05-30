@@ -433,9 +433,31 @@ Recommended ordered route for the next staging widget setting:
 This recommendation is based on strict-schema success and practical throughput.
 Keep `openai/gpt-oss-120b` as the slower high-capacity fallback rather than the
 first route. Do not add provider deny rules from this run; all selected
-providers passed strict planner and final-answer probes. A full widget workflow
-QA pass should still be run before treating the order as a deployed tenant
-default.
+providers passed strict planner and final-answer probes.
+
+Phase 45 Sprint 10 deployed the cleanup work to staging and promoted that order
+for tenant `ten_g6PuNsp2Cjaz4cpT`. The deployed staging matrix passed 12/12 paid
+strict-schema attempts across the same three routes, planner/final-answer
+phases, and raw/healed modes. Raw strict success was 6/6; healed strict success
+was 6/6; no strict-schema failure labels were observed. The route summary was:
+
+- `openrouter/google/gemini-3.1-flash-lite`: 4/4 passed, provider `Google`.
+- `openrouter/deepseek/deepseek-v4-flash`: 4/4 passed, provider `Alibaba`.
+- `openrouter/openai/gpt-oss-120b`: 4/4 passed, providers `DeepInfra` and
+  `Novita`.
+
+The staging widget workflow then completed one real storefront
+`/turns/stream` interaction. Safe audit report
+`chat_sess__9oGxgHRnm146i1WtZVi6y7P` showed strict planner JSON Schema flags,
+`response_format`, `structured_outputs`, `provider.require_parameters`,
+Response Healing plugin proof, selected provider `Google`, and
+`hidden_model_fallback_count = 0`.
+
+`xiaomi/mimo-v2.5` was checked against OpenRouter's public model metadata on
+2026-05-30. It was not admitted because the model did not advertise the
+`structured_outputs` request parameter required by the current strict route
+contract. Reconsider it only through a future dynamic route-admission sprint or
+after OpenRouter metadata shows the full strict parameter set.
 
 ### Phase 33 Structured-Output Contract Probe
 
