@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 6 complete; Sprint 7 is the next natural execution point
+**Status**: Sprint 7 complete; Sprint 8 is the next natural execution point
 
 ## Completion Notes
 
@@ -27,7 +27,7 @@
   Missing content and other retryable strict schema failures first retry the
   current route while budget remains, then move to the next ordered route with
   `response_retry_decision` values of `route_retry`,
-  `ordered_route_fallback`, or `terminal`.
+  `ordered_route_fallback`, or `terminal_phase_failure`.
 - Sprint 3 explicitly requests OpenRouter Response Healing for strict
   non-streaming OpenRouter schema calls with
   `plugins: [%{"id" => "response-healing"}]`. Streaming and tool-only requests
@@ -51,7 +51,17 @@
   made routing saves use routing-specific copy and audit metadata, preserved
   invalid submitted route text with field errors, and covered ordered-route
   dedupe/persistence in focused LiveView and Widget tests.
-- The next sprint should be Sprint 7: provider routing policy and observability.
+- Sprint 7 added route-local observability for ordered routes, including
+  ordered route index/count, per-route retry index/budget, route exhaustion,
+  fallback or terminal failure reason, and `response_retry_decision` values of
+  `route_retry`, `ordered_route_fallback`, and `terminal_phase_failure`.
+  Provider-path events now aggregate by workflow phase and route id, preserve
+  wall elapsed time separately from provider elapsed time, and derive output TPS
+  where safe. The provider evaluation docs now require repeated strict-contract
+  evidence, a date-stamped reason, and a rollback path before adding OpenRouter
+  provider deny/only filters.
+- The next sprint should be Sprint 8: paid live probe runner for strict schema
+  routes.
 
 ## Overview
 
@@ -812,6 +822,8 @@ ordered route count while keeping model admission explicit and auditable.
   - Token-efficient browser QA against `http://localhost:4000`.
 
 ## Sprint 7: Provider Routing Policy And Observability
+
+**Status**: Complete.
 
 **Goal**: Keep OpenRouter provider filtering explicit while measuring the right
 performance and conformance signals.

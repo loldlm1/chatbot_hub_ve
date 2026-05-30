@@ -60,13 +60,15 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
                 "endpoint_id" => "endpoint-a",
                 "model_permaslug" => "openai/gpt-oss-120b",
                 "status" => 503,
+                "latency" => 250,
                 "body" => "raw"
               },
               %{
                 "provider_name" => "Provider B",
                 "endpoint_id" => "endpoint-b",
                 "model_permaslug" => "openai/gpt-oss-120b",
-                "status" => 200
+                "status" => 200,
+                "latency" => 800
               }
             ]
           },
@@ -97,6 +99,10 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
     assert succeeded_path.request_flags["tool_chain_evidence_status"] == "sufficient"
     assert succeeded_path.request_flags["tool_loop_conclusion_present"] == true
     assert succeeded_path.metadata["finish_reason"] == "stop"
+    assert succeeded_path.metadata["wall_elapsed_ms"] == 123
+    assert succeeded_path.metadata["provider_elapsed_ms"] == 800
+    assert succeeded_path.metadata["output_tokens_per_second"] == 32.52
+    assert succeeded_path.metadata["provider_output_tokens_per_second"] == 5.0
     refute succeeded_path.metadata["provider_response"]
   end
 
@@ -115,7 +121,24 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
         attempt_number: 1,
         input_hash: :crypto.hash(:sha256, "prompt"),
         input_message_count: 2,
-        metadata: %{"workflow_phase" => "answer", "requested_model" => "openai/gpt-oss-120b"}
+        metadata: %{
+          "workflow_phase" => "answer",
+          "requested_model" => "openai/gpt-oss-120b",
+          "route_id" => "openrouter/openai/gpt-oss-120b",
+          "route_candidate_id" => "openrouter/openai/gpt-oss-120b",
+          "route_candidate_role" => "primary",
+          "ordered_route_index" => 1,
+          "ordered_route_count" => 2,
+          "route_retry_index" => 1,
+          "route_retry_budget" => 1,
+          "ordered_route_exhausted" => true,
+          "ordered_route_fallback_reason" => "missing_message_content",
+          "response_retry_decision" => "ordered_route_fallback",
+          "structured_output_requested" => true,
+          "structured_output_strict" => true,
+          "response_format_sent" => true,
+          "provider_require_parameters" => true
+        }
       })
 
     assert {:ok, failed} =
@@ -142,6 +165,26 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
     assert event.failure_category == "structured_contract_failure"
     assert event.contract_failure == "missing_message_content"
     assert event.openrouter_provider_name == "Provider C"
+    assert event.route_id == "openrouter/openai/gpt-oss-120b"
+    assert event.route_candidate_role == "primary"
+    assert event.request_flags["ordered_route_index"] == 1
+    assert event.request_flags["ordered_route_count"] == 2
+    assert event.request_flags["route_retry_index"] == 1
+    assert event.request_flags["route_retry_budget"] == 1
+    assert event.request_flags["ordered_route_exhausted"] == true
+    assert event.request_flags["ordered_route_fallback_reason"] == "missing_message_content"
+    assert event.request_flags["response_retry_decision"] == "ordered_route_fallback"
+    assert event.request_flags["provider_require_parameters"] == true
+
+    assert [
+             %{
+               workflow_phase: "answer",
+               route_id: "openrouter/openai/gpt-oss-120b",
+               failure_category: "structured_contract_failure",
+               count: 1
+             }
+           ] = ProviderPathEvents.recent_statistics(scope, workflow_phase: "answer", limit: 5)
+
     assert ProviderPathEvents.list_for_attempts(other_scope, [failed.id]) == []
   end
 

@@ -46,6 +46,10 @@ defmodule ChatbotHubVe.LLM.Attempts do
     provider_usage_input_tokens
     provider_usage_output_tokens
     provider_usage_total_tokens
+    wall_elapsed_ms
+    provider_elapsed_ms
+    output_tokens_per_second
+    provider_output_tokens_per_second
     response_provider
     response_model
     response_retry_decision

@@ -37,6 +37,13 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     retry_policy
     retry_attempt
     response_retry_decision
+    ordered_route_index
+    ordered_route_count
+    route_retry_index
+    route_retry_budget
+    ordered_route_exhausted
+    ordered_route_fallback_reason
+    terminal_failure_reason
     native_tool_orchestration
     native_tool_round
     native_tool_names
@@ -62,6 +69,10 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     provider_usage_total_tokens
     strict_schema_failure_category
     total_tokens
+    wall_elapsed_ms
+    provider_elapsed_ms
+    output_tokens_per_second
+    provider_output_tokens_per_second
     llm_response_retry_budget
     llm_response_retry_remaining
   )
@@ -116,6 +127,8 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     |> where([event], event.inserted_at >= ^since)
     |> filter_statistics(opts)
     |> group_by([event], [
+      event.workflow_phase,
+      event.route_id,
       event.provider,
       event.requested_model,
       event.openrouter_provider_name,
@@ -123,6 +136,8 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
       event.failure_category
     ])
     |> select([event], %{
+      workflow_phase: event.workflow_phase,
+      route_id: event.route_id,
       provider: event.provider,
       requested_model: event.requested_model,
       openrouter_provider_name: event.openrouter_provider_name,
@@ -180,6 +195,7 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     |> Enum.map(fn {row, index} ->
       base
       |> Map.merge(openrouter_attrs(row))
+      |> Map.put(:metadata, event_metadata(metadata, attempt, row))
       |> Map.put(:source_index, index)
       |> Map.put(:path_status, path_status(row, attempt))
     end)
@@ -213,7 +229,7 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
       output_tokens: nonnegative_integer(attempt.output_tokens),
       estimated_cost_micros: nonnegative_integer(attempt.estimated_cost_micros),
       request_flags: safe_take(metadata, @request_flag_keys),
-      metadata: event_metadata(metadata),
+      metadata: %{},
       expires_at: expires_at()
     }
   end
@@ -347,15 +363,30 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     end)
   end
 
-  defp event_metadata(metadata) when is_map(metadata) do
+  defp event_metadata(metadata, %Attempt{} = attempt, provider_row) when is_map(metadata) do
+    provider_elapsed_ms = provider_elapsed_ms(provider_row)
+    wall_elapsed_ms = nonnegative_integer(attempt.latency_ms)
+
     metadata
     |> safe_take(@metadata_keys)
+    |> maybe_put_safe("wall_elapsed_ms", wall_elapsed_ms)
+    |> maybe_put_safe("provider_elapsed_ms", provider_elapsed_ms)
+    |> maybe_put_safe(
+      "output_tokens_per_second",
+      tokens_per_second(attempt.output_tokens, wall_elapsed_ms)
+    )
+    |> maybe_put_safe(
+      "provider_output_tokens_per_second",
+      tokens_per_second(attempt.output_tokens, provider_elapsed_ms)
+    )
     |> maybe_put_safe(
       "provider_correlation",
       safe_provider_correlation(metadata["provider_correlation"])
     )
     |> maybe_put_safe("provider_response_count", provider_response_count(metadata))
   end
+
+  defp event_metadata(_metadata, _attempt, _provider_row), do: %{}
 
   defp provider_response_count(metadata) when is_map(metadata) do
     case get_in(metadata, ["openrouter", "providers"]) do
@@ -379,6 +410,26 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
   end
 
   defp safe_provider_correlation(_correlation), do: nil
+
+  defp provider_elapsed_ms(provider_row) when is_map(provider_row) do
+    provider_row["latency"]
+    |> nonnegative_number()
+    |> normalize_ms()
+  end
+
+  defp provider_elapsed_ms(_provider_row), do: nil
+
+  defp tokens_per_second(tokens, elapsed_ms) when is_integer(tokens) and tokens > 0 do
+    case normalize_ms(elapsed_ms) do
+      ms when is_integer(ms) and ms > 0 ->
+        Float.round(tokens * 1_000 / ms, 2)
+
+      _value ->
+        nil
+    end
+  end
+
+  defp tokens_per_second(_tokens, _elapsed_ms), do: nil
 
   defp safe_take(map, keys) when is_map(map) do
     keys
@@ -426,6 +477,22 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
 
   defp nonnegative_integer(value) when is_integer(value) and value >= 0, do: value
   defp nonnegative_integer(_value), do: nil
+
+  defp nonnegative_number(value) when is_integer(value) and value >= 0, do: value
+  defp nonnegative_number(value) when is_float(value) and value >= 0, do: value
+
+  defp nonnegative_number(value) when is_binary(value) do
+    case Float.parse(value) do
+      {number, ""} when number >= 0 -> number
+      _other -> nil
+    end
+  end
+
+  defp nonnegative_number(_value), do: nil
+
+  defp normalize_ms(value) when is_integer(value) and value >= 0, do: value
+  defp normalize_ms(value) when is_float(value) and value >= 0, do: round(value)
+  defp normalize_ms(_value), do: nil
 
   defp decimal_to_integer(nil), do: nil
 

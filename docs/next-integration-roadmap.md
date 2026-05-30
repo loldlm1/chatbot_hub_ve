@@ -104,8 +104,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Sprint 6 is complete: tenant admin settings are split into Widget experience
   and LLM routing forms, visible fallback-model controls are removed, ordered
   route textarea saves now persist, invalid route text is preserved with field
-  errors, and route dedupe is covered by tests. Sprint 7, provider routing
-  policy and observability, is the next natural execution point.
+  errors, and route dedupe is covered by tests. Sprint 7 is complete: ordered
+  route attempts now record route-local retry/fallback/terminal metadata,
+  provider-path statistics aggregate by route and phase, wall time and provider
+  elapsed time are kept separate from output TPS, and provider deny guidance is
+  evidence-based instead of latency-only. Sprint 8, paid live probe runner for
+  strict schema routes, is the next natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

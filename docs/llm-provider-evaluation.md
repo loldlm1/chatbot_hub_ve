@@ -70,6 +70,36 @@ cards the hub may safely expose.
 - Spanish answer quality.
 - Product recommendation usefulness.
 
+## Evidence-Based OpenRouter Provider Filters
+
+Do not add static OpenRouter provider `ignore` or `only` filters from a single
+bad turn, model-family reputation, or latency alone. The default runtime should
+continue to send explicit strict request flags and let OpenRouter choose among
+providers that can accept those parameters.
+
+Add an `ignore` rule only after repeated provider-path failures show the same
+provider or endpoint failing the same route and workflow phase under the correct
+request contract. The evidence should include route id, workflow phase,
+requested model, selected OpenRouter provider path, `response_format_sent`,
+`structured_output_strict`, `structured_outputs_sent`,
+`provider_require_parameters`, Response Healing plugin proof when expected,
+finish reason, token counts, wall elapsed time, provider elapsed time, tokens
+per second when derivable, and the strict-schema failure class.
+
+Use `only` filters only for short, controlled probes or a documented incident
+mitigation where a known-good provider must be isolated. Do not make an `only`
+filter the tenant default unless there is a date-stamped reason, rollback path,
+and a fresh review showing the narrowed route still meets quality, cost, and
+availability needs.
+
+Latency must be interpreted separately from throughput. An 8-second response
+with many output tokens may be acceptable model generation time, while
+`finish_reason=length`, missing required JSON fields, missing message content,
+provider HTTP errors, repeated timeouts, or rejected strict parameters are
+provider-conformance or runtime signals. If product policy later decides to
+filter by latency, record the product decision separately from schema
+conformance evidence.
+
 ## Phase 30 And 31 Evaluation Split
 
 The broad quality loop is split so runner construction and model tuning do not

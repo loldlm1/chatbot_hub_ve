@@ -416,7 +416,20 @@ defmodule ChatbotHubVe.AdminOperationsTest do
         attempt_number: 1,
         input_hash: :crypto.hash(:sha256, "prompt"),
         input_message_count: 2,
-        metadata: %{"workflow_phase" => "planner", "route_id" => "openrouter/test"}
+        metadata: %{
+          "workflow_phase" => "planner",
+          "route_id" => "openrouter/test",
+          "ordered_route_index" => 2,
+          "ordered_route_count" => 3,
+          "route_retry_index" => 1,
+          "route_retry_budget" => 1,
+          "ordered_route_exhausted" => true,
+          "ordered_route_fallback_reason" => "missing_message_content",
+          "wall_elapsed_ms" => 8_000,
+          "provider_elapsed_ms" => 7_800,
+          "output_tokens_per_second" => 200.0,
+          "provider_output_tokens_per_second" => 205.13
+        }
       })
 
     assert {:ok, _audit} =
@@ -428,6 +441,16 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert {:ok, audit} = LLMAttemptAudit.get(scope, attempt.id)
     assert audit.attempt.id == attempt.id
     assert audit.session.id == session.public_id
+    assert audit.attempt.ordered_route_index == 2
+    assert audit.attempt.ordered_route_count == 3
+    assert audit.attempt.route_retry_index == 1
+    assert audit.attempt.route_retry_budget == 1
+    assert audit.attempt.ordered_route_exhausted == true
+    assert audit.attempt.ordered_route_fallback_reason == "missing_message_content"
+    assert audit.attempt.wall_elapsed_ms == 8_000
+    assert audit.attempt.provider_elapsed_ms == 7_800
+    assert audit.attempt.output_tokens_per_second == 200.0
+    assert audit.attempt.provider_output_tokens_per_second == 205.13
     assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
 
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)

@@ -23,10 +23,12 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
         "provider" => provider,
         "request_phase" => "success_response_parse",
         "response_parse_error" => safe_reason(reason),
-        "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"])
+        "finish_reason" => get_in(body, ["choices", Access.at(0), "finish_reason"]),
+        "wall_elapsed_ms" => elapsed_ms,
+        "provider_elapsed_ms" => selected_provider_elapsed_ms(body)
       }
       |> Map.merge(response_shape_metadata(body))
-      |> Map.merge(usage_shape(body))
+      |> Map.merge(usage_shape(body, elapsed_ms))
       |> maybe_put_contract_failure(request, reason)
       |> maybe_put_strict_schema_failure()
       |> ProviderCorrelation.merge_metadata(
@@ -89,17 +91,79 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
     }
   end
 
-  defp usage_shape(%{"usage" => usage}) when is_map(usage) do
+  defp usage_shape(%{"usage" => usage}, elapsed_ms) when is_map(usage) do
+    output_tokens = usage["completion_tokens"] || usage["output_tokens"]
+
     %{
       "provider_usage_input_tokens" => usage["prompt_tokens"] || usage["input_tokens"],
-      "provider_usage_output_tokens" => usage["completion_tokens"] || usage["output_tokens"],
-      "provider_usage_total_tokens" => usage["total_tokens"]
+      "provider_usage_output_tokens" => output_tokens,
+      "provider_usage_total_tokens" => usage["total_tokens"],
+      "output_tokens_per_second" => tokens_per_second(output_tokens, elapsed_ms)
     }
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
   end
 
-  defp usage_shape(_body), do: %{}
+  defp usage_shape(_body, _elapsed_ms), do: %{}
+
+  defp selected_provider_elapsed_ms(%{} = body) do
+    body
+    |> provider_response_rows()
+    |> selected_provider_response_row()
+    |> case do
+      %{"latency" => latency} -> normalize_ms(latency)
+      _other -> body |> get_in(["openrouter_metadata", "provider", "latency"]) |> normalize_ms()
+    end
+  end
+
+  defp selected_provider_elapsed_ms(_body), do: nil
+
+  defp selected_provider_response_row(rows) when is_list(rows) do
+    Enum.find(rows, &successful_provider_response?/1) || List.first(rows)
+  end
+
+  defp selected_provider_response_row(_rows), do: nil
+
+  defp successful_provider_response?(%{"status" => status}) do
+    case status_integer(status) do
+      status when is_integer(status) and status >= 200 and status < 300 -> true
+      _status -> false
+    end
+  end
+
+  defp successful_provider_response?(_row), do: false
+
+  defp tokens_per_second(tokens, elapsed_ms) when is_integer(tokens) and tokens > 0 do
+    case normalize_ms(elapsed_ms) do
+      ms when is_integer(ms) and ms > 0 -> Float.round(tokens * 1_000 / ms, 2)
+      _value -> nil
+    end
+  end
+
+  defp tokens_per_second(_tokens, _elapsed_ms), do: nil
+
+  defp normalize_ms(value) when is_integer(value) and value >= 0, do: value
+  defp normalize_ms(value) when is_float(value) and value >= 0, do: round(value)
+
+  defp normalize_ms(value) when is_binary(value) do
+    case Float.parse(value) do
+      {number, ""} when number >= 0 -> round(number)
+      _other -> nil
+    end
+  end
+
+  defp normalize_ms(_value), do: nil
+
+  defp status_integer(value) when is_integer(value), do: value
+
+  defp status_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> integer
+      _other -> nil
+    end
+  end
+
+  defp status_integer(_value), do: nil
 
   defp safe_keys(%{} = map) do
     map

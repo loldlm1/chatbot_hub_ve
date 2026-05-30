@@ -100,6 +100,10 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
     assert row.workflow_phase == "planner"
     assert row.route_id == "openrouter/openai/gpt-oss-120b"
     assert row.route_candidate_role == "primary"
+    assert row.ordered_route_index == 1
+    assert row.ordered_route_count == 2
+    assert row.route_retry_index == 0
+    assert row.route_retry_budget == 1
     assert row.request_models == ["openai/gpt-oss-120b"]
     assert row.response_format_sent == true
     assert row.structured_outputs_sent == true
@@ -115,6 +119,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
     assert row.contract_failure == "invalid_json"
     assert row.input_tokens == 815
     assert row.output_tokens == 4096
+    assert row.wall_elapsed_ms == 22_025
 
     refute inspect(report) =~ "raw customer text"
     refute Map.has_key?(row, :request_json_redacted)
@@ -176,6 +181,10 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
       "route_candidate_id" => "#{route_id}:primary:1",
       "route_candidate_index" => 1,
       "route_candidate_role" => "primary",
+      "ordered_route_index" => 1,
+      "ordered_route_count" => 2,
+      "route_retry_index" => 0,
+      "route_retry_budget" => 1,
       "requested_model" => String.replace_prefix(route_id, "openrouter/", ""),
       "structured_output_requested" => true,
       "structured_output_strict" => true,

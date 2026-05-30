@@ -216,14 +216,16 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
                1
              )
 
-    assert error.metadata["response_retry_decision"] == "terminal"
+    assert error.metadata["response_retry_decision"] == "terminal_phase_failure"
+    assert error.metadata["terminal_failure_reason"] == "missing_message_content"
     assert error.metadata["reasoning_preserved"] == true
     assert failed_attempt.status == "failed"
     assert failed_attempt.attempt_number == 1
     assert failed_attempt.metadata["reasoning_enabled"] == true
     assert failed_attempt.metadata["reasoning_policy"] == "request_metadata"
     assert failed_attempt.metadata["contract_failure"] == "missing_message_content"
-    assert failed_attempt.metadata["response_retry_decision"] == "terminal"
+    assert failed_attempt.metadata["response_retry_decision"] == "terminal_phase_failure"
+    assert failed_attempt.metadata["terminal_failure_reason"] == "missing_message_content"
     assert failed_attempt.metadata["reasoning_preserved"] == true
 
     refute failed_attempt.metadata["reasoning_policy"] ==
@@ -264,6 +266,11 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert first_failed_attempt.metadata["response_retry_decision"] == "route_retry"
     assert first_failed_attempt.metadata["llm_response_retry_remaining"] == 1
     assert first_failed_attempt.metadata["route_candidate_role"] == "primary"
+    assert first_failed_attempt.metadata["ordered_route_index"] == 1
+    assert first_failed_attempt.metadata["ordered_route_count"] == 2
+    assert first_failed_attempt.metadata["route_retry_index"] == 0
+    assert first_failed_attempt.metadata["route_retry_budget"] == 1
+    assert first_failed_attempt.metadata["ordered_route_exhausted"] == false
 
     assert retry_failed_attempt.status == "failed"
     assert retry_failed_attempt.attempt_number == 2
@@ -272,6 +279,14 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert retry_failed_attempt.metadata["response_retry_decision"] == "ordered_route_fallback"
     assert retry_failed_attempt.metadata["llm_response_retry_remaining"] == 0
     assert retry_failed_attempt.metadata["route_candidate_role"] == "primary"
+    assert retry_failed_attempt.metadata["ordered_route_index"] == 1
+    assert retry_failed_attempt.metadata["ordered_route_count"] == 2
+    assert retry_failed_attempt.metadata["route_retry_index"] == 1
+    assert retry_failed_attempt.metadata["route_retry_budget"] == 1
+    assert retry_failed_attempt.metadata["ordered_route_exhausted"] == true
+
+    assert retry_failed_attempt.metadata["ordered_route_fallback_reason"] ==
+             "missing_message_content"
 
     assert fallback_attempt.status == "started"
     assert fallback_attempt.model == "openai/gpt-oss-20b"
@@ -283,6 +298,11 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert fallback_attempt.metadata["llm_response_retry_remaining"] == 1
     assert fallback_attempt.metadata["route_candidate_role"] == "primary"
     assert fallback_attempt.metadata["route_candidate_index"] == 2
+    assert fallback_attempt.metadata["ordered_route_index"] == 2
+    assert fallback_attempt.metadata["ordered_route_count"] == 2
+    assert fallback_attempt.metadata["route_retry_index"] == 0
+    assert fallback_attempt.metadata["route_retry_budget"] == 1
+    assert fallback_attempt.metadata["ordered_route_fallback_reason"] == "missing_message_content"
 
     refute Enum.any?(
              [first_failed_attempt, retry_failed_attempt, fallback_attempt],
@@ -320,11 +340,21 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert failed_attempt.metadata["response_retry_decision"] == "ordered_route_fallback"
     assert failed_attempt.metadata["llm_response_retry_budget"] == 0
     assert failed_attempt.metadata["llm_response_retry_remaining"] == 0
+    assert failed_attempt.metadata["ordered_route_index"] == 1
+    assert failed_attempt.metadata["ordered_route_count"] == 2
+    assert failed_attempt.metadata["route_retry_index"] == 0
+    assert failed_attempt.metadata["route_retry_budget"] == 0
+    assert failed_attempt.metadata["ordered_route_exhausted"] == true
+    assert failed_attempt.metadata["ordered_route_fallback_reason"] == "missing_message_content"
     assert fallback_attempt.model == "openai/gpt-oss-20b"
     assert fallback_attempt.attempt_number == 2
     assert fallback_attempt.metadata["llm_response_retry_budget"] == 0
     assert fallback_attempt.metadata["llm_response_retry_remaining"] == 0
     assert fallback_attempt.metadata["route_candidate_role"] == "primary"
+    assert fallback_attempt.metadata["ordered_route_index"] == 2
+    assert fallback_attempt.metadata["ordered_route_count"] == 2
+    assert fallback_attempt.metadata["route_retry_index"] == 0
+    assert fallback_attempt.metadata["route_retry_budget"] == 0
   end
 
   test "caps strict schema failures at routes times retry budget plus first attempt" do
@@ -385,11 +415,20 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
              "route_retry",
              "ordered_route_fallback",
              "route_retry",
-             "terminal"
+             "terminal_phase_failure"
            ]
 
     assert Enum.all?(failed_attempts, &(&1.metadata["route_candidate_role"] == "primary"))
-    assert error.metadata["response_retry_decision"] == "terminal"
+    assert Enum.map(failed_attempts, & &1.metadata["ordered_route_index"]) == [1, 1, 2, 2, 3, 3]
+    assert Enum.map(failed_attempts, & &1.metadata["ordered_route_count"]) == [3, 3, 3, 3, 3, 3]
+    assert Enum.map(failed_attempts, & &1.metadata["route_retry_index"]) == [0, 1, 0, 1, 0, 1]
+    assert Enum.map(failed_attempts, & &1.metadata["route_retry_budget"]) == [1, 1, 1, 1, 1, 1]
+
+    assert List.last(failed_attempts).metadata["terminal_failure_reason"] ==
+             "missing_message_content"
+
+    assert error.metadata["response_retry_decision"] == "terminal_phase_failure"
+    assert error.metadata["terminal_failure_reason"] == "missing_message_content"
   end
 
   test "does not degrade OpenRouter strict structured output when refusal is present" do

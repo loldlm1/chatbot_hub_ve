@@ -325,6 +325,8 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :ignore)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :order)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :preferred_latency)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :latency)
     end
 
     test "chat_response_attrs/1 keeps strict routing enabled even for rejected Free probes" do

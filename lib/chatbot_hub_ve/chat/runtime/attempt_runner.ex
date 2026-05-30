@@ -415,6 +415,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       |> Keyword.put(:structured_contract_retry, true)
       |> Keyword.put(:retry_policy, "structured_contract_retry")
       |> Keyword.put(:phase_retry_index, retry_index(route_opts))
+      |> Keyword.put(:route_retry_index, route_retry_index(route_opts) + 1)
 
     with :ok <- check_budget(scope, route, route_opts),
          {:ok, started_attempt} <-
@@ -497,6 +498,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                  openrouter_fallback_provider_strategy:
                    Keyword.get(llm_opts, :openrouter_fallback_provider_strategy)
                ) do
+          route_count = length(candidate_attrs)
+
           candidate_attrs
           |> Enum.reduce_while({:ok, []}, fn attrs, {:ok, candidates} ->
             route_request =
@@ -511,7 +514,12 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                     |> Map.put("route_candidate_role", attrs.candidate_role)
               }
 
-            route_opts = merge_route_opts(llm_opts, attrs.llm_opts)
+            route_opts =
+              llm_opts
+              |> merge_route_opts(attrs.llm_opts)
+              |> Keyword.put(:ordered_route_index, attrs.candidate_index)
+              |> Keyword.put(:ordered_route_count, route_count)
+              |> Keyword.put_new(:route_retry_index, 0)
 
             case LLM.prepare(route_request, route_opts) do
               {:ok, route} -> {:cont, {:ok, candidates ++ [{route, route_opts}]}}
@@ -749,31 +757,40 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
          remaining_candidates
        ) do
     if metadata["contract_failure"] in @retryable_structured_contract_failures do
+      decision = response_retry_decision(route, route_opts, error, remaining_candidates)
+
       %{
         error
         | metadata:
             metadata
             |> Map.put("reasoning_preserved", true)
-            |> Map.put("route_candidate_id", Keyword.get(route_opts, :route_candidate_id))
-            |> Map.put("route_candidate_role", Keyword.get(route_opts, :route_candidate_role))
-            |> Map.put("route_candidate_index", Keyword.get(route_opts, :route_candidate_index))
-            |> Map.put(
-              "response_retry_decision",
-              response_retry_decision(route, route_opts, error, remaining_candidates)
-            )
+            |> Map.put("response_retry_decision", decision)
+            |> Map.merge(route_local_error_metadata(route_opts, decision, error))
       }
     else
-      error
+      enrich_route_error(route, route_opts, error, remaining_candidates)
     end
   end
 
   defp enrich_response_shape_error(
-         _route,
-         _route_opts,
+         route,
+         route_opts,
          %LLMError{} = error,
-         _remaining_candidates
+         remaining_candidates
        ),
-       do: error
+       do: enrich_route_error(route, route_opts, error, remaining_candidates)
+
+  defp enrich_route_error(route, route_opts, %LLMError{} = error, remaining_candidates) do
+    decision = response_retry_decision(route, route_opts, error, remaining_candidates)
+
+    %{
+      error
+      | metadata:
+          error.metadata
+          |> Map.put("response_retry_decision", decision)
+          |> Map.merge(route_local_error_metadata(route_opts, decision, error))
+    }
+  end
 
   defp response_retry_decision(route, route_opts, %LLMError{} = error, remaining_candidates) do
     cond do
@@ -784,15 +801,46 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
         "ordered_route_fallback"
 
       true ->
-        "terminal"
+        "terminal_phase_failure"
     end
   end
+
+  defp route_local_error_metadata(route_opts, decision, %LLMError{} = error) do
+    %{
+      "route_candidate_id" => Keyword.get(route_opts, :route_candidate_id),
+      "route_candidate_role" => Keyword.get(route_opts, :route_candidate_role),
+      "route_candidate_index" => Keyword.get(route_opts, :route_candidate_index),
+      "ordered_route_index" => Keyword.get(route_opts, :ordered_route_index),
+      "ordered_route_count" => Keyword.get(route_opts, :ordered_route_count),
+      "route_retry_index" => route_retry_index(route_opts),
+      "route_retry_budget" => ResponseRetryBudget.initial(route_opts),
+      "ordered_route_exhausted" =>
+        decision in ["ordered_route_fallback", "terminal_phase_failure"],
+      "ordered_route_fallback_reason" => ordered_route_fallback_reason(decision, error),
+      "terminal_failure_reason" => terminal_failure_reason(decision, error)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  defp ordered_route_fallback_reason("ordered_route_fallback", %LLMError{} = error) do
+    error.metadata["contract_failure"] || Atom.to_string(error.type)
+  end
+
+  defp ordered_route_fallback_reason(_decision, _error), do: nil
+
+  defp terminal_failure_reason("terminal_phase_failure", %LLMError{} = error) do
+    error.metadata["contract_failure"] || Atom.to_string(error.type)
+  end
+
+  defp terminal_failure_reason(_decision, _error), do: nil
 
   defp ordered_route_fallback_candidates(candidates, %LLMError{} = error) do
     Enum.map(candidates, fn {route, route_opts} ->
       route_opts =
         route_opts
         |> Keyword.put(:retry_policy, "ordered_route_fallback")
+        |> Keyword.put(:route_retry_index, 0)
         |> maybe_put_opt(:ordered_route_fallback_reason, error.metadata["contract_failure"])
         |> maybe_put_opt(:reasoning_preserved, error.metadata["reasoning_preserved"])
 
@@ -904,6 +952,11 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       "route_candidate_models" => Keyword.get(route_opts, :route_candidate_models),
       "route_candidate_provider_strategy" =>
         Keyword.get(route_opts, :route_candidate_provider_strategy),
+      "ordered_route_index" => Keyword.get(route_opts, :ordered_route_index),
+      "ordered_route_count" => Keyword.get(route_opts, :ordered_route_count),
+      "route_retry_index" => route_retry_index(route_opts),
+      "route_retry_budget" => ResponseRetryBudget.initial(route_opts),
+      "ordered_route_fallback_reason" => Keyword.get(route_opts, :ordered_route_fallback_reason),
       "reasoning_preserved" => Keyword.get(route_opts, :reasoning_preserved)
     }
     |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
@@ -938,6 +991,13 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   defp retry_index(route_opts), do: Keyword.get(route_opts, :phase_retry_index, 0) + 1
+
+  defp route_retry_index(route_opts) do
+    case Keyword.get(route_opts, :route_retry_index) do
+      value when is_integer(value) and value >= 0 -> value
+      _value -> 0
+    end
+  end
 
   defp trace_public_id(%RetrievalTrace{} = trace), do: trace.public_id
   defp trace_public_id(_trace), do: nil
