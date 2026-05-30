@@ -2,7 +2,7 @@
 
 **Generated**: 2026-05-28
 **Estimated Complexity**: High
-**Status**: Sprint 5 complete; Sprint 6 is the next natural execution point
+**Status**: Sprint 6 complete; Sprint 7 is the next natural execution point
 
 ## Completion Notes
 
@@ -46,8 +46,12 @@
   `google/gemini-3.1-flash-lite` as strict-approved ordered routes, raised the
   backend ordered-route cap to 10, and stopped passing legacy
   `openrouter_model_fallbacks` into runtime attrs.
-- The next sprint should be Sprint 6: admin UX split for widget experience and
-  LLM routing.
+- Sprint 6 split the tenant admin settings into separate Widget experience and
+  LLM routing forms, removed the visible OpenRouter fallback-model controls,
+  made routing saves use routing-specific copy and audit metadata, preserved
+  invalid submitted route text with field errors, and covered ordered-route
+  dedupe/persistence in focused LiveView and Widget tests.
+- The next sprint should be Sprint 7: provider routing policy and observability.
 
 ## Overview
 
@@ -723,6 +727,8 @@ ordered route count while keeping model admission explicit and auditable.
   - Widget context tests.
 
 ## Sprint 6: Admin UX Split For Widget Experience And LLM Routing
+
+**Status**: Complete.
 
 **Goal**: Make the tenant admin screen clearer and fix route-saving behavior.
 

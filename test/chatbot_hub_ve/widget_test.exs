@@ -186,6 +186,28 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "should have at most 10 item(s)" in errors_on(changeset).live_llm_routes
     end
 
+    test "dedupes ordered live LLM routes while preserving first occurrence order" do
+      scope = scope_fixture()
+      {:ok, settings} = Widget.get_or_create_settings(scope)
+
+      assert {:ok, updated} =
+               Widget.update_settings(scope, settings, %{
+                 workflow_contract: "planned_answer",
+                 live_llm_routes: [
+                   "openrouter/openai/gpt-oss-120b",
+                   "openrouter/google/gemini-3.1-flash-lite",
+                   "openrouter/openai/gpt-oss-120b",
+                   "openrouter/deepseek/deepseek-v4-flash"
+                 ]
+               })
+
+      assert updated.live_llm_routes == [
+               "openrouter/openai/gpt-oss-120b",
+               "openrouter/google/gemini-3.1-flash-lite",
+               "openrouter/deepseek/deepseek-v4-flash"
+             ]
+    end
+
     test "update_settings/3 enforces tenant isolation" do
       scope_a = scope_fixture()
       scope_b = scope_fixture()

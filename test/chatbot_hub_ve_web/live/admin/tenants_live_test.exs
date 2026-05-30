@@ -88,8 +88,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
+    assert html =~ "LLM routing"
     assert html =~ "Workflow"
     assert html =~ "Planned answer"
+    assert html =~ "Save widget experience"
+    assert html =~ "Save LLM routing"
+    assert html =~ "Ordered routes"
     assert html =~ "Assistant expertise"
     assert html =~ "Effective prompt preview"
     assert html =~ "Compaction contract"
@@ -101,6 +105,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert html =~ "Use runtime env var"
     assert html =~ "https://store.example.com"
     assert html =~ "data-widget-token=&quot;YOUR_WIDGET_TOKEN&quot;"
+    refute html =~ "openrouter_model_fallbacks"
+    refute html =~ "OpenRouter fallback models"
   end
 
   test "viewer can read but cannot mutate tenant details", %{conn: conn} do
@@ -152,7 +158,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert "admin.tenant_origin.disable" in actions
   end
 
-  test "admin can update widget settings with audit event", %{conn: conn} do
+  test "admin can update widget experience with audit event", %{conn: conn} do
     operator = admin_operator_fixture()
     tenant = tenant_fixture(name: "Widget Store")
     scope = Tenants.scope_for_tenant(tenant)
@@ -163,7 +169,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> live(~p"/admin/tenants/#{tenant.id}")
 
     html =
-      render_submit(view, "update_widget", %{
+      render_submit(view, "update_widget_experience", %{
         "widget" => %{
           "enabled" => "true",
           "position" => "bottom_left",
@@ -174,27 +180,57 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "locale" => "es-VE",
           "tone" => "venezuelan_ecommerce_support",
           "avatar_url" => "https://cdn.example.com/avatar.png",
-          "workflow_contract" => "planned_answer",
+          "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
+        }
+      })
+
+    assert html =~ "Widget experience updated."
+    assert {:ok, settings} = Widget.get_or_create_settings(scope)
+    assert settings.position == "bottom_left"
+    assert settings.primary_color == "#1F7A5A"
+    assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
+    assert settings.avatar_url == "https://cdn.example.com/avatar.png"
+    assert settings.llm_mode == "fake"
+    assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
+
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_experience.update")
+    assert event.metadata["position"] == "bottom_left"
+    assert event.metadata["primary_color"] == "#1F7A5A"
+    assert event.metadata["suggestion_count"] == 2
+    refute Map.has_key?(event.metadata, "llm_mode")
+    refute Map.has_key?(event.metadata, "live_llm_routes")
+    refute inspect(event.metadata) =~ "cdn.example.com"
+  end
+
+  test "admin can update LLM routing with audit event", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Routing Store")
+    scope = Tenants.scope_for_tenant(tenant)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    html =
+      render_submit(view, "update_llm_routing", %{
+        "widget" => %{
+          "llm_mode" => "live_openrouter",
           "prompt_budget_mode" => "16k",
           "planner_reasoning_effort" => "high",
           "final_answer_reasoning_min_effort" => "medium",
           "final_answer_reasoning_max_effort" => "high",
           "llm_response_retry_budget" => "0",
           "max_native_tool_rounds" => "3",
-          "openrouter_model_fallbacks" => "openai/gpt-oss-20b\ngoogle/gemma-4-26b-a4b-it",
           "openrouter_provider_strategy" => "capability_only",
-          "openrouter_fallback_provider_strategy" => "capability_throughput_price",
-          "live_llm_routes" => "openrouter/google/gemma-4-26b-a4b-it:free",
-          "live_llm_daily_attempt_limit" => "25",
-          "suggested_prompts" => "Tienen stock?\nCual recomiendas?"
+          "live_llm_routes" =>
+            "openrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/openai/gpt-oss-120b",
+          "live_llm_daily_attempt_limit" => "25"
         }
       })
 
-    assert html =~ "Widget settings updated."
+    assert html =~ "LLM routing updated."
     assert {:ok, settings} = Widget.get_or_create_settings(scope)
-    assert settings.position == "bottom_left"
-    assert settings.primary_color == "#1F7A5A"
-    assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
     assert settings.llm_mode == "live_openrouter"
     assert settings.runtime_profile == "live_production_like"
     assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
@@ -205,19 +241,16 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.final_answer_reasoning_max_effort == "high"
     assert settings.llm_response_retry_budget == 0
     assert settings.max_native_tool_rounds == 3
+    assert settings.openrouter_provider_strategy == "capability_only"
 
-    assert settings.openrouter_model_fallbacks == [
-             "openai/gpt-oss-20b",
-             "google/gemma-4-26b-a4b-it"
+    assert settings.live_llm_routes == [
+             "openrouter/google/gemma-4-26b-a4b-it:free",
+             "openrouter/openai/gpt-oss-120b"
            ]
 
-    assert settings.openrouter_provider_strategy == "capability_only"
-    assert settings.openrouter_fallback_provider_strategy == "capability_throughput_price"
-    assert settings.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert settings.live_llm_daily_attempt_limit == 25
 
-    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_settings.update")
-    assert event.metadata["position"] == "bottom_left"
+    [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.llm_routing.update")
     assert event.metadata["llm_mode"] == "live_openrouter"
     assert event.metadata["workflow_contract"] == "planned_answer"
     assert event.metadata["context_budget_mode"] == "16k"
@@ -226,20 +259,43 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["final_answer_reasoning_max_effort"] == "high"
     assert event.metadata["llm_retry_budget"] == 0
     assert event.metadata["max_native_tool_rounds"] == 3
+    assert event.metadata["openrouter_provider_strategy"] == "capability_only"
+    assert event.metadata["ordered_route_count"] == 2
 
-    assert event.metadata["openrouter_model_fallbacks"] == [
-             "openai/gpt-oss-20b",
-             "google/gemma-4-26b-a4b-it"
+    assert event.metadata["live_llm_routes"] == [
+             "openrouter/google/gemma-4-26b-a4b-it:free",
+             "openrouter/openai/gpt-oss-120b"
            ]
 
-    assert event.metadata["openrouter_provider_strategy"] == "capability_only"
-
-    assert event.metadata["openrouter_fallback_provider_strategy"] ==
-             "capability_throughput_price"
-
-    assert event.metadata["live_llm_routes"] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
     assert event.metadata["live_llm_daily_attempt_limit"] == 25
-    refute inspect(event.metadata) =~ "cdn.example.com"
+    refute Map.has_key?(event.metadata, "openrouter_model_fallbacks")
+    refute Map.has_key?(event.metadata, "openrouter_fallback_provider_strategy")
+  end
+
+  test "admin sees invalid LLM route errors with submitted textarea preserved", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Invalid Route Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    {:ok, settings} = Widget.get_or_create_settings(scope)
+    original_routes = settings.live_llm_routes
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    submitted_routes = "missing/provider-model\nopenrouter/openai/gpt-oss-120b"
+
+    html =
+      render_submit(view, "update_llm_routing", %{
+        "widget" => %{"live_llm_routes" => submitted_routes}
+      })
+
+    assert html =~ "has an invalid entry"
+    assert html =~ "missing/provider-model"
+    assert html =~ "openrouter/openai/gpt-oss-120b"
+    assert {:ok, settings} = Widget.get_or_create_settings(scope)
+    assert settings.live_llm_routes == original_routes
   end
 
   test "admin can update structured assistant expertise with safe audit metadata", %{conn: conn} do
@@ -322,8 +378,15 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> live(~p"/admin/tenants/#{tenant.id}")
 
     html =
-      render_submit(view, "update_widget", %{
+      render_submit(view, "update_widget_experience", %{
         "widget" => %{"launcher_label" => "Changed"}
+      })
+
+    assert html =~ "Viewer role cannot mutate"
+
+    html =
+      render_submit(view, "update_llm_routing", %{
+        "widget" => %{"live_llm_routes" => "openrouter/openai/gpt-oss-120b"}
       })
 
     assert html =~ "Viewer role cannot mutate"

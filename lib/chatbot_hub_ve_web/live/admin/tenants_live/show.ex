@@ -114,13 +114,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end
   end
 
-  def handle_event("update_widget", %{"widget" => attrs}, socket) do
+  def handle_event("update_widget_experience", %{"widget" => submitted_attrs}, socket) do
     with :ok <- ensure_mutation(socket) do
-      attrs = normalize_widget_attrs(attrs)
+      attrs = normalize_widget_experience_attrs(submitted_attrs)
 
       case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
         {:ok, settings} ->
-          AdminAudit.record_socket(socket, "admin.widget_settings.update",
+          AdminAudit.record_socket(socket, "admin.widget_experience.update",
             tenant_id: socket.assigns.tenant.id,
             target_type: "widget_settings",
             target_id: settings.id,
@@ -128,13 +128,43 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               enabled: settings.enabled,
               position: settings.position,
               primary_color: settings.primary_color,
+              locale: settings.locale,
+              tone: settings.tone,
+              suggestion_count: length(settings.suggested_prompts || [])
+            }
+          )
+
+          {:noreply,
+           socket |> put_flash(:info, "Widget experience updated.") |> load_tenant_data()}
+
+        {:error, changeset} ->
+          {:noreply,
+           socket
+           |> assign(:widget_form, to_form(changeset, as: :widget))
+           |> assign(:widget_prompts_text, textarea_text(submitted_attrs["suggested_prompts"]))}
+      end
+    else
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+    end
+  end
+
+  def handle_event("update_llm_routing", %{"widget" => submitted_attrs}, socket) do
+    with :ok <- ensure_mutation(socket) do
+      attrs = normalize_llm_routing_attrs(submitted_attrs)
+
+      case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
+        {:ok, settings} ->
+          AdminAudit.record_socket(socket, "admin.llm_routing.update",
+            tenant_id: socket.assigns.tenant.id,
+            target_type: "widget_settings",
+            target_id: settings.id,
+            metadata: %{
               llm_mode: settings.llm_mode,
               workflow_contract: settings.workflow_contract,
               live_llm_routes: settings.live_llm_routes,
-              openrouter_model_fallbacks: settings.openrouter_model_fallbacks,
+              ordered_route_count: length(settings.live_llm_routes || []),
               openrouter_provider_strategy: settings.openrouter_provider_strategy,
-              openrouter_fallback_provider_strategy:
-                settings.openrouter_fallback_provider_strategy,
               planner_reasoning_effort: settings.planner_reasoning_effort,
               final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
               final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
@@ -145,18 +175,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             }
           )
 
-          {:noreply, socket |> put_flash(:info, "Widget settings updated.") |> load_tenant_data()}
+          {:noreply, socket |> put_flash(:info, "LLM routing updated.") |> load_tenant_data()}
 
         {:error, changeset} ->
           {:noreply,
            socket
            |> assign(:widget_form, to_form(changeset, as: :widget))
-           |> assign(:widget_prompts_text, prompts_text(attrs["suggested_prompts"] || []))
-           |> assign(
-             :widget_openrouter_models_text,
-             routes_text(attrs["openrouter_model_fallbacks"] || [])
-           )
-           |> assign(:widget_routes_text, routes_text(attrs["live_llm_routes"] || []))}
+           |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))}
       end
     else
       {:error, :forbidden} ->
@@ -253,10 +278,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_settings, widget_settings)
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
-    |> assign(
-      :widget_openrouter_models_text,
-      routes_text(widget_settings.openrouter_model_fallbacks || [])
-    )
     |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
     |> assign(:assistant_profile, assistant_profile)
     |> assign(
@@ -278,7 +299,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
   end
 
-  defp normalize_widget_attrs(attrs) do
+  defp normalize_widget_experience_attrs(attrs) do
     attrs
     |> Map.take([
       "enabled",
@@ -290,7 +311,18 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "suggested_prompts",
       "locale",
       "tone",
-      "avatar_url",
+      "avatar_url"
+    ])
+    |> update_attr("suggested_prompts", &parse_prompts/1)
+    |> update_attr("avatar_url", fn
+      "" -> nil
+      value -> value
+    end)
+  end
+
+  defp normalize_llm_routing_attrs(attrs) do
+    attrs
+    |> Map.take([
       "llm_mode",
       "prompt_budget_mode",
       "planner_reasoning_effort",
@@ -298,20 +330,16 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "final_answer_reasoning_max_effort",
       "llm_response_retry_budget",
       "max_native_tool_rounds",
-      "openrouter_model_fallbacks",
       "openrouter_provider_strategy",
-      "openrouter_fallback_provider_strategy",
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
     |> Map.put("workflow_contract", "planned_answer")
-    |> Map.update("suggested_prompts", [], &parse_prompts/1)
-    |> Map.update("live_llm_routes", [], &parse_routes/1)
-    |> Map.update("openrouter_model_fallbacks", [], &parse_routes/1)
-    |> Map.update("avatar_url", nil, fn
-      "" -> nil
-      value -> value
-    end)
+    |> update_attr("live_llm_routes", &parse_routes/1)
+  end
+
+  defp update_attr(attrs, key, mapper) do
+    if Map.has_key?(attrs, key), do: Map.update!(attrs, key, mapper), else: attrs
   end
 
   defp parse_prompts(value) when is_binary(value) do
@@ -339,6 +367,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp routes_text(routes) when is_list(routes), do: Enum.join(routes, "\n")
   defp routes_text(_routes), do: ""
+
+  defp textarea_text(value) when is_binary(value), do: value
+  defp textarea_text(value) when is_list(value), do: Enum.join(value, "\n")
+  defp textarea_text(_value), do: ""
 
   defp normalize_assistant_profile_attrs(attrs) do
     attrs
@@ -459,9 +491,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     end)
   end
 
-  defp widget_openrouter_model_options, do: WidgetSettings.openrouter_model_options()
-
   defp widget_live_llm_route_options, do: RouteCatalog.options()
+
+  defp form_field_errors(%Phoenix.HTML.Form{source: %{errors: errors}}, field)
+       when is_list(errors) do
+    translate_errors(errors, field)
+  end
+
+  defp form_field_errors(_form, _field), do: []
 
   defp embed_script_snippet(tenant_public_id, token \\ "YOUR_WIDGET_TOKEN") do
     src = ChatbotHubVeWeb.Endpoint.url() <> "/widget/v1/embed.js"
@@ -752,7 +789,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             <.form
               :let={f}
               for={@widget_form}
-              phx-submit="update_widget"
+              phx-submit="update_widget_experience"
               class="grid gap-3 md:grid-cols-2"
             >
               <.input
@@ -766,82 +803,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 type="select"
                 label="Position"
                 options={widget_position_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:llm_mode]}
-                type="select"
-                label="Response mode"
-                options={widget_llm_mode_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <div class="rounded-lg border border-base-300 bg-base-200/50 p-3">
-                <p class="text-xs font-semibold uppercase text-base-content/60">Workflow</p>
-                <p class="mt-1 text-sm font-medium">Planned answer</p>
-              </div>
-              <.input
-                field={f[:prompt_budget_mode]}
-                type="select"
-                label="Context budget"
-                options={widget_prompt_budget_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:live_llm_daily_attempt_limit]}
-                type="number"
-                label="Daily live cap"
-                min="1"
-                max="1000"
-                step="1"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:planner_reasoning_effort]}
-                type="select"
-                label="Planner reasoning"
-                options={widget_reasoning_effort_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:final_answer_reasoning_min_effort]}
-                type="select"
-                label="Final min reasoning"
-                options={widget_reasoning_effort_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:final_answer_reasoning_max_effort]}
-                type="select"
-                label="Final max reasoning"
-                options={widget_reasoning_effort_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:openrouter_provider_strategy]}
-                type="select"
-                label="Primary OpenRouter policy"
-                options={widget_openrouter_provider_strategy_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:openrouter_fallback_provider_strategy]}
-                type="select"
-                label="Fallback OpenRouter policy"
-                options={widget_openrouter_provider_strategy_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:llm_response_retry_budget]}
-                type="select"
-                label="LLM retry budget"
-                options={widget_llm_response_retry_budget_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
-              />
-              <.input
-                field={f[:max_native_tool_rounds]}
-                type="select"
-                label="Native tool rounds"
-                options={widget_max_native_tool_rounds_options()}
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
@@ -891,49 +852,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <label class="fieldset mb-2 md:col-span-2">
-                <span class="label mb-1">OpenRouter fallback models</span>
-                <textarea
-                  name="widget[openrouter_model_fallbacks]"
-                  class="textarea min-h-24 w-full font-mono text-xs"
-                  maxlength="800"
-                  disabled={!AdminAuth.can_mutate?(@current_operator)}
-                >{@widget_openrouter_models_text}</textarea>
-                <span class="mt-1 text-xs text-base-content/60">
-                  One strict-approved OpenRouter model id per line, in fallback order.
-                </span>
-              </label>
-              <label class="fieldset mb-2 md:col-span-2">
-                <span class="label mb-1">Known OpenRouter model ids</span>
-                <select class="select w-full font-mono text-xs" disabled>
-                  <option
-                    :for={{label, model_id} <- widget_openrouter_model_options()}
-                    value={model_id}
-                  >
-                    {label} - {model_id}
-                  </option>
-                </select>
-              </label>
-              <label class="fieldset mb-2 md:col-span-2">
-                <span class="label mb-1">Ordered LLM routes</span>
-                <textarea
-                  name="widget[live_llm_routes]"
-                  class="textarea min-h-28 w-full font-mono text-xs"
-                  maxlength="800"
-                  disabled={!AdminAuth.can_mutate?(@current_operator)}
-                >{@widget_routes_text}</textarea>
-                <span class="mt-1 text-xs text-base-content/60">
-                  One explicit route id per line. First route is primary; later routes are runtime fallbacks.
-                </span>
-              </label>
-              <label class="fieldset mb-2 md:col-span-2">
-                <span class="label mb-1">Known route ids</span>
-                <select class="select w-full font-mono text-xs" disabled>
-                  <option :for={{label, route_id} <- widget_live_llm_route_options()} value={route_id}>
-                    {label} - {route_id}
-                  </option>
-                </select>
-              </label>
-              <label class="fieldset mb-2 md:col-span-2">
                 <span class="label mb-1">Suggested prompts</span>
                 <textarea
                   name="widget[suggested_prompts]"
@@ -947,52 +865,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               </label>
               <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
                 <button type="submit" class="btn btn-primary btn-sm">
-                  Save widget
+                  Save widget experience
                 </button>
               </div>
             </.form>
-
-            <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
-              <h3 class="font-semibold">Effective assistant workflow</h3>
-              <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
-                <div>
-                  <dt class="text-base-content/60">Planner</dt>
-                  <dd class="font-medium">
-                    {if @assistant_runtime_summary.planner, do: "Enabled", else: "Disabled"}
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">Reasoning</dt>
-                  <dd class="font-medium">
-                    {@widget_settings.planner_reasoning_effort} planner · {@widget_settings.final_answer_reasoning_min_effort}-{@widget_settings.final_answer_reasoning_max_effort} final
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">Tools</dt>
-                  <dd class="font-medium">
-                    {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">Context budget</dt>
-                  <dd class="font-medium">{@effective_prompt_budget_mode}</dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">OpenRouter models</dt>
-                  <dd class="font-medium">
-                    {length(@widget_settings.openrouter_model_fallbacks || [])}
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">LLM retry budget</dt>
-                  <dd class="font-medium">{@widget_settings.llm_response_retry_budget}</dd>
-                </div>
-                <div>
-                  <dt class="text-base-content/60">Native tool rounds</dt>
-                  <dd class="font-medium">{@widget_settings.max_native_tool_rounds}</dd>
-                </div>
-              </dl>
-            </div>
 
             <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
               <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1094,6 +970,172 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               >
               </iframe>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="llm-routing" class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 class="font-semibold">LLM routing</h2>
+            <p class="text-sm text-base-content/60">
+              Configure model route order, retry behavior, provider policy, and workflow budgets.
+            </p>
+          </div>
+          <div class="badge badge-outline">
+            {length(@widget_settings.live_llm_routes || [])} ordered routes
+          </div>
+        </div>
+
+        <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <.form
+            :let={f}
+            for={@widget_form}
+            phx-submit="update_llm_routing"
+            class="grid gap-3 md:grid-cols-2"
+          >
+            <.input
+              field={f[:llm_mode]}
+              type="select"
+              label="Response mode"
+              options={widget_llm_mode_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <div class="rounded-lg border border-base-300 bg-base-200/50 p-3">
+              <p class="text-xs font-semibold uppercase text-base-content/60">Workflow</p>
+              <p class="mt-1 text-sm font-medium">Planned answer</p>
+            </div>
+            <.input
+              field={f[:prompt_budget_mode]}
+              type="select"
+              label="Context budget"
+              options={widget_prompt_budget_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:live_llm_daily_attempt_limit]}
+              type="number"
+              label="Daily live cap"
+              min="1"
+              max="1000"
+              step="1"
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:planner_reasoning_effort]}
+              type="select"
+              label="Planner reasoning"
+              options={widget_reasoning_effort_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:final_answer_reasoning_min_effort]}
+              type="select"
+              label="Final min reasoning"
+              options={widget_reasoning_effort_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:final_answer_reasoning_max_effort]}
+              type="select"
+              label="Final max reasoning"
+              options={widget_reasoning_effort_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:openrouter_provider_strategy]}
+              type="select"
+              label="OpenRouter provider policy"
+              options={widget_openrouter_provider_strategy_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:llm_response_retry_budget]}
+              type="select"
+              label="LLM retry budget"
+              options={widget_llm_response_retry_budget_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <.input
+              field={f[:max_native_tool_rounds]}
+              type="select"
+              label="Native tool rounds"
+              options={widget_max_native_tool_rounds_options()}
+              disabled={!AdminAuth.can_mutate?(@current_operator)}
+            />
+            <label class="fieldset mb-2 md:col-span-2">
+              <% route_errors = form_field_errors(f, :live_llm_routes) %>
+              <span class="label mb-1">Ordered LLM routes</span>
+              <textarea
+                name="widget[live_llm_routes]"
+                class={[
+                  "textarea min-h-28 w-full font-mono text-xs",
+                  route_errors != [] && "textarea-error"
+                ]}
+                maxlength="800"
+                disabled={!AdminAuth.can_mutate?(@current_operator)}
+              >{@widget_routes_text}</textarea>
+              <span class="mt-1 text-xs text-base-content/60">
+                One explicit route id per line. First route is primary; later routes run only after the previous route exhausts its retry budget.
+              </span>
+              <p :for={msg <- route_errors} class="mt-1.5 flex items-center gap-2 text-sm text-error">
+                <.icon name="hero-exclamation-circle" class="size-5" />
+                {msg}
+              </p>
+            </label>
+            <label class="fieldset mb-2 md:col-span-2">
+              <span class="label mb-1">Known route ids</span>
+              <select class="select w-full font-mono text-xs" disabled>
+                <option :for={{label, route_id} <- widget_live_llm_route_options()} value={route_id}>
+                  {label} - {route_id}
+                </option>
+              </select>
+            </label>
+            <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+              <button type="submit" class="btn btn-primary btn-sm">
+                Save LLM routing
+              </button>
+            </div>
+          </.form>
+
+          <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
+            <h3 class="font-semibold">Effective assistant workflow</h3>
+            <dl class="mt-3 grid gap-2 text-sm">
+              <div>
+                <dt class="text-base-content/60">Planner</dt>
+                <dd class="font-medium">
+                  {if @assistant_runtime_summary.planner, do: "Enabled", else: "Disabled"}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Reasoning</dt>
+                <dd class="font-medium">
+                  {@widget_settings.planner_reasoning_effort} planner · {@widget_settings.final_answer_reasoning_min_effort}-{@widget_settings.final_answer_reasoning_max_effort} final
+                </dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Tools</dt>
+                <dd class="font-medium">
+                  {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Context budget</dt>
+                <dd class="font-medium">{@effective_prompt_budget_mode}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Ordered routes</dt>
+                <dd class="font-medium">{length(@widget_settings.live_llm_routes || [])}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">LLM retry budget</dt>
+                <dd class="font-medium">{@widget_settings.llm_response_retry_budget}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Native tool rounds</dt>
+                <dd class="font-medium">{@widget_settings.max_native_tool_rounds}</dd>
+              </div>
+            </dl>
           </div>
         </div>
       </section>

@@ -101,8 +101,11 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   `deepseek/deepseek-v4-flash` and `google/gemini-3.1-flash-lite` are admitted
   paid OpenRouter routes, backend ordered-route settings accept up to 10 routes,
   and legacy OpenRouter fallback models are no longer passed into runtime attrs.
-  Sprint 6, admin UX split and ordered-route form persistence, is the next
-  natural execution point.
+  Sprint 6 is complete: tenant admin settings are split into Widget experience
+  and LLM routing forms, visible fallback-model controls are removed, ordered
+  route textarea saves now persist, invalid route text is preserved with field
+  errors, and route dedupe is covered by tests. Sprint 7, provider routing
+  policy and observability, is the next natural execution point.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 
