@@ -2,6 +2,8 @@ defmodule ChatbotHubVe.Usage.Pricing do
   import Ecto.Query
 
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Usage.PricingScenario
 
@@ -95,18 +97,44 @@ defmodule ChatbotHubVe.Usage.Pricing do
         }
 
       {:error, _error} ->
+        open_router_catalog_pricing(provider, model) || missing_pricing(provider, model)
+    end
+  end
+
+  defp open_router_catalog_pricing(provider, model) do
+    case OpenRouterCatalog.fetch_model_by_model_id(model) do
+      {:ok, %OpenRouterModel{status: "validated", enabled: true} = model_record} ->
         %{
-          "source" => "missing",
+          "source" => "open_router_catalog",
           "scenario_id" => nil,
           "scenario_name" => nil,
           "provider" => provider,
-          "model" => model,
-          "currency" => "USD",
-          "input_micros_per_million" => 0,
-          "output_micros_per_million" => 0,
+          "model" => model_record.model_id,
+          "currency" => model_record.currency || "USD",
+          "input_micros_per_million" => model_record.prompt_micros_per_million || 0,
+          "output_micros_per_million" => model_record.completion_micros_per_million || 0,
           "margin_benefit_percent" => 50
         }
+
+      _reason ->
+        nil
     end
+  rescue
+    DBConnection.OwnershipError -> nil
+  end
+
+  defp missing_pricing(provider, model) do
+    %{
+      "source" => "missing",
+      "scenario_id" => nil,
+      "scenario_name" => nil,
+      "provider" => provider,
+      "model" => model,
+      "currency" => "USD",
+      "input_micros_per_million" => 0,
+      "output_micros_per_million" => 0,
+      "margin_benefit_percent" => 50
+    }
   end
 
   defp cost_micros(tokens, micros_per_million) do

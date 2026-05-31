@@ -8,6 +8,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.Chat.Workflow
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
@@ -181,7 +182,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           {:noreply,
            socket
            |> assign(:widget_form, to_form(changeset, as: :widget))
-           |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))}
+           |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))
+           |> assign_widget_route_states(parse_routes(submitted_attrs["live_llm_routes"]))}
       end
     else
       {:error, :forbidden} ->
@@ -279,6 +281,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
     |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
+    |> assign_widget_route_states(widget_settings.live_llm_routes || [])
     |> assign(:assistant_profile, assistant_profile)
     |> assign(
       :effective_prompt_preview,
@@ -492,6 +495,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   end
 
   defp widget_live_llm_route_options, do: RouteCatalog.options()
+
+  defp assign_widget_route_states(socket, routes) do
+    route_states =
+      routes
+      |> RouteCatalog.normalize_route_ids()
+      |> OpenRouterCatalog.route_states()
+
+    socket
+    |> assign(:widget_route_states, route_states)
+    |> assign(:widget_route_cleanup_states, Enum.reject(route_states, & &1.selectable?))
+  end
+
+  defp route_state_badge_class(%{selectable?: true}), do: "badge badge-success badge-sm"
+  defp route_state_badge_class(%{status: "disabled"}), do: "badge badge-warning badge-sm"
+  defp route_state_badge_class(%{status: "unknown"}), do: "badge badge-error badge-sm"
+  defp route_state_badge_class(_route_state), do: "badge badge-neutral badge-sm"
 
   defp form_field_errors(%Phoenix.HTML.Form{source: %{errors: errors}}, field)
        when is_list(errors) do
@@ -1078,6 +1097,35 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               <span class="mt-1 text-xs text-base-content/60">
                 One explicit route id per line. First route is primary; later routes run only after the previous route exhausts its retry budget.
               </span>
+              <div
+                :if={@widget_route_cleanup_states != []}
+                class="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm"
+              >
+                <div class="flex gap-2">
+                  <.icon name="hero-exclamation-triangle" class="mt-0.5 size-5 text-warning" />
+                  <div class="min-w-0">
+                    <p class="font-medium text-warning-content">
+                      Some selected routes are no longer tenant-selectable.
+                    </p>
+                    <p class="mt-1 text-xs text-base-content/70">
+                      Cleanup removes these routes; saving will reject them until they are replaced with globally admitted OpenRouter models.
+                    </p>
+                    <ul class="mt-2 grid gap-1">
+                      <li
+                        :for={route_state <- @widget_route_cleanup_states}
+                        class="flex flex-wrap items-center gap-2"
+                      >
+                        <code class="rounded bg-base-100 px-1.5 py-0.5 text-xs">
+                          {route_state.route_id}
+                        </code>
+                        <span class={route_state_badge_class(route_state)}>
+                          {route_state.status}
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
               <p :for={msg <- route_errors} class="mt-1.5 flex items-center gap-2 text-sm text-error">
                 <.icon name="hero-exclamation-circle" class="size-5" />
                 {msg}
@@ -1090,6 +1138,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   {label} - {route_id}
                 </option>
               </select>
+              <span class="mt-1 text-xs text-base-content/60">
+                Global model admission and default ordering are managed on
+                <.link navigate={~p"/admin/openrouter-models"} class="link link-hover">
+                  OpenRouter Models
+                </.link>
+                .
+              </span>
             </label>
             <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
               <button type="submit" class="btn btn-primary btn-sm">

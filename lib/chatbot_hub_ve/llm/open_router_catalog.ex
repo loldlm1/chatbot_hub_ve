@@ -2,9 +2,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
   @moduledoc """
   Platform-level OpenRouter model catalog.
 
-  Only validated and enabled records are tenant-selectable. This context does
-  not change runtime routing yet; static routing remains active until the later
-  Phase 46 route-catalog sprint.
+  Only validated and enabled records are tenant-selectable and runtime-routeable.
   """
 
   import Ecto.Query
@@ -14,6 +12,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
   alias ChatbotHubVe.LLM.OpenRouterProviderEndpoint
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Workers.OpenRouterModelValidationWorker
+  alias ChatbotHubVe.Workers.OpenRouterRouteCleanupWorker
 
   @max_validation_attempts 3
 
@@ -93,6 +92,18 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   def fetch_model_by_model_id(_model_id), do: {:error, :not_found}
 
+  def fetch_model_by_route_id("openrouter/" <> model_id), do: fetch_model_by_model_id(model_id)
+  def fetch_model_by_route_id(_route_id), do: {:error, :not_found}
+
+  def fetch_validated_model_by_route_id(route_id) do
+    with {:ok, %OpenRouterModel{} = model} <- fetch_model_by_route_id(route_id),
+         true <- model.status == "validated" and model.enabled do
+      {:ok, model}
+    else
+      _reason -> {:error, :not_found}
+    end
+  end
+
   def add_model(model_id, attrs \\ %{})
 
   def add_model(model_id, attrs) when is_binary(model_id) do
@@ -143,6 +154,33 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   def default_route_ids, do: validated_route_ids()
   def tenant_selectable_route_ids, do: validated_route_ids()
+
+  def route_state(route_id) when is_binary(route_id) do
+    case fetch_model_by_route_id(route_id) do
+      {:ok, %OpenRouterModel{} = model} ->
+        %{
+          route_id: OpenRouterModel.route_id(model),
+          model_id: model.model_id,
+          label: model.label || model.model_id,
+          status: model.status,
+          enabled: model.enabled,
+          selectable?: model.status == "validated" and model.enabled
+        }
+
+      {:error, :not_found} ->
+        %{
+          route_id: route_id,
+          model_id: nil,
+          label: route_id,
+          status: "unknown",
+          enabled: false,
+          selectable?: false
+        }
+    end
+  end
+
+  def route_states(route_ids) when is_list(route_ids), do: Enum.map(route_ids, &route_state/1)
+  def route_states(_route_ids), do: []
 
   def reorder_validated_models(model_refs) when is_list(model_refs) do
     transaction_result(fn ->
@@ -302,19 +340,25 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
     transaction_result(fn ->
       model = locked_model!(model_or_id)
 
-      {:ok,
-       update_model!(model, %{
-         status: "disabled",
-         enabled: false,
-         disabled_at: DateTime.utc_now(:second)
-       })}
+      disabled =
+        update_model!(model, %{
+          status: "disabled",
+          enabled: false,
+          disabled_at: DateTime.utc_now(:second)
+        })
+
+      maybe_enqueue_route_cleanup(disabled)
+
+      {:ok, disabled}
     end)
   end
 
   def discard_model(model_or_id) do
     transaction_result(fn ->
       model = locked_model!(model_or_id)
-      {:ok, discard_model!(model)}
+      discarded = discard_model!(model)
+      maybe_enqueue_route_cleanup(discarded)
+      {:ok, discarded}
     end)
   end
 
@@ -339,6 +383,11 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
   end
 
   defp maybe_enqueue_validation(_model, _enqueue_validation?), do: :ok
+
+  defp maybe_enqueue_route_cleanup(%OpenRouterModel{} = model) do
+    _ignored = OpenRouterRouteCleanupWorker.enqueue(OpenRouterModel.route_id(model))
+    :ok
+  end
 
   defp ensure_retryable_for_enqueue(%OpenRouterModel{} = model) do
     if model.status in ["pending_validation", "validation_failed"] and

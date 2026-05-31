@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.LLM.CostEstimator do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.Usage.Pricing
@@ -37,8 +39,8 @@ defmodule ChatbotHubVe.LLM.CostEstimator do
 
   def estimate(provider, model_id, input_tokens, output_tokens)
       when is_binary(model_id) and is_integer(input_tokens) and is_integer(output_tokens) do
-    with {:ok, model} <- ModelCatalog.fetch(model_id) do
-      pricing = Pricing.estimate(provider, model.id, input_tokens, output_tokens)
+    with :ok <- ensure_estimable_model(model_id) do
+      pricing = Pricing.estimate(provider, model_id, input_tokens, output_tokens)
 
       {:ok,
        %{
@@ -87,6 +89,25 @@ defmodule ChatbotHubVe.LLM.CostEstimator do
   defp normalize_models(models) when is_list(models), do: Enum.filter(models, &is_binary/1)
   defp normalize_models(model) when is_binary(model), do: [model]
   defp normalize_models(_model), do: []
+
+  defp ensure_estimable_model(model_id) do
+    case ModelCatalog.fetch(model_id) do
+      {:ok, _model} ->
+        :ok
+
+      {:error, error} ->
+        ensure_estimable_openrouter_model(model_id, error)
+    end
+  end
+
+  defp ensure_estimable_openrouter_model(model_id, fallback_error) do
+    case OpenRouterCatalog.fetch_model_by_model_id(model_id) do
+      {:ok, %OpenRouterModel{status: "validated", enabled: true}} -> :ok
+      _reason -> {:error, fallback_error}
+    end
+  rescue
+    DBConnection.OwnershipError -> {:error, fallback_error}
+  end
 
   defp nonnegative(value) when is_integer(value) and value >= 0, do: value
   defp nonnegative(_value), do: 0

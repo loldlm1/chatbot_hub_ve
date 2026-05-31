@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.WidgetTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Widget.Settings
 
@@ -17,9 +18,8 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.locale == "es-VE"
       assert settings.llm_mode == "fake"
       assert settings.runtime_profile == "demo"
-      assert settings.live_llm_model == "openai/gpt-oss-120b:free"
       assert settings.workflow_contract == "planned_answer"
-      assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
+      assert settings.live_llm_routes == OpenRouterCatalog.default_route_ids()
       assert settings.live_llm_daily_attempt_limit == 3
       assert settings.prompt_budget_mode == nil
       assert settings.planner_reasoning_effort == "medium"
@@ -58,7 +58,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  llm_response_retry_budget: 0,
                  max_native_tool_rounds: 3,
                  openrouter_provider_strategy: "none",
-                 live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
+                 live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it"],
                  live_llm_daily_attempt_limit: 25
                })
 
@@ -70,7 +70,6 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.avatar_url == "https://cdn.example.com/avatar.png"
       assert updated.llm_mode == "live_openrouter"
       assert updated.runtime_profile == "live_production_like"
-      assert updated.live_llm_model == "google/gemma-4-26b-a4b-it:free"
       assert updated.workflow_contract == "planned_answer"
       assert updated.prompt_budget_mode == "16k"
       assert updated.planner_reasoning_effort == "high"
@@ -79,7 +78,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.llm_response_retry_budget == 0
       assert updated.max_native_tool_rounds == 3
       assert updated.openrouter_provider_strategy == "none"
-      assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
+      assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
 
@@ -134,18 +133,12 @@ defmodule ChatbotHubVe.WidgetTest do
       scope = scope_fixture()
       {:ok, settings} = Widget.get_or_create_settings(scope)
 
-      ten_routes = [
-        "openrouter/deepseek/deepseek-v4-flash",
-        "openrouter/minimax/minimax-m2.7",
-        "openrouter/openai/gpt-5.4-nano",
-        "openrouter/openai/gpt-oss-120b",
-        "openrouter/openai/gpt-oss-20b",
-        "openrouter/google/gemini-3.1-flash-lite",
-        "openrouter/google/gemma-4-26b-a4b-it",
-        "openrouter/google/gemma-4-31b-it",
-        "openrouter/openai/gpt-oss-20b:free",
-        "openrouter/google/gemma-4-26b-a4b-it:free"
-      ]
+      ten_routes =
+        OpenRouterCatalog.default_route_ids() ++
+          [
+            validated_route!("example/tenant-route-nine"),
+            validated_route!("example/tenant-route-ten")
+          ]
 
       assert {:ok, updated} =
                Widget.update_settings(scope, settings, %{
@@ -155,12 +148,25 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert updated.live_llm_routes == ten_routes
 
-      eleven_routes = ten_routes ++ ["openrouter/openai/gpt-oss-120b:free"]
+      eleven_routes = ten_routes ++ [validated_route!("example/tenant-route-eleven")]
 
       assert {:error, changeset} =
                Widget.update_settings(scope, updated, %{live_llm_routes: eleven_routes})
 
       assert "should have at most 10 item(s)" in errors_on(changeset).live_llm_routes
+    end
+
+    test "rejects non-validated catalog routes" do
+      scope = scope_fixture()
+      {:ok, settings} = Widget.get_or_create_settings(scope)
+      {:ok, pending} = OpenRouterCatalog.add_model("example/pending-tenant-route")
+
+      assert {:error, changeset} =
+               Widget.update_settings(scope, settings, %{
+                 live_llm_routes: ["openrouter/#{pending.model_id}"]
+               })
+
+      assert "has an invalid entry" in errors_on(changeset).live_llm_routes
     end
 
     test "dedupes ordered live LLM routes while preserving first occurrence order" do
@@ -233,34 +239,29 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts] == [provider: :fake, workflow_contract: "planned_answer"]
     end
 
-    test "chat_response_attrs/1 builds strict live OpenRouter Free-model attrs" do
+    test "chat_response_attrs/1 builds strict live OpenRouter catalog attrs" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
         workflow_contract: "planned_answer",
         prompt_budget_mode: "32k",
-        live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
+        live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it"],
         live_llm_daily_attempt_limit: 10
       )
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
-      assert attrs[:model] == "google/gemma-4-26b-a4b-it:free"
+      assert attrs[:model] == "google/gemma-4-26b-a4b-it"
       assert attrs[:llm_opts][:provider] == :openrouter
-      assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it:free"]
-      assert attrs[:llm_opts][:reasoning] == false
-      assert attrs[:llm_opts][:live_qa] == true
+      assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it"]
+      refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
       assert attrs[:llm_opts][:max_attempts] == 1
       assert attrs[:llm_opts][:workflow_contract] == "planned_answer"
-      assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it:free"]
-      assert attrs[:llm_opts][:live_qa_daily_attempt_limit] == 10
+      assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it"]
+      refute Keyword.has_key?(attrs[:llm_opts], :live_qa_daily_attempt_limit)
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
       assert attrs[:prompt_budget_mode] == "32k"
-
-      assert get_in(attrs, [:llm_opts, :provider_policy, :max_price]) == %{
-               prompt: 0.0,
-               completion: 0.0
-             }
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
     end
 
     test "chat_response_attrs/1 builds paid OpenRouter attrs without price admission caps" do
@@ -303,17 +304,17 @@ defmodule ChatbotHubVe.WidgetTest do
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :latency)
     end
 
-    test "chat_response_attrs/1 keeps strict routing enabled even for rejected Free probes" do
+    test "update_settings/3 rejects legacy free OpenRouter probes" do
       scope = scope_fixture()
+      {:ok, settings} = Widget.get_or_create_settings(scope)
 
-      widget_settings_fixture(scope,
-        workflow_contract: "planned_answer",
-        live_llm_routes: ["openrouter/nvidia/nemotron-nano-9b-v2:free"]
-      )
+      assert {:error, changeset} =
+               Widget.update_settings(scope, settings, %{
+                 workflow_contract: "planned_answer",
+                 live_llm_routes: ["openrouter/nvidia/nemotron-nano-9b-v2:free"]
+               })
 
-      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
-      assert attrs[:model] == "nvidia/nemotron-nano-9b-v2:free"
-      assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
+      assert "has an invalid entry" in errors_on(changeset).live_llm_routes
     end
 
     test "chat_response_attrs/1 normalizes legacy planned tool workflow at validation" do
@@ -325,10 +326,18 @@ defmodule ChatbotHubVe.WidgetTest do
                Widget.update_settings(scope, settings, %{
                  llm_mode: "live_openrouter",
                  workflow_contract: "planned_tool_answer",
-                 live_llm_routes: ["openrouter/openai/gpt-oss-120b:free"]
+                 live_llm_routes: ["openrouter/openai/gpt-oss-120b"]
                })
 
       assert "is invalid" in errors_on(changeset).workflow_contract
     end
+  end
+
+  defp validated_route!(model_id) do
+    model_id = "#{model_id}-#{System.unique_integer([:positive])}"
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(model)
+    {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
+    "openrouter/#{validated.model_id}"
   end
 end

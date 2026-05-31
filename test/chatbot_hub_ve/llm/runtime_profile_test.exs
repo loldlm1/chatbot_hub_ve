@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
-  use ExUnit.Case, async: true
+  use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.LLM.RuntimeProfile
 
@@ -13,7 +13,7 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
     production_like =
       RuntimeProfile.chat_response_attrs(
         "live_production_like",
-        "openai/gpt-oss-120b:free",
+        "openai/gpt-oss-120b",
         daily_attempt_limit: 10
       )
 
@@ -22,7 +22,7 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
     assert production_like[:llm_opts][:workflow_contract] == "planned_answer"
 
     agentic =
-      RuntimeProfile.chat_response_attrs("live_agentic", "openai/gpt-oss-120b:free")
+      RuntimeProfile.chat_response_attrs("live_agentic", "openai/gpt-oss-120b")
 
     assert agentic[:workflow_contract] == "planned_answer"
     assert agentic[:llm_opts][:workflow_contract] == "planned_answer"

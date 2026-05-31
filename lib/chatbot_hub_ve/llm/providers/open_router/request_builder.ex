@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.ModelCatalog
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.Providers.OpenRouter.Plugins
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -68,11 +70,42 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
 
   defp validate_catalog_models(models) do
     Enum.reduce_while(models, :ok, fn model_id, :ok ->
-      case ModelCatalog.require_capabilities(model_id, ModelCatalog.strict_runtime_capabilities()) do
+      case require_validated_capabilities(model_id, ModelCatalog.strict_runtime_capabilities()) do
         {:ok, _model} -> {:cont, :ok}
         {:error, error} -> {:halt, {:error, error}}
       end
     end)
+  end
+
+  defp require_validated_capabilities(model_id, capabilities) when is_list(capabilities) do
+    with {:ok, %OpenRouterModel{} = model} <- OpenRouterCatalog.fetch_model_by_model_id(model_id),
+         true <- model.status == "validated" and model.enabled do
+      missing =
+        Enum.reject(capabilities, fn capability ->
+          capability_enabled?(model.capabilities || %{}, capability)
+        end)
+
+      if missing == [] do
+        {:ok, model}
+      else
+        {:error,
+         Error.configuration_error("LLM model does not support required capabilities", %{
+           model: model_id,
+           missing_capabilities: Enum.map(missing, &Atom.to_string/1)
+         })}
+      end
+    else
+      _reason ->
+        {:error,
+         Error.configuration_error("LLM model is not allowed", %{
+           model: model_id |> to_string() |> String.slice(0, 160)
+         })}
+    end
+  end
+
+  defp capability_enabled?(capabilities, capability) do
+    Map.get(capabilities, capability) == true or
+      Map.get(capabilities, Atom.to_string(capability)) == true
   end
 
   defp messages(messages) when is_list(messages) and messages != [] do

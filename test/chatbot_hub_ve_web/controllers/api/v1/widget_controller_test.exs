@@ -504,7 +504,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       refute inspect(grounding) =~ "ecommerce_connection_setting_id"
     end
 
-    test "uses tenant live OpenRouter Free settings when explicitly enabled", %{conn: conn} do
+    test "uses tenant live OpenRouter catalog settings when explicitly enabled", %{conn: conn} do
       original_config = Application.get_env(:chatbot_hub_ve, :llm)
       bypass = Bypass.open()
 
@@ -519,7 +519,8 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        live_llm_model: "nvidia/nemotron-nano-9b-v2:free",
+        live_llm_routes: ["openrouter/openai/gpt-oss-120b"],
+        max_native_tool_rounds: 0,
         live_llm_daily_attempt_limit: 10
       )
 
@@ -533,19 +534,17 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         Agent.update(request_phases, &(&1 ++ [phase]))
 
         assert payload["stream"] == false
-        assert payload["models"] == ["nvidia/nemotron-nano-9b-v2:free"]
-        assert payload["provider"]["max_price"] == %{"prompt" => 0.0, "completion" => 0.0}
+        assert payload["models"] == ["openai/gpt-oss-120b"]
         assert payload["provider"]["require_parameters"] == true
+        refute Map.has_key?(payload["provider"], "max_price")
         assert payload["response_format"]["type"] == "json_schema"
         refute Map.has_key?(payload, "tools")
 
         case phase do
           "assistant_turn_plan" ->
-            refute Map.has_key?(payload, "reasoning")
-
             json(conn, 200, %{
               "id" => "gen_widget_live_planner",
-              "model" => "nvidia/nemotron-nano-9b-v2:free",
+              "model" => "openai/gpt-oss-120b",
               "choices" => [
                 %{
                   "finish_reason" => "stop",
@@ -563,11 +562,9 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
             })
 
           "assistant_answer" ->
-            refute Map.has_key?(payload, "reasoning")
-
             json(conn, 200, %{
               "id" => "gen_widget_live_answer",
-              "model" => "nvidia/nemotron-nano-9b-v2:free",
+              "model" => "openai/gpt-oss-120b",
               "choices" => [
                 %{
                   "finish_reason" => "stop",
@@ -575,7 +572,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                     "role" => "assistant",
                     "content" =>
                       Jason.encode!(%{
-                        "answer_text" => "Respuesta QA con modelo Free.",
+                        "answer_text" => "Respuesta QA con modelo catalogado.",
                         "card_mode" => "none",
                         "selected_products" => []
                       })
@@ -600,17 +597,17 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
 
-      assert assistant_json["content_redacted"] == "Respuesta QA con modelo Free."
+      assert assistant_json["content_redacted"] == "Respuesta QA con modelo catalogado."
 
       assert assistant_json["metadata"]["provider"] == "openrouter"
-      assert assistant_json["metadata"]["model"] == "nvidia/nemotron-nano-9b-v2:free"
-      assert assistant_json["metadata"]["estimated_cost_micros"] == 0
+      assert assistant_json["metadata"]["model"] == "openai/gpt-oss-120b"
+      assert assistant_json["metadata"]["estimated_cost_micros"] > 0
       refute inspect(assistant_json) =~ raw_token
       assert Agent.get(request_phases, & &1) == ["assistant_turn_plan", "assistant_answer"]
 
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "openrouter"
-      assert stored_assistant.metadata["model"] == "nvidia/nemotron-nano-9b-v2:free"
+      assert stored_assistant.metadata["model"] == "openai/gpt-oss-120b"
     end
 
     test "returns provider rate-limit retry metadata without exposing provider secrets", %{
@@ -630,7 +627,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        live_llm_model: "nvidia/nemotron-nano-9b-v2:free",
+        live_llm_routes: ["openrouter/openai/gpt-oss-120b"],
         live_llm_daily_attempt_limit: 10
       )
 
@@ -705,7 +702,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
-        live_llm_model: "openai/gpt-oss-20b:free",
+        live_llm_routes: ["openrouter/openai/gpt-oss-20b"],
         live_llm_daily_attempt_limit: 3
       )
 
@@ -866,10 +863,10 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         api_key: "sk-test",
         base_url: "http://localhost:#{bypass.port}",
         models: [
-          "nvidia/nemotron-nano-9b-v2:free",
-          "openai/gpt-oss-20b:free",
-          "google/gemma-4-26b-a4b-it:free",
-          "openai/gpt-oss-120b:free"
+          "openai/gpt-5.4-nano",
+          "openai/gpt-oss-120b",
+          "openai/gpt-oss-20b",
+          "google/gemma-4-26b-a4b-it"
         ],
         optional_models: []
       )

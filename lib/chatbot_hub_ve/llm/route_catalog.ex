@@ -1,81 +1,16 @@
 defmodule ChatbotHubVe.LLM.RouteCatalog do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.LiveOpenRouter
-  alias ChatbotHubVe.LLM.ModelCatalog
-
-  @routes %{
-    "openrouter/openai/gpt-oss-120b:free" => %{
-      provider: :openrouter,
-      model: "openai/gpt-oss-120b:free",
-      label: "OpenRouter GPT OSS 120B Free"
-    },
-    "openrouter/openai/gpt-oss-20b:free" => %{
-      provider: :openrouter,
-      model: "openai/gpt-oss-20b:free",
-      label: "OpenRouter GPT OSS 20B Free"
-    },
-    "openrouter/google/gemma-4-26b-a4b-it:free" => %{
-      provider: :openrouter,
-      model: "google/gemma-4-26b-a4b-it:free",
-      label: "OpenRouter Gemma 4 26B A4B Free"
-    },
-    "openrouter/nvidia/nemotron-nano-9b-v2:free" => %{
-      provider: :openrouter,
-      model: "nvidia/nemotron-nano-9b-v2:free",
-      label: "OpenRouter Nemotron Nano 9B V2 Free"
-    },
-    "openrouter/openai/gpt-5.4-nano" => %{
-      provider: :openrouter,
-      model: "openai/gpt-5.4-nano",
-      label: "OpenRouter GPT 5.4 Nano"
-    },
-    "openrouter/openai/gpt-oss-120b" => %{
-      provider: :openrouter,
-      model: "openai/gpt-oss-120b",
-      label: "OpenRouter GPT OSS 120B"
-    },
-    "openrouter/openai/gpt-oss-20b" => %{
-      provider: :openrouter,
-      model: "openai/gpt-oss-20b",
-      label: "OpenRouter GPT OSS 20B"
-    },
-    "openrouter/deepseek/deepseek-v4-flash" => %{
-      provider: :openrouter,
-      model: "deepseek/deepseek-v4-flash",
-      label: "OpenRouter DeepSeek V4 Flash"
-    },
-    "openrouter/minimax/minimax-m2.7" => %{
-      provider: :openrouter,
-      model: "minimax/minimax-m2.7",
-      label: "OpenRouter MiniMax M2.7"
-    },
-    "openrouter/google/gemini-3.1-flash-lite" => %{
-      provider: :openrouter,
-      model: "google/gemini-3.1-flash-lite",
-      label: "OpenRouter Gemini 3.1 Flash Lite"
-    },
-    "openrouter/google/gemma-4-26b-a4b-it" => %{
-      provider: :openrouter,
-      model: "google/gemma-4-26b-a4b-it",
-      label: "OpenRouter Gemma 4 26B A4B"
-    },
-    "openrouter/google/gemma-4-31b-it" => %{
-      provider: :openrouter,
-      model: "google/gemma-4-31b-it",
-      label: "OpenRouter Gemma 4 31B"
-    }
-  }
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.OpenRouterModel
 
   def route_ids do
-    @routes
-    |> Map.keys()
-    |> Enum.sort()
+    OpenRouterCatalog.tenant_selectable_route_ids()
   end
 
   def options do
-    @routes
-    |> Enum.map(fn {id, route} -> {route.label, id} end)
-    |> Enum.sort()
+    OpenRouterCatalog.validated_models()
+    |> Enum.map(fn model -> {route_label(model), OpenRouterModel.route_id(model)} end)
   end
 
   def normalize_route_ids(route_ids) when is_list(route_ids) do
@@ -89,11 +24,18 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   def normalize_route_ids(_route_ids), do: []
 
   def fetch(route_id) when is_binary(route_id) do
-    case Map.fetch(@routes, route_id) do
-      {:ok, route} ->
-        {:ok, Map.put(route, :id, route_id)}
-
-      :error ->
+    with "openrouter/" <> model_id <- route_id,
+         {:ok, %OpenRouterModel{} = model} <- OpenRouterCatalog.fetch_model_by_model_id(model_id),
+         true <- model.status == "validated" and model.enabled do
+      {:ok,
+       %{
+         id: OpenRouterModel.route_id(model),
+         provider: :openrouter,
+         model: model.model_id,
+         label: route_label(model)
+       }}
+    else
+      _reason ->
         {:error,
          Error.configuration_error("LLM route is not allowed", %{
            route_id: String.slice(route_id, 0, 180)
@@ -111,8 +53,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   def route_attrs(route_id, opts \\ []) do
-    with {:ok, route} <- fetch(route_id),
-         :ok <- validate_route_model(route) do
+    with {:ok, route} <- fetch(route_id) do
       {:ok, %{route_id: route.id, model: route.model, llm_opts: llm_opts(route, opts)}}
     end
   end
@@ -134,20 +75,22 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   def from_legacy_model(model) when is_binary(model) do
-    "openrouter/" <> model
+    model = String.trim(model)
+
+    if String.starts_with?(model, "openrouter/") do
+      model
+    else
+      "openrouter/" <> model
+    end
   end
 
-  def from_legacy_model(_model), do: "openrouter/" <> LiveOpenRouter.default_free_model()
+  def from_legacy_model(_model), do: default_route_id()
 
   def legacy_model(route_id) do
     case fetch(route_id) do
       {:ok, %{model: model}} -> model
-      {:error, _error} -> LiveOpenRouter.default_free_model()
+      {:error, _error} -> default_model_id()
     end
-  end
-
-  defp validate_route_model(%{model: model}) do
-    if ModelCatalog.allowed?(model), do: :ok, else: {:error, Error.configuration_error()}
   end
 
   defp llm_opts(%{provider: :openrouter, model: model}, opts) do
@@ -189,11 +132,15 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp route_candidate_attrs_for(route_id, opts, candidate_offset) do
-    with {:ok, route} <- fetch(route_id),
-         :ok <- validate_route_model(route) do
+    with {:ok, route} <- fetch(route_id) do
       {:ok, route_candidates(route, opts, candidate_offset)}
     end
   end
+
+  defp route_label(%OpenRouterModel{label: label}) when is_binary(label) and label != "",
+    do: label
+
+  defp route_label(%OpenRouterModel{model_id: model_id}), do: "OpenRouter #{model_id}"
 
   defp route_candidates(%{provider: :openrouter, model: model} = route, opts, candidate_offset) do
     [
@@ -250,4 +197,18 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   defp provider_profile(_provider_policy), do: nil
+
+  defp default_route_id do
+    OpenRouterCatalog.default_route_ids()
+    |> List.first()
+    |> case do
+      route_id when is_binary(route_id) -> route_id
+      nil -> "openrouter/openai/gpt-5.4-nano"
+    end
+  end
+
+  defp default_model_id do
+    default_route_id()
+    |> String.replace_prefix("openrouter/", "")
+  end
 end

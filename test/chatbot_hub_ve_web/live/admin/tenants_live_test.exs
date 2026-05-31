@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
   alias ChatbotHubVe.Audit
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Widget
 
@@ -191,7 +192,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.suggested_prompts == ["Tienen stock?", "Cual recomiendas?"]
     assert settings.avatar_url == "https://cdn.example.com/avatar.png"
     assert settings.llm_mode == "fake"
-    assert settings.live_llm_routes == ["openrouter/openai/gpt-oss-120b:free"]
+    assert settings.live_llm_routes == OpenRouterCatalog.default_route_ids()
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.widget_experience.update")
     assert event.metadata["position"] == "bottom_left"
@@ -224,7 +225,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "max_native_tool_rounds" => "3",
           "openrouter_provider_strategy" => "none",
           "live_llm_routes" =>
-            "openrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/openai/gpt-oss-120b",
+            "openrouter/google/gemma-4-26b-a4b-it\nopenrouter/google/gemma-4-26b-a4b-it\nopenrouter/openai/gpt-oss-120b",
           "live_llm_daily_attempt_limit" => "25"
         }
       })
@@ -233,7 +234,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert {:ok, settings} = Widget.get_or_create_settings(scope)
     assert settings.llm_mode == "live_openrouter"
     assert settings.runtime_profile == "live_production_like"
-    assert settings.live_llm_model == "google/gemma-4-26b-a4b-it:free"
     assert settings.workflow_contract == "planned_answer"
     assert settings.prompt_budget_mode == "16k"
     assert settings.planner_reasoning_effort == "high"
@@ -244,7 +244,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.openrouter_provider_strategy == "none"
 
     assert settings.live_llm_routes == [
-             "openrouter/google/gemma-4-26b-a4b-it:free",
+             "openrouter/google/gemma-4-26b-a4b-it",
              "openrouter/openai/gpt-oss-120b"
            ]
 
@@ -263,7 +263,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["ordered_route_count"] == 2
 
     assert event.metadata["live_llm_routes"] == [
-             "openrouter/google/gemma-4-26b-a4b-it:free",
+             "openrouter/google/gemma-4-26b-a4b-it",
              "openrouter/openai/gpt-oss-120b"
            ]
 
@@ -296,6 +296,34 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert html =~ "openrouter/openai/gpt-oss-120b"
     assert {:ok, settings} = Widget.get_or_create_settings(scope)
     assert settings.live_llm_routes == original_routes
+  end
+
+  test "admin sees dynamic route admission copy and disabled selected routes", %{conn: conn} do
+    operator = admin_operator_fixture()
+    tenant = tenant_fixture(name: "Disabled Route Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    route_id = validated_route!("example/tenant-disabled-route-ui")
+    {:ok, settings} = Widget.get_or_create_settings(scope)
+
+    assert {:ok, _settings} =
+             Widget.update_settings(scope, settings, %{
+               live_llm_routes: [route_id, "openrouter/openai/gpt-oss-120b"]
+             })
+
+    {:ok, disabled} =
+      OpenRouterCatalog.disable_model(String.replace_prefix(route_id, "openrouter/", ""))
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}")
+
+    assert disabled.status == "disabled"
+    assert html =~ "OpenRouter Models"
+    assert html =~ "Some selected routes are no longer tenant-selectable."
+    assert html =~ route_id
+    assert html =~ "disabled"
+    refute html =~ "#{disabled.label} - #{route_id}"
   end
 
   test "admin can update structured assistant expertise with safe audit metadata", %{conn: conn} do
@@ -498,5 +526,26 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert session_html =~ "8k"
     assert session_html =~ "[EMAIL]"
     refute session_html =~ "ana@example.com"
+  end
+
+  defp validated_route!(model_id) do
+    model_id = "#{model_id}-#{System.unique_integer([:positive])}"
+
+    {:ok, model} =
+      OpenRouterCatalog.add_model(model_id,
+        enqueue_validation?: false,
+        label: "Validated #{model_id}",
+        capabilities: %{
+          "reasoning" => true,
+          "tools" => true,
+          "tool_choice" => true,
+          "structured_outputs" => true,
+          "response_format" => true
+        }
+      )
+
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(model)
+    {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
+    "openrouter/#{validated.model_id}"
   end
 end

@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.RouteCatalog
 
   test "keeps explicit provider-owned route ids" do
@@ -162,15 +163,35 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert Enum.all?(candidates, &(&1.models == [&1.model]))
   end
 
-  test "keeps free OpenRouter routes capped to free providers" do
-    assert {:ok, attrs} = RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b:free")
+  test "lists route ids and options from validated enabled catalog rows" do
+    assert "openrouter/openai/gpt-oss-120b" in RouteCatalog.route_ids()
+    assert {"OpenRouter GPT OSS 120B", "openrouter/openai/gpt-oss-120b"} in RouteCatalog.options()
+  end
 
-    assert attrs.llm_opts[:provider_policy][:require_parameters] == true
-    assert attrs.llm_opts[:provider_policy][:data_collection] == "deny"
-    assert attrs.llm_opts[:provider_policy][:max_price] == %{prompt: 0.0, completion: 0.0}
-    assert attrs.llm_opts[:reasoning] == false
-    assert attrs.llm_opts[:reasoning_policy] == "disabled_free_route_compatibility"
-    assert attrs.llm_opts[:live_qa] == true
+  test "rejects non-validated, disabled, discarded, and unseeded OpenRouter routes" do
+    {:ok, pending} =
+      OpenRouterCatalog.add_model("example/route-pending", enqueue_validation?: false)
+
+    {:ok, disabled} =
+      OpenRouterCatalog.add_model("example/route-disabled", enqueue_validation?: false)
+
+    {:ok, discarded} =
+      OpenRouterCatalog.add_model("example/route-discarded", enqueue_validation?: false)
+
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(disabled)
+    {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
+    {:ok, disabled} = OpenRouterCatalog.disable_model(validated)
+    {:ok, discarded} = OpenRouterCatalog.discard_model(discarded)
+
+    for route_id <- [
+          "openrouter/openai/gpt-oss-120b:free",
+          "openrouter/unknown/model",
+          "openrouter/#{pending.model_id}",
+          "openrouter/#{disabled.model_id}",
+          "openrouter/#{discarded.model_id}"
+        ] do
+      assert {:error, %Error{type: :configuration_error}} = RouteCatalog.fetch(route_id)
+    end
   end
 
   test "normalizes route lists and rejects ambiguous ids" do

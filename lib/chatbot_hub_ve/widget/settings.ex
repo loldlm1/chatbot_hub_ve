@@ -42,7 +42,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :avatar_url, :string
     field :llm_mode, :string, default: "fake"
     field :runtime_profile, :string, default: "demo"
-    field :live_llm_model, :string, default: LiveOpenRouter.default_free_model()
     field :workflow_contract, :string, default: "planned_answer"
     field :prompt_budget_mode, :string
     field :planner_reasoning_effort, :string, default: "medium"
@@ -53,8 +52,7 @@ defmodule ChatbotHubVe.Widget.Settings do
 
     field :openrouter_provider_strategy, :string, default: "weighted"
 
-    field :live_llm_routes, {:array, :string},
-      default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
+    field :live_llm_routes, {:array, :string}, default: []
 
     field :live_llm_daily_attempt_limit, :integer,
       default: LiveOpenRouter.default_daily_attempt_limit()
@@ -97,7 +95,6 @@ defmodule ChatbotHubVe.Widget.Settings do
       avatar_url: nil,
       llm_mode: "fake",
       runtime_profile: "demo",
-      live_llm_model: LiveOpenRouter.default_free_model(),
       workflow_contract: "planned_answer",
       prompt_budget_mode: nil,
       planner_reasoning_effort: "medium",
@@ -106,13 +103,13 @@ defmodule ChatbotHubVe.Widget.Settings do
       llm_response_retry_budget: 1,
       max_native_tool_rounds: 3,
       openrouter_provider_strategy: "weighted",
-      live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
+      live_llm_routes: [],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
     }
   end
 
-  def changeset(settings, attrs) do
+  def changeset(settings, attrs, opts \\ []) do
     settings
     |> cast(attrs, [
       :enabled,
@@ -127,7 +124,6 @@ defmodule ChatbotHubVe.Widget.Settings do
       :avatar_url,
       :llm_mode,
       :runtime_profile,
-      :live_llm_model,
       :workflow_contract,
       :prompt_budget_mode,
       :planner_reasoning_effort,
@@ -148,7 +144,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:avatar_url)
     |> normalize_text(:llm_mode)
     |> normalize_text(:runtime_profile)
-    |> normalize_text(:live_llm_model)
     |> normalize_text(:workflow_contract)
     |> normalize_optional_text(:prompt_budget_mode)
     |> normalize_text(:planner_reasoning_effort)
@@ -158,7 +153,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_openrouter_provider_strategy()
     |> normalize_routes()
     |> normalize_prompts()
-    |> sync_legacy_runtime_fields()
+    |> maybe_sync_legacy_runtime_fields(opts)
     |> validate_required([
       :tenant_id,
       :enabled,
@@ -172,7 +167,6 @@ defmodule ChatbotHubVe.Widget.Settings do
       :tone,
       :llm_mode,
       :runtime_profile,
-      :live_llm_model,
       :workflow_contract,
       :planner_reasoning_effort,
       :final_answer_reasoning_min_effort,
@@ -200,7 +194,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       less_than_or_equal_to: @max_native_tool_rounds_max
     )
     |> validate_inclusion(:openrouter_provider_strategy, @openrouter_provider_strategies)
-    |> validate_subset(:live_llm_routes, live_llm_routes())
+    |> maybe_validate_live_llm_routes(opts)
     |> validate_length(:live_llm_routes, min: 1, max: @live_llm_routes_max)
     |> validate_number(:live_llm_daily_attempt_limit,
       greater_than_or_equal_to: 1,
@@ -220,7 +214,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> check_constraint(:position, name: :widget_settings_position_check)
     |> check_constraint(:primary_color, name: :widget_settings_primary_color_check)
     |> check_constraint(:llm_mode, name: :widget_settings_llm_mode_check)
-    |> check_constraint(:live_llm_model, name: :widget_settings_live_llm_model_check)
     |> check_constraint(:workflow_contract, name: :widget_settings_workflow_contract_check)
     |> check_constraint(:prompt_budget_mode, name: :widget_settings_prompt_budget_mode_check)
     |> check_constraint(:planner_reasoning_effort,
@@ -252,6 +245,18 @@ defmodule ChatbotHubVe.Widget.Settings do
     )
   end
 
+  def route_cleanup_changeset(settings, routes, allowed_routes) when is_list(allowed_routes) do
+    settings
+    |> change()
+    |> put_change(:live_llm_routes, RouteCatalog.normalize_route_ids(routes))
+    |> validate_required([:live_llm_routes])
+    |> validate_subset(:live_llm_routes, allowed_routes)
+    |> validate_length(:live_llm_routes, min: 1, max: @live_llm_routes_max)
+    |> check_constraint(:live_llm_routes,
+      name: :widget_settings_live_llm_routes_nonempty_check
+    )
+  end
+
   defp normalize_text(changeset, field) do
     update_change(changeset, field, fn
       value when is_binary(value) -> String.trim(value)
@@ -276,6 +281,16 @@ defmodule ChatbotHubVe.Widget.Settings do
     validate_change(changeset, field, fn ^field, value ->
       if is_nil(value) or value in allowed, do: [], else: [{field, "is invalid"}]
     end)
+  end
+
+  defp maybe_validate_live_llm_routes(changeset, opts) do
+    case Keyword.fetch(opts, :allowed_live_llm_routes) do
+      {:ok, allowed_routes} when is_list(allowed_routes) ->
+        validate_subset(changeset, :live_llm_routes, allowed_routes)
+
+      :error ->
+        changeset
+    end
   end
 
   defp normalize_openrouter_provider_strategy(changeset) do
@@ -321,6 +336,14 @@ defmodule ChatbotHubVe.Widget.Settings do
     end)
   end
 
+  defp maybe_sync_legacy_runtime_fields(changeset, opts) do
+    if Keyword.get(opts, :preserve_runtime_fields?, false) do
+      changeset
+    else
+      sync_legacy_runtime_fields(changeset)
+    end
+  end
+
   defp sync_legacy_runtime_fields(changeset) do
     cond do
       get_change(changeset, :runtime_profile) ->
@@ -331,18 +354,10 @@ defmodule ChatbotHubVe.Widget.Settings do
         )
         |> put_change(:llm_mode, legacy_profile_mode(changeset))
 
-      get_change(changeset, :live_llm_model) ->
-        changeset
-        |> put_change(:live_llm_routes, [
-          RouteCatalog.from_legacy_model(get_field(changeset, :live_llm_model))
-        ])
-        |> put_change(:llm_mode, "live_openrouter")
-
       not is_nil(get_change(changeset, :workflow_contract)) or
           not is_nil(get_change(changeset, :live_llm_routes)) ->
         changeset
         |> maybe_put_runtime_profile_from_workflow()
-        |> maybe_put_live_model_from_routes()
         |> put_change(:llm_mode, live_mode(changeset))
         |> maybe_put_live_runtime_profile()
 
@@ -361,13 +376,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     end
   end
 
-  defp first_legacy_model(changeset) do
-    changeset
-    |> get_field(:live_llm_routes, [])
-    |> List.first()
-    |> RouteCatalog.legacy_model()
-  end
-
   defp maybe_put_runtime_profile_from_workflow(changeset) do
     if get_change(changeset, :workflow_contract) do
       put_change(
@@ -375,14 +383,6 @@ defmodule ChatbotHubVe.Widget.Settings do
         :runtime_profile,
         Workflow.legacy_profile(get_field(changeset, :workflow_contract))
       )
-    else
-      changeset
-    end
-  end
-
-  defp maybe_put_live_model_from_routes(changeset) do
-    if get_change(changeset, :live_llm_routes) do
-      put_change(changeset, :live_llm_model, first_legacy_model(changeset))
     else
       changeset
     end
