@@ -482,6 +482,65 @@ staging order is:
 4. Existing fallback routes, with `openrouter/openai/gpt-oss-120b` kept as the
    slower high-capacity fallback.
 
+## Phase 46 Dynamic OpenRouter Catalog
+
+Phase 46 replaces code-edit model admission with a global OpenRouter catalog.
+The runtime no longer treats direct Cerebras routes as tenant-selectable product
+routes; direct Cerebras remains a parity QA provider only when a future QA pass
+explicitly asks for it. Tenant LLM routing reads from validated OpenRouter
+catalog rows and serializes route ids as `openrouter/<model_id>`.
+
+Model admission is intentionally stricter than metadata discovery. A new model
+must pass:
+
+- `metadata`: OpenRouter model and endpoint metadata is present, pricing and
+  context fields are usable, and at least one endpoint satisfies the hard
+  compatibility requirements.
+- `strict_planner_schema`: the planner schema request succeeds with strict
+  structured-output proof.
+- `strict_final_answer_schema`: the final-answer schema request succeeds with
+  strict structured-output proof.
+- `native_tool`: the model can produce a native OpenRouter tool call using the
+  app's bounded read-only tool shape.
+- `real_workflow`: the app-owned planned workflow can complete with the model
+  through the normal runtime path.
+
+Validation persists only safe operator metadata: model id, state, attempt
+count, step status, broad failure code, selected provider name, strict request
+flags, ranking summary, and endpoint score components. It must not persist or
+render raw prompts, raw provider responses, customer messages, credentials,
+widget tokens, admin/integration tokens, or hidden reasoning.
+
+Provider ranking has two current profiles:
+
+- `none`: keep OpenRouter hard requirements but send no provider `order` or
+  `only` list. This is the safe fallback when endpoint scores are missing.
+- `weighted`: rank eligible endpoints by input price, output price, p90
+  latency, and p90 throughput, then send OpenRouter provider `order` and `only`
+  lists for the exact model. Eligible endpoints missing metrics are visible in
+  admin but do not create a weighted order unless at least one endpoint is fully
+  scored.
+
+The runtime normalizes old provider strategy labels for compatibility:
+`capability_only` maps to `none`, and `capability_throughput_price` maps to
+`weighted`. Staging defaults to `OPENROUTER_PROVIDER_PROFILE=weighted`, but a
+model with no scored endpoints degrades to `none` and records the degradation
+in safe route metadata.
+
+Operational guidance:
+
+- Add, retry, disable, discard, and reorder OpenRouter models from the global
+  **OpenRouter models** admin page.
+- Keep tenant route settings limited to validated enabled OpenRouter catalog
+  routes. The tenant UI must reject pending, failed, discarded, disabled,
+  unknown, and removed direct Cerebras route ids.
+- Use the provider ranking explanation to understand endpoint eligibility,
+  score components, exclusions, and missing metrics. Do not add provider deny
+  rules from a single ranking snapshot; deny rules still require repeated
+  strict-contract failures and a rollback note.
+- When a model is disabled or discarded, route cleanup should remove that route
+  from tenant widget settings and emit only safe audit metadata.
+
 ### Phase 33 Structured-Output Contract Probe
 
 Phase 33 adds a bounded probe for strict planner/final-answer schemas. Use it

@@ -135,6 +135,23 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   `openrouter/google/gemini-3.1-flash-lite`, then the existing fallbacks.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
+- Phase 46 OpenRouter Dynamic Model Catalog And Provider Ranking:
+  staging rollout phase. Sprint 1 removed direct Cerebras runtime routes
+  from product-facing selection while preserving it as parity QA context.
+  Sprint 2 added the global OpenRouter model catalog, validation-run rows, and
+  provider endpoint rows seeded from the previous static catalog. Sprint 3
+  normalizes OpenRouter model metadata and endpoint ranking inputs. Sprint 4
+  added the Oban-backed admission gate for metadata, strict planner schema,
+  strict final-answer schema, native tool calls, and the real workflow path.
+  Sprint 5 added the admin OpenRouter models page for add/retry/disable/discard
+  and route ordering. Sprint 6 made tenant LLM routing consume only validated
+  enabled OpenRouter catalog routes and clean disabled/discarded routes from
+  tenant settings. Sprint 7 added safe validation reports, system audit events,
+  and provider ranking explanations in admin. Sprint 8 deploys this catalog
+  admission workflow to staging, validates a known-good and known-problematic
+  model, verifies tenant/widget routing, and updates the staging runbooks.
+  Detailed implementation plan archived at
+  `docs/archive/phase-46-openrouter-dynamic-model-catalog-provider-ranking-plan.md`.
 
 ## Planning Principles
 

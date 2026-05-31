@@ -24,6 +24,119 @@ Current status:
 - Rails storefront widget smoke passed on May 12, 2026 after rotating the Hub widget token in the Spree operator admin.
 - Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that changes widget assets.
 
+## Phase 46 Dynamic OpenRouter Model Catalog QA
+
+Phase 46 makes the OpenRouter model catalog the source of truth for live
+OpenRouter routes. Tenants consume only enabled, `validated` rows from
+`open_router_models`; admin-entered tenant route ids that are pending, failed,
+discarded, disabled, unknown, or still using the removed direct Cerebras route
+must be rejected by the LLM routing form and cleaned from saved tenant settings
+when a validated model is later disabled or discarded.
+
+The global admin workflow is:
+
+1. Open Hub admin and go to **OpenRouter models**.
+2. Add a model id without the `openrouter/` route prefix, for example
+   `vendor/model-name`.
+3. Let the Oban validation worker run, or click **Retry** for a failed model
+   that still has attempts remaining.
+4. Inspect the safe validation report. It should show the five admission gates:
+   `metadata`, `strict_planner_schema`, `strict_final_answer_schema`,
+   `native_tool`, and `real_workflow`.
+5. Inspect **Provider ranking** for eligible endpoints, excluded endpoints,
+   score components, selected provider names, and missing metrics. The UI must
+   never expose raw endpoint payloads, raw prompts, raw provider responses,
+   widget tokens, admin/integration tokens, or hidden reasoning.
+6. Use **Disable** when a route should stop being tenant-selectable. Route
+   cleanup should remove it from tenant widget settings through the
+   `OpenRouterRouteCleanupWorker`.
+
+Provider profile meanings:
+
+- `none`: send OpenRouter hard safety/compatibility rules only:
+  `require_parameters=true`, provider fallbacks allowed, and provider data
+  collection controlled by runtime config. Do not send a provider `order` or
+  `only` list.
+- `weighted`: use persisted eligible provider endpoints for the exact model and
+  send ranked provider `order`/`only` lists. Ranking uses input price, output
+  price, p90 latency, and p90 throughput. If no fully scored eligible endpoint
+  exists, runtime degrades to `none` and records the degraded profile in safe
+  metadata.
+- Historical aliases are still normalized for compatibility:
+  `capability_only` -> `none` and `capability_throughput_price` -> `weighted`.
+
+Use these compact staging checks after deploying a Phase 46 build. They print
+only counts, model ids, route ids, statuses, and safe validation metadata.
+
+```bash
+curl -fsS http://82.39.186.26:34160/up
+
+kamal app details -d staging
+
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); alias ChatbotHubVe.LLM.OpenRouterCatalog; IO.inspect(%{catalog_count: length(OpenRouterCatalog.list_models()), default_route_ids: OpenRouterCatalog.default_route_ids()})'"
+```
+
+To add a known-good model through the same context path used by the admin page,
+run the command below with an agreed model id. Prefer a model not already in the
+catalog so the test proves the pending-to-validated lifecycle. Do not paste
+provider keys into the command or logs.
+
+```bash
+GOOD_MODEL_ID="vendor/known-good-model"
+
+kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); model_id = System.fetch_env!(\"GOOD_MODEL_ID\"); IO.inspect(ChatbotHubVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
+```
+
+Use the admin page or a safe release eval to confirm the worker moved the model
+to `validated` and the latest validation run contains all five gates. This eval
+does not print prompts, provider bodies, or endpoint snapshots.
+
+```bash
+GOOD_MODEL_ID="vendor/known-good-model"
+
+kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); {:ok, model} = ChatbotHubVe.LLM.OpenRouterCatalog.fetch_model_by_model_id(System.fetch_env!(\"GOOD_MODEL_ID\")); report = ChatbotHubVe.LLM.OpenRouterValidationReport.for_model(model); IO.inspect(Map.take(report, [:model_id, :status, :attempt_count, :failure_code, :selected_provider_names, :steps, :provider_ranking_summary]))'"
+```
+
+For a known-bad or likely-problematic model, expect `validation_failed` or
+eventual `discarded` with a safe failure code such as
+`metadata_model_not_found`, `metadata_no_compatible_endpoints`,
+`strict_planner_schema_failed`, `strict_final_answer_schema_failed`,
+`native_tool_failed`, or `workflow_gate_failed`.
+
+```bash
+BAD_MODEL_ID="vendor/known-bad-model"
+
+kamal app exec -d staging --reuse "env -u PHX_SERVER BAD_MODEL_ID=$BAD_MODEL_ID bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); model_id = System.fetch_env!(\"BAD_MODEL_ID\"); IO.inspect(ChatbotHubVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
+```
+
+After model admission QA, confirm tenant routing and the widget path:
+
+1. Open the active tenant in Hub admin.
+2. In **LLM routing**, set **Response mode** to live routes.
+3. Save only route ids returned by `OpenRouterCatalog.default_route_ids/0`.
+4. Try saving one pending/failed/disabled route id and confirm the form rejects
+   it without losing the current valid order.
+5. Run one storefront widget turn from `http://82.39.186.26:34159`.
+6. Open the resulting safe strict-schema report and confirm planner/tool/final
+   phases completed, provider strategy is expected, and
+   `hidden_model_fallback_count = 0`.
+
+Run the compact browser smoke against the deployed admin surface:
+
+```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+npm ci
+npx playwright install chromium
+BASE_URL=http://82.39.186.26:34160 \
+ADMIN_EMAIL="$ADMIN_EMAIL" \
+ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+npm test -- --project=chromium tests/admin-openrouter-models.spec.mjs
+```
+
+Report only pass/fail counts, failed test names, first useful error line, and
+artifact paths. Do not include screenshots or traces unless a failure requires
+them for diagnosis.
+
 ## Phase 17 Widget Recovery And Signoff
 
 The current staging widget install has three separate credential classes:
@@ -654,7 +767,8 @@ for v in \
   KAMAL_HTTP_PORT \
   SECRET_KEY_BASE \
   TOKEN_DIGEST_SECRET \
-  CHATBOT_HUB_DATABASE_PASSWORD
+  CHATBOT_HUB_DATABASE_PASSWORD \
+  OPENROUTER_VALIDATION_TENANT_PUBLIC_ID
 do
   if [ -n "${!v:-}" ]; then echo "$v=set"; else echo "$v=missing"; fi
 done
@@ -670,6 +784,7 @@ export KAMAL_HOST=82.39.186.26
 export KAMAL_SSH_USER=admin
 export KAMAL_SSH_PORT=22
 export KAMAL_HTTP_PORT=34160
+export OPENROUTER_VALIDATION_TENANT_PUBLIC_ID=ten_replace_with_staging_tenant_public_id
 ```
 
 Generate missing staging secrets locally and store them only in `.envrc` or a
@@ -785,6 +900,14 @@ This staging config disables Kamal proxy and publishes the app container
 directly as `34160:4000`. That avoids changing the existing Spree proxy on
 `34159`, but future redeploys may have short downtime because Docker cannot
 bind the same host port for two app containers at once.
+
+For subsequent raw-port deploys after the first healthy web container exists,
+use a short staging-only maintenance window:
+
+```bash
+kamal app stop -d staging
+kamal deploy -d staging
+```
 
 On a brand-new database, the first web boot may restart until migrations create
 the Oban tables. If that happens during `kamal setup`, run the migration command
