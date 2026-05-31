@@ -724,14 +724,10 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       retryable_structured_contract_error?(route, error)
   end
 
-  defp retryable_structured_contract_failure?(_route, _route_opts, _error), do: false
-
   defp ordered_route_fallbackable_error?(route, %LLMError{} = error, remaining_candidates) do
     remaining_candidates != [] and
       (fallbackable_route_error?(error) or retryable_structured_contract_error?(route, error))
   end
-
-  defp ordered_route_fallbackable_error?(_route, _error, _remaining_candidates), do: false
 
   defp retryable_structured_contract_error?(
          %{request: request},

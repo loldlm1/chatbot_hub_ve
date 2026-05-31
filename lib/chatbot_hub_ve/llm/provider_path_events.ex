@@ -386,8 +386,6 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     |> maybe_put_safe("provider_response_count", provider_response_count(metadata))
   end
 
-  defp event_metadata(_metadata, _attempt, _provider_row), do: %{}
-
   defp provider_response_count(metadata) when is_map(metadata) do
     case get_in(metadata, ["openrouter", "providers"]) do
       providers when is_list(providers) -> length(providers)
@@ -416,8 +414,6 @@ defmodule ChatbotHubVe.LLM.ProviderPathEvents do
     |> nonnegative_number()
     |> normalize_ms()
   end
-
-  defp provider_elapsed_ms(_provider_row), do: nil
 
   defp tokens_per_second(tokens, elapsed_ms) when is_integer(tokens) and tokens > 0 do
     case normalize_ms(elapsed_ms) do

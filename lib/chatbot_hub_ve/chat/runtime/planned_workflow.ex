@@ -360,9 +360,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       else
         {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
           {:error, link_failed_phase_attempts(opts, workflow_state, "planner", failure)}
-
-        error ->
-          error
       end
     else
       {:error, %{attempts: attempts} = failure} when is_list(attempts) ->

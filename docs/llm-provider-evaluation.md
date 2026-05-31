@@ -456,8 +456,15 @@ Response Healing plugin proof, selected provider `Google`, and
 `xiaomi/mimo-v2.5` was checked against OpenRouter's public model metadata on
 2026-05-30. It was not admitted because the model did not advertise the
 `structured_outputs` request parameter required by the current strict route
-contract. Reconsider it only through a future dynamic route-admission sprint or
-after OpenRouter metadata shows the full strict parameter set.
+contract. A follow-up direct OpenRouter curl confirmed the model is available:
+a plain request returned HTTP 200 from provider `Xiaomi`, and a strict JSON
+Schema request returned valid schema-shaped JSON when
+`provider.require_parameters` was omitted. However, with
+`provider.require_parameters=true`, OpenRouter returned HTTP 404/no eligible
+endpoint for `response_format` JSON Schema requests, including the app-like
+`response_format` + `structured_outputs` + Response Healing payload. Reconsider
+MiMo only through a future route-admission sprint or after OpenRouter can
+certify the full strict request parameter set for that model.
 
 ### Phase 33 Structured-Output Contract Probe
 

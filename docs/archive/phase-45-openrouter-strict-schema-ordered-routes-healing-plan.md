@@ -93,8 +93,11 @@
 - `xiaomi/mimo-v2.5` was checked against OpenRouter's public model metadata on
   2026-05-30. It was not added because the metadata did not advertise the
   `structured_outputs` request parameter required by the current strict route
-  admission contract, and the existing local probe path rejected it before a
-  live strict request could be built.
+  admission contract. A follow-up direct OpenRouter curl confirmed the model is
+  available and can return schema-shaped JSON when `provider.require_parameters`
+  is omitted, but OpenRouter rejects even `response_format`-only JSON Schema
+  requests for MiMo when `provider.require_parameters=true`, returning no
+  eligible endpoint. It remains outside the strict route catalog.
 
 ## Overview
 

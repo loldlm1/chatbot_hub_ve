@@ -122,8 +122,6 @@ defmodule ChatbotHubVe.LLM.ProviderResponseDiagnostics do
     Enum.find(rows, &successful_provider_response?/1) || List.first(rows)
   end
 
-  defp selected_provider_response_row(_rows), do: nil
-
   defp successful_provider_response?(%{"status" => status}) do
     case status_integer(status) do
       status when is_integer(status) and status >= 200 and status < 300 -> true

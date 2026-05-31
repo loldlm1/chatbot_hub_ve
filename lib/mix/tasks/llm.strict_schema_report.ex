@@ -32,9 +32,6 @@ defmodule Mix.Tasks.Llm.StrictSchemaReport do
 
       {:error, :missing_chat_session_public_id} ->
         Mix.raise("Pass --chat-session-public-id chat_sess_...")
-
-      {:error, reason} ->
-        Mix.raise("strict schema report failed: #{inspect(reason)}")
     end
   end
 
