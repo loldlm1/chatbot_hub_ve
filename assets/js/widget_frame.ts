@@ -78,6 +78,8 @@ import {
     sessionRefreshPromise: null,
     terminalRefreshTimer: null,
     terminalRefreshAttempts: 0,
+    errorRecoveryRefreshTimer: null,
+    errorRecoveryRefreshAttempts: 0,
     retryCooldownTimer: null,
     closeRenderTimer: null,
     canHover: false,
@@ -94,6 +96,9 @@ import {
   const TERMINAL_REFRESH_BASE_INTERVAL_MS = 3000;
   const TERMINAL_REFRESH_MAX_INTERVAL_MS = 15000;
   const TERMINAL_REFRESH_MAX_ATTEMPTS = 20;
+  const ERROR_RECOVERY_REFRESH_BASE_INTERVAL_MS = 3000;
+  const ERROR_RECOVERY_REFRESH_MAX_INTERVAL_MS = 15000;
+  const ERROR_RECOVERY_REFRESH_MAX_ATTEMPTS = 6;
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
@@ -1142,6 +1147,7 @@ import {
 
     removeStorage(storageKey());
     clearTerminalRefresh();
+    clearErrorRecoveryRefresh();
     clearRetryCooldownTimer();
     state.sessionId = null;
     state.messages = [];
@@ -1348,6 +1354,14 @@ import {
     state.terminalRefreshAttempts = 0;
   };
 
+  const clearErrorRecoveryRefresh = () => {
+    if (state.errorRecoveryRefreshTimer) {
+      window.clearTimeout(state.errorRecoveryRefreshTimer);
+      state.errorRecoveryRefreshTimer = null;
+    }
+    state.errorRecoveryRefreshAttempts = 0;
+  };
+
   const scheduleTerminalRefresh = (turns) => {
     const hasNonTerminal = Array.isArray(turns) && turns.some(isNonTerminalTurn);
 
@@ -1374,6 +1388,45 @@ import {
     return Math.min(TERMINAL_REFRESH_MAX_INTERVAL_MS, TERMINAL_REFRESH_BASE_INTERVAL_MS * multiplier);
   };
 
+  const errorRecoveryRefreshDelay = () => {
+    const multiplier = Math.max(1, state.errorRecoveryRefreshAttempts + 1);
+    return Math.min(
+      ERROR_RECOVERY_REFRESH_MAX_INTERVAL_MS,
+      ERROR_RECOVERY_REFRESH_BASE_INTERVAL_MS * multiplier
+    );
+  };
+
+  const hasRetryableMessageForTurn = (turnId) =>
+    Boolean(turnId) && state.messages.some((message) => message.turnId === turnId && message.retryable);
+
+  const scheduleErrorRecoveryRefresh = (turnId) => {
+    if (
+      state.preview ||
+      !state.sessionId ||
+      !state.widgetToken ||
+      !turnId ||
+      state.errorRecoveryRefreshTimer ||
+      state.errorRecoveryRefreshAttempts >= ERROR_RECOVERY_REFRESH_MAX_ATTEMPTS
+    ) {
+      return;
+    }
+
+    state.errorRecoveryRefreshTimer = window.setTimeout(async () => {
+      state.errorRecoveryRefreshTimer = null;
+      state.errorRecoveryRefreshAttempts += 1;
+
+      await refreshSessionSnapshot({ force: true }).catch(() => {
+        // Recovery refreshes are best-effort; the retry CTA remains available.
+      });
+
+      if (hasRetryableMessageForTurn(turnId)) {
+        scheduleErrorRecoveryRefresh(turnId);
+      } else {
+        state.errorRecoveryRefreshAttempts = 0;
+      }
+    }, errorRecoveryRefreshDelay());
+  };
+
   const hydrateTurns = (turns) => {
     if (!Array.isArray(turns) || turns.length === 0) {
       return;
@@ -1388,9 +1441,18 @@ import {
       const userIndex = state.messages.findIndex(
         (message) => message.role === "user" && message.sequence === turn.user_sequence
       );
+      const nextUserIndex = state.messages.findIndex(
+        (message, index) => index > userIndex && message.role === "user"
+      );
+      const assistantAfterUserExists = state.messages.some(
+        (message, index) =>
+          message.role === "assistant" &&
+          index > userIndex &&
+          (nextUserIndex < 0 || index < nextUserIndex)
+      );
       const assistantAlreadyExists = state.messages.some(
         (message) => message.role === "assistant" && message.sequence === turn.assistant_sequence
-      );
+      ) || assistantAfterUserExists;
 
       if (alreadyHydrated || userIndex < 0 || assistantAlreadyExists) {
         return;
@@ -1478,6 +1540,7 @@ import {
     state.messages.push(assistant);
     state.streaming = true;
     state.forceScrollBottom = true;
+    clearErrorRecoveryRefresh();
     setStatus("searching", "Buscando en el catalogo...");
 
     try {
@@ -1499,12 +1562,14 @@ import {
       assistant.retryAvailableAt = providerRetryAvailableAt(error);
       state.streaming = false;
       setStatus("error", statusText(error));
+      scheduleErrorRecoveryRefresh(assistant.turnId);
     }
   };
 
   const markAssistantReady = (text) => {
     state.streaming = false;
     state.abortController = null;
+    clearErrorRecoveryRefresh();
     if (!state.open || !state.frameVisible) {
       state.unreadCount = Math.min(10, state.unreadCount + 1);
       saveUiState();
@@ -1538,6 +1603,7 @@ import {
     assistant.retryAvailableAt = null;
     state.streaming = true;
     state.forceScrollBottom = true;
+    clearErrorRecoveryRefresh();
     setStatus("searching", "Buscando en el catalogo...");
 
     try {
@@ -1558,6 +1624,7 @@ import {
       assistant.retryAvailableAt = providerRetryAvailableAt(error);
       state.streaming = false;
       setStatus("error", statusText(error));
+      scheduleErrorRecoveryRefresh(assistant.turnId);
     }
   };
 

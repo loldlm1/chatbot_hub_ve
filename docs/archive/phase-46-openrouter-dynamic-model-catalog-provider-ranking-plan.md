@@ -1037,6 +1037,95 @@ Sprint 9 closes that gap by clarifying validator gate ownership:
   - safe validator eval
   - safe strict-schema report
 
+## Sprint 10: Widget Late-Success Retry Reconciliation
+
+**Goal**: Prevent stale widget retry/error bubbles when a slow OpenRouter
+workflow crosses the backend turn deadline but still produces a valid assistant
+answer for the same customer turn.
+
+Sprint 10 is a bounded Phase 46 follow-up from staging widget QA with DeepSeek
+as the first tenant route. The observed session completed the intended
+planner/tool/final workflow and stored a valid assistant answer, but the backend
+deadline had already marked the durable turn failed. A later session snapshot
+therefore contained both the assistant message and a failed retryable turn with
+no linked `assistant_sequence`, which let the widget render both a retry bubble
+and the successful answer.
+
+This Sprint keeps the durable widget-turn contract intact:
+
+- Real terminal failures still show the retry CTA.
+- A late successful answer can reconcile only a same-retry
+  `backend_turn_deadline` failure.
+- Late results from an older retry generation must not overwrite an explicit
+  customer retry.
+- Widget recovery may refresh from the server after stream errors, but it must
+  not expose secrets, raw prompts, provider bodies, or token-bearing data.
+
+**Demo/Validation**:
+
+- Focused turn lifecycle tests cover backend-deadline reconciliation and retry
+  generation safety.
+- Widget TypeScript typecheck passes.
+- `mix precommit` passes.
+- Staging deploy runs the Sprint 10 image.
+- Staging QA proves the same slow-widget class resolves to one successful
+  assistant answer with no stale retry bubble after completion.
+
+### Task 10.1: Reconcile Same-Retry Backend Deadline Success
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/turn_lifecycle.ex`
+  - `test/chatbot_hub_ve/chat_turn_test.exs`
+- **Description**: Allow `mark_completed/4` to complete a turn that is already
+  failed only when the failure category is `backend_turn_deadline` and the
+  retry count still matches the running turn that produced the answer.
+- **Acceptance Criteria**:
+  - A backend-deadline failed turn can be linked to the late assistant message
+    and transitioned to `completed`.
+  - Failure metadata and public error state are cleared on reconciliation.
+  - A late answer from an older retry generation does not complete a turn that
+    has already been requeued or retried.
+- **Validation**:
+  - Focused chat turn lifecycle tests.
+
+### Task 10.2: Suppress Stale Failed-Turn Hydration In The Widget
+
+- **Location**:
+  - `assets/js/widget_frame.ts`
+- **Description**: Harden snapshot hydration so a failed turn does not insert a
+  retry bubble when an assistant message already exists after that turn's user
+  message. Add short bounded post-error snapshot refreshes so the widget can
+  replace an initially failed stream state with the reconciled completed
+  transcript.
+- **Acceptance Criteria**:
+  - Terminal failures without an assistant answer still show retry.
+  - Completed late-success transcripts do not show both retry and success.
+  - Existing public widget paths, event names, postMessage protocol, storage
+    keys, and CSS hooks remain unchanged.
+- **Validation**:
+  - `npm --prefix assets run typecheck`
+  - Compact staging widget QA.
+
+### Task 10.3: Staging DeepSeek Late-Success QA
+
+- **Location**:
+  - Staging widget
+  - safe session/strict-schema report evals
+- **Description**: Deploy Sprint 10 and run a slow real widget turn with the
+  tenant route order that surfaced the issue. Confirm a successful answer
+  replaces any transient stream failure state and the session snapshot no longer
+  hydrates stale retry UI beside the answer.
+- **Acceptance Criteria**:
+  - `/up` returns OK on the deployed image.
+  - Safe session audit shows no failed turn with an unlinked assistant answer
+    for the tested prompt.
+  - Strict-schema report shows the expected OpenRouter route and no hidden model
+    fallback.
+- **Validation**:
+  - `curl /up`
+  - `kamal app details -d staging`
+  - safe session and strict-schema report evals
+
 ## Testing Strategy
 
 - Use Bypass for OpenRouter metadata client tests.

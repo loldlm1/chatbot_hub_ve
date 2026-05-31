@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.ChatTurnTest do
   alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
+  alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Attempts
 
   test "widget turns dedupe repeated client ids and complete through one durable job" do
@@ -166,6 +167,83 @@ defmodule ChatbotHubVe.ChatTurnTest do
              Chat.get_turn(scope, running_turn.id)
 
     assert failed_turn.metadata["failure_category"] == "backend_turn_deadline"
+  end
+
+  test "late assistant success reconciles same-retry backend deadline failure" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_late_success_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+    error =
+      LLMError.timeout("Chat turn backend deadline exceeded", %{
+        "failure_category" => "backend_turn_deadline"
+      })
+
+    assert {:ok, failed_turn} = TurnLifecycle.fail(scope, running_turn, error)
+    assert failed_turn.status == "failed"
+
+    assert {:ok, %{message: assistant_message}} =
+             Chat.append_assistant_message(scope, session, "Respuesta tardia valida")
+
+    assert {:ok, completed_turn} =
+             TurnLifecycle.mark_completed(scope, running_turn, assistant_message,
+               runtime_warnings: []
+             )
+
+    assert completed_turn.status == "completed"
+    assert completed_turn.public_status == "completed"
+    assert completed_turn.assistant_message_id == assistant_message.id
+    assert completed_turn.error_type == nil
+    assert completed_turn.error_message == nil
+    refute Map.has_key?(completed_turn.metadata, "failure_category")
+  end
+
+  test "late assistant success does not overwrite an explicit retry generation" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_retry_generation_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+    error =
+      LLMError.timeout("Chat turn backend deadline exceeded", %{
+        "failure_category" => "backend_turn_deadline"
+      })
+
+    assert {:ok, failed_turn} = TurnLifecycle.fail(scope, running_turn, error)
+    assert failed_turn.status == "failed"
+
+    assert {:ok, retried_turn} = Chat.retry_widget_turn(scope, session.public_id, turn.public_id)
+    assert retried_turn.retry_count == 1
+    assert retried_turn.status == "queued"
+
+    assert {:ok, %{message: assistant_message}} =
+             Chat.append_assistant_message(
+               scope,
+               session,
+               "Respuesta tardia del intento anterior"
+             )
+
+    assert {:ok, unchanged_turn} =
+             TurnLifecycle.mark_completed(scope, running_turn, assistant_message,
+               runtime_warnings: []
+             )
+
+    assert unchanged_turn.status == "queued"
+    assert unchanged_turn.retry_count == 1
+    assert unchanged_turn.assistant_message_id == nil
   end
 
   test "workflow steps are ordered and tenant scoped without storing raw prompt text" do

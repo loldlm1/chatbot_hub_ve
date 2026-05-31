@@ -94,7 +94,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
       ) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = current_turn <- Repo.reload!(turn),
-         true <- current_turn.status == "running" do
+         true <- completable?(current_turn, turn) do
       current_turn
       |> Turn.update_changeset(%{
         assistant_message_id: assistant_message.id,
@@ -119,6 +119,23 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
       {:error, _reason} = error -> error
     end
   end
+
+  defp completable?(%Turn{status: "running"}, _started_turn), do: true
+
+  defp completable?(
+         %Turn{status: "failed", retry_count: retry_count, metadata: metadata},
+         %Turn{retry_count: retry_count}
+       ) do
+    backend_deadline_failure?(metadata)
+  end
+
+  defp completable?(_current_turn, _started_turn), do: false
+
+  defp backend_deadline_failure?(metadata) when is_map(metadata) do
+    (metadata["failure_category"] || metadata[:failure_category]) == "backend_turn_deadline"
+  end
+
+  defp backend_deadline_failure?(_metadata), do: false
 
   def fail(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
     with :ok <- ensure_tenant(scope, turn),

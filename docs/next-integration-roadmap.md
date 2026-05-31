@@ -1995,6 +1995,9 @@ tenant-safe route selection before a model becomes selectable.
   fallback endpoints.
 - Staging validation of `minimax/minimax-m2.7` passed all five gates, and an
   unknown model still failed safely at the metadata gate before paid LLM calls.
+- Sprint 10 was added as a bounded widget follow-up after DeepSeek staging QA:
+  slow backend-deadline turns that later produce a valid answer are reconciled
+  without leaving a stale retry bubble beside the successful assistant message.
 
 ## Phase Planning Rule
 
