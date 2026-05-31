@@ -75,7 +75,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
   test "runs a safe planner probe report without raw response content" do
     assert {:ok, report} =
              StructuredOutputProbe.run(
-               provider: :cerebras,
+               provider: :openrouter,
                schema: :planner,
                provider_module: FakeProvider
              )
@@ -114,7 +114,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
   test "preserves response shape metadata when strict JSON parsing fails" do
     assert {:ok, report} =
              StructuredOutputProbe.run(
-               provider: :cerebras,
+               provider: :openrouter,
                schema: :planner,
                provider_module: BadJsonProvider
              )

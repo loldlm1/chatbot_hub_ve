@@ -4,7 +4,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
   alias ChatbotHubVe.LLM.PromptBudget
 
   @default_models [
-    "cerebras/gpt-oss-120b"
+    "openrouter/openai/gpt-oss-120b"
   ]
 
   @default_compaction_budget_modes ~w(8k 16k 32k)

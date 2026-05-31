@@ -111,8 +111,8 @@ defmodule ChatbotHubVe.UsageTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "compaction"),
                input_message_count: 2,
@@ -125,8 +125,8 @@ defmodule ChatbotHubVe.UsageTest do
                compaction_attempt,
                %Response{
                  content: "{}",
-                 provider: "cerebras",
-                 model: "gpt-oss-120b",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
                  usage: LLMUsage.new(%{input_tokens: 1_000, output_tokens: 120})
                },
                %{"workflow_phase" => "compaction"}
@@ -136,8 +136,8 @@ defmodule ChatbotHubVe.UsageTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 2,
                input_hash: :crypto.hash(:sha256, "answer"),
                input_message_count: 4,
@@ -150,8 +150,8 @@ defmodule ChatbotHubVe.UsageTest do
                answer_attempt,
                %Response{
                  content: "Respuesta",
-                 provider: "cerebras",
-                 model: "gpt-oss-120b",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
                  usage: LLMUsage.new(%{input_tokens: 2_000, output_tokens: 300})
                },
                %{"workflow_phase" => "answer"}
@@ -179,8 +179,8 @@ defmodule ChatbotHubVe.UsageTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "answer"),
                input_message_count: 3,
@@ -193,8 +193,8 @@ defmodule ChatbotHubVe.UsageTest do
                attempt,
                %Response{
                  content: "Respuesta",
-                 provider: "cerebras",
-                 model: "gpt-oss-120b",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
                  usage: LLMUsage.new(%{input_tokens: 2_000, output_tokens: 500})
                },
                %{"workflow_phase" => "answer"}

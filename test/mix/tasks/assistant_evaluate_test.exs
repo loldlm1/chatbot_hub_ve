@@ -51,7 +51,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "evaluation_kind=single_session_compaction"
     assert output =~ "planned_chat_sessions=2"
     assert output =~ "max_provider_requests=8"
-    assert output =~ "compaction_case=long_chat_compaction:8k:cerebras/gpt-oss-120b"
+    assert output =~ "compaction_case=long_chat_compaction:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "budget=16k"
     assert output =~ "seed_messages="
     assert output =~ "pass --execute"
@@ -77,7 +77,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "evaluation_kind=single_session_context_smoke"
     assert output =~ "planned_chat_sessions=1"
     assert output =~ "max_provider_requests=6"
-    assert output =~ "context_smoke_case=context_smoke:8k:cerebras/gpt-oss-120b"
+    assert output =~ "context_smoke_case=context_smoke:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "recall_enabled=true"
     assert output =~ "pass --execute"
   end
@@ -102,7 +102,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "evaluation_kind=single_session_tool_smoke"
     assert output =~ "planned_chat_sessions=1"
     assert output =~ "max_provider_requests=12"
-    assert output =~ "tool_smoke_case=tool_smoke:8k:cerebras/gpt-oss-120b"
+    assert output =~ "tool_smoke_case=tool_smoke:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "pass --execute"
   end
 

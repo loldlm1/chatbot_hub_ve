@@ -6,7 +6,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   persist raw prompts, raw provider bodies, credentials, or full schema bodies.
   """
 
-  alias ChatbotHubVe.LLM.Providers.Cerebras.RuntimeConfig, as: CerebrasRuntimeConfig
   alias ChatbotHubVe.LLM.Providers.OpenRouter.Plugins, as: OpenRouterPlugins
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig, as: OpenRouterRuntimeConfig
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -65,9 +64,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
 
   def provider_response_format(provider, response_format) when is_map(response_format) do
     case provider_name(provider) do
-      "cerebras" ->
-        update_in(response_format, ["json_schema", "schema"], &drop_provider_unsupported/1)
-
       "openrouter" ->
         update_in(response_format, ["json_schema", "schema"], &drop_provider_unsupported/1)
 
@@ -87,14 +83,11 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
   defp strict?(%{"json_schema" => %{"strict" => true}}), do: true
   defp strict?(_response_format), do: false
 
-  defp tools_sent?(provider, response_format, opts) do
+  defp tools_sent?(_provider, response_format, opts) do
     tools = Keyword.get(opts, :tools) || request_tools(opts)
 
     cond do
       not (is_list(tools) and tools != []) ->
-        false
-
-      structured_response_format?(response_format) and provider == "cerebras" ->
         false
 
       structured_response_format?(response_format) ->
@@ -155,28 +148,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
 
   defp require_parameters?(_policy), do: nil
 
-  defp reasoning_metadata("cerebras", %Request{} = request, opts) do
-    disabled? = Keyword.get(opts, :reasoning) == false
-
-    effort =
-      if disabled? do
-        nil
-      else
-        Keyword.get(opts, :reasoning_effort) ||
-          request.metadata["reasoning_effort"] ||
-          reasoning_effort_from(request.metadata["reasoning"]) ||
-          CerebrasRuntimeConfig.config()[:reasoning_effort]
-      end
-
-    %{
-      enabled?: not disabled? and is_binary(effort) and effort != "",
-      effort: effort,
-      format:
-        Keyword.get(opts, :reasoning_format) || CerebrasRuntimeConfig.config()[:reasoning_format],
-      exclude: nil
-    }
-  end
-
   defp reasoning_metadata("openrouter", %Request{} = request, opts) do
     case Keyword.fetch(opts, :reasoning) do
       {:ok, false} ->
@@ -209,10 +180,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
 
     %{enabled?: not disabled? and not is_nil(effort), effort: effort, format: nil, exclude: nil}
   end
-
-  defp reasoning_effort_from(%{effort: effort}) when is_binary(effort), do: effort
-  defp reasoning_effort_from(%{"effort" => effort}) when is_binary(effort), do: effort
-  defp reasoning_effort_from(_reasoning), do: nil
 
   defp normalize_reasoning_metadata(reasoning) do
     case ReasoningPolicy.validate(reasoning) do

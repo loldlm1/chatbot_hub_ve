@@ -143,7 +143,7 @@ defmodule ChatbotHubVe.WidgetTest do
         "openrouter/google/gemini-3.1-flash-lite",
         "openrouter/google/gemma-4-26b-a4b-it",
         "openrouter/google/gemma-4-31b-it",
-        "cerebras/gpt-oss-120b",
+        "openrouter/openai/gpt-oss-20b:free",
         "openrouter/google/gemma-4-26b-a4b-it:free"
       ]
 
@@ -312,25 +312,6 @@ defmodule ChatbotHubVe.WidgetTest do
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:model] == "nvidia/nemotron-nano-9b-v2:free"
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
-    end
-
-    test "chat_response_attrs/1 routes Cerebras live model through the Cerebras provider" do
-      scope = scope_fixture()
-
-      widget_settings_fixture(scope,
-        workflow_contract: "planned_answer",
-        live_llm_routes: ["cerebras/gpt-oss-120b"],
-        live_llm_daily_attempt_limit: 10
-      )
-
-      assert {:ok, attrs} = Widget.chat_response_attrs(scope)
-      assert attrs[:model] == "gpt-oss-120b"
-      assert attrs[:llm_opts][:provider] == :cerebras
-      assert attrs[:llm_opts][:model] == "gpt-oss-120b"
-      assert attrs[:llm_opts][:cerebras_route_id] == "cerebras/gpt-oss-120b"
-      assert attrs[:llm_opts][:live_qa] == true
-      assert attrs[:llm_opts][:max_attempts] == 1
-      assert attrs[:llm_opts][:workflow_contract] == "planned_answer"
     end
 
     test "chat_response_attrs/1 normalizes legacy planned tool workflow at validation" do

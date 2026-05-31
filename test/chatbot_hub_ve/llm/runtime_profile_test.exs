@@ -27,18 +27,11 @@ defmodule ChatbotHubVe.LLM.RuntimeProfileTest do
     assert agentic[:workflow_contract] == "planned_answer"
     assert agentic[:llm_opts][:workflow_contract] == "planned_answer"
 
-    cerebras =
-      RuntimeProfile.chat_response_attrs("live_production_like", "cerebras/gpt-oss-120b")
+    paid =
+      RuntimeProfile.chat_response_attrs("live_production_like", "openai/gpt-oss-120b")
 
-    assert cerebras[:model] == "gpt-oss-120b"
-    assert cerebras[:llm_opts][:provider] == :cerebras
-    assert cerebras[:llm_opts][:model] == "gpt-oss-120b"
-    assert cerebras[:llm_opts][:cerebras_route_id] == "cerebras/gpt-oss-120b"
-
-    cerebras_agentic =
-      RuntimeProfile.chat_response_attrs("live_agentic", "cerebras/gpt-oss-120b")
-
-    assert cerebras_agentic[:workflow_contract] == "planned_answer"
-    assert cerebras_agentic[:llm_opts][:workflow_contract] == "planned_answer"
+    assert paid[:model] == "openai/gpt-oss-120b"
+    assert paid[:llm_opts][:provider] == :openrouter
+    assert paid[:llm_opts][:models] == ["openai/gpt-oss-120b"]
   end
 end

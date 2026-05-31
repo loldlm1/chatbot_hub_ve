@@ -197,8 +197,8 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
       Attempts.create_started(scope, %{
         chat_session_id: session.id,
         user_message_id: user_message.id,
-        provider: "cerebras",
-        model: "gpt-oss-120b",
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b",
         attempt_number: 1,
         input_hash: :crypto.hash(:sha256, "prompt"),
         input_message_count: 2,

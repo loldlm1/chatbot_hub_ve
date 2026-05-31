@@ -53,7 +53,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     refute inspect(public_grounding) =~ "\"P1\""
   end
 
-  test "normalizes a structured Cerebras answer with the same envelope contract" do
+  test "normalizes a structured OpenRouter answer with the same envelope contract" do
     context = context_fixture()
 
     response =
@@ -63,8 +63,8 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
           "card_mode" => "recommended",
           "selected_products" => [%{"external_id" => "prod_manguera"}]
         }),
-        provider: "cerebras",
-        model: "gpt-oss-120b"
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b"
       )
 
     assert {:ok, normalized, presentation} =

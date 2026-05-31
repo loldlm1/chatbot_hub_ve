@@ -42,22 +42,6 @@ defmodule ChatbotHubVe.LLM.RouterTest do
              LLM.prepare(request, provider: :openrouter)
   end
 
-  test "uses the first configured Cerebras model when Cerebras is selected" do
-    request = request_fixture()
-
-    assert {:ok, route} = LLM.prepare(request, provider: :cerebras)
-    assert route.provider_name == "cerebras"
-    assert route.model == "gpt-oss-120b"
-    assert route.request.max_output_tokens == 2_000
-  end
-
-  test "rejects disallowed Cerebras models before network calls" do
-    request = %{request_fixture() | model: "auto"}
-
-    assert {:error, %Error{type: :configuration_error}} =
-             LLM.prepare(request, provider: :cerebras)
-  end
-
   defp request_fixture do
     scope = scope_fixture()
 

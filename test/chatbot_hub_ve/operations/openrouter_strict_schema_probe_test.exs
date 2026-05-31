@@ -118,17 +118,4 @@ defmodule ChatbotHubVe.Operations.OpenRouterStrictSchemaProbeTest do
                max_live_attempts: 3
              )
   end
-
-  test "rejects non-OpenRouter routes" do
-    scope = scope_fixture()
-
-    widget_settings_fixture(scope,
-      llm_mode: "live_openrouter",
-      live_llm_routes: ["cerebras/gpt-oss-120b"],
-      live_llm_daily_attempt_limit: 10
-    )
-
-    assert {:error, {:unsupported_route_provider, "cerebras/gpt-oss-120b"}} =
-             OpenRouterStrictSchemaProbe.dry_run(scope: scope)
-  end
 end

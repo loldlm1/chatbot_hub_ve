@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelationTest do
 
     metadata =
       ProviderCorrelation.success(
-        "cerebras",
+        "openrouter",
         %{
           "id" => "chatcmpl_123",
           "time_info" => %{"queue_time" => 0.1, "total_time" => 0.4}
@@ -73,7 +73,7 @@ defmodule ChatbotHubVe.LLM.ProviderCorrelationTest do
 
     metadata =
       ProviderCorrelation.http_error(
-        "cerebras",
+        "openrouter",
         429,
         %{"error" => %{"message" => "rate limited"}},
         response,

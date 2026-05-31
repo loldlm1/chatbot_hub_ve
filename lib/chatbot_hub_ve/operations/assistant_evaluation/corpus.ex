@@ -62,7 +62,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   def from_map(_source), do: {:error, :invalid_corpus}
 
   def to_cases(corpus, opts \\ []) when is_map(corpus) do
-    models = Keyword.get(opts, :models, ["cerebras/gpt-oss-120b"])
+    models = Keyword.get(opts, :models, ["openrouter/openai/gpt-oss-120b"])
     prompt_budget_mode = Keyword.get(opts, :prompt_budget_mode, "8k")
     requested_workflow_contracts = requested_workflow_contracts(opts)
 

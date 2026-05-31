@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
         ]
       )
 
-    provider = Keyword.get(opts, :provider) || Mix.raise("Pass --provider cerebras|openrouter")
+    provider = Keyword.get(opts, :provider) || Mix.raise("Pass --provider openrouter")
     schema = Keyword.get(opts, :schema, "planner")
     execute? = Keyword.get(opts, :execute, false)
     matrix? = Keyword.get(opts, :matrix, false)
@@ -88,15 +88,6 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
       [reasoning: %{effort: "low", exclude: false}],
       [reasoning: %{effort: "medium", exclude: false}],
       [reasoning: %{effort: "high", exclude: false}]
-    ]
-  end
-
-  defp reasoning_variants("cerebras") do
-    [
-      [reasoning: false],
-      [reasoning: true, reasoning_effort: "low"],
-      [reasoning: true, reasoning_effort: "medium"],
-      [reasoning: true, reasoning_effort: "high"]
     ]
   end
 

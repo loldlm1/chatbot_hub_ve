@@ -33,12 +33,6 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert gemini.context_length == 1_048_576
     assert gemini.max_completion_tokens == 65_536
     assert gemini.capabilities.response_format
-
-    assert {:ok, cerebras_model} = ModelCatalog.fetch("gpt-oss-120b")
-    assert cerebras_model.prompt_micros_per_million == 250_000
-    assert cerebras_model.completion_micros_per_million == 690_000
-    assert cerebras_model.route_type == :cerebras_free
-    assert cerebras_model.capabilities.reasoning
   end
 
   test "tracks free route metadata without treating compatibility routes as strict" do
@@ -101,7 +95,6 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
              "google/gemini-3.1-flash-lite",
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
-             "gpt-oss-120b",
              "minimax/minimax-m2.7",
              "openai/gpt-5.4-nano",
              "openai/gpt-oss-120b",
@@ -109,7 +102,6 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
            ]
 
     assert ModelCatalog.strict_approved?("openai/gpt-oss-120b")
-    assert ModelCatalog.strict_approved?("gpt-oss-120b")
     refute ModelCatalog.strict_approved?("openai/gpt-oss-120b:free")
     assert ModelCatalog.route_status("missing/model") == :unknown
   end

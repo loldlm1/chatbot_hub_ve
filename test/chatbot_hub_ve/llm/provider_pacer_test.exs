@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
     start_supervised!({ProviderPacer, name: name})
 
     scope = scope_fixture(1)
-    route = route_fixture("cerebras", "cerebras/gpt-oss-120b")
+    route = route_fixture("openrouter", "openrouter/openai/gpt-oss-120b")
     opts = [provider_pacer_name: name, provider_min_gap_ms: 1_100]
 
     assert {:ok, %{"provider_pacing" => %{"wait_ms" => 0}}, 0} =
@@ -57,16 +57,16 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
       Request.new!(scope, %{
         session_public_id: "chat_sess_test",
         messages: [Message.new!(:user, "Hola")],
-        metadata: %{"route_id" => "cerebras/gpt-oss-120b"}
+        metadata: %{"route_id" => "openrouter/openai/gpt-oss-120b"}
       })
 
-    route = %{provider_name: "cerebras", model: "gpt-oss-120b", request: request}
+    route = %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request}
     opts = [provider_pacer_name: name, provider_min_gap_ms: 1_100]
 
     assert {:ok, %{"provider_pacing" => %{"key" => key}}, 0} =
              ProviderPacer.reserve(scope, route, opts)
 
-    assert key =~ "cerebras/gpt-oss-120b"
+    assert key =~ "openrouter/openai/gpt-oss-120b"
   end
 
   test "applies provider rate-limit cooldown after a 429 result" do
@@ -74,7 +74,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacerTest do
     start_supervised!({ProviderPacer, name: name})
 
     scope = scope_fixture(1)
-    route = route_fixture("cerebras", "cerebras/gpt-oss-120b")
+    route = route_fixture("openrouter", "openrouter/openai/gpt-oss-120b")
 
     opts = [
       provider_pacer_name: name,

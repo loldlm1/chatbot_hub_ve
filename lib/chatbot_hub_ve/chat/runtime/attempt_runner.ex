@@ -534,7 +534,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   def complete_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
-      when provider in ["openrouter", "cerebras"] do
+      when provider == "openrouter" do
     ConcurrencyLimiter.with_permit(scope, llm_opts, fn ->
       ProviderPacer.with_pacing(scope, route, llm_opts, fn ->
         complete_prepared_with_timeout_guard(route, llm_opts)
@@ -608,7 +608,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   defp configured_or_default_provider_timeout(_timeout, provider) do
     case provider do
       "openrouter" -> configured_openrouter_timeout_ms()
-      "cerebras" -> configured_cerebras_timeout_ms()
       _other -> nil
     end
   end
@@ -621,15 +620,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     |> Kernel.||(Keyword.get(config, :stream_timeout))
     |> Kernel.||(Keyword.get(config, :timeout))
     |> Kernel.||(45_000)
-  end
-
-  defp configured_cerebras_timeout_ms do
-    config = cerebras_config()
-
-    config
-    |> Keyword.get(:completion_timeout)
-    |> Kernel.||(Keyword.get(config, :timeout))
-    |> Kernel.||(90_000)
   end
 
   defp clamp_provider_timeout_ms(timeout_ms) when is_integer(timeout_ms) and timeout_ms > 0 do
@@ -662,16 +652,10 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
     |> Keyword.get(:openrouter, [])
   end
 
-  defp cerebras_config do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:cerebras, [])
-  end
-
   defp safe_task_reason(reason), do: reason |> inspect() |> String.slice(0, 160)
 
   def stream_with_capacity(%Scope{} = scope, %{provider_name: provider} = route, llm_opts)
-      when provider in ["openrouter", "cerebras"] do
+      when provider == "openrouter" do
     case ConcurrencyLimiter.acquire(scope, llm_opts) do
       {:ok, ref} ->
         with {:ok, pacing_metadata, wait_ms} <- ProviderPacer.reserve(scope, route, llm_opts) do

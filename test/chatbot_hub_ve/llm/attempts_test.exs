@@ -77,7 +77,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2,
-               metadata: %{workflow_phase: "answer", route_id: "cerebras/gpt-oss-120b"}
+               metadata: %{workflow_phase: "answer", route_id: "openrouter/openai/gpt-oss-120b"}
              })
 
     assert {:error, :not_found} = Attempts.mark_failed(other_scope, attempt, Error.timeout())
@@ -99,7 +99,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.metadata == %{
              "failure_category" => "receive_timeout",
              "provider_retry" => %{"cooldown_ms" => 30_000, "source" => "fallback"},
-             "route_id" => "cerebras/gpt-oss-120b",
+             "route_id" => "openrouter/openai/gpt-oss-120b",
              "workflow_phase" => "answer"
            }
 
@@ -116,8 +116,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2,
@@ -145,8 +145,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2
@@ -174,8 +174,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2,
@@ -214,8 +214,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: user_message.id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2,
@@ -224,8 +224,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
 
     response = %Response{
       content: ~s({"completion_mode":"answer_now"),
-      provider: "cerebras",
-      model: "gpt-oss-120b",
+      provider: "openrouter",
+      model: "openai/gpt-oss-120b",
       latency_ms: 321,
       usage: Usage.new(%{input_tokens: 15, output_tokens: 9}),
       metadata: %{

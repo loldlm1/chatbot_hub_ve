@@ -99,7 +99,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
                  "card_mode" => "none",
                  "selected_products" => []
                }),
-             provider: "cerebras",
+             provider: "openrouter",
              model: request.model,
              latency_ms: 21,
              usage: Usage.new(%{input_tokens: 13, output_tokens: 9}),
@@ -464,15 +464,9 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
-    request = strict_cerebras_request(scope, session)
+    request = strict_openrouter_request(scope, session)
 
-    llm_opts = [
-      provider: :cerebras,
-      provider_module: BlankAnswerThenSuccessProvider,
-      model: "gpt-oss-120b",
-      skip_budget: true,
-      provider_pacing: false
-    ]
+    llm_opts = openrouter_opts(provider_module: BlankAnswerThenSuccessProvider)
 
     Process.delete(:blank_answer_retry_seen?)
 
@@ -543,16 +537,13 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
-    request = strict_cerebras_request(scope, session)
+    request = strict_openrouter_request(scope, session)
 
-    llm_opts = [
-      provider: :cerebras,
-      provider_module: BlankAnswerThenSuccessProvider,
-      model: "gpt-oss-120b",
-      llm_response_retry_budget: 0,
-      skip_budget: true,
-      provider_pacing: false
-    ]
+    llm_opts =
+      openrouter_opts(
+        provider_module: BlankAnswerThenSuccessProvider,
+        llm_response_retry_budget: 0
+      )
 
     Process.delete(:blank_answer_retry_seen?)
 
@@ -618,21 +609,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
         "input_message_count" => 1,
         "workflow_phase" => "answer",
         "reasoning" => %{effort: "medium", exclude: false},
-        "response_format" => RecommendationPresentation.response_format()
-      }
-    })
-  end
-
-  defp strict_cerebras_request(scope, session) do
-    Request.new!(scope, %{
-      session_public_id: session.public_id,
-      model: "gpt-oss-120b",
-      messages: [LLMMessage.new!(:user, "Dame una recomendacion")],
-      metadata: %{
-        "input_hash" => :crypto.hash(:sha256, "prompt"),
-        "input_message_count" => 1,
-        "workflow_phase" => "answer",
-        "reasoning_effort" => "medium",
         "response_format" => RecommendationPresentation.response_format()
       }
     })

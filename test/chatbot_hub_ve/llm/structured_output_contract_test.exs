@@ -6,39 +6,6 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.StructuredOutputContract
 
-  test "builds safe contract proof for Cerebras structured-output attempts" do
-    request =
-      Request.new!(scope_fixture(), %{
-        session_public_id: "chat_sess_public",
-        model: "gpt-oss-120b",
-        messages: [Message.new!(:user, "Hola")],
-        metadata: %{
-          "workflow_phase" => "planner",
-          "reasoning_effort" => "medium",
-          "response_format" => PlannerDecision.response_format()
-        }
-      })
-
-    metadata =
-      StructuredOutputContract.attempt_metadata(
-        %{provider_name: "cerebras", model: "gpt-oss-120b", request: request},
-        tools_enabled: true
-      )
-
-    assert metadata["structured_output_requested"] == true
-    assert metadata["structured_output_strict"] == true
-    assert metadata["structured_output_schema_name"] == "assistant_turn_plan"
-    assert metadata["structured_output_schema_bytes"] > 0
-    assert byte_size(metadata["structured_output_schema_sha256"]) == 64
-    assert metadata["structured_output_phase"] == "planner"
-    assert metadata["response_format_sent"] == true
-    assert metadata["tools_sent"] == false
-    assert metadata["reasoning_enabled"] == true
-    assert metadata["reasoning_effort"] == "medium"
-    refute inspect(metadata) =~ "messages"
-    refute inspect(metadata) =~ "Hola"
-  end
-
   test "records OpenRouter strict routing policy without raw schema bodies" do
     request =
       Request.new!(scope_fixture(), %{

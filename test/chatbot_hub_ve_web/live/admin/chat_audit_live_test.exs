@@ -65,14 +65,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: turn.user_message_id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "prompt"),
                input_message_count: 2,
                metadata: %{
                  "workflow_phase" => "answer",
-                 "route_id" => "cerebras/gpt-oss-120b",
+                 "route_id" => "openrouter/openai/gpt-oss-120b",
                  "provider_pacing" => %{"wait_ms" => 1100},
                  "provider_correlation" => %{"http_status" => 429, "received" => true}
                }
@@ -95,14 +95,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: turn.user_message_id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 2,
                input_hash: :crypto.hash(:sha256, "planner prompt"),
                input_message_count: 8,
                metadata: %{
                  "workflow_phase" => "planner",
-                 "route_id" => "cerebras/gpt-oss-120b",
+                 "route_id" => "openrouter/openai/gpt-oss-120b",
                  "structured_output_requested" => true,
                  "structured_output_strict" => true,
                  "structured_output_schema_name" => "assistant_turn_plan",
@@ -301,14 +301,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: turn.user_message_id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "planner prompt"),
                input_message_count: 8,
                metadata: %{
                  "workflow_phase" => "planner",
-                 "route_id" => "cerebras/gpt-oss-120b",
+                 "route_id" => "openrouter/openai/gpt-oss-120b",
                  "structured_output_requested" => true,
                  "structured_output_strict" => true,
                  "structured_output_schema_name" => "assistant_turn_plan",
@@ -512,12 +512,15 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
              Attempts.create_started(scope, %{
                chat_session_id: session.id,
                user_message_id: turn.user_message_id,
-               provider: "cerebras",
-               model: "gpt-oss-120b",
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
                attempt_number: 1,
                input_hash: :crypto.hash(:sha256, "planner prompt"),
                input_message_count: 3,
-               metadata: %{"workflow_phase" => "planner", "route_id" => "cerebras/gpt-oss-120b"}
+               metadata: %{
+                 "workflow_phase" => "planner",
+                 "route_id" => "openrouter/openai/gpt-oss-120b"
+               }
              })
 
     assert {:ok, planner_attempt} =
@@ -526,8 +529,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                planner_attempt,
                %ChatbotHubVe.LLM.Response{
                  content: "Hola",
-                 provider: "cerebras",
-                 model: "gpt-oss-120b",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
                  latency_ms: 802,
                  usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 2000, output_tokens: 247})
                },

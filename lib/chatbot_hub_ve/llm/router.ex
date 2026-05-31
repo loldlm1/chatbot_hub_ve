@@ -143,32 +143,20 @@ defmodule ChatbotHubVe.LLM.Router do
         |> Keyword.get(:models, [])
         |> List.first()
 
-      cerebras_provider?(opts) ->
-        llm_config()
-        |> Keyword.get(:cerebras, [])
-        |> Keyword.get(:models, [])
-        |> List.first()
-
       true ->
         llm_config()[:default_model]
     end
   end
 
   defp catalog_validated_provider?(opts),
-    do: openrouter_provider?(opts) or cerebras_provider?(opts)
+    do: openrouter_provider?(opts)
 
   defp openrouter_provider?(opts) do
     provider = opts[:provider] || llm_config()[:default_provider]
     provider in [:openrouter, "openrouter"]
   end
 
-  defp cerebras_provider?(opts) do
-    provider = opts[:provider] || llm_config()[:default_provider]
-    provider in [:cerebras, "cerebras"]
-  end
-
   defp max_output_tokens("openrouter"), do: provider_max_output_tokens(:openrouter)
-  defp max_output_tokens("cerebras"), do: provider_max_output_tokens(:cerebras)
   defp max_output_tokens(_provider), do: default_max_output_tokens()
 
   defp provider_max_output_tokens(provider) do

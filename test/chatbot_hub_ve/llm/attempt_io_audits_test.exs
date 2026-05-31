@@ -91,15 +91,16 @@ defmodule ChatbotHubVe.LLM.AttemptIOAuditsTest do
       Attempts.create_started(scope, %{
         chat_session_id: session.id,
         user_message_id: user_message.id,
-        provider: "cerebras",
-        model: "gpt-oss-120b",
+        provider: "openrouter",
+        model: "openai/gpt-oss-120b",
         attempt_number: 1,
         input_hash: :crypto.hash(:sha256, "prompt"),
         input_message_count: 2,
         metadata: %{"workflow_phase" => "planner"}
       })
 
-    {:ok, audit} = AttemptIOAudits.capture_request(scope, attempt, %{"model" => "gpt-oss-120b"})
+    {:ok, audit} =
+      AttemptIOAudits.capture_request(scope, attempt, %{"model" => "openai/gpt-oss-120b"})
 
     audit
     |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(:second), -1, :day))

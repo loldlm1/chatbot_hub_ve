@@ -5,8 +5,8 @@ defmodule ChatbotHubVe.Usage.Pricing do
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Usage.PricingScenario
 
-  @default_provider "cerebras"
-  @default_model "gpt-oss-120b"
+  @default_provider "openrouter"
+  @default_model "openai/gpt-oss-120b"
 
   def default_pricing do
     active_or_fallback(@default_provider, @default_model)

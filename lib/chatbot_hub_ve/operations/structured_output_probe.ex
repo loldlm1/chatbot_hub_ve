@@ -12,10 +12,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   alias ChatbotHubVe.LLM.StructuredOutputContract
   alias ChatbotHubVe.Tenants.Scope
 
-  @default_models %{
-    "cerebras" => "gpt-oss-120b",
-    "openrouter" => "openai/gpt-oss-120b"
-  }
+  @default_models %{"openrouter" => "openai/gpt-oss-120b"}
 
   def dry_run(opts \\ []), do: probe(opts, false)
   def run(opts \\ []), do: probe(opts, true)
@@ -237,17 +234,6 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
   defp workflow_phase(:planner), do: "planner"
   defp workflow_phase(:final_answer), do: "final_answer"
 
-  defp llm_opts("cerebras", model, opts) do
-    [
-      provider: :cerebras,
-      model: model,
-      tools_enabled: false
-    ]
-    |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
-    |> maybe_put(:reasoning, reasoning_opt(opts))
-    |> maybe_put(:reasoning_effort, Keyword.get(opts, :reasoning_effort))
-  end
-
   defp llm_opts("openrouter", model, opts) do
     [
       provider: :openrouter,
@@ -258,13 +244,6 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
       reasoning: reasoning_opt(opts)
     ]
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
-  end
-
-  defp reasoning("cerebras", opts) do
-    case Keyword.get(opts, :reasoning_effort) do
-      effort when is_binary(effort) and effort != "" -> %{effort: effort}
-      _other -> %{effort: "medium"}
-    end
   end
 
   defp reasoning("openrouter", opts) do
@@ -297,7 +276,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
 
   defp provider(opts) do
     case provider_name(Keyword.get(opts, :provider)) do
-      provider when provider in ["cerebras", "openrouter"] -> {:ok, provider}
+      "openrouter" -> {:ok, "openrouter"}
       _other -> {:error, :invalid_provider}
     end
   end

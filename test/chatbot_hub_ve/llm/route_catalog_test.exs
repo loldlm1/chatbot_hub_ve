@@ -20,10 +20,6 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
     assert {:ok, gemini} = RouteCatalog.fetch("openrouter/google/gemini-3.1-flash-lite")
     assert gemini.provider == :openrouter
     assert gemini.model == "google/gemini-3.1-flash-lite"
-
-    assert {:ok, cerebras} = RouteCatalog.fetch("cerebras/gpt-oss-120b")
-    assert cerebras.provider == :cerebras
-    assert cerebras.model == "gpt-oss-120b"
   end
 
   test "uses production-friendly paid OpenRouter policy" do
@@ -153,8 +149,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
       "openrouter/openai/gpt-oss-120b",
       "openrouter/openai/gpt-oss-20b",
       "openrouter/google/gemma-4-26b-a4b-it",
-      "openrouter/google/gemma-4-31b-it",
-      "cerebras/gpt-oss-120b"
+      "openrouter/google/gemma-4-31b-it"
     ]
 
     assert {:ok, candidates} = RouteCatalog.route_candidate_attrs(route_ids)

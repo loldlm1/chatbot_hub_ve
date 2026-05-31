@@ -97,7 +97,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
 
   defp default_scenario do
     Usage.list_pricing_scenarios()
-    |> Enum.find(&(&1.active and &1.provider == "cerebras" and &1.model == "gpt-oss-120b"))
+    |> Enum.find(
+      &(&1.active and &1.provider == "openrouter" and &1.model == "openai/gpt-oss-120b")
+    )
   end
 
   defp default_workspace_attrs(pricing) do

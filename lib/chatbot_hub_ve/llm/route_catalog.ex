@@ -1,6 +1,5 @@
 defmodule ChatbotHubVe.LLM.RouteCatalog do
   alias ChatbotHubVe.LLM.Error
-  alias ChatbotHubVe.LLM.LiveCerebras
   alias ChatbotHubVe.LLM.LiveOpenRouter
   alias ChatbotHubVe.LLM.ModelCatalog
 
@@ -64,11 +63,6 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       provider: :openrouter,
       model: "google/gemma-4-31b-it",
       label: "OpenRouter Gemma 4 31B"
-    },
-    "cerebras/gpt-oss-120b" => %{
-      provider: :cerebras,
-      model: "gpt-oss-120b",
-      label: "Cerebras GPT OSS 120B"
     }
   }
 
@@ -140,17 +134,13 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
   end
 
   def from_legacy_model(model) when is_binary(model) do
-    cond do
-      LiveCerebras.allowed_model?(model) -> model
-      true -> "openrouter/" <> model
-    end
+    "openrouter/" <> model
   end
 
   def from_legacy_model(_model), do: "openrouter/" <> LiveOpenRouter.default_free_model()
 
   def legacy_model(route_id) do
     case fetch(route_id) do
-      {:ok, %{provider: :cerebras, id: id}} -> id
       {:ok, %{model: model}} -> model
       {:error, _error} -> LiveOpenRouter.default_free_model()
     end
@@ -183,10 +173,6 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
         )
       )
     end
-  end
-
-  defp llm_opts(%{provider: :cerebras, id: route_id}, opts) do
-    LiveCerebras.llm_opts(route_id, daily_attempt_limit: Keyword.get(opts, :daily_attempt_limit))
   end
 
   defp maybe_mark_live_qa(opts, model, attrs) do

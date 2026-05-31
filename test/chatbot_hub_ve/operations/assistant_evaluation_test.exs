@@ -81,7 +81,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                llm_opts: [provider: :fake, route_ids: []],
                prompt_families: [prompt_family],
                behavior_modes: [behavior_mode],
-               models: ["cerebras/gpt-oss-120b"]
+               models: ["openrouter/openai/gpt-oss-120b"]
              )
 
     assert result.status == "succeeded"

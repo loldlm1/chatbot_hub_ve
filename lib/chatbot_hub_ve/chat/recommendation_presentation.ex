@@ -152,8 +152,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     end
   end
 
-  defp answer_from_content(%Response{provider: provider, content: content})
-       when provider in ["openrouter", "cerebras"] do
+  defp answer_from_content(%Response{provider: "openrouter", content: content}) do
     with {:ok, %{} = envelope} <- decode_envelope(content),
          :ok <- validate_required_contract_fields(envelope),
          {:ok, answer_text} <- normalize_answer_text(envelope["answer_text"]) do
