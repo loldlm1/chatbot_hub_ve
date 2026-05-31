@@ -232,7 +232,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
          {:ok, session} <- validation_session(scope),
          {:ok, result} <- run_validation_workflow(scope, session, state, opts),
          {:ok, report} <- StrictSchemaReport.run(chat_session_public_id: session.public_id),
-         :ok <- ensure_workflow_report(report, state.model_id) do
+         :ok <- ensure_workflow_report(report, state.model_id, opts) do
       {:ok,
        state
        |> Map.put(:chat_session_id, session.id)
@@ -241,9 +241,19 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
          "chat_session_public_id" => session.public_id,
          "attempt_count" => length(result.attempts || []),
          "workflow_phases" => Map.keys(report.summary.workflow_phases || %{}) |> Enum.sort(),
-         "hidden_model_fallback_count" => report.summary.hidden_model_fallback_count
+         "required_workflow_phases" => required_workflow_phases(opts),
+         "hidden_model_fallback_count" => report.summary.hidden_model_fallback_count,
+         "native_tool_orchestration" => validation_workflow_native_tools?(opts)
        })}
     else
+      {:error, %{reason: %Error{} = error, attempts: attempts}} ->
+        {:error,
+         fail_step(state, @workflow_step, "workflow_gate_failed", error.message, %{
+           "failure_category" => Error.failure_category(error),
+           "contract_failure" => error.metadata["contract_failure"],
+           "attempt_count" => length(attempts || [])
+         })}
+
       {:error, %Error{} = error} ->
         {:error,
          fail_step(state, @workflow_step, "workflow_gate_failed", error.message, %{
@@ -442,7 +452,8 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
   defp workflow_llm_opts(state, opts) do
     common_llm_opts(state, opts)
-    |> Keyword.put(:native_tool_orchestration, true)
+    |> Keyword.put(:native_tool_orchestration, validation_workflow_native_tools?(opts))
+    |> Keyword.put(:structured_outputs, true)
     |> Keyword.put(:max_native_tool_rounds, 3)
     |> Keyword.put(:llm_response_retry_budget, 0)
     |> Keyword.put(:provider_pacing, Keyword.get(opts, :provider_pacing, true))
@@ -456,7 +467,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       provider: :openrouter,
       model: state.model_id,
       models: [state.model_id],
-      provider_policy: hard_rule_policy(state.model_id, opts),
+      provider_policy: hard_rule_policy(state.model_id, state.compatible_provider_slugs, opts),
       skip_model_catalog_validation: true
     ]
     |> maybe_put(:provider_module, Keyword.get(opts, :provider_module))
@@ -464,13 +475,35 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
     |> maybe_put(:api_key, Keyword.get(opts, :api_key))
   end
 
-  defp hard_rule_policy(model_id, opts) do
+  defp hard_rule_policy(model_id, compatible_provider_slugs, opts) do
     profile = Keyword.get(opts, :provider_profile, "weighted")
 
     LiveOpenRouter.paid_provider_policy(model_id, provider_profile: profile)
     |> Map.put(:require_parameters, true)
     |> Map.put(:data_collection, "deny")
     |> Map.put(:allow_fallbacks, true)
+    |> maybe_constrain_degraded_weighted_policy(compatible_provider_slugs)
+  end
+
+  defp maybe_constrain_degraded_weighted_policy(policy, compatible_provider_slugs) do
+    slugs =
+      compatible_provider_slugs
+      |> List.wrap()
+      |> Enum.filter(&(is_binary(&1) and &1 != ""))
+      |> Enum.uniq()
+
+    cond do
+      Map.has_key?(policy, :only) ->
+        policy
+
+      policy[:degraded_from_profile] == "weighted" and slugs != [] ->
+        policy
+        |> Map.put(:order, slugs)
+        |> Map.put(:only, slugs)
+
+      true ->
+        policy
+    end
   end
 
   defp ensure_strict_schema_body(body) do
@@ -596,11 +629,12 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
     )
   end
 
-  defp ensure_workflow_report(report, model_id) do
+  defp ensure_workflow_report(report, model_id, opts) do
     phases = Map.keys(report.summary.workflow_phases || %{})
+    required_phases = required_workflow_phases(opts)
 
     cond do
-      not Enum.all?(["planner", "tool_orchestrator", "final_answer"], &(&1 in phases)) ->
+      not Enum.all?(required_phases, &(&1 in phases)) ->
         {:error, :workflow_missing_required_phases}
 
       report.summary.hidden_model_fallback_count != 0 ->
@@ -609,7 +643,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       Enum.any?(report.attempts, &(&1.provider != "openrouter")) ->
         {:error, :workflow_non_openrouter_provider}
 
-      Enum.any?(report.attempts, &(&1.requested_model != model_id)) ->
+      Enum.any?(report.attempts, &(not workflow_attempt_model_matches?(&1, model_id))) ->
         {:error, :workflow_wrong_model}
 
       Enum.any?(report.attempts, &(&1.provider_require_parameters != true)) ->
@@ -620,6 +654,37 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
       true ->
         :ok
+    end
+  end
+
+  defp workflow_attempt_model_matches?(attempt, model_id) do
+    expected_route_id = OpenRouterModel.route_id(model_id)
+    route_id = Map.get(attempt, :route_id)
+
+    cond do
+      route_id == expected_route_id ->
+        true
+
+      route_id in [nil, ""] ->
+        model_id_matches?(Map.get(attempt, :requested_model), model_id)
+
+      true ->
+        false
+    end
+  end
+
+  defp model_id_matches?(requested_model, model_id)
+       when is_binary(requested_model) and is_binary(model_id) do
+    requested_model == model_id or String.starts_with?(requested_model, model_id <> "-")
+  end
+
+  defp model_id_matches?(_requested_model, _model_id), do: false
+
+  defp required_workflow_phases(opts) do
+    if validation_workflow_native_tools?(opts) do
+      ["planner", "tool_orchestrator", "final_answer"]
+    else
+      ["planner", "final_answer"]
     end
   end
 
@@ -737,6 +802,11 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   defp validation_max_live_attempts(opts) do
     Keyword.get(opts, :max_live_attempts) ||
       Keyword.get(validation_config(), :max_live_attempts, 5)
+  end
+
+  defp validation_workflow_native_tools?(opts) do
+    Keyword.get(opts, :workflow_native_tool_orchestration) ||
+      Keyword.get(validation_config(), :workflow_native_tool_orchestration, false)
   end
 
   defp validation_workflow_prompt(opts) do

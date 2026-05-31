@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
   import Mox
 
   alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Operations.OpenRouterModelValidator
@@ -129,11 +130,63 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     assert Enum.any?(endpoints, &Decimal.equal?(&1.weighted_score, Decimal.new("100.0000")))
   end
 
+  test "constrains degraded weighted provider policy to compatible endpoints", %{bypass: bypass} do
+    model_id = "example/degraded-weighted-policy"
+    expect_models(bypass, [model_payload(model_id)])
+    expect_endpoints(bypass, model_id, unscored_endpoint_payloads())
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, 3, fn request, opts ->
+      policy = Keyword.fetch!(opts, :provider_policy)
+      assert policy.degraded_from_profile == "weighted"
+      assert policy.order == ["deepinfra", "slowbox"]
+      assert policy.only == ["deepinfra", "slowbox"]
+
+      response =
+        case request.metadata["workflow_phase"] do
+          "planner" ->
+            planner_json("answer_now")
+
+          "final_answer" ->
+            answer_json()
+
+          "tool_orchestrator" ->
+            ""
+        end
+
+      {:ok,
+       %Response{
+         content: response,
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         tool_calls: tool_calls_for_phase(request.metadata["workflow_phase"]),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    workflow_runner = fn _state, _opts ->
+      {:ok, %{"chat_session_public_id" => "chat_sess_fake", "attempt_count" => 2}}
+    end
+
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:ok, result} =
+             OpenRouterModelValidator.validate(
+               model,
+               Keyword.put(base_opts(bypass), :workflow_runner, workflow_runner)
+             )
+
+    metadata = result.validation_run_attrs.step_summaries["metadata"]
+    assert metadata["degraded"] == true
+    assert metadata["ranked_provider_count"] == 0
+  end
+
   test "real workflow gate verifies candidate model, hard rules, and fallback absence", %{
     bypass: bypass
   } do
     scope = scope_fixture()
     model_id = "example/workflow-pass"
+    routed_model_id = model_id <> "-20260531"
     expect_models(bypass, [model_payload(model_id)])
     expect_endpoints(bypass, model_id, endpoint_payloads())
 
@@ -146,49 +199,23 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
        %Response{
          content: planner_json("tool_assessment"),
          provider: "openrouter",
-         model: request.model,
+         model: routed_model_id,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
          metadata: provider_metadata("DeepInfra")
        }}
     end)
 
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "tool_orchestrator"
-      assert request.model == model_id
-
-      {:ok,
-       %Response{
-         content: "No hay evidencia suficiente; el planner debe decidir.",
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 16, output_tokens: 8}),
-         metadata: provider_metadata("DeepInfra")
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-      assert request.model == model_id
-
-      {:ok,
-       %Response{
-         content: planner_json("final_answer"),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 18, output_tokens: 7}),
-         metadata: provider_metadata("DeepInfra")
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == model_id
+      assert Keyword.fetch!(opts, :structured_outputs) == true
+      assert Keyword.fetch!(opts, :native_tool_orchestration) == false
 
       {:ok,
        %Response{
          content: answer_json(),
          provider: "openrouter",
-         model: request.model,
+         model: routed_model_id,
          usage: Usage.new(%{input_tokens: 20, output_tokens: 10}),
          metadata: provider_metadata("DeepInfra")
        }}
@@ -210,8 +237,49 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
 
     workflow = result.validation_run_attrs.step_summaries["real_workflow"]
     assert workflow["status"] == "passed"
+    assert workflow["workflow_phases"] == ["final_answer", "planner"]
+    assert workflow["required_workflow_phases"] == ["planner", "final_answer"]
+    assert workflow["native_tool_orchestration"] == false
     assert workflow["hidden_model_fallback_count"] == 0
     assert result.validation_run_attrs.chat_session_id
+  end
+
+  test "real workflow gate stores wrapped workflow failures safely", %{bypass: bypass} do
+    scope = scope_fixture()
+    model_id = "example/workflow-safe-failure"
+    expect_models(bypass, [model_payload(model_id)])
+    expect_endpoints(bypass, model_id, endpoint_payloads())
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == model_id
+
+      {:error,
+       Error.invalid_response("Native tool loop requested too many rounds", %{
+         "contract_failure" => "native_tool_loop_exhausted"
+       })}
+    end)
+
+    passthrough = fn _state, _phase, _opts -> {:ok, %{"status" => "passed"}} end
+    native_runner = fn _state, _opts -> {:ok, %{"status" => "passed", "tool_call_count" => 1}} end
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:error, failure} =
+             OpenRouterModelValidator.validate(
+               model,
+               base_opts(bypass)
+               |> Keyword.put(:strict_schema_runner, passthrough)
+               |> Keyword.put(:native_tool_runner, native_runner)
+               |> Keyword.put(:validation_scope, scope)
+               |> Keyword.put(:skip_budget, true)
+             )
+
+    workflow = failure.step_summaries["real_workflow"]
+    assert failure.code == "workflow_gate_failed"
+    assert failure.message == "Native tool loop requested too many rounds"
+    assert workflow["failure_category"] == "structured_contract_failure"
+    assert workflow["contract_failure"] == "native_tool_loop_exhausted"
+    refute inspect(failure) =~ "%ChatbotHubVe.Chat.Session"
   end
 
   defp base_opts(bypass) do
@@ -277,6 +345,11 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     ]
   end
 
+  defp unscored_endpoint_payloads do
+    endpoint_payloads()
+    |> Enum.map(&Map.drop(&1, ["latency", "throughput"]))
+  end
+
   defp planner_json("answer_now") do
     Jason.encode!(%{
       "turn_action" => "answer_now",
@@ -323,6 +396,11 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       }
     }
   end
+
+  defp tool_calls_for_phase("tool_orchestrator"),
+    do: [%{"id" => "call_1", "type" => "function"}]
+
+  defp tool_calls_for_phase(_phase), do: []
 
   defp expect_models(bypass, models) do
     Bypass.expect_once(bypass, "GET", "/models", fn conn ->

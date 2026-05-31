@@ -150,8 +150,14 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   and provider ranking explanations in admin. Sprint 8 deploys this catalog
   admission workflow to staging, validates a known-good and known-problematic
   model, verifies tenant/widget routing, and updates the staging runbooks.
+  Sprint 9 follows up on staging admission QA by making the validator workflow
+  gate deterministic: `native_tool` proves tool-call capability, while
+  `real_workflow` proves planner/final runtime completion for the exact model
+  with zero hidden fallback candidates.
   Detailed implementation plan archived at
   `docs/archive/phase-46-openrouter-dynamic-model-catalog-provider-ranking-plan.md`.
+  Sprint 9 follow-up plan archived at
+  `docs/archive/phase-46-sprint-9-openrouter-validator-follow-up-plan.md`.
 
 ## Planning Principles
 

@@ -51,6 +51,16 @@ The global admin workflow is:
    cleanup should remove it from tenant widget settings through the
    `OpenRouterRouteCleanupWorker`.
 
+Sprint 9 splits validator responsibilities so staging signoff is less brittle:
+`native_tool` proves that the model can emit a native OpenRouter tool call, while
+the default `real_workflow` gate proves the exact model can complete the
+planner/final-answer runtime path with strict structured outputs and
+`hidden_model_fallback_count = 0`. The separate storefront widget QA remains the
+proof for the tenant route order completing planner/tool/final phases together.
+When the weighted provider profile degrades because compatible endpoints lack
+full scoring metrics, validation still sends an OpenRouter `only`/`order` list
+from the compatible endpoint slugs instead of allowing unrelated endpoints.
+
 Provider profile meanings:
 
 - `none`: send OpenRouter hard safety/compatibility rules only:
@@ -67,6 +77,10 @@ Provider profile meanings:
 
 Use these compact staging checks after deploying a Phase 46 build. They print
 only counts, model ids, route ids, statuses, and safe validation metadata.
+
+`OPENROUTER_VALIDATION_MAX_LIVE_ATTEMPTS` limits explicit validation workflow
+attempts per tenant/day. It is separate from the catalog retry limit, which
+still discards a failed model after three validation attempts.
 
 ```bash
 curl -fsS http://82.39.186.26:34160/up

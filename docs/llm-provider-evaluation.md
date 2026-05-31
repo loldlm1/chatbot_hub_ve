@@ -505,6 +505,18 @@ must pass:
 - `real_workflow`: the app-owned planned workflow can complete with the model
   through the normal runtime path.
 
+Sprint 9 clarifies gate ownership after staging QA showed that current models
+can prove native tool calls and still loop during a full tool workflow. The
+`native_tool` gate remains the required proof that a model can emit a tool call.
+The default `real_workflow` gate proves planner and final-answer runtime phases
+for the exact model with strict structured outputs and no hidden fallback
+candidates. Full planner/tool/final runtime coverage remains part of staging
+widget QA, and the validator can still request native-tool workflow orchestration
+explicitly when a release needs that stricter probe.
+If weighted provider ranking degrades because compatible endpoints lack complete
+scoring metrics, validation still constrains OpenRouter to the compatible
+endpoint slugs from metadata rather than admitting arbitrary fallback endpoints.
+
 Validation persists only safe operator metadata: model id, state, attempt
 count, step status, broad failure code, selected provider name, strict request
 flags, ranking summary, and endpoint score components. It must not persist or
