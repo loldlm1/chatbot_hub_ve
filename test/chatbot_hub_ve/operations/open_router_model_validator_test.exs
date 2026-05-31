@@ -1,0 +1,357 @@
+defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  import Mox
+
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+  alias ChatbotHubVe.Operations.OpenRouterModelValidator
+
+  setup :verify_on_exit!
+
+  setup do
+    bypass = Bypass.open()
+    {:ok, bypass: bypass}
+  end
+
+  test "fails safely when OpenRouter does not list the model id", %{bypass: bypass} do
+    expect_models(bypass, [])
+
+    {:ok, model} =
+      OpenRouterCatalog.add_model("example/missing-model", enqueue_validation?: false)
+
+    assert {:error, failure} =
+             OpenRouterModelValidator.validate(model, base_opts(bypass))
+
+    assert failure.code == "metadata_model_not_found"
+    assert failure.step_summaries["metadata"]["status"] == "failed"
+    refute inspect(failure) =~ "sk-"
+  end
+
+  test "fails metadata gate when no endpoint supports hard parameters", %{bypass: bypass} do
+    model_id = "example/no-compatible-endpoint"
+    expect_models(bypass, [model_payload(model_id)])
+
+    expect_endpoints(bypass, model_id, [
+      %{
+        "provider_name" => "Partial Provider",
+        "supported_parameters" => ["tools", "response_format"]
+      }
+    ])
+
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:error, failure} =
+             OpenRouterModelValidator.validate(model, base_opts(bypass))
+
+    assert failure.code == "metadata_no_compatible_endpoints"
+
+    assert failure.step_summaries["metadata"]["failure_code"] ==
+             "metadata_no_compatible_endpoints"
+
+    assert OpenRouterCatalog.list_provider_endpoints(model.id) == []
+  end
+
+  test "syncs metadata, scores endpoints, and runs strict/tool gates", %{bypass: bypass} do
+    model_id = "example/full-pass"
+    expect_models(bypass, [model_payload(model_id)])
+    expect_endpoints(bypass, model_id, endpoint_payloads())
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.fetch!(opts, :skip_model_catalog_validation) == true
+      assert Keyword.fetch!(opts, :structured_outputs) == true
+      assert Keyword.fetch!(opts, :openrouter_response_healing) == true
+      assert get_in(Keyword.fetch!(opts, :provider_policy), [:require_parameters]) == true
+
+      {:ok,
+       %Response{
+         content: planner_json("answer_now"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.fetch!(opts, :structured_outputs) == true
+
+      {:ok,
+       %Response{
+         content: answer_json(),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 10}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.fetch!(opts, :tools_enabled) == true
+      assert Keyword.fetch!(opts, :tool_choice) == "auto"
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 4}),
+         tool_calls: [%{"id" => "call_1", "type" => "function"}],
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    workflow_runner = fn _state, _opts ->
+      {:ok, %{"chat_session_public_id" => "chat_sess_fake", "attempt_count" => 4}}
+    end
+
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:ok, result} =
+             OpenRouterModelValidator.validate(
+               model,
+               Keyword.put(base_opts(bypass), :workflow_runner, workflow_runner)
+             )
+
+    summaries = result.validation_run_attrs.step_summaries
+    assert summaries["metadata"]["status"] == "passed"
+    assert summaries["strict_planner_schema"]["status"] == "passed"
+    assert summaries["strict_final_answer_schema"]["status"] == "passed"
+    assert summaries["native_tool"]["tool_call_count"] == 1
+
+    endpoints = OpenRouterCatalog.list_provider_endpoints(model.id)
+    assert Enum.map(endpoints, & &1.provider_slug) == ["deepinfra", "slowbox"]
+    assert Enum.all?(endpoints, & &1.eligible)
+    assert Enum.any?(endpoints, &Decimal.equal?(&1.weighted_score, Decimal.new("100.0000")))
+  end
+
+  test "real workflow gate verifies candidate model, hard rules, and fallback absence", %{
+    bypass: bypass
+  } do
+    scope = scope_fixture()
+    model_id = "example/workflow-pass"
+    expect_models(bypass, [model_payload(model_id)])
+    expect_endpoints(bypass, model_id, endpoint_payloads())
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == model_id
+      assert Keyword.fetch!(opts, :skip_model_catalog_validation) == true
+
+      {:ok,
+       %Response{
+         content: planner_json("tool_assessment"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert request.model == model_id
+
+      {:ok,
+       %Response{
+         content: "No hay evidencia suficiente; el planner debe decidir.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 8}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == model_id
+
+      {:ok,
+       %Response{
+         content: planner_json("final_answer"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert request.model == model_id
+
+      {:ok,
+       %Response{
+         content: answer_json(),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    passthrough = fn _state, _phase, _opts -> {:ok, %{"status" => "passed"}} end
+    native_runner = fn _state, _opts -> {:ok, %{"status" => "passed", "tool_call_count" => 1}} end
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:ok, result} =
+             OpenRouterModelValidator.validate(
+               model,
+               base_opts(bypass)
+               |> Keyword.put(:strict_schema_runner, passthrough)
+               |> Keyword.put(:native_tool_runner, native_runner)
+               |> Keyword.put(:validation_scope, scope)
+               |> Keyword.put(:skip_budget, true)
+             )
+
+    workflow = result.validation_run_attrs.step_summaries["real_workflow"]
+    assert workflow["status"] == "passed"
+    assert workflow["hidden_model_fallback_count"] == 0
+    assert result.validation_run_attrs.chat_session_id
+  end
+
+  defp base_opts(bypass) do
+    [
+      base_url: base_url(bypass),
+      api_key: "sk-validator-test",
+      provider_module: ChatbotHubVe.LLM.MockProvider,
+      provider_pacing: false
+    ]
+  end
+
+  defp model_payload(model_id) do
+    %{
+      "id" => model_id,
+      "name" => "Example Validation Model",
+      "pricing" => %{"prompt" => "0.0000001", "completion" => "0.0000001"},
+      "context_length" => 131_072,
+      "max_completion_tokens" => 8192,
+      "supported_parameters" => [
+        "reasoning",
+        "tools",
+        "tool_choice",
+        "structured_outputs",
+        "response_format"
+      ]
+    }
+  end
+
+  defp endpoint_payloads do
+    [
+      %{
+        "provider_name" => "DeepInfra",
+        "provider_slug" => "deepinfra",
+        "status" => "available",
+        "pricing" => %{"prompt" => "0.0000001", "completion" => "0.0000001"},
+        "context_length" => 131_072,
+        "supported_parameters" => [
+          "reasoning",
+          "tools",
+          "tool_choice",
+          "structured_outputs",
+          "response_format"
+        ],
+        "latency" => %{"p90" => 0.5},
+        "throughput" => %{"p90" => "30"}
+      },
+      %{
+        "provider_name" => "SlowBox",
+        "provider_slug" => "slowbox",
+        "status" => "available",
+        "pricing" => %{"prompt" => "0.0000002", "completion" => "0.0000002"},
+        "context_length" => 131_072,
+        "supported_parameters" => [
+          "reasoning",
+          "tools",
+          "tool_choice",
+          "structured_outputs",
+          "response_format"
+        ],
+        "latency" => %{"p90" => 1.0},
+        "throughput" => %{"p90" => "15"}
+      }
+    ]
+  end
+
+  defp planner_json("answer_now") do
+    Jason.encode!(%{
+      "turn_action" => "answer_now",
+      "catalog_intent" => "none",
+      "normalized_query" => "",
+      "answer_text" => "Hola, puedo ayudar.",
+      "tool_objective" => "",
+      "evidence_gap" => "none",
+      "memory_patch" => %{}
+    })
+  end
+
+  defp planner_json(turn_action) when turn_action in ["tool_assessment", "final_answer"] do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "catalog_intent" => "product_recommendation",
+      "normalized_query" => "producto de validacion",
+      "answer_text" => "",
+      "tool_objective" =>
+        if(turn_action == "tool_assessment", do: "producto de validacion", else: ""),
+      "evidence_gap" => "catalog_needed",
+      "memory_patch" => %{}
+    })
+  end
+
+  defp answer_json do
+    Jason.encode!(%{
+      "answer_text" => "Con la evidencia disponible puedo responder la validacion.",
+      "card_mode" => "none",
+      "selected_products" => []
+    })
+  end
+
+  defp provider_metadata(provider_name) do
+    %{
+      "openrouter" => %{
+        "providers" => [
+          %{
+            "provider_name" => provider_name,
+            "endpoint_id" => String.downcase(provider_name) <> "/endpoint",
+            "status" => 200
+          }
+        ]
+      }
+    }
+  end
+
+  defp expect_models(bypass, models) do
+    Bypass.expect_once(bypass, "GET", "/models", fn conn ->
+      json(conn, 200, %{"data" => models})
+    end)
+  end
+
+  defp expect_endpoints(bypass, model_id, endpoints) do
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/models/#{encoded_model_path(model_id)}/endpoints",
+      fn conn ->
+        json(conn, 200, %{"data" => %{"endpoints" => endpoints}})
+      end
+    )
+  end
+
+  defp encoded_model_path(model_id) do
+    model_id
+    |> String.split("/")
+    |> Enum.map_join("/", fn segment -> URI.encode(segment, &URI.char_unreserved?/1) end)
+  end
+
+  defp base_url(bypass), do: "http://localhost:#{bypass.port}"
+
+  defp json(conn, status, payload) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, Jason.encode!(payload))
+  end
+end

@@ -20,6 +20,7 @@ config :chatbot_hub_ve, Oban,
     chat: 10,
     catalog: 5,
     embeddings: 2,
+    llm_validation: 2,
     summaries: 2,
     usage: 5
   ],
@@ -104,6 +105,11 @@ config :chatbot_hub_ve, :llm,
       "openai/gpt-oss-120b" => []
     }
   ]
+
+config :chatbot_hub_ve, :openrouter_model_validation,
+  tenant_public_id: nil,
+  max_live_attempts: 5,
+  workflow_prompt: "Busco un producto disponible para validar el flujo completo."
 
 config :chatbot_hub_ve, :rag,
   top_k: 5,

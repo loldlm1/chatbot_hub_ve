@@ -254,6 +254,36 @@ live_qa_config =
 
 config :chatbot_hub_ve, :llm, Keyword.put(llm_config, :live_qa, live_qa_config)
 
+openrouter_model_validation_config =
+  :chatbot_hub_ve
+  |> Application.get_env(:openrouter_model_validation, [])
+  |> then(fn config ->
+    case System.get_env("OPENROUTER_VALIDATION_TENANT_PUBLIC_ID") do
+      value when is_binary(value) and value != "" -> Keyword.put(config, :tenant_public_id, value)
+      _other -> config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("OPENROUTER_VALIDATION_WORKFLOW_PROMPT") do
+      value when is_binary(value) and value != "" -> Keyword.put(config, :workflow_prompt, value)
+      _other -> config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("OPENROUTER_VALIDATION_MAX_LIVE_ATTEMPTS") do
+      value when is_binary(value) ->
+        case Integer.parse(value) do
+          {limit, ""} when limit > 0 -> Keyword.put(config, :max_live_attempts, limit)
+          _other -> config
+        end
+
+      _other ->
+        config
+    end
+  end)
+
+config :chatbot_hub_ve, :openrouter_model_validation, openrouter_model_validation_config
+
 if sentry_dsn = System.get_env("SENTRY_DSN") do
   sentry_environment = System.get_env("SENTRY_ENVIRONMENT") || to_string(config_env())
 

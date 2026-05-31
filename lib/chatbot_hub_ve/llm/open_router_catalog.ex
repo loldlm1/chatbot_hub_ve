@@ -11,7 +11,9 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.OpenRouterModelValidationRun
+  alias ChatbotHubVe.LLM.OpenRouterProviderEndpoint
   alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Workers.OpenRouterModelValidationWorker
 
   @max_validation_attempts 3
 
@@ -53,6 +55,33 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   def get_model!(id), do: Repo.get!(OpenRouterModel, id)
 
+  def latest_validation_run(model_or_id) do
+    with {:ok, %OpenRouterModel{} = model} <- fetch_model(model_or_id) do
+      OpenRouterModelValidationRun
+      |> where([run], run.open_router_model_id == ^model.id)
+      |> order_by([run], desc: run.attempt_number, desc: run.id)
+      |> limit(1)
+      |> Repo.one()
+    else
+      {:error, _reason} -> nil
+    end
+  end
+
+  def list_provider_endpoints(model_or_id) do
+    with {:ok, %OpenRouterModel{} = model} <- fetch_model(model_or_id) do
+      OpenRouterProviderEndpoint
+      |> where([endpoint], endpoint.open_router_model_id == ^model.id)
+      |> order_by([endpoint],
+        desc: endpoint.eligible,
+        desc: endpoint.weighted_score,
+        asc: endpoint.provider_slug
+      )
+      |> Repo.all()
+    else
+      {:error, _reason} -> []
+    end
+  end
+
   def fetch_model_by_model_id(model_id) when is_binary(model_id) do
     model_id = OpenRouterModel.normalize_model_id(model_id)
 
@@ -67,6 +96,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
   def add_model(model_id, attrs \\ %{})
 
   def add_model(model_id, attrs) when is_binary(model_id) do
+    enqueue_validation? = attr_value(attrs, :enqueue_validation?, true)
     normalized_model_id = OpenRouterModel.normalize_model_id(model_id)
 
     attrs =
@@ -85,6 +115,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
     |> Repo.insert()
     |> case do
       {:ok, %OpenRouterModel{} = model} ->
+        maybe_enqueue_validation(model, enqueue_validation?)
         {:ok, model}
 
       {:error, changeset} ->
@@ -153,20 +184,50 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   def retry_validation(model_or_id), do: start_validation(model_or_id)
 
+  def enqueue_validation(model_or_id, opts \\ []) do
+    with {:ok, %OpenRouterModel{} = model} <- fetch_model(model_or_id),
+         :ok <- ensure_retryable_for_enqueue(model) do
+      OpenRouterModelValidationWorker.enqueue(model.id, opts)
+    end
+  end
+
+  def sync_metadata(model_or_id, model_attrs, endpoint_attrs) when is_list(endpoint_attrs) do
+    transaction_result(fn ->
+      model = locked_model!(model_or_id)
+
+      model_attrs =
+        model_attrs
+        |> normalize_attrs(@model_attrs)
+        |> Map.put(:last_synced_at, DateTime.utc_now(:second))
+
+      model = update_model!(model, model_attrs)
+      endpoints = replace_provider_endpoints!(model, endpoint_attrs)
+
+      {:ok, %{model: model, provider_endpoints: endpoints}}
+    end)
+  end
+
   def mark_validated(model_or_id, attrs \\ %{}) do
     transaction_result(fn ->
       model = locked_model!(model_or_id)
 
       if model.status == "validating" do
         now = DateTime.utc_now(:second)
+        model_attrs = nested_attrs(attrs, :model_attrs, attrs)
+        run_attrs = nested_attrs(attrs, :validation_run_attrs, %{})
 
-        attrs =
-          attrs
+        model_attrs =
+          model_attrs
           |> normalize_attrs(@model_attrs)
           |> Map.merge(%{status: "validated", enabled: true, validated_at: now, disabled_at: nil})
 
-        model = update_model!(model, attrs)
-        validation_run = update_latest_run(model, %{status: "validated", completed_at: now})
+        run_attrs =
+          run_attrs
+          |> normalize_attrs(@run_attrs)
+          |> Map.merge(%{status: "validated", completed_at: now})
+
+        model = update_model!(model, model_attrs)
+        validation_run = update_latest_run(model, run_attrs)
 
         {:ok, %{model: model, validation_run: validation_run}}
       else
@@ -224,8 +285,36 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
     end)
   end
 
+  defp fetch_model(%OpenRouterModel{} = model), do: {:ok, model}
+  defp fetch_model(id) when is_integer(id), do: fetch_model_by_id(id)
+  defp fetch_model(model_id) when is_binary(model_id), do: fetch_model_by_model_id(model_id)
+  defp fetch_model(_model_or_id), do: {:error, :not_found}
+
+  defp fetch_model_by_id(id) do
+    case Repo.get(OpenRouterModel, id) do
+      %OpenRouterModel{} = model -> {:ok, model}
+      nil -> {:error, :not_found}
+    end
+  end
+
   defp maybe_filter_status(query, nil), do: query
   defp maybe_filter_status(query, status), do: where(query, [model], model.status == ^status)
+
+  defp maybe_enqueue_validation(%OpenRouterModel{} = model, true) do
+    _ignored = enqueue_validation(model)
+    :ok
+  end
+
+  defp maybe_enqueue_validation(_model, _enqueue_validation?), do: :ok
+
+  defp ensure_retryable_for_enqueue(%OpenRouterModel{} = model) do
+    if model.status in ["pending_validation", "validation_failed"] and
+         model.validation_attempt_count < @max_validation_attempts do
+      :ok
+    else
+      {:error, :not_retryable}
+    end
+  end
 
   defp next_catalog_position do
     max_position =
@@ -294,6 +383,26 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
     end
   end
 
+  defp replace_provider_endpoints!(%OpenRouterModel{} = model, endpoint_attrs) do
+    OpenRouterProviderEndpoint
+    |> where([endpoint], endpoint.open_router_model_id == ^model.id)
+    |> Repo.delete_all()
+
+    Enum.map(endpoint_attrs, fn attrs ->
+      attrs =
+        attrs
+        |> Map.new()
+        |> Map.put(:open_router_model_id, model.id)
+
+      case %OpenRouterProviderEndpoint{}
+           |> OpenRouterProviderEndpoint.changeset(attrs)
+           |> Repo.insert() do
+        {:ok, endpoint} -> endpoint
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+  end
+
   defp discard_model!(%OpenRouterModel{} = model) do
     update_model!(model, %{status: "discarded", enabled: false})
   end
@@ -328,6 +437,16 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
         field -> Map.put(acc, field, value)
       end
     end)
+  end
+
+  defp nested_attrs(attrs, key, default) do
+    attrs = Map.new(attrs || %{})
+    Map.get(attrs, key) || Map.get(attrs, Atom.to_string(key)) || default
+  end
+
+  defp attr_value(attrs, key, default) do
+    attrs = Map.new(attrs || %{})
+    Map.get(attrs, key, Map.get(attrs, Atom.to_string(key), default))
   end
 
   defp normalize_attr_key(key, allowed_fields, _allowed_field_names) when is_atom(key) do

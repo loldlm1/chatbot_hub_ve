@@ -9,7 +9,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
 
   def build(%Request{} = request, opts \\ []) do
     with {:ok, models} <- models(request, opts),
-         :ok <- validate_models(models),
+         :ok <- validate_models(models, opts),
          {:ok, messages} <- messages(request.messages),
          {:ok, reasoning} <- reasoning(request, opts) do
       {:ok,
@@ -58,7 +58,15 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
     end
   end
 
-  defp validate_models(models) do
+  defp validate_models(models, opts) do
+    if Keyword.get(opts, :skip_model_catalog_validation) == true do
+      :ok
+    else
+      validate_catalog_models(models)
+    end
+  end
+
+  defp validate_catalog_models(models) do
     Enum.reduce_while(models, :ok, fn model_id, :ok ->
       case ModelCatalog.require_capabilities(model_id, ModelCatalog.strict_runtime_capabilities()) do
         {:ok, _model} -> {:cont, :ok}

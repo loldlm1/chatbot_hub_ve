@@ -42,6 +42,19 @@ defmodule ChatbotHubVe.LLM.RouterTest do
              LLM.prepare(request, provider: :openrouter)
   end
 
+  test "allows internal validation callers to prepare uncataloged OpenRouter models" do
+    request = %{request_fixture() | model: "new-provider/new-model"}
+
+    assert {:ok, route} =
+             LLM.prepare(request,
+               provider: :openrouter,
+               skip_model_catalog_validation: true
+             )
+
+    assert route.provider_name == "openrouter"
+    assert route.model == "new-provider/new-model"
+  end
+
   defp request_fixture do
     scope = scope_fixture()
 

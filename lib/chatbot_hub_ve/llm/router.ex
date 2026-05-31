@@ -125,6 +125,14 @@ defmodule ChatbotHubVe.LLM.Router do
   end
 
   defp validate_model(model, opts) do
+    if Keyword.get(opts, :skip_model_catalog_validation) == true do
+      {:ok, model}
+    else
+      validate_catalog_model(model, opts)
+    end
+  end
+
+  defp validate_catalog_model(model, opts) do
     if catalog_validated_provider?(opts) do
       case ModelCatalog.fetch(model) do
         {:ok, _model} -> {:ok, model}

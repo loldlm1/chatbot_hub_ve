@@ -63,6 +63,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              RequestBuilder.build(request, models: ["auto"])
   end
 
+  test "allows internal validation callers to bypass static catalog validation" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "new-provider/new-model",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               models: ["new-provider/new-model"],
+               skip_model_catalog_validation: true
+             )
+
+    assert body["models"] == ["new-provider/new-model"]
+  end
+
   test "rejects compatibility-only routes that do not satisfy the strict runtime contract" do
     request =
       Request.new!(scope_fixture(), %{
