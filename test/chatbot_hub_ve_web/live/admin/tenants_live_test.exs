@@ -222,7 +222,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "final_answer_reasoning_max_effort" => "high",
           "llm_response_retry_budget" => "0",
           "max_native_tool_rounds" => "3",
-          "openrouter_provider_strategy" => "capability_only",
+          "openrouter_provider_strategy" => "none",
           "live_llm_routes" =>
             "openrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/google/gemma-4-26b-a4b-it:free\nopenrouter/openai/gpt-oss-120b",
           "live_llm_daily_attempt_limit" => "25"
@@ -241,7 +241,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.final_answer_reasoning_max_effort == "high"
     assert settings.llm_response_retry_budget == 0
     assert settings.max_native_tool_rounds == 3
-    assert settings.openrouter_provider_strategy == "capability_only"
+    assert settings.openrouter_provider_strategy == "none"
 
     assert settings.live_llm_routes == [
              "openrouter/google/gemma-4-26b-a4b-it:free",
@@ -259,7 +259,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["final_answer_reasoning_max_effort"] == "high"
     assert event.metadata["llm_retry_budget"] == 0
     assert event.metadata["max_native_tool_rounds"] == 3
-    assert event.metadata["openrouter_provider_strategy"] == "capability_only"
+    assert event.metadata["openrouter_provider_strategy"] == "none"
     assert event.metadata["ordered_route_count"] == 2
 
     assert event.metadata["live_llm_routes"] == [

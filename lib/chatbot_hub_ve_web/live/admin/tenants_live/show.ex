@@ -468,8 +468,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   defp widget_openrouter_provider_strategy_options do
     [
-      {"Capability, throughput, price", "capability_throughput_price"},
-      {"Capability only", "capability_only"}
+      {"Weighted provider order", "weighted"},
+      {"No provider order", "none"}
     ]
   end
 

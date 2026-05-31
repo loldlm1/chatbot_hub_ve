@@ -169,7 +169,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       |> Keyword.put(
         :provider_policy,
         LiveOpenRouter.paid_provider_policy(model,
-          provider_strategy: Keyword.get(opts, :openrouter_provider_strategy)
+          provider_profile: Keyword.get(opts, :openrouter_provider_strategy)
         )
       )
     end
@@ -221,7 +221,7 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
 
   defp candidate_attrs(route, index, role, models, llm_opts) do
     model = List.first(models) || route.model
-    provider_strategy = provider_strategy(llm_opts[:provider_policy])
+    provider_strategy = provider_profile(llm_opts[:provider_policy])
 
     %{
       route_id: route.id,
@@ -242,9 +242,12 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
     }
   end
 
-  defp provider_strategy(%{} = provider_policy) do
-    Map.get(provider_policy, :strategy) || Map.get(provider_policy, "strategy")
+  defp provider_profile(%{} = provider_policy) do
+    Map.get(provider_policy, :profile) ||
+      Map.get(provider_policy, "profile") ||
+      Map.get(provider_policy, :strategy) ||
+      Map.get(provider_policy, "strategy")
   end
 
-  defp provider_strategy(_provider_policy), do: nil
+  defp provider_profile(_provider_policy), do: nil
 end

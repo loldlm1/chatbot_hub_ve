@@ -12,7 +12,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   @positions ~w(bottom_right bottom_left)
   @llm_modes ~w(fake live_openrouter)
   @prompt_budget_modes ~w(8k 16k 32k)
-  @openrouter_provider_strategies ~w(capability_only capability_throughput_price)
+  @openrouter_provider_strategies ~w(none weighted)
   @llm_response_retry_budget_min 0
   @llm_response_retry_budget_max 2
   @max_native_tool_rounds_min 0
@@ -51,7 +51,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :llm_response_retry_budget, :integer, default: 1
     field :max_native_tool_rounds, :integer, default: 3
 
-    field :openrouter_provider_strategy, :string, default: "capability_throughput_price"
+    field :openrouter_provider_strategy, :string, default: "weighted"
 
     field :live_llm_routes, {:array, :string},
       default: ["openrouter/" <> LiveOpenRouter.default_free_model()]
@@ -105,7 +105,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       final_answer_reasoning_max_effort: "high",
       llm_response_retry_budget: 1,
       max_native_tool_rounds: 3,
-      openrouter_provider_strategy: "capability_throughput_price",
+      openrouter_provider_strategy: "weighted",
       live_llm_routes: ["openrouter/" <> LiveOpenRouter.default_free_model()],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
       metadata: %{}
@@ -155,6 +155,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:final_answer_reasoning_min_effort)
     |> normalize_text(:final_answer_reasoning_max_effort)
     |> normalize_text(:openrouter_provider_strategy)
+    |> normalize_openrouter_provider_strategy()
     |> normalize_routes()
     |> normalize_prompts()
     |> sync_legacy_runtime_fields()
@@ -274,6 +275,14 @@ defmodule ChatbotHubVe.Widget.Settings do
   defp validate_optional_inclusion(changeset, field, allowed) do
     validate_change(changeset, field, fn ^field, value ->
       if is_nil(value) or value in allowed, do: [], else: [{field, "is invalid"}]
+    end)
+  end
+
+  defp normalize_openrouter_provider_strategy(changeset) do
+    update_change(changeset, :openrouter_provider_strategy, fn
+      "capability_only" -> "none"
+      "capability_throughput_price" -> "weighted"
+      value -> value
     end)
   end
 

@@ -27,7 +27,10 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
       refute Map.has_key?(payload, "max_completion_tokens")
       assert payload["provider"]["data_collection"] == "deny"
       assert payload["provider"]["require_parameters"] == true
-      assert payload["provider"]["preferred_min_throughput"] == %{"p90" => 50}
+      refute Map.has_key?(payload["provider"], "preferred_min_throughput")
+      refute Map.has_key?(payload["provider"], "sort")
+      refute Map.has_key?(payload["provider"], "order")
+      refute Map.has_key?(payload["provider"], "only")
 
       assert payload["models"] == [
                "openai/gpt-oss-120b",

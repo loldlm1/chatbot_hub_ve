@@ -114,7 +114,19 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   end
 
   defp strip_internal_provider_policy(%{} = policy),
-    do: Map.drop(policy, [:strategy, "strategy"])
+    do:
+      Map.drop(policy, [
+        :strategy,
+        "strategy",
+        :profile,
+        "profile",
+        :degraded_from_profile,
+        "degraded_from_profile",
+        :score_explanation,
+        "score_explanation",
+        :score_explanations,
+        "score_explanations"
+      ])
 
   defp strip_internal_provider_policy(policy), do: policy
 

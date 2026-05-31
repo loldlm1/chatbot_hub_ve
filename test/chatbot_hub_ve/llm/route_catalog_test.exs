@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.LLM.RouteCatalogTest do
-  use ExUnit.Case, async: true
+  use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.RouteCatalog
@@ -34,24 +34,26 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
              allow_fallbacks: true,
              require_parameters: true,
              data_collection: "deny",
-             strategy: "capability_throughput_price",
-             preferred_min_throughput: %{p90: 50},
-             sort: %{by: "price", partition: "model"}
+             profile: "none",
+             degraded_from_profile: "weighted"
            }
 
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :ignore)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :max_price)
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :order)
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :only)
+    refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
   end
 
   test "uses the route model as the only OpenRouter model on paid routes" do
     assert {:ok, attrs} =
              RouteCatalog.route_attrs("openrouter/openai/gpt-oss-120b",
-               openrouter_provider_strategy: "capability_only"
+               openrouter_provider_strategy: "none"
              )
 
     assert attrs.llm_opts[:models] == ["openai/gpt-oss-120b"]
 
-    assert attrs.llm_opts[:provider_policy][:strategy] == "capability_only"
+    assert attrs.llm_opts[:provider_policy][:profile] == "none"
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :preferred_min_throughput)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :sort)
     refute Map.has_key?(attrs.llm_opts[:provider_policy], :ignore)
@@ -67,13 +69,13 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
                  "openrouter/openai/gpt-5.4-nano",
                  "openrouter/openai/gpt-oss-120b"
                ],
-               openrouter_provider_strategy: "capability_only"
+               openrouter_provider_strategy: "none"
              )
 
     assert primary.model == "deepseek/deepseek-v4-flash"
     assert primary.models == ["deepseek/deepseek-v4-flash"]
     assert primary.candidate_role == "primary"
-    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+    assert primary.llm_opts[:provider_policy][:profile] == "none"
     refute Map.has_key?(primary.llm_opts[:provider_policy], :preferred_min_throughput)
 
     assert secondary.model == "minimax/minimax-m2.7"
@@ -105,25 +107,25 @@ defmodule ChatbotHubVe.LLM.RouteCatalogTest do
   test "keeps one primary candidate for a single ordered route" do
     assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
-               openrouter_provider_strategy: "capability_only"
+               openrouter_provider_strategy: "none"
              )
 
     assert primary.model == "openai/gpt-oss-120b"
     assert primary.models == ["openai/gpt-oss-120b"]
     assert primary.candidate_role == "primary"
-    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+    assert primary.llm_opts[:provider_policy][:profile] == "none"
   end
 
   test "keeps one primary candidate when provider strategy is unchanged" do
     assert {:ok, [primary]} =
              RouteCatalog.route_candidate_attrs(["openrouter/openai/gpt-oss-120b"],
-               openrouter_provider_strategy: "capability_only"
+               openrouter_provider_strategy: "none"
              )
 
     assert primary.model == "openai/gpt-oss-120b"
     assert primary.models == ["openai/gpt-oss-120b"]
     assert primary.candidate_role == "primary"
-    assert primary.llm_opts[:provider_policy][:strategy] == "capability_only"
+    assert primary.llm_opts[:provider_policy][:profile] == "none"
   end
 
   test "orders two routes as two primary one-model candidates" do

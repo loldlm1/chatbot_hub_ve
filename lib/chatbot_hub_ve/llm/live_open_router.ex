@@ -13,15 +13,15 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   @default_free_model "openai/gpt-oss-120b:free"
   @default_daily_attempt_limit 3
   @max_daily_attempt_limit 1_000
-  @default_paid_throughput_p90 50
-  @default_paid_provider_strategy "capability_throughput_price"
-  @provider_strategies ~w(capability_only capability_throughput_price)
+  @default_paid_provider_profile "weighted"
+  @provider_profiles ~w(none weighted)
 
   def free_models, do: @free_models
   def default_free_model, do: @default_free_model
   def default_daily_attempt_limit, do: @default_daily_attempt_limit
   def max_daily_attempt_limit, do: @max_daily_attempt_limit
-  def provider_strategies, do: @provider_strategies
+  def provider_profiles, do: @provider_profiles
+  def provider_strategies, do: @provider_profiles
 
   def model_options do
     [
@@ -45,23 +45,21 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   end
 
   def paid_provider_policy(model \\ nil, opts \\ []) do
-    strategy =
-      Keyword.get(opts, :provider_strategy) ||
-        runtime_provider_strategy(model) ||
-        @default_paid_provider_strategy
-
-    throughput_p90 =
-      Keyword.get(opts, :preferred_min_throughput_p90) ||
-        runtime_preferred_min_throughput_p90() ||
-        @default_paid_throughput_p90
+    profile =
+      Keyword.get(opts, :provider_profile) ||
+        Keyword.get(opts, :provider_strategy) ||
+        runtime_provider_profile(model) ||
+        @default_paid_provider_profile
 
     %{
       allow_fallbacks: true,
       require_parameters: true,
-      data_collection: runtime_data_collection(),
-      strategy: strategy
+      data_collection: runtime_data_collection()
     }
-    |> apply_provider_strategy(strategy, throughput_p90)
+    |> apply_provider_profile(
+      valid_provider_profile(profile) || @default_paid_provider_profile,
+      model
+    )
     |> maybe_put_provider_ignores(runtime_provider_ignores(model))
   end
 
@@ -84,34 +82,37 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
-  defp apply_provider_strategy(policy, "capability_only", _throughput_p90), do: policy
+  defp apply_provider_profile(policy, "none", _model), do: Map.put(policy, :profile, "none")
 
-  defp apply_provider_strategy(policy, _strategy, throughput_p90) do
-    policy
-    |> Map.put(:preferred_min_throughput, %{p90: throughput_p90})
-    |> Map.put(:sort, %{by: "price", partition: "model"})
+  defp apply_provider_profile(policy, "weighted", model) when is_binary(model) do
+    {policy, ranking} =
+      ChatbotHubVe.LLM.OpenRouterProviderRanking.weighted_policy_for_model(
+        model,
+        Map.put(policy, :profile, "weighted")
+      )
+
+    if ranking.order == [] do
+      policy
+      |> Map.put(:profile, "none")
+      |> Map.put(:degraded_from_profile, "weighted")
+    else
+      policy
+    end
   end
+
+  defp apply_provider_profile(policy, "weighted", _model), do: Map.put(policy, :profile, "none")
 
   defp maybe_put_provider_ignores(policy, []), do: policy
   defp maybe_put_provider_ignores(policy, providers), do: Map.put(policy, :ignore, providers)
 
-  defp runtime_preferred_min_throughput_p90 do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:openrouter, [])
-    |> Keyword.get(:provider, %{})
-    |> provider_value(:preferred_min_throughput)
-    |> provider_value(:p90)
-  end
-
-  defp runtime_provider_strategy(model) do
-    model_strategy(model) ||
+  defp runtime_provider_profile(model) do
+    model_profile(model) ||
       :chatbot_hub_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
       |> Keyword.get(:provider, %{})
-      |> provider_value(:strategy)
-      |> valid_provider_strategy()
+      |> provider_value(:profile)
+      |> valid_provider_profile()
   end
 
   defp runtime_data_collection do
@@ -138,16 +139,23 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
     |> Enum.uniq()
   end
 
-  defp model_strategy(model) when is_binary(model) do
-    :chatbot_hub_ve
-    |> Application.get_env(:llm, [])
-    |> Keyword.get(:openrouter, [])
-    |> Keyword.get(:provider_strategies, %{})
+  defp model_profile(model) when is_binary(model) do
+    openrouter_config =
+      :chatbot_hub_ve
+      |> Application.get_env(:llm, [])
+      |> Keyword.get(:openrouter, [])
+
+    openrouter_config
+    |> Keyword.get(:provider_profiles, %{})
     |> provider_value(model)
-    |> valid_provider_strategy()
+    |> valid_provider_profile() ||
+      openrouter_config
+      |> Keyword.get(:provider_strategies, %{})
+      |> provider_value(model)
+      |> valid_provider_profile()
   end
 
-  defp model_strategy(_model), do: nil
+  defp model_profile(_model), do: nil
 
   defp provider_ignores_for(ignores, key) when is_map(ignores) and is_binary(key) do
     ignores
@@ -172,8 +180,10 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
 
   defp normalize_provider_ignores(_providers), do: []
 
-  defp valid_provider_strategy(strategy) when strategy in @provider_strategies, do: strategy
-  defp valid_provider_strategy(_strategy), do: nil
+  defp valid_provider_profile("capability_only"), do: "none"
+  defp valid_provider_profile("capability_throughput_price"), do: "weighted"
+  defp valid_provider_profile(profile) when profile in @provider_profiles, do: profile
+  defp valid_provider_profile(_profile), do: nil
 
   defp provider_value(map, key) when is_map(map),
     do: Map.get(map, key) || Map.get(map, to_string(key))

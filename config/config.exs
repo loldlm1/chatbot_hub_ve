@@ -96,10 +96,9 @@ config :chatbot_hub_ve, :llm,
       allow_fallbacks: true,
       require_parameters: true,
       data_collection: "deny",
-      strategy: "capability_throughput_price",
-      sort: %{by: "price", partition: "model"},
-      preferred_min_throughput: %{p90: 50}
+      profile: "weighted"
     },
+    provider_profiles: %{},
     provider_strategies: %{},
     provider_ignores: %{
       "openai/gpt-oss-120b" => []

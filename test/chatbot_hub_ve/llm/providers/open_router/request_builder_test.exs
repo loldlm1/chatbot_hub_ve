@@ -38,8 +38,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert body["reasoning"] == %{effort: "low", exclude: false}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
-    assert body["provider"].sort == %{by: "price", partition: "model"}
-    assert body["provider"].preferred_min_throughput == %{p90: 50}
+    refute Map.has_key?(body["provider"], :sort)
+    refute Map.has_key?(body["provider"], :preferred_min_throughput)
+    refute Map.has_key?(body["provider"], :order)
+    refute Map.has_key?(body["provider"], :only)
+    refute Map.has_key?(body["provider"], :profile)
     refute Map.has_key?(body["provider"], :strategy)
     refute Map.has_key?(body["provider"], "strategy")
     refute Map.has_key?(body["provider"], :max_price)
@@ -157,6 +160,32 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     assert {:ok, body} = RequestBuilder.build(request, provider: :openrouter)
     assert is_map(body["provider"])
     assert body["provider"].data_collection == "deny"
+  end
+
+  test "strips internal provider ranking metadata before sending to OpenRouter" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        messages: [Message.new!(:user, "Hola")]
+      })
+
+    assert {:ok, body} =
+             RequestBuilder.build(request,
+               provider_policy: %{
+                 require_parameters: true,
+                 profile: "weighted",
+                 degraded_from_profile: "weighted",
+                 order: ["deepinfra"],
+                 only: ["deepinfra"],
+                 score_explanations: %{"deepinfra" => %{"weighted_score" => "100"}}
+               }
+             )
+
+    assert body["provider"] == %{
+             require_parameters: true,
+             order: ["deepinfra"],
+             only: ["deepinfra"]
+           }
   end
 
   test "uses explicit provider_policy for compatibility smokes" do

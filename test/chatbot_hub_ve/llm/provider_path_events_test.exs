@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
           "requested_model" => "openai/gpt-oss-120b",
           "route_id" => "openrouter/openai/gpt-oss-120b",
           "route_candidate_id" => "openrouter/openai/gpt-oss-120b",
-          "route_candidate_provider_strategy" => "capability_throughput_price",
+          "route_candidate_provider_strategy" => "weighted",
           "structured_output_requested" => true,
           "structured_output_strict" => true,
           "response_format_sent" => true,

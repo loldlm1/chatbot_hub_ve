@@ -14,8 +14,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
       |> maybe_put_optional_models()
       |> maybe_put_max_completion_tokens()
       |> maybe_put_provider_max_price()
-      |> maybe_put_provider_min_throughput()
-      |> maybe_put_provider_strategy()
+      |> maybe_put_provider_profile()
       |> maybe_put_provider_data_collection()
       |> maybe_put_provider_ignores()
     else
@@ -76,33 +75,26 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
     end
   end
 
-  defp maybe_put_provider_min_throughput(config) do
-    throughput_p90 =
-      parse_positive_integer(System.get_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90"))
-
-    if is_integer(throughput_p90) do
-      provider_config = Keyword.get(config, :provider, %{})
-
-      Keyword.put(
-        config,
-        :provider,
-        Map.put(provider_config, :preferred_min_throughput, %{p90: throughput_p90})
-      )
-    else
-      config
-    end
-  end
-
-  defp maybe_put_provider_strategy(config) do
-    case System.get_env("OPENROUTER_PROVIDER_STRATEGY") do
-      value when value in ["capability_only", "capability_throughput_price"] ->
+  defp maybe_put_provider_profile(config) do
+    [
+      System.get_env("OPENROUTER_PROVIDER_PROFILE"),
+      System.get_env("OPENROUTER_PROVIDER_STRATEGY")
+    ]
+    |> Enum.find_value(&valid_provider_profile/1)
+    |> case do
+      value when is_binary(value) ->
         provider_config = Keyword.get(config, :provider, %{})
-        Keyword.put(config, :provider, Map.put(provider_config, :strategy, value))
+        Keyword.put(config, :provider, Map.put(provider_config, :profile, value))
 
       _other ->
         config
     end
   end
+
+  defp valid_provider_profile("capability_only"), do: "none"
+  defp valid_provider_profile("capability_throughput_price"), do: "weighted"
+  defp valid_provider_profile(value) when value in ["none", "weighted"], do: value
+  defp valid_provider_profile(_value), do: nil
 
   defp maybe_put_provider_data_collection(config) do
     case System.get_env("OPENROUTER_DATA_COLLECTION") do

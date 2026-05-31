@@ -31,7 +31,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     System.put_env("OPENROUTER_MAX_COMPLETION_TOKENS", "4096")
     System.put_env("OPENROUTER_MAX_PROMPT_PRICE", "0.0")
     System.put_env("OPENROUTER_MAX_COMPLETION_PRICE", "0.0")
-    System.put_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90", "75")
+    System.put_env("OPENROUTER_PROVIDER_PROFILE", "none")
     System.put_env("OPENROUTER_PROVIDER_IGNORES", "deepinfra, invalid-provider ")
 
     config =
@@ -39,7 +39,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
         api_key: nil,
         models: ["openai/gpt-oss-120b"],
         optional_models: ["google/gemma-4-31b-it"],
-        provider: %{data_collection: "deny", preferred_min_throughput: %{p90: 50}}
+        provider: %{data_collection: "deny", profile: "weighted"}
       )
 
     assert config[:api_key] == "sk-runtime-test"
@@ -47,9 +47,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
     assert config[:optional_models] == []
     assert config[:max_completion_tokens] == 4096
     assert config[:provider].max_price == %{prompt: 0.0, completion: 0.0}
-    assert config[:provider].preferred_min_throughput == %{p90: 75}
+    assert config[:provider].profile == "none"
     assert config[:provider].data_collection == "deny"
     assert config[:provider_ignores] == %{"*" => ["deepinfra", "invalid-provider"]}
+  end
+
+  test "maps legacy provider strategy env values to provider profiles" do
+    Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
+    System.put_env("OPENROUTER_PROVIDER_STRATEGY", "capability_throughput_price")
+
+    config = RuntimeConfig.merge_system_env(provider: %{profile: "none"})
+
+    assert config[:provider].profile == "weighted"
   end
 
   test "ignores provider system env when disabled" do
@@ -70,7 +79,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
       OPENROUTER_MAX_COMPLETION_TOKENS
       OPENROUTER_MAX_PROMPT_PRICE
       OPENROUTER_MAX_COMPLETION_PRICE
-      OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90
+      OPENROUTER_PROVIDER_PROFILE
+      OPENROUTER_PROVIDER_STRATEGY
       OPENROUTER_PROVIDER_IGNORES
     )
   end

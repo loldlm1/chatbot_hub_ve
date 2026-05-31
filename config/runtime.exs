@@ -75,8 +75,10 @@ if config_env() != :test do
       nil
   end
 
-  valid_provider_strategy = fn
-    value when value in ["capability_only", "capability_throughput_price"] -> value
+  valid_provider_profile = fn
+    "capability_only" -> "none"
+    "capability_throughput_price" -> "weighted"
+    value when value in ["none", "weighted"] -> value
     _value -> nil
   end
 
@@ -122,27 +124,16 @@ if config_env() != :test do
       end
     end)
     |> then(fn config ->
-      throughput_p90 =
-        parse_positive_integer.(System.get_env("OPENROUTER_PREFERRED_MIN_THROUGHPUT_P90"))
-
-      if is_integer(throughput_p90) do
-        provider_config = Keyword.get(config, :provider, %{})
-
-        Keyword.put(
-          config,
-          :provider,
-          Map.put(provider_config, :preferred_min_throughput, %{p90: throughput_p90})
-        )
-      else
-        config
-      end
-    end)
-    |> then(fn config ->
       provider_config = Keyword.get(config, :provider, %{})
 
       provider_config =
-        case System.get_env("OPENROUTER_PROVIDER_STRATEGY") |> valid_provider_strategy.() do
-          strategy when is_binary(strategy) -> Map.put(provider_config, :strategy, strategy)
+        [
+          System.get_env("OPENROUTER_PROVIDER_PROFILE"),
+          System.get_env("OPENROUTER_PROVIDER_STRATEGY")
+        ]
+        |> Enum.find_value(&valid_provider_profile.(&1))
+        |> case do
+          profile when is_binary(profile) -> Map.put(provider_config, :profile, profile)
           _other -> provider_config
         end
 

@@ -29,7 +29,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.max_native_tool_rounds == 3
       assert Settings.live_llm_routes_max() == 10
 
-      assert settings.openrouter_provider_strategy == "capability_throughput_price"
+      assert settings.openrouter_provider_strategy == "weighted"
       assert Widget.effective_prompt_budget_mode(settings) == "8k"
 
       assert {:ok, same_settings} = Widget.get_or_create_settings(scope)
@@ -57,7 +57,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_max_effort: "high",
                  llm_response_retry_budget: 0,
                  max_native_tool_rounds: 3,
-                 openrouter_provider_strategy: "capability_only",
+                 openrouter_provider_strategy: "none",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it:free"],
                  live_llm_daily_attempt_limit: 25
                })
@@ -78,7 +78,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.final_answer_reasoning_max_effort == "high"
       assert updated.llm_response_retry_budget == 0
       assert updated.max_native_tool_rounds == 3
-      assert updated.openrouter_provider_strategy == "capability_only"
+      assert updated.openrouter_provider_strategy == "none"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it:free"]
       assert updated.live_llm_daily_attempt_limit == 25
     end
@@ -286,16 +286,18 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:max_native_tool_rounds] == 3
       assert attrs[:llm_opts][:native_tool_orchestration] == true
 
-      assert attrs[:llm_opts][:openrouter_provider_strategy] ==
-               "capability_throughput_price"
+      assert attrs[:llm_opts][:openrouter_provider_strategy] == "weighted"
 
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
       assert attrs[:llm_opts][:provider_policy][:allow_fallbacks] == true
       assert attrs[:llm_opts][:provider_policy][:data_collection] == "deny"
-      assert attrs[:llm_opts][:provider_policy][:sort] == %{by: "price", partition: "model"}
-      assert attrs[:llm_opts][:provider_policy][:preferred_min_throughput] == %{p90: 50}
+      assert attrs[:llm_opts][:provider_policy][:profile] == "none"
+      assert attrs[:llm_opts][:provider_policy][:degraded_from_profile] == "weighted"
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :ignore)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :order)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :only)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :sort)
+      refute Map.has_key?(attrs[:llm_opts][:provider_policy], :preferred_min_throughput)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :max_price)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :preferred_latency)
       refute Map.has_key?(attrs[:llm_opts][:provider_policy], :latency)
