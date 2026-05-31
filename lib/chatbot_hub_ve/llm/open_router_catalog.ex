@@ -144,6 +144,39 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
   def default_route_ids, do: validated_route_ids()
   def tenant_selectable_route_ids, do: validated_route_ids()
 
+  def reorder_validated_models(model_refs) when is_list(model_refs) do
+    transaction_result(fn ->
+      models =
+        OpenRouterModel
+        |> where([model], model.status == "validated")
+        |> where([model], model.enabled == true)
+        |> order_by([model], asc: model.catalog_position, asc: model.model_id)
+        |> lock("FOR UPDATE")
+        |> Repo.all()
+
+      current_ids = Enum.map(models, & &1.id)
+
+      with {:ok, submitted_ids} <- resolve_order_refs(model_refs, models),
+           :ok <- ensure_orderable_ids(submitted_ids, current_ids) do
+        position_by_id =
+          (submitted_ids ++ (current_ids -- submitted_ids))
+          |> Enum.with_index(1)
+          |> Map.new()
+
+        reordered =
+          models
+          |> Enum.map(fn model ->
+            update_model!(model, %{catalog_position: Map.fetch!(position_by_id, model.id)})
+          end)
+          |> Enum.sort_by(& &1.catalog_position)
+
+        {:ok, reordered}
+      end
+    end)
+  end
+
+  def reorder_validated_models(_model_refs), do: {:error, :invalid_order}
+
   def start_validation(model_or_id) do
     transaction_result(fn ->
       model = locked_model!(model_or_id)
@@ -405,6 +438,45 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   defp discard_model!(%OpenRouterModel{} = model) do
     update_model!(model, %{status: "discarded", enabled: false})
+  end
+
+  defp resolve_order_refs(model_refs, models) do
+    by_id = Map.new(models, &{&1.id, &1.id})
+    by_model_id = Map.new(models, &{&1.model_id, &1.id})
+
+    ids =
+      Enum.map(model_refs, fn model_ref ->
+        resolve_order_ref(model_ref, by_id, by_model_id)
+      end)
+
+    if Enum.any?(ids, &is_nil/1), do: {:error, :invalid_order}, else: {:ok, ids}
+  end
+
+  defp resolve_order_ref(%OpenRouterModel{id: id}, by_id, _by_model_id), do: Map.get(by_id, id)
+  defp resolve_order_ref(id, by_id, _by_model_id) when is_integer(id), do: Map.get(by_id, id)
+
+  defp resolve_order_ref(value, by_id, by_model_id) when is_binary(value) do
+    case Integer.parse(value) do
+      {id, ""} -> Map.get(by_id, id)
+      _other -> Map.get(by_model_id, OpenRouterModel.normalize_model_id(value))
+    end
+  end
+
+  defp resolve_order_ref(_model_ref, _by_id, _by_model_id), do: nil
+
+  defp ensure_orderable_ids([], _current_ids), do: {:error, :invalid_order}
+
+  defp ensure_orderable_ids(ids, current_ids) do
+    cond do
+      length(ids) != length(Enum.uniq(ids)) ->
+        {:error, :invalid_order}
+
+      Enum.any?(ids, &(&1 not in current_ids)) ->
+        {:error, :invalid_order}
+
+      true ->
+        :ok
+    end
   end
 
   defp unique_model_id_error?(changeset) do

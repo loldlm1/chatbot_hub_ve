@@ -48,6 +48,37 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalogTest do
     refute "openrouter/example/discarded-model" in route_ids
   end
 
+  test "reorder_validated_models changes default route order without changing validation status" do
+    [first, second | _rest] = OpenRouterCatalog.validated_models()
+
+    assert {:ok, reordered} = OpenRouterCatalog.reorder_validated_models([second.id, first.id])
+
+    assert Enum.map(Enum.take(reordered, 2), & &1.id) == [second.id, first.id]
+
+    assert Enum.take(OpenRouterCatalog.default_route_ids(), 2) == [
+             OpenRouterModel.route_id(second),
+             OpenRouterModel.route_id(first)
+           ]
+
+    assert OpenRouterCatalog.get_model!(first.id).status == "validated"
+    assert OpenRouterCatalog.get_model!(second.id).status == "validated"
+  end
+
+  test "reorder_validated_models rejects pending and disabled records" do
+    {:ok, pending} =
+      OpenRouterCatalog.add_model("example/not-orderable-pending", enqueue_validation?: false)
+
+    {:ok, disabled} =
+      OpenRouterCatalog.add_model("example/not-orderable-disabled", enqueue_validation?: false)
+
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(disabled)
+    {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
+    {:ok, disabled} = OpenRouterCatalog.disable_model(validated)
+
+    assert {:error, :invalid_order} = OpenRouterCatalog.reorder_validated_models([pending.id])
+    assert {:error, :invalid_order} = OpenRouterCatalog.reorder_validated_models([disabled.id])
+  end
+
   test "add_model creates pending validation and duplicate adds do not reset history" do
     {:ok, model} =
       OpenRouterCatalog.add_model(" example/new-model ", %{

@@ -39,19 +39,25 @@ defmodule ChatbotHubVeWeb.Layouts do
   def app(assigns) do
     ~H"""
     <header :if={@section in [:admin, :admin_login]} class="border-b border-base-300 bg-base-100">
-      <div class="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
-        <a href={~p"/admin"} class="flex items-center gap-2 font-semibold">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:gap-4 sm:px-6 lg:px-8">
+        <a href={~p"/admin"} class="flex shrink-0 items-center gap-2 font-semibold">
           <img src={~p"/images/logo.svg"} width="28" />
           <span>Chatbot Hub Admin</span>
         </a>
 
-        <nav :if={@section == :admin} class="flex flex-1 flex-wrap items-center gap-1 text-sm">
+        <nav
+          :if={@section == :admin}
+          class="order-3 flex w-full min-w-0 flex-wrap items-center gap-1 text-sm sm:order-none sm:w-auto sm:flex-1"
+        >
           <.link navigate={~p"/admin/economics"} class="btn btn-ghost btn-sm">Economics</.link>
           <.link navigate={~p"/admin/tenants"} class="btn btn-ghost btn-sm">Tenants</.link>
+          <.link navigate={~p"/admin/openrouter-models"} class="btn btn-ghost btn-sm">
+            OpenRouter Models
+          </.link>
           <.link navigate={~p"/admin/jobs"} class="btn btn-ghost btn-sm">Jobs</.link>
         </nav>
 
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex shrink-0 items-center gap-2">
           <span :if={@current_operator} class="hidden text-xs text-base-content/60 sm:inline">
             {@current_operator.email} · {@current_operator.role}
           </span>
