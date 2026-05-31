@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
-  use ChatbotHubVe.DataCase, async: true
+  use ChatbotHubVe.DataCase, async: false
 
   import Mox
 
@@ -184,6 +184,8 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
   test "real workflow gate verifies candidate model, hard rules, and fallback absence", %{
     bypass: bypass
   } do
+    with_validation_config(workflow_native_tool_orchestration: true)
+
     scope = scope_fixture()
     model_id = "example/workflow-pass"
     routed_model_id = model_id <> "-20260531"
@@ -232,6 +234,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
                |> Keyword.put(:strict_schema_runner, passthrough)
                |> Keyword.put(:native_tool_runner, native_runner)
                |> Keyword.put(:validation_scope, scope)
+               |> Keyword.put(:workflow_native_tool_orchestration, false)
                |> Keyword.put(:skip_budget, true)
              )
 
@@ -242,6 +245,61 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     assert workflow["native_tool_orchestration"] == false
     assert workflow["hidden_model_fallback_count"] == 0
     assert result.validation_run_attrs.chat_session_id
+  end
+
+  test "real workflow gate rejects a different response model", %{bypass: bypass} do
+    scope = scope_fixture()
+    model_id = "example/workflow-wrong-response-model"
+    response_model = "example/other-model"
+    expect_models(bypass, [model_payload(model_id)])
+    expect_endpoints(bypass, model_id, endpoint_payloads())
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == model_id
+
+      {:ok,
+       %Response{
+         content: planner_json("final_answer"),
+         provider: "openrouter",
+         model: response_model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert request.model == model_id
+
+      {:ok,
+       %Response{
+         content: answer_json(),
+         provider: "openrouter",
+         model: response_model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 10}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    passthrough = fn _state, _phase, _opts -> {:ok, %{"status" => "passed"}} end
+    native_runner = fn _state, _opts -> {:ok, %{"status" => "passed", "tool_call_count" => 1}} end
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+
+    assert {:error, failure} =
+             OpenRouterModelValidator.validate(
+               model,
+               base_opts(bypass)
+               |> Keyword.put(:strict_schema_runner, passthrough)
+               |> Keyword.put(:native_tool_runner, native_runner)
+               |> Keyword.put(:validation_scope, scope)
+               |> Keyword.put(:skip_budget, true)
+             )
+
+    assert failure.code == "workflow_gate_failed"
+    assert failure.message == ":workflow_wrong_model"
+    assert failure.metadata["failed_step"] == "real_workflow"
+    assert failure.chat_session_id
   end
 
   test "real workflow gate stores wrapped workflow failures safely", %{bypass: bypass} do
@@ -279,6 +337,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     assert failure.message == "Native tool loop requested too many rounds"
     assert workflow["failure_category"] == "structured_contract_failure"
     assert workflow["contract_failure"] == "native_tool_loop_exhausted"
+    assert failure.chat_session_id
     refute inspect(failure) =~ "%ChatbotHubVe.Chat.Session"
   end
 
@@ -289,6 +348,20 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       provider_module: ChatbotHubVe.LLM.MockProvider,
       provider_pacing: false
     ]
+  end
+
+  defp with_validation_config(overrides) do
+    original = Application.get_env(:chatbot_hub_ve, :openrouter_model_validation, [])
+
+    Application.put_env(
+      :chatbot_hub_ve,
+      :openrouter_model_validation,
+      Keyword.merge(original, overrides)
+    )
+
+    on_exit(fn ->
+      Application.put_env(:chatbot_hub_ve, :openrouter_model_validation, original)
+    end)
   end
 
   defp model_payload(model_id) do

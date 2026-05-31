@@ -154,18 +154,6 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
     ]
   end
 
-  defp route_candidates(route, opts, candidate_offset) do
-    [
-      candidate_attrs(
-        route,
-        candidate_offset + 1,
-        "primary",
-        [route.model],
-        llm_opts(route, opts)
-      )
-    ]
-  end
-
   defp candidate_attrs(route, index, role, models, llm_opts) do
     model = List.first(models) || route.model
     provider_strategy = provider_profile(llm_opts[:provider_policy])

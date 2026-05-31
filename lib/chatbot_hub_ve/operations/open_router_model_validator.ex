@@ -229,18 +229,34 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
   defp do_workflow_gate(%{} = state, opts) do
     with {:ok, scope} <- validation_scope(opts),
-         {:ok, session} <- validation_session(scope),
-         {:ok, result} <- run_validation_workflow(scope, session, state, opts),
+         {:ok, session} <- validation_session(scope) do
+      state
+      |> Map.put(:chat_session_id, session.id)
+      |> do_workflow_gate_with_session(scope, session, opts)
+    else
+      {:error, %Error{} = error} ->
+        {:error,
+         fail_step(state, @workflow_step, "workflow_gate_failed", error.message, %{
+           "failure_category" => Error.failure_category(error),
+           "contract_failure" => error.metadata["contract_failure"]
+         })}
+
+      {:error, reason} ->
+        {:error, fail_step(state, @workflow_step, "workflow_gate_failed", inspect(reason))}
+    end
+  end
+
+  defp do_workflow_gate_with_session(%{} = state, %Scope{} = scope, session, opts) do
+    with {:ok, result} <- run_validation_workflow(scope, session, state, opts),
          {:ok, report} <- StrictSchemaReport.run(chat_session_public_id: session.public_id),
          :ok <- ensure_workflow_report(report, state.model_id, opts) do
       {:ok,
        state
-       |> Map.put(:chat_session_id, session.id)
        |> put_step(@workflow_step, %{
          "status" => "passed",
          "chat_session_public_id" => session.public_id,
          "attempt_count" => length(result.attempts || []),
-         "workflow_phases" => Map.keys(report.summary.workflow_phases || %{}) |> Enum.sort(),
+         "workflow_phases" => Map.keys(report.summary.workflow_phases) |> Enum.sort(),
          "required_workflow_phases" => required_workflow_phases(opts),
          "hidden_model_fallback_count" => report.summary.hidden_model_fallback_count,
          "native_tool_orchestration" => validation_workflow_native_tools?(opts)
@@ -578,7 +594,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
     end
   end
 
-  defp ensure_tool_call(%Response{tool_calls: tool_calls}) when length(tool_calls) > 0, do: :ok
+  defp ensure_tool_call(%Response{tool_calls: [_tool_call | _rest]}), do: :ok
   defp ensure_tool_call(%Response{}), do: {:error, :missing_tool_call}
 
   defp ensure_selected_provider_compatible(%Response{} = response, compatible_provider_slugs) do
@@ -630,7 +646,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp ensure_workflow_report(report, model_id, opts) do
-    phases = Map.keys(report.summary.workflow_phases || %{})
+    phases = Map.keys(report.summary.workflow_phases)
     required_phases = required_workflow_phases(opts)
 
     cond do
@@ -658,6 +674,11 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp workflow_attempt_model_matches?(attempt, model_id) do
+    workflow_attempt_requested_model_matches?(attempt, model_id) and
+      model_id_matches?(Map.get(attempt, :response_model), model_id)
+  end
+
+  defp workflow_attempt_requested_model_matches?(attempt, model_id) do
     expected_route_id = OpenRouterModel.route_id(model_id)
     route_id = Map.get(attempt, :route_id)
 
@@ -675,6 +696,8 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
   defp model_id_matches?(requested_model, model_id)
        when is_binary(requested_model) and is_binary(model_id) do
+    requested_model = String.replace_prefix(requested_model, "openrouter/", "")
+
     requested_model == model_id or String.starts_with?(requested_model, model_id <> "-")
   end
 
@@ -805,8 +828,13 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp validation_workflow_native_tools?(opts) do
-    Keyword.get(opts, :workflow_native_tool_orchestration) ||
-      Keyword.get(validation_config(), :workflow_native_tool_orchestration, false)
+    case Keyword.fetch(opts, :workflow_native_tool_orchestration) do
+      {:ok, value} ->
+        value == true
+
+      :error ->
+        Keyword.get(validation_config(), :workflow_native_tool_orchestration, false) == true
+    end
   end
 
   defp validation_workflow_prompt(opts) do

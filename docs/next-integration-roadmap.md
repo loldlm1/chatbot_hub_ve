@@ -136,7 +136,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 - Phase 46 OpenRouter Dynamic Model Catalog And Provider Ranking:
-  staging rollout phase. Sprint 1 removed direct Cerebras runtime routes
+  complete. Sprint 1 removed direct Cerebras runtime routes
   from product-facing selection while preserving it as parity QA context.
   Sprint 2 added the global OpenRouter model catalog, validation-run rows, and
   provider endpoint rows seeded from the previous static catalog. Sprint 3
@@ -153,11 +153,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   Sprint 9 follows up on staging admission QA by making the validator workflow
   gate deterministic: `native_tool` proves tool-call capability, while
   `real_workflow` proves planner/final runtime completion for the exact model
-  with zero hidden fallback candidates.
+  with strict structured outputs and zero hidden fallback candidates.
   Detailed implementation plan archived at
   `docs/archive/phase-46-openrouter-dynamic-model-catalog-provider-ranking-plan.md`.
-  Sprint 9 follow-up plan archived at
-  `docs/archive/phase-46-sprint-9-openrouter-validator-follow-up-plan.md`.
 
 ## Planning Principles
 
@@ -1919,6 +1917,84 @@ state without duplicating prompt context.
   tool-orchestrator `810`, final-answer `481`.
 - Staging browser QA passed on the admin LLM attempt audit path for tenant `2`
   and attempt `925`.
+
+## Phase 45: OpenRouter Strict Schema Ordered Routes And Healing
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
+
+**Goal:** Make paid OpenRouter routing measurable and resilient by separating
+route-local retry behavior, strict structured-output proof, Response Healing,
+admin route controls, and tenant ordered-route persistence.
+
+**Scope:**
+
+- Add safe strict-schema attempt reports and failure labels for planner and
+  final-answer OpenRouter calls.
+- Make ordered routes emit one primary candidate per route so retry budgets,
+  fallback state, and terminal failure metadata remain route-local.
+- Request Response Healing for strict non-streaming schema calls and persist
+  safe plugin/request-shape proof.
+- Split admin widget experience and LLM routing forms, remove visible fallback
+  model controls, preserve invalid route text with field errors, and keep route
+  dedupe covered by tests.
+- Add provider-path statistics and evidence-based provider deny guidance using
+  route, phase, wall time, provider elapsed time, and output throughput.
+- Run guarded paid strict-schema route matrices and stage the measured tenant
+  ordered route list.
+
+**Completion Notes:**
+
+- Admitted `deepseek/deepseek-v4-flash`,
+  `google/gemini-3.1-flash-lite`, and later `minimax/minimax-m2.7` based on
+  app-shaped strict-output and tool-call proof.
+- Removed legacy OpenRouter fallback-model settings from active schema,
+  changesets, runtime attrs, route candidate construction, and admin audit
+  metadata.
+- Deployed staging with migrations applied, admin browser QA across desktop and
+  mobile viewports, paid strict-schema matrix passes, and one real storefront
+  widget stream completing with strict-schema flags, Response Healing, and no
+  hidden `model_fallback` candidates.
+
+## Phase 46: OpenRouter Dynamic Model Catalog And Provider Ranking
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-46-openrouter-dynamic-model-catalog-provider-ranking-plan.md`.
+
+**Goal:** Replace code-edited OpenRouter route admission with a global
+admin-managed catalog that validates model metadata, strict structured outputs,
+native tool calls, provider endpoint compatibility, provider ranking, and
+tenant-safe route selection before a model becomes selectable.
+
+**Scope:**
+
+- Remove direct Cerebras runtime selection and keep live provider routing
+  OpenRouter-only.
+- Add global OpenRouter model, validation-run, and provider-endpoint storage
+  seeded from the previous static catalog.
+- Normalize OpenRouter model and endpoint metadata, rank eligible endpoints,
+  and keep degraded ranking behavior explicit.
+- Add the Oban-backed admission gate for metadata, strict planner schema,
+  strict final-answer schema, native tool calls, and real workflow validation.
+- Add admin OpenRouter model add/retry/disable/discard, provider ranking
+  explanations, safe validation reports, and system audit events.
+- Make tenant LLM routing consume only validated enabled catalog routes and
+  clean disabled or discarded routes from tenant settings.
+
+**Completion Notes:**
+
+- Sprint 8 deployed the catalog workflow to staging and proved the tenant/widget
+  route path, but surfaced that full native-tool workflow validation was too
+  brittle for model admission.
+- Sprint 9 merged the follow-up into the canonical Phase 46 plan: `native_tool`
+  now proves tool-call capability, while default `real_workflow` proves
+  planner/final runtime completion for the exact model with strict structured
+  outputs and zero hidden fallback candidates.
+- Degraded weighted validation routes are constrained to compatible endpoint
+  slugs discovered by metadata instead of admitting arbitrary OpenRouter
+  fallback endpoints.
+- Staging validation of `minimax/minimax-m2.7` passed all five gates, and an
+  unknown model still failed safely at the metadata gate before paid LLM calls.
 
 ## Phase Planning Rule
 
