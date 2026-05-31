@@ -136,6 +136,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       ten_routes = [
         "openrouter/deepseek/deepseek-v4-flash",
+        "openrouter/minimax/minimax-m2.7",
         "openrouter/openai/gpt-5.4-nano",
         "openrouter/openai/gpt-oss-120b",
         "openrouter/openai/gpt-oss-20b",
@@ -143,8 +144,7 @@ defmodule ChatbotHubVe.WidgetTest do
         "openrouter/google/gemma-4-26b-a4b-it",
         "openrouter/google/gemma-4-31b-it",
         "cerebras/gpt-oss-120b",
-        "openrouter/google/gemma-4-26b-a4b-it:free",
-        "openrouter/openai/gpt-oss-120b:free"
+        "openrouter/google/gemma-4-26b-a4b-it:free"
       ]
 
       assert {:ok, updated} =
@@ -155,7 +155,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert updated.live_llm_routes == ten_routes
 
-      eleven_routes = ten_routes ++ ["openrouter/openai/gpt-oss-20b:free"]
+      eleven_routes = ten_routes ++ ["openrouter/openai/gpt-oss-120b:free"]
 
       assert {:error, changeset} =
                Widget.update_settings(scope, updated, %{live_llm_routes: eleven_routes})

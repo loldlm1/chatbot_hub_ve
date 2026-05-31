@@ -45,6 +45,11 @@ defmodule ChatbotHubVe.LLM.RouteCatalog do
       model: "deepseek/deepseek-v4-flash",
       label: "OpenRouter DeepSeek V4 Flash"
     },
+    "openrouter/minimax/minimax-m2.7" => %{
+      provider: :openrouter,
+      model: "minimax/minimax-m2.7",
+      label: "OpenRouter MiniMax M2.7"
+    },
     "openrouter/google/gemini-3.1-flash-lite" => %{
       provider: :openrouter,
       model: "google/gemini-3.1-flash-lite",

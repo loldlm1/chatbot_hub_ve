@@ -64,6 +64,16 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
       route_status: :strict_approved,
       route_type: :paid
     },
+    "minimax/minimax-m2.7" => %{
+      id: "minimax/minimax-m2.7",
+      prompt_micros_per_million: 260_000,
+      completion_micros_per_million: 1_200_000,
+      context_length: 204_800,
+      max_completion_tokens: nil,
+      capabilities: @strict_capabilities,
+      route_status: :strict_approved,
+      route_type: :paid
+    },
     "google/gemini-3.1-flash-lite" => %{
       id: "google/gemini-3.1-flash-lite",
       prompt_micros_per_million: 250_000,
@@ -261,6 +271,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalog do
   defp model_label("openai/gpt-oss-120b"), do: "OpenAI GPT OSS 120B"
   defp model_label("openai/gpt-oss-20b"), do: "OpenAI GPT OSS 20B"
   defp model_label("deepseek/deepseek-v4-flash"), do: "DeepSeek V4 Flash"
+  defp model_label("minimax/minimax-m2.7"), do: "MiniMax M2.7"
   defp model_label("google/gemini-3.1-flash-lite"), do: "Google Gemini 3.1 Flash Lite"
   defp model_label("google/gemma-4-26b-a4b-it"), do: "Google Gemma 4 26B A4B"
   defp model_label("google/gemma-4-31b-it"), do: "Google Gemma 4 31B"

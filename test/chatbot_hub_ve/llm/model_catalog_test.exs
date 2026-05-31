@@ -20,6 +20,13 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
     assert deepseek.max_completion_tokens == 16_384
     assert deepseek.capabilities.structured_outputs
 
+    assert {:ok, minimax} = ModelCatalog.fetch("minimax/minimax-m2.7")
+    assert minimax.prompt_micros_per_million == 260_000
+    assert minimax.completion_micros_per_million == 1_200_000
+    assert minimax.context_length == 204_800
+    assert minimax.capabilities.tools
+    assert minimax.capabilities.structured_outputs
+
     assert {:ok, gemini} = ModelCatalog.fetch("google/gemini-3.1-flash-lite")
     assert gemini.prompt_micros_per_million == 250_000
     assert gemini.completion_micros_per_million == 1_500_000
@@ -95,6 +102,7 @@ defmodule ChatbotHubVe.LLM.ModelCatalogTest do
              "google/gemma-4-26b-a4b-it",
              "google/gemma-4-31b-it",
              "gpt-oss-120b",
+             "minimax/minimax-m2.7",
              "openai/gpt-5.4-nano",
              "openai/gpt-oss-120b",
              "openai/gpt-oss-20b"

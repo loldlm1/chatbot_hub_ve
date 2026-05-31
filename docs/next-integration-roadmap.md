@@ -128,6 +128,11 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   schema flags, Response Healing, and no hidden `model_fallback` candidates.
   `xiaomi/mimo-v2.5` was not added because OpenRouter metadata did not advertise
   `structured_outputs`, which is required by the current strict route contract.
+  A post-completion route audit admitted `minimax/minimax-m2.7` after direct
+  app-shaped strict-output and tool-call probes passed; the current staging
+  order is `openrouter/deepseek/deepseek-v4-flash`,
+  `openrouter/minimax/minimax-m2.7`,
+  `openrouter/google/gemini-3.1-flash-lite`, then the existing fallbacks.
   Detailed implementation plan archived at
   `docs/archive/phase-45-openrouter-strict-schema-ordered-routes-healing-plan.md`.
 

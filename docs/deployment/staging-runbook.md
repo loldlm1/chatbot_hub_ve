@@ -233,6 +233,12 @@ strict-schema attempts, with raw strict success 6/6 and healed strict success
 Response Healing plugin proof, selected provider `Google`, and
 `hidden_model_fallback_count = 0`.
 
+The current post-completion route audit admits `minimax/minimax-m2.7` and moves
+the measured staging order to `openrouter/deepseek/deepseek-v4-flash`,
+`openrouter/minimax/minimax-m2.7`,
+`openrouter/google/gemini-3.1-flash-lite`, then
+`openrouter/openai/gpt-oss-120b`.
+
 OpenRouter fallback-model settings are removed. Production OpenRouter widget
 settings should use ordered route ids directly, planner reasoning `medium`,
 final-answer minimum `medium`, final-answer maximum `high`, and provider policy
@@ -1025,8 +1031,9 @@ For the current paid OpenRouter production path, set **Assistant mode** to live
 routes and configure the **Ordered LLM routes** list directly. Do not configure
 OpenRouter fallback-model settings; Phase 45 removed those legacy fields from
 runtime and the database. The current deployed staging route order is
-`openrouter/google/gemini-3.1-flash-lite`,
-`openrouter/deepseek/deepseek-v4-flash`, then
+`openrouter/deepseek/deepseek-v4-flash`,
+`openrouter/minimax/minimax-m2.7`,
+`openrouter/google/gemini-3.1-flash-lite`, then
 `openrouter/openai/gpt-oss-120b`. Keep direct Cerebras only for parity QA
 sessions.
 

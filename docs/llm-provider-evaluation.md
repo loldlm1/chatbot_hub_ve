@@ -466,6 +466,22 @@ endpoint for `response_format` JSON Schema requests, including the app-like
 MiMo only through a future route-admission sprint or after OpenRouter can
 certify the full strict request parameter set for that model.
 
+`minimax/minimax-m2.7` was validated with direct OpenRouter curl probes after
+Phase 45 completion. OpenRouter metadata advertised `response_format`,
+`structured_outputs`, `tools`, and `tool_choice`. App-shaped requests using
+`models: ["minimax/minimax-m2.7"]`, `provider.require_parameters=true`,
+Response Healing, and `structured_outputs=true` returned valid strict JSON
+Schema. A native tool-orchestration request using `tools` and
+`tool_choice="auto"` returned one `lookup_catalog` tool call with parsed
+arguments. The route is admitted as a strict paid candidate. The next measured
+staging order is:
+
+1. `openrouter/deepseek/deepseek-v4-flash`
+2. `openrouter/minimax/minimax-m2.7`
+3. `openrouter/google/gemini-3.1-flash-lite`
+4. Existing fallback routes, with `openrouter/openai/gpt-oss-120b` kept as the
+   slower high-capacity fallback.
+
 ### Phase 33 Structured-Output Contract Probe
 
 Phase 33 adds a bounded probe for strict planner/final-answer schemas. Use it

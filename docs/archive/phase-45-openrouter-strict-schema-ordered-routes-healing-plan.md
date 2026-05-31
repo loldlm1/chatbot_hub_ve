@@ -98,6 +98,13 @@
   is omitted, but OpenRouter rejects even `response_format`-only JSON Schema
   requests for MiMo when `provider.require_parameters=true`, returning no
   eligible endpoint. It remains outside the strict route catalog.
+- Post-completion model audit admitted `minimax/minimax-m2.7` after direct
+  OpenRouter curl probes confirmed both app-shaped strict JSON Schema output
+  and native tool calls with `provider.require_parameters=true`. The updated
+  staging order to validate with real widget turns is
+  `openrouter/deepseek/deepseek-v4-flash`,
+  `openrouter/minimax/minimax-m2.7`,
+  `openrouter/google/gemini-3.1-flash-lite`, then the existing fallback routes.
 
 ## Overview
 
