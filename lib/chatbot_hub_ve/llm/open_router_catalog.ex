@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Audit
   alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.OpenRouterModelValidationRun
   alias ChatbotHubVe.LLM.OpenRouterProviderEndpoint
@@ -126,6 +127,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
     |> Repo.insert()
     |> case do
       {:ok, %OpenRouterModel{} = model} ->
+        record_model_audit("system.openrouter_model.add", model)
         maybe_enqueue_validation(model, enqueue_validation?)
         {:ok, model}
 
@@ -208,6 +210,8 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
           end)
           |> Enum.sort_by(& &1.catalog_position)
 
+        record_model_reorder_audit(reordered)
+
         {:ok, reordered}
       end
     end)
@@ -242,10 +246,16 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
               metadata: %{}
             })
 
+          record_model_audit("system.openrouter_model.validation_started", model, %{
+            validation_run_id: validation_run.id
+          })
+
           {:ok, %{model: model, validation_run: validation_run}}
 
         model.status in ["pending_validation", "validation_failed"] ->
-          {:ok, %{model: discard_model!(model), validation_run: nil}}
+          discarded = discard_model!(model)
+          record_model_audit("system.openrouter_model.discard", discarded)
+          {:ok, %{model: discarded, validation_run: nil}}
 
         true ->
           {:error, :not_retryable}
@@ -257,8 +267,15 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   def enqueue_validation(model_or_id, opts \\ []) do
     with {:ok, %OpenRouterModel{} = model} <- fetch_model(model_or_id),
-         :ok <- ensure_retryable_for_enqueue(model) do
-      OpenRouterModelValidationWorker.enqueue(model.id, opts)
+         :ok <- ensure_retryable_for_enqueue(model),
+         {:ok, job} <- OpenRouterModelValidationWorker.enqueue(model.id, opts) do
+      if model.status == "validation_failed" do
+        record_model_audit("system.openrouter_model.validation_retry_enqueued", model, %{
+          attempt_count: model.validation_attempt_count
+        })
+      end
+
+      {:ok, job}
     end
   end
 
@@ -300,6 +317,10 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
         model = update_model!(model, model_attrs)
         validation_run = update_latest_run(model, run_attrs)
 
+        record_model_audit("system.openrouter_model.validation_succeeded", model, %{
+          validation_run_id: validation_run && validation_run.id
+        })
+
         {:ok, %{model: model, validation_run: validation_run}}
       else
         {:error, :not_validating}
@@ -329,6 +350,12 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
         validation_run = update_latest_run(model, run_attrs)
 
+        record_model_audit("system.openrouter_model.validation_failed", model, %{
+          validation_run_id: validation_run && validation_run.id,
+          failure_code: validation_run && validation_run.safe_failure_code,
+          failed_status: validation_run && validation_run.status
+        })
+
         {:ok, %{model: model, validation_run: validation_run}}
       else
         {:error, :not_validating}
@@ -348,6 +375,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
         })
 
       maybe_enqueue_route_cleanup(disabled)
+      record_model_audit("system.openrouter_model.disable", disabled)
 
       {:ok, disabled}
     end)
@@ -358,6 +386,7 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
       model = locked_model!(model_or_id)
       discarded = discard_model!(model)
       maybe_enqueue_route_cleanup(discarded)
+      record_model_audit("system.openrouter_model.discard", discarded)
       {:ok, discarded}
     end)
   end
@@ -386,6 +415,35 @@ defmodule ChatbotHubVe.LLM.OpenRouterCatalog do
 
   defp maybe_enqueue_route_cleanup(%OpenRouterModel{} = model) do
     _ignored = OpenRouterRouteCleanupWorker.enqueue(OpenRouterModel.route_id(model))
+    :ok
+  end
+
+  defp record_model_reorder_audit([]), do: :ok
+
+  defp record_model_reorder_audit([first | _rest] = reordered) do
+    record_model_audit("system.openrouter_model.reorder", first, %{
+      route_count: length(reordered),
+      first_model_id: first.model_id
+    })
+  end
+
+  defp record_model_audit(action, %OpenRouterModel{} = model, metadata \\ %{}) do
+    _ignored =
+      Audit.create_event(%{
+        action: action,
+        target_type: "open_router_model",
+        target_id: to_string(model.id),
+        metadata:
+          %{
+            model_id: model.model_id,
+            route_id: OpenRouterModel.route_id(model),
+            status: model.status,
+            enabled: model.enabled,
+            attempt_count: model.validation_attempt_count
+          }
+          |> Map.merge(metadata)
+      })
+
     :ok
   end
 

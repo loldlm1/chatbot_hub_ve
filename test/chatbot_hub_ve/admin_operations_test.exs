@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
+  alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
@@ -10,7 +11,11 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.RAG
+  alias ChatbotHubVe.Widget
+  alias ChatbotHubVe.Workers.OpenRouterRouteCleanupWorker
 
   test "tenant summaries are scoped and do not return message content" do
     scope = scope_fixture()
@@ -54,6 +59,106 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert [%{queue: "catalog", state: "available", count: 1}] = AdminOperations.job_counts()
     assert AdminOperations.recent_failed_jobs() == []
+  end
+
+  test "OpenRouter model lifecycle and cleanup write safe audit events" do
+    raw_markers = [
+      "RAW_PROVIDER_BODY",
+      "sk-test-secret",
+      "PRIVATE_PROMPT",
+      "customer private text"
+    ]
+
+    model_id = "example/audit-lifecycle-#{System.unique_integer([:positive])}"
+    {:ok, model} = OpenRouterCatalog.add_model(model_id, enqueue_validation?: false)
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(model)
+
+    {:ok, %{model: failed}} =
+      OpenRouterCatalog.mark_validation_failed(validating, %{
+        safe_failure_code: "schema_contract",
+        safe_failure_message: "RAW_PROVIDER_BODY sk-test-secret",
+        step_summaries: %{
+          "metadata" => %{
+            "status" => "failed",
+            "raw_payload" => "RAW_PROVIDER_BODY",
+            "private_prompt" => "PRIVATE_PROMPT"
+          }
+        },
+        metadata: %{"customer_message" => "customer private text"}
+      })
+
+    assert {:ok, _job} = OpenRouterCatalog.enqueue_validation(failed)
+    assert {:ok, %{model: retrying}} = OpenRouterCatalog.retry_validation(failed)
+
+    assert {:ok, %{model: validated}} =
+             OpenRouterCatalog.mark_validated(retrying, %{capabilities: strict_capabilities()})
+
+    assert {:ok, _disabled} = OpenRouterCatalog.disable_model(validated)
+
+    [first, second | _rest] = OpenRouterCatalog.validated_models()
+    assert {:ok, _reordered} = OpenRouterCatalog.reorder_validated_models([second.id, first.id])
+
+    cleanup_route_id = validated_route!("example/audit-cleanup")
+    cleanup_model_id = String.replace_prefix(cleanup_route_id, "openrouter/", "")
+    scope = scope_fixture()
+    {:ok, settings} = Widget.get_or_create_settings(scope)
+
+    assert {:ok, _settings} =
+             Widget.update_settings(scope, settings, %{
+               live_llm_routes: [cleanup_route_id, "openrouter/openai/gpt-oss-120b"]
+             })
+
+    assert {:ok, _disabled} = OpenRouterCatalog.disable_model(cleanup_model_id)
+    assert :ok = perform_job(OpenRouterRouteCleanupWorker, %{"route_id" => cleanup_route_id})
+
+    events = Audit.list_events(limit: 100)
+    actions = Enum.map(events, & &1.action)
+
+    for action <- [
+          "system.openrouter_model.add",
+          "system.openrouter_model.validation_started",
+          "system.openrouter_model.validation_failed",
+          "system.openrouter_model.validation_retry_enqueued",
+          "system.openrouter_model.validation_succeeded",
+          "system.openrouter_model.disable",
+          "system.openrouter_model.reorder",
+          "system.openrouter_route_cleanup"
+        ] do
+      assert action in actions
+    end
+
+    failed_event =
+      Enum.find(
+        events,
+        &(&1.action == "system.openrouter_model.validation_failed" and
+            &1.target_id == to_string(failed.id))
+      )
+
+    assert failed_event.metadata["model_id"] == failed.model_id
+    assert failed_event.metadata["failure_code"] == "schema_contract"
+    refute Map.has_key?(failed_event.metadata, "safe_failure_message")
+    refute Map.has_key?(failed_event.metadata, "step_summaries")
+
+    retry_event =
+      Enum.find(
+        events,
+        &(&1.action == "system.openrouter_model.validation_retry_enqueued" and
+            &1.target_id == to_string(failed.id))
+      )
+
+    assert retry_event.metadata["attempt_count"] == 1
+
+    cleanup_event =
+      Enum.find(
+        events,
+        &(&1.action == "system.openrouter_route_cleanup" and &1.tenant_id == scope.tenant_id)
+      )
+
+    assert cleanup_event.metadata["removed_route_id"] == cleanup_route_id
+    assert cleanup_event.metadata["ordered_route_count"] == 1
+
+    safe_dump = inspect(events)
+    Enum.each(raw_markers, &refute(safe_dump =~ &1))
   end
 
   test "activity summary exposes safe durable turn diagnostics only" do
@@ -454,5 +559,30 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
 
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
+  end
+
+  defp validated_route!(model_id) do
+    model_id = "#{model_id}-#{System.unique_integer([:positive])}"
+
+    {:ok, model} =
+      OpenRouterCatalog.add_model(model_id,
+        enqueue_validation?: false,
+        capabilities: strict_capabilities()
+      )
+
+    {:ok, %{model: validating}} = OpenRouterCatalog.start_validation(model)
+    {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
+
+    OpenRouterModel.route_id(validated)
+  end
+
+  defp strict_capabilities do
+    %{
+      "reasoning" => true,
+      "tools" => true,
+      "tool_choice" => true,
+      "structured_outputs" => true,
+      "response_format" => true
+    }
   end
 end

@@ -6,6 +6,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.OpenRouterModel
+  alias ChatbotHubVe.LLM.OpenRouterProviderEndpoint
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Workers.OpenRouterModelValidationWorker
 
@@ -68,6 +69,63 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     assert html =~ "No compatible endpoints."
     assert html =~ "metadata_no_compatible_endpoints"
     assert html =~ "Metadata: failed"
+    refute html =~ "RAW_PROVIDER_BODY"
+  end
+
+  test "renders provider ranking explanations without raw endpoint snapshots", %{conn: conn} do
+    operator = operator_fixture()
+    model = validated_model!("example/provider-ranking-ui")
+
+    provider_endpoint!(model, %{
+      provider_slug: "deepinfra",
+      provider_name: "DeepInfra",
+      provider_tag: "fast",
+      status: "available",
+      supported_parameters: ["tools", "tool_choice", "response_format"],
+      prompt_micros_per_million: 39_000,
+      completion_micros_per_million: 180_000,
+      latency_p90_ms: 900,
+      throughput_p90_tokens_per_second: Decimal.new("30.5000"),
+      weighted_score: Decimal.new("88.1250"),
+      eligible: true,
+      eligibility_reason: "strict_capability_match",
+      metadata_snapshot: %{
+        "score_explanation" => %{
+          "components" => %{
+            "input_price" => "0.21",
+            "output_price" => "0.24",
+            "latency_p90" => "0.72",
+            "throughput_p90" => "0.84"
+          },
+          "raw_provider_body" => "RAW_PROVIDER_BODY"
+        }
+      }
+    })
+
+    provider_endpoint!(model, %{
+      provider_slug: "missinghost",
+      provider_name: "MissingHost",
+      status: "available",
+      supported_parameters: ["tools"],
+      eligible: false,
+      eligibility_reason: "missing_required_parameters:tool_choice",
+      metadata_snapshot: %{"raw_provider_body" => "RAW_PROVIDER_BODY"}
+    })
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/openrouter-models")
+
+    assert html =~ "Provider ranking"
+    assert html =~ "1/2 eligible"
+    assert html =~ "DeepInfra"
+    assert html =~ "MissingHost"
+    assert html =~ "88.1250"
+    assert html =~ "Input price"
+    assert html =~ "0.21"
+    assert html =~ "Missing metrics"
+    assert html =~ "missing_required_parameters:tool_choice"
     refute html =~ "RAW_PROVIDER_BODY"
   end
 
@@ -276,5 +334,18 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     validated = validated_model!(model_id)
     {:ok, disabled} = OpenRouterCatalog.disable_model(validated)
     disabled
+  end
+
+  defp provider_endpoint!(model, attrs) do
+    attrs =
+      attrs
+      |> Map.put(:open_router_model_id, model.id)
+      |> Map.put_new(:supported_parameters, [])
+      |> Map.put_new(:eligible, true)
+      |> Map.put_new(:metadata_snapshot, %{})
+
+    %OpenRouterProviderEndpoint{}
+    |> OpenRouterProviderEndpoint.changeset(attrs)
+    |> Repo.insert!()
   end
 end

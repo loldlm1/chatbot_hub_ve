@@ -58,6 +58,7 @@ test("admin OpenRouter models page exposes add, filters, retry, disabled, and or
 
   await page.getByRole("link", { name: "Validated" }).click();
   await expect(page.locator("#global-openrouter-order")).toBeVisible();
+  await expect(page.getByText("Provider ranking").first()).toBeVisible();
   await expect(page.locator('button[aria-label^="Move"]').first()).toBeVisible();
   await expectNoDocumentOverflow(page);
 

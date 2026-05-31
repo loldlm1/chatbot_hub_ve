@@ -5,6 +5,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
 
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.OpenRouterModel
+  alias ChatbotHubVe.LLM.OpenRouterValidationReport
   alias ChatbotHubVeWeb.AdminAudit
   alias ChatbotHubVeWeb.AdminAuth
 
@@ -197,10 +198,12 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
 
   defp model_row(%OpenRouterModel{} = model) do
     endpoints = OpenRouterCatalog.list_provider_endpoints(model)
+    latest_validation_run = OpenRouterCatalog.latest_validation_run(model)
+    validation_report = OpenRouterValidationReport.build(model, latest_validation_run, endpoints)
 
     %{
       model: model,
-      latest_validation_run: OpenRouterCatalog.latest_validation_run(model),
+      validation_report: validation_report,
       provider_endpoint_count: length(endpoints),
       eligible_provider_endpoint_count: Enum.count(endpoints, & &1.eligible)
     }
@@ -349,6 +352,17 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
 
   defp route_id(%OpenRouterModel{} = model), do: OpenRouterModel.route_id(model)
 
+  defp endpoint_summary(%{
+         validation_report: %{provider_ranking_summary: %{total_count: 0}}
+       }),
+       do: "-"
+
+  defp endpoint_summary(%{
+         validation_report: %{provider_ranking_summary: summary}
+       }) do
+    "#{summary.eligible_count}/#{summary.total_count} eligible"
+  end
+
   defp endpoint_summary(%{provider_endpoint_count: 0}), do: "-"
 
   defp endpoint_summary(row) do
@@ -363,34 +377,6 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
 
   defp capability?(_model, _capability), do: false
 
-  defp step_summary_badges(nil), do: []
-
-  defp step_summary_badges(%{step_summaries: summaries}) when is_map(summaries) do
-    summaries
-    |> Enum.sort_by(fn {step, _summary} -> to_string(step) end)
-    |> Enum.map(fn {step, summary} -> {humanize_step(step), step_summary_status(summary)} end)
-  end
-
-  defp step_summary_badges(_run), do: []
-
-  defp step_summary_status(summary) when is_map(summary) do
-    Map.get(summary, "status") ||
-      Map.get(summary, :status) ||
-      Map.get(summary, "result") ||
-      Map.get(summary, :result) ||
-      "recorded"
-  end
-
-  defp step_summary_status(summary) when is_binary(summary), do: String.slice(summary, 0, 60)
-  defp step_summary_status(_summary), do: "recorded"
-
-  defp humanize_step(step) do
-    step
-    |> to_string()
-    |> String.replace("_", " ")
-    |> String.capitalize()
-  end
-
   defp yes_no(true), do: "yes"
   defp yes_no(false), do: "no"
   defp yes_no(_value), do: "-"
@@ -398,6 +384,22 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
   defp format_integer(nil), do: "-"
   defp format_integer(value) when is_integer(value), do: Integer.to_string(value)
   defp format_integer(value), do: to_string(value)
+
+  defp eligibility_badge_class(true), do: "badge badge-success badge-sm"
+  defp eligibility_badge_class(false), do: "badge badge-outline badge-sm"
+  defp eligibility_label(true), do: "eligible"
+  defp eligibility_label(false), do: "excluded"
+
+  defp score_component_label(key) do
+    key
+    |> to_string()
+    |> String.replace("_", " ")
+    |> String.capitalize()
+  end
+
+  defp format_score(nil), do: "-"
+  defp format_score(""), do: "-"
+  defp format_score(score), do: to_string(score)
 
   @impl true
   def render(assigns) do
@@ -564,29 +566,41 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
               <td class="min-w-64">
                 <div class="space-y-2">
                   <p class="text-xs text-base-content/60">
-                    attempt {row.model.validation_attempt_count}/{OpenRouterCatalog.max_validation_attempts()}
+                    attempt {row.validation_report.attempt_count}/{OpenRouterCatalog.max_validation_attempts()}
                   </p>
                   <p
-                    :if={row.latest_validation_run && row.latest_validation_run.safe_failure_message}
+                    :if={row.validation_report.failure_message}
                     class="max-w-96 text-sm text-error"
                   >
-                    {row.latest_validation_run.safe_failure_message}
+                    {row.validation_report.failure_message}
                   </p>
                   <p
-                    :if={row.latest_validation_run && row.latest_validation_run.safe_failure_code}
+                    :if={row.validation_report.failure_code}
                     class="font-mono text-xs text-base-content/60"
                   >
-                    {row.latest_validation_run.safe_failure_code}
+                    {row.validation_report.failure_code}
                   </p>
                   <div
-                    :if={step_summary_badges(row.latest_validation_run) != []}
+                    :if={row.validation_report.steps != []}
                     class="flex max-w-96 flex-wrap gap-1"
                   >
                     <span
-                      :for={{step, status} <- step_summary_badges(row.latest_validation_run)}
+                      :for={step <- row.validation_report.steps}
                       class="badge badge-outline badge-sm"
                     >
-                      {step}: {status}
+                      {step.label}: {step.status}
+                    </span>
+                  </div>
+                  <div
+                    :if={row.validation_report.selected_provider_names != []}
+                    class="flex max-w-96 flex-wrap gap-1 text-xs text-base-content/70"
+                  >
+                    <span class="text-base-content/60">selected</span>
+                    <span
+                      :for={provider <- row.validation_report.selected_provider_names}
+                      class="badge badge-ghost badge-sm"
+                    >
+                      {provider}
                     </span>
                   </div>
                 </div>
@@ -615,7 +629,91 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
                 <p>prompt {format_money_micros(row.model.prompt_micros_per_million)}</p>
                 <p>completion {format_money_micros(row.model.completion_micros_per_million)}</p>
               </td>
-              <td>{endpoint_summary(row)}</td>
+              <td class="min-w-80">
+                <details class="rounded-md border border-base-300 bg-base-200/40 open:bg-base-100">
+                  <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2">
+                    <span class="text-sm font-medium">Provider ranking</span>
+                    <span class="badge badge-outline badge-sm">{endpoint_summary(row)}</span>
+                  </summary>
+                  <div class="space-y-3 border-t border-base-300 px-3 py-3 text-xs">
+                    <p
+                      :if={row.validation_report.provider_score_summary == []}
+                      class="text-base-content/60"
+                    >
+                      No provider endpoint metadata.
+                    </p>
+                    <div
+                      :for={provider <- row.validation_report.provider_score_summary}
+                      class="space-y-2 border-b border-base-300/70 pb-3 last:border-b-0 last:pb-0"
+                    >
+                      <div class="flex min-w-0 items-start justify-between gap-3">
+                        <div class="min-w-0">
+                          <p class="truncate font-semibold">{provider.provider_name}</p>
+                          <p class="truncate font-mono text-base-content/60">
+                            {provider.provider_slug}
+                          </p>
+                        </div>
+                        <span class={eligibility_badge_class(provider.eligible)}>
+                          {eligibility_label(provider.eligible)}
+                        </span>
+                      </div>
+
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <p class="text-base-content/50">Score</p>
+                          <p class="font-mono">{format_score(provider.weighted_score)}</p>
+                        </div>
+                        <div>
+                          <p class="text-base-content/50">P90 latency</p>
+                          <p class="font-mono">
+                            {format_integer(provider.metrics.latency_p90_ms)} ms
+                          </p>
+                        </div>
+                        <div>
+                          <p class="text-base-content/50">P90 throughput</p>
+                          <p class="font-mono">
+                            {format_score(provider.metrics.throughput_p90_tokens_per_second)}
+                          </p>
+                        </div>
+                        <div>
+                          <p class="text-base-content/50">Parameters</p>
+                          <p class="break-words">
+                            {Enum.join(provider.supported_parameters, ", ")}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p :if={provider.eligibility_reason} class="break-words text-base-content/70">
+                        {if provider.eligible, do: "Eligibility", else: "Exclusion"}: {provider.eligibility_reason}
+                      </p>
+
+                      <div :if={map_size(provider.score_components) > 0} class="space-y-1">
+                        <p class="font-medium">Score components</p>
+                        <div class="flex flex-wrap gap-1">
+                          <span
+                            :for={{key, value} <- provider.score_components}
+                            class="badge badge-outline badge-sm"
+                          >
+                            {score_component_label(key)} {value}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div :if={provider.missing_metrics != []} class="space-y-1">
+                        <p class="font-medium text-warning">Missing metrics</p>
+                        <div class="flex flex-wrap gap-1">
+                          <span
+                            :for={metric <- provider.missing_metrics}
+                            class="badge badge-warning badge-outline badge-sm"
+                          >
+                            {metric}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </td>
               <td class="min-w-40 text-right">
                 <div class="flex flex-wrap justify-end gap-2">
                   <button
