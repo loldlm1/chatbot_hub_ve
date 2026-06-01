@@ -8,7 +8,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterStrictSchemaProbeTest do
 
     widget_settings_fixture(scope,
       llm_mode: "live_openrouter",
-      workflow_contract: "planned_answer",
+      workflow_contract: "planned_tool_answer",
       live_llm_routes: [
         "openrouter/openai/gpt-oss-120b",
         "openrouter/google/gemini-3.1-flash-lite"

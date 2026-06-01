@@ -627,7 +627,7 @@ defmodule ChatbotHubVe.Chat do
            grounding_context: result.grounding_context,
            retrieval_trace: result.retrieval_trace,
            stream:
-             [StreamEvent.started(%{"mode" => "buffered_planned_answer"})] ++
+             [StreamEvent.started(%{"mode" => "buffered_planned_tool_answer"})] ++
                tool_progress_events ++
                [
                  StreamEvent.completed(response, %{

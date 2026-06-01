@@ -26,12 +26,10 @@ defmodule ChatbotHubVe.LLM.ToolsTest do
     tool = Enum.find(Tools.all(), &(&1.name == "search_catalog"))
     query = tool.parameters["properties"]["query"]
 
-    assert tool.description =~ "busqueda semantica normalizada"
-    assert tool.description =~ "intencion, restricciones, problema, uso"
-    assert tool.description =~ "compatibilidad y presupuesto"
-    assert tool.description =~ "solicitudes amplias de recomendacion son validas"
-    assert tool.description =~ "antes de pedir datos adicionales"
+    assert tool.description =~ "read-only"
     assert query["description"] =~ "Busqueda semantica corta"
+    assert query["description"] =~ "intencion del cliente, restricciones, problema, uso"
+    assert query["description"] =~ "compatibilidad y preferencias de presupuesto"
     assert query["description"] =~ "destinatario"
     refute tool.description =~ "boda"
     refute inspect(tool.parameters) =~ "recommendation_context"

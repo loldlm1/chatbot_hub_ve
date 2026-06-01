@@ -8,7 +8,7 @@
     "catalog_fit": "must_be_classified_before_scoring"
   },
   "default_behavior": {
-    "workflow_contract": "planned_answer",
+    "workflow_contract": "planned_tool_answer",
     "assistant_profile": "hardware_store_niche"
   },
   "scenarios": [

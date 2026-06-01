@@ -337,7 +337,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       "live_llm_routes",
       "live_llm_daily_attempt_limit"
     ])
-    |> Map.put("workflow_contract", "planned_answer")
+    |> Map.put("workflow_contract", "planned_tool_answer")
     |> update_attr("live_llm_routes", &parse_routes/1)
   end
 

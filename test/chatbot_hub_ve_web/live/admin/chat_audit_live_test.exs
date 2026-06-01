@@ -43,7 +43,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                stage: "planner",
                status: "succeeded",
                metadata: %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "answer_kind" => "simple",
                  "needs_tools" => true,
                  "recommended_final_effort" => "low",
@@ -139,7 +139,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                stage: "tool",
                status: "succeeded",
                metadata: %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "tool_names" => ["search_products"],
                  "candidate_count" => 2,
                  "failed_tool_count" => 0
@@ -156,7 +156,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                stage: "answer",
                status: "succeeded",
                metadata: %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "final_effort" => "low"
                }
              })
@@ -171,7 +171,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                state_hash: String.duplicate("c", 64),
                snapshot: %{
                  "state_version" => "workflow_state_v1",
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "phase_index" => 4,
                  "evidence_status" => "sufficient",
                  "terminal" => %{
@@ -216,7 +216,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "pos=3"
     assert html =~ "sha=abcdef123456"
     assert html =~ "El plan visible no era JSON."
-    assert html =~ "planned_answer"
+    assert html =~ "planned_tool_answer"
     assert html =~ "planner -&gt; tool orchestrator -&gt; answer"
     assert html =~ "One shopper-visible turn can contain planner"
     assert html =~ "tool orchestration, and final-answer phases"
@@ -269,7 +269,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                step_index: 1,
                stage: "planner",
                status: "succeeded",
-               metadata: %{"workflow_contract" => "planned_answer"}
+               metadata: %{"workflow_contract" => "planned_tool_answer"}
              })
              |> Repo.insert()
 
@@ -281,7 +281,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                step_index: 2,
                stage: "tool",
                status: "succeeded",
-               metadata: %{"workflow_contract" => "planned_answer"}
+               metadata: %{"workflow_contract" => "planned_tool_answer"}
              })
              |> Repo.insert()
 
@@ -293,7 +293,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                step_index: 3,
                stage: "answer",
                status: "succeeded",
-               metadata: %{"workflow_contract" => "planned_answer"}
+               metadata: %{"workflow_contract" => "planned_tool_answer"}
              })
              |> Repo.insert()
 
@@ -340,7 +340,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
     assert html =~ "Runtime"
     assert html =~ "Visible turns"
-    assert html =~ "planned_answer"
+    assert html =~ "planned_tool_answer"
     assert html =~ "planner -&gt; tool orchestrator -&gt; answer"
     assert html =~ "shopper-visible widget turns"
     assert html =~ "contract=invalid_json"
@@ -436,7 +436,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                state_hash: String.duplicate("d", 64),
                snapshot: %{
                  "state_version" => "workflow_state_v1",
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "phase_index" => 2,
                  "tool_rounds_used" => 1,
                  "evidence_status" => "insufficient",
@@ -547,7 +547,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                status: "succeeded",
                llm_attempt_id: planner_attempt.id,
                metadata: %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "answer_kind" => "simple",
                  "completion_mode" => "answer_now"
                }
@@ -563,7 +563,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                stage: "answer",
                status: "skipped",
                metadata: %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "final_effort" => "planner_only",
                  "reason" => "planner_only"
                }

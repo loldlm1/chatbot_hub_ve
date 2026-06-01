@@ -53,7 +53,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
                session: :session,
                user_message: :user_message,
                attrs: %{locale: "es"},
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                planner_state: %{
                  decision: %{
                    completion_mode: "answer_now",
@@ -73,7 +73,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
                      %{
                        "answer_source" => "planner_simple_answer",
                        "completion_mode" => "answer_now",
-                       "workflow_contract" => "planned_answer"
+                       "workflow_contract" => "planned_tool_answer"
                      }}
 
     assert_received {:assistant_metadata, "mock", "fake:test"}
@@ -150,7 +150,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -209,7 +209,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -268,7 +268,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -325,7 +325,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,

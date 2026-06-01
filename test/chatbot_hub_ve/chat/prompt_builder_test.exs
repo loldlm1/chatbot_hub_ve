@@ -164,8 +164,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
     assert Enum.at(prompt.messages, 0).content =~ "precio"
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
-    assert Enum.at(prompt.messages, 0).content =~ "tool_objective"
-    assert Enum.at(prompt.messages, 0).content =~ "evidence_gap"
+    assert Enum.at(prompt.messages, 0).content =~ "esquema estructurado adjunto"
+    assert Enum.at(prompt.messages, 0).content =~ "No escribas nombres de herramientas"
     refute Enum.at(prompt.messages, 0).content =~ "search_catalog"
     refute Enum.at(prompt.messages, 0).content =~ "get_live_facts"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
@@ -222,7 +222,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "restricciones, problema, uso, destinatario, compatibilidad y presupuesto"
     assert prompt =~ "Para recomendaciones amplias"
     refute prompt =~ "search_catalog"
-    assert prompt =~ "devuelve las herramientas necesarias"
+    assert prompt =~ "devuelve texto interno breve para el planner"
     assert prompt =~ "Usa filtros numericos de precio"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "evidencia de herramientas es debil"
@@ -235,9 +235,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   test "planner prompt keeps clarification valid without blocking broad catalog search" do
     prompt = PromptBuilder.planner_prompt()
 
-    assert prompt =~ "solicitud amplia de producto o recomendacion"
-    assert prompt =~ "busqueda inicial"
-    assert prompt =~ "ambiguedad critica"
+    assert prompt =~ "Pide aclaracion solo cuando falte un dato critico"
+    assert prompt =~ "Busca evidencia cuando el cliente pida productos"
+    assert prompt =~ "No inventes moneda, precios, stock"
   end
 
   test "planner prompts include bounded recent sanitized context before the latest user message" do

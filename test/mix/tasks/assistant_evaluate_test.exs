@@ -153,7 +153,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
           "--corpus",
           "general_store_long_chat_service_v1",
           "--workflow-contracts",
-          "direct_answer,planned_answer"
+          "direct_answer,planned_tool_answer"
         ])
       end)
 
@@ -161,7 +161,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "planned_cases=1"
     assert output =~ "max_provider_requests=5"
     refute output =~ "workflow=direct_answer"
-    assert output =~ "workflow=planned_answer"
+    assert output =~ "workflow=planned_tool_answer"
     assert output =~ "expertise=general_store"
     assert output =~ "force_compaction=true"
     assert output =~ "corpus_seed case=general_store_long_chat_service_v1"

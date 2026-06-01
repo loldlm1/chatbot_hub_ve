@@ -154,7 +154,7 @@ it with an effective direct-answer or medium-effort answer.
 Phase 30 completion baseline, captured from staging on 2026-05-21:
 
 - Tenant/profile: active staging tenant with `Ferreteria y herramientas`.
-- Workflow and route: `planned_answer` through `cerebras/gpt-oss-120b`.
+- Workflow and route: `planned_tool_answer` through `cerebras/gpt-oss-120b`.
 - Report path in staging:
   `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
 - Result: 6 completed cases, 0 runtime failed cases.
@@ -178,14 +178,14 @@ recommendations when the general catalog has weak, unrelated, or no matching
 hardware evidence. Staging should be restored to the general-store tenant
 profile after the run.
 
-`planned_answer` remains the production-like baseline, but Phase 31 may compare
+`planned_tool_answer` remains the production-like baseline, but Phase 31 may compare
 it with `direct_answer` on the same price-comparison and long-chat cases. The
 comparison should decide per failure class whether planning adds useful tool,
 retrieval, or context value, or whether a direct answer is equally good with
 lower cost and latency.
 
 The evaluator supports this comparison with
-`--workflow-contracts direct_answer,planned_answer`. This expands each selected
+`--workflow-contracts direct_answer,planned_tool_answer`. This expands each selected
 corpus case across both workflows and prints the per-case provider-request
 ceiling before any live provider call is spent.
 
@@ -212,11 +212,11 @@ not as an answer-quality failure.
 | Workflow | Planner | Final reasoning | Tools | Primary use |
 | --- | --- | --- | --- | --- |
 | `direct_answer` | off | app-owned policy | off | one-step baseline and cheap compatibility checks |
-| `planned_answer` | tenant-configured structured planner with bounded workflow state | planner/runtime recommendation clamped by tenant bounds | native OpenRouter tool orchestration when supported; planner-to-final fallback for demo, free, or non-native routes | normal production-like widget path |
+| `planned_tool_answer` | tenant-configured structured planner with bounded workflow state | planner/runtime recommendation clamped by tenant bounds | native OpenRouter tool orchestration when supported; planner-to-final fallback for demo, free, or non-native routes | normal production-like widget path |
 
-`planned_tool_answer` is historical terminology only. New settings expose
-`planned_answer`; legacy stored input should be normalized to that public
-contract instead of preserving a separate runtime branch.
+`planned_tool_answer` is the canonical planned workflow contract. Legacy
+`planned_answer` input should be normalized to `planned_tool_answer` instead of
+preserving a separate runtime branch.
 
 Tenant expertise belongs between the global system contract and grounding. Good
 profiles describe store domain, customer segments, jobs to be done, customer
@@ -647,7 +647,7 @@ The default operator harness runs `6` assistant-turn cases:
 - `2` workflow modes: direct baseline and niche planned workflow.
 - `1` safe staging route by default: `cerebras/gpt-oss-120b`.
 
-With non-native routes, `planned_answer` uses one planner request and one
+With non-native routes, `planned_tool_answer` uses one planner request and one
 final-answer request. Supported native OpenRouter routes can add a
 tool-orchestrator request plus an after-tool planner request for each bounded
 tool round, and `WorkflowState` carries the safe phase handoff. Reserve provider

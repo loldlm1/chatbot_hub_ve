@@ -7,8 +7,10 @@ defmodule ChatbotHubVe.Chat.AssistantVoiceTest do
     voice = AssistantVoice.planner()
 
     assert voice =~ "<voz_del_asistente>"
-    assert voice =~ "answer_now"
-    assert voice =~ "needs_clarification"
+    assert voice =~ "persona practica de tienda"
+    assert voice =~ "una sola aclaracion util"
+    refute voice =~ "answer_now"
+    refute voice =~ "needs_clarification"
     refute voice =~ "tool_calls"
   end
 

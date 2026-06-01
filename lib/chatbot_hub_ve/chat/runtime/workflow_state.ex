@@ -11,7 +11,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   alias ChatbotHubVe.Chat.PlannerDecision
 
   @state_version "workflow_state_v1"
-  @workflow_contract "planned_answer"
+  @workflow_contract "planned_tool_answer"
   @max_rounds 3
 
   @max_chain_events 12

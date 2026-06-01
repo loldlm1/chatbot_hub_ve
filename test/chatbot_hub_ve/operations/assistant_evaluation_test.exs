@@ -24,7 +24,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              "fallback"
            ]
 
-    assert Enum.uniq(Enum.map(matrix, & &1.behavior_mode)) == ["planned_answer"]
+    assert Enum.uniq(Enum.map(matrix, & &1.behavior_mode)) == ["planned_tool_answer"]
   end
 
   test "dry_run returns only safe evaluation planning metadata" do
@@ -71,7 +71,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     behavior_mode = %{
       id: "widget_planned",
-      workflow_contract: "planned_answer",
+      workflow_contract: "planned_tool_answer",
       assistant_profile: :none
     }
 
@@ -210,7 +210,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.remaining_daily_attempts_after_max == 30
     assert summary.corpus_tracks == ["general_store_baseline", "hardware_store_niche_probe"]
     assert summary.staging_baseline.tenant_public_id == scope.tenant_public_id
-    assert summary.staging_baseline.widget_runtime.workflow_contract == "planned_answer"
+    assert summary.staging_baseline.widget_runtime.workflow_contract == "planned_tool_answer"
 
     assert Enum.all?(summary.cases, &Map.has_key?(&1, :expectations))
     refute inspect(summary) =~ "Compara las opciones disponibles"
@@ -226,7 +226,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                scope.tenant_public_id,
                "https://store.example.com",
                corpus: ["general_store_long_chat_service_v1"],
-               workflow_contracts: ["direct_answer", "planned_answer"],
+               workflow_contracts: ["direct_answer", "planned_tool_answer"],
                daily_attempt_limit: 50
              )
 
@@ -236,7 +236,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.max_provider_requests == 5
     assert summary.corpus_tracks == ["general_store_long_chat_service"]
 
-    assert Enum.map(summary.cases, & &1.workflow_contract) == ["planned_answer"]
+    assert Enum.map(summary.cases, & &1.workflow_contract) == ["planned_tool_answer"]
     assert Enum.all?(summary.cases, &(&1.expertise_mode == "general_store"))
     assert Enum.all?(summary.cases, &(&1.force_compaction == true))
     assert Enum.all?(summary.cases, &(&1.seed_message_count > 0))
@@ -268,7 +268,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                "id" => "seeded",
                "track" => "general_store_long_chat_service",
                "default_behavior" => %{
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "assistant_profile" => "general_store"
                },
                "scenarios" => [
@@ -286,7 +286,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     [evaluation_case] = Corpus.to_cases(corpus, workflow_contracts: ["direct_answer"])
 
-    assert evaluation_case.workflow_contract == "planned_answer"
+    assert evaluation_case.workflow_contract == "planned_tool_answer"
     assert evaluation_case.assistant_profile == :general_store
     assert evaluation_case.force_compaction
     assert evaluation_case.seed_message_count == 2
@@ -506,7 +506,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
       status: "succeeded",
       session_id: "chat_sess_test",
       turn_ids: ["chat_turn_test"],
-      workflow_contract: "planned_answer",
+      workflow_contract: "planned_tool_answer",
       expertise_mode: "general_store",
       model: "openrouter/test",
       provider_requests: 1,

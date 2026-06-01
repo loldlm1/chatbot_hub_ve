@@ -59,8 +59,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
 
   @default_behavior_modes [
     %{
-      id: "planned_answer",
-      workflow_contract: "planned_answer",
+      id: "planned_tool_answer",
+      workflow_contract: "planned_tool_answer",
       assistant_profile: :tenant
     }
   ]
@@ -118,14 +118,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
         id: "long_chat_compaction:#{prompt_budget_mode}:#{model}",
         evaluation_kind: "single_session_compaction",
         behavior_mode: "niche_planned_server_tools",
-        workflow_contract: "planned_answer",
+        workflow_contract: "planned_tool_answer",
         assistant_profile: :tenant,
         model: model,
         prompt_budget_mode: prompt_budget_mode,
         turns: live_turns,
         prompt_count: length(live_turns),
         max_provider_requests:
-          max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}),
+          max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}),
         planned_chat_sessions: 1,
         seed_messages: seed_messages,
         seed_message_count: length(seed_messages),
@@ -151,14 +151,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
         id: "context_smoke:#{prompt_budget_mode}:#{model}",
         evaluation_kind: "single_session_context_smoke",
         behavior_mode: "niche_planned_server_tools",
-        workflow_contract: "planned_answer",
+        workflow_contract: "planned_tool_answer",
         assistant_profile: :tenant,
         model: model,
         prompt_budget_mode: prompt_budget_mode,
         turns: live_turns,
         prompt_count: length(live_turns),
         max_provider_requests:
-          max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}),
+          max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}),
         planned_chat_sessions: 1,
         seed_messages: seed_messages,
         seed_message_count: length(seed_messages),
@@ -182,14 +182,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
         id: "tool_smoke:#{prompt_budget_mode}:#{model}",
         evaluation_kind: "single_session_tool_smoke",
         behavior_mode: "niche_planned_server_tools",
-        workflow_contract: "planned_answer",
+        workflow_contract: "planned_tool_answer",
         assistant_profile: :tenant,
         model: model,
         prompt_budget_mode: prompt_budget_mode,
         turns: live_turns,
         prompt_count: length(live_turns),
         max_provider_requests:
-          max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}),
+          max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}),
         planned_chat_sessions: 1,
         seed_messages: [],
         seed_message_count: 0,
@@ -273,7 +273,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
   def case_max_provider_requests(evaluation_case),
     do: evaluation_case.max_provider_requests * evaluation_case.prompt_count
 
-  defp max_provider_requests_for_mode(%{workflow_contract: "planned_answer"}), do: 2
+  defp max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}), do: 2
   defp max_provider_requests_for_mode(_behavior_mode), do: 2
 
   defp prompt_turns(%{turns: turns}) when is_list(turns) and turns != [], do: turns

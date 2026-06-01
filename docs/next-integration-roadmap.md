@@ -783,8 +783,8 @@ and safer to extend.
 
 - Keep tenant expertise as store-specific business context, but replace ambiguous
   runtime “assistant profiles” with explicit workflow contracts. `direct_answer`
-  remains the one-step baseline; `planned_answer` is the production-like path.
-  `planned_tool_answer` remains as a compatibility alias for old settings and
+  remains the one-step baseline; `planned_tool_answer` is the production-like path.
+  `planned_answer` remains only as a compatibility alias for old settings and
   audits.
 - Introduce provider-agnostic turn orchestration that can run one-step,
   two-step, or three-step workflows while keeping each LLM phase bounded,
@@ -1324,7 +1324,7 @@ action-language answers such as "voy a buscar...".
 
 **Scope:**
 
-- Preserve the existing `planned_answer` workflow and avoid adding a new admin
+- Preserve the existing `planned_tool_answer` workflow and avoid adding a new admin
   workflow selector.
 - Keep simple non-catalog turns eligible for a one-request planner fast path
   when the planner returns a validated safe customer answer.
@@ -1899,7 +1899,7 @@ state without duplicating prompt context.
 - Extended planner handoff fields with bounded `tool_objective` and
   `evidence_gap` data, then fed those validated fields into workflow state.
 - Removed the legacy structured server-tools runtime path from the active
-  widget workflow so `planned_answer` uses the OpenRouter-native workflow-state
+  widget workflow so `planned_tool_answer` uses the OpenRouter-native workflow-state
   architecture.
 - Added admin attempt and turn audit workflow-state timelines, plus safe
   evaluation/reporting metrics for workflow-state token cost, tool rounds,

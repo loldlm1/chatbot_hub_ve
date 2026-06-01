@@ -32,7 +32,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts()
              )
 
@@ -105,7 +105,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts()
              )
 
@@ -181,7 +181,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Busco algo economico",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts(max_native_tool_rounds: 1)
              )
 
@@ -225,7 +225,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:error, %{attempts: attempts}} =
              Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts()
              )
 
@@ -375,7 +375,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Necesito un martillo",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                rag_opts: [use_embeddings: false],
                llm_opts: native_llm_opts(use_embeddings: false)
              )
@@ -588,7 +588,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Necesito un taladro",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                rag_opts: [use_embeddings: false],
                llm_opts: native_llm_opts(max_native_tool_rounds: 2, use_embeddings: false)
              )

@@ -42,8 +42,7 @@ defmodule ChatbotHubVe.LLM.Tools do
   defp search_catalog do
     Tool.new!(%{
       name: "search_catalog",
-      description:
-        "Busca productos read-only del catalogo conectado del tenant actual.",
+      description: "Busca productos read-only del catalogo conectado del tenant actual.",
       parameters: %{
         "type" => "object",
         "additionalProperties" => false,

@@ -64,7 +64,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Necesito una recomendacion",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -154,7 +154,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Necesito ropa formal",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :openrouter,
                  provider_module: ChatbotHubVe.LLM.MockProvider,

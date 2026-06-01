@@ -1,43 +1,46 @@
 defmodule ChatbotHubVe.Chat.Workflow do
   alias ChatbotHubVe.LLM.RouteCatalog
 
-  @contracts ~w(planned_answer)
+  @canonical_contract "planned_tool_answer"
+  @contracts [@canonical_contract]
   @legacy_profile_to_contract %{
-    "demo" => "planned_answer",
-    "live_basic" => "planned_answer",
-    "live_production_like" => "planned_answer",
-    "live_agentic" => "planned_answer"
+    "demo" => @canonical_contract,
+    "live_basic" => @canonical_contract,
+    "live_production_like" => @canonical_contract,
+    "live_agentic" => @canonical_contract
   }
 
   def contracts, do: @contracts
   def valid?(contract), do: contract in @contracts
-  def normalize_contract("planned_answer"), do: "planned_answer"
-  def normalize_contract(_contract), do: "planned_answer"
+  def normalize_contract("planned_tool_answer"), do: @canonical_contract
+  def normalize_contract("planned_answer"), do: @canonical_contract
+  def normalize_contract(_contract), do: @canonical_contract
 
   def from_legacy_profile(profile),
-    do: Map.get(@legacy_profile_to_contract, profile, "planned_answer")
+    do: Map.get(@legacy_profile_to_contract, profile, @canonical_contract)
 
+  def legacy_profile("planned_tool_answer"), do: "live_production_like"
   def legacy_profile("planned_answer"), do: "live_production_like"
   def legacy_profile(_contract), do: "live_production_like"
 
-  def planner?("planned_answer"), do: true
+  def planner?("planned_tool_answer"), do: true
   def planner?(_contract), do: false
 
-  def tool_phase?("planned_answer"), do: true
+  def tool_phase?("planned_tool_answer"), do: true
   def tool_phase?(_contract), do: false
 
-  def summary("planned_answer"),
+  def summary("planned_tool_answer"),
     do: %{planner: true, reasoning: "planner bounded", tools: true}
 
-  def summary(_contract), do: summary("planned_answer")
+  def summary(_contract), do: summary(@canonical_contract)
 
   def chat_response_attrs(mode, contract, route_ids, opts \\ [])
 
   def chat_response_attrs("demo", _contract, _route_ids, _opts) do
     [
       model: "fake:test",
-      workflow_contract: "planned_answer",
-      llm_opts: [provider: :fake, workflow_contract: "planned_answer"]
+      workflow_contract: @canonical_contract,
+      llm_opts: [provider: :fake, workflow_contract: @canonical_contract]
     ]
   end
 

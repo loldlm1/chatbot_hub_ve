@@ -7,7 +7,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
   test "records planner, tool, and final answer transitions with server-owned counters" do
     state =
-      [workflow_contract: "planned_answer", max_native_tool_rounds: 2]
+      [workflow_contract: "planned_tool_answer", max_native_tool_rounds: 2]
       |> WorkflowState.new()
       |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{attempt_id: 10})
 
@@ -138,7 +138,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     snapshot = WorkflowState.compact_snapshot(state)
 
     assert snapshot["state_version"] == "workflow_state_v1"
-    assert snapshot["workflow_contract"] == "planned_answer"
+    assert snapshot["workflow_contract"] == "planned_tool_answer"
     assert snapshot["state_hash"] == WorkflowState.state_hash(state)
     assert byte_size(snapshot["state_hash"]) == 64
 

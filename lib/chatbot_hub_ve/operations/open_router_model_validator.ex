@@ -638,7 +638,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
   defp run_validation_workflow(%Scope{} = scope, session, state, opts) do
     Chat.respond_to_user_message(scope, session.public_id, validation_workflow_prompt(opts),
-      workflow_contract: "planned_answer",
+      workflow_contract: "planned_tool_answer",
       model: state.model_id,
       llm_opts: workflow_llm_opts(state, opts),
       rag_opts: Keyword.get(opts, :rag_opts, [])

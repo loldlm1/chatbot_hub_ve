@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :avatar_url, :string
     field :llm_mode, :string, default: "fake"
     field :runtime_profile, :string, default: "demo"
-    field :workflow_contract, :string, default: "planned_answer"
+    field :workflow_contract, :string, default: "planned_tool_answer"
     field :prompt_budget_mode, :string
     field :planner_reasoning_effort, :string, default: "medium"
     field :final_answer_reasoning_min_effort, :string, default: "medium"
@@ -95,7 +95,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       avatar_url: nil,
       llm_mode: "fake",
       runtime_profile: "demo",
-      workflow_contract: "planned_answer",
+      workflow_contract: "planned_tool_answer",
       prompt_budget_mode: nil,
       planner_reasoning_effort: "medium",
       final_answer_reasoning_min_effort: "medium",
@@ -145,6 +145,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_text(:llm_mode)
     |> normalize_text(:runtime_profile)
     |> normalize_text(:workflow_contract)
+    |> normalize_workflow_contract()
     |> normalize_optional_text(:prompt_budget_mode)
     |> normalize_text(:planner_reasoning_effort)
     |> normalize_text(:final_answer_reasoning_min_effort)
@@ -363,12 +364,12 @@ defmodule ChatbotHubVe.Widget.Settings do
 
       get_change(changeset, :llm_mode) == "live_openrouter" ->
         changeset
-        |> put_change(:workflow_contract, "planned_answer")
+        |> put_change(:workflow_contract, "planned_tool_answer")
         |> put_change(:runtime_profile, "live_production_like")
 
       get_change(changeset, :llm_mode) == "fake" ->
         changeset
-        |> put_change(:workflow_contract, "planned_answer")
+        |> put_change(:workflow_contract, "planned_tool_answer")
         |> put_change(:runtime_profile, "demo")
 
       true ->
@@ -385,6 +386,13 @@ defmodule ChatbotHubVe.Widget.Settings do
       )
     else
       changeset
+    end
+  end
+
+  defp normalize_workflow_contract(changeset) do
+    case get_field(changeset, :workflow_contract) do
+      "planned_answer" -> put_change(changeset, :workflow_contract, "planned_tool_answer")
+      _workflow_contract -> changeset
     end
   end
 

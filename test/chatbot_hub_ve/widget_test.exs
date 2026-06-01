@@ -18,7 +18,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.locale == "es-VE"
       assert settings.llm_mode == "fake"
       assert settings.runtime_profile == "demo"
-      assert settings.workflow_contract == "planned_answer"
+      assert settings.workflow_contract == "planned_tool_answer"
       assert settings.live_llm_routes == OpenRouterCatalog.default_route_ids()
       assert settings.live_llm_daily_attempt_limit == 3
       assert settings.prompt_budget_mode == nil
@@ -50,7 +50,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  input_placeholder: "Pregunta sobre productos...",
                  suggested_prompts: ["Tienen delivery?", "Busco zapatos"],
                  avatar_url: "https://cdn.example.com/avatar.png",
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  prompt_budget_mode: "16k",
                  planner_reasoning_effort: "high",
                  final_answer_reasoning_min_effort: "low",
@@ -70,7 +70,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.avatar_url == "https://cdn.example.com/avatar.png"
       assert updated.llm_mode == "live_openrouter"
       assert updated.runtime_profile == "live_production_like"
-      assert updated.workflow_contract == "planned_answer"
+      assert updated.workflow_contract == "planned_tool_answer"
       assert updated.prompt_budget_mode == "16k"
       assert updated.planner_reasoning_effort == "high"
       assert updated.final_answer_reasoning_min_effort == "low"
@@ -142,7 +142,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:ok, updated} =
                Widget.update_settings(scope, settings, %{
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  live_llm_routes: ten_routes
                })
 
@@ -175,7 +175,7 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:ok, updated} =
                Widget.update_settings(scope, settings, %{
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  live_llm_routes: [
                    "openrouter/openai/gpt-oss-120b",
                    "openrouter/google/gemini-3.1-flash-lite",
@@ -234,16 +234,16 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:ok, attrs} = Widget.chat_response_attrs(scope)
       assert attrs[:model] == "fake:test"
-      assert attrs[:workflow_contract] == "planned_answer"
+      assert attrs[:workflow_contract] == "planned_tool_answer"
       assert attrs[:prompt_budget_mode] == "8k"
-      assert attrs[:llm_opts] == [provider: :fake, workflow_contract: "planned_answer"]
+      assert attrs[:llm_opts] == [provider: :fake, workflow_contract: "planned_tool_answer"]
     end
 
     test "chat_response_attrs/1 builds strict live OpenRouter catalog attrs" do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        workflow_contract: "planned_answer",
+        workflow_contract: "planned_tool_answer",
         prompt_budget_mode: "32k",
         live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it"],
         live_llm_daily_attempt_limit: 10
@@ -255,7 +255,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it"]
       refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
       assert attrs[:llm_opts][:max_attempts] == 1
-      assert attrs[:llm_opts][:workflow_contract] == "planned_answer"
+      assert attrs[:llm_opts][:workflow_contract] == "planned_tool_answer"
       assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it"]
       refute Keyword.has_key?(attrs[:llm_opts], :live_qa_daily_attempt_limit)
       assert attrs[:llm_opts][:provider_policy][:require_parameters] == true
@@ -268,7 +268,7 @@ defmodule ChatbotHubVe.WidgetTest do
       scope = scope_fixture()
 
       widget_settings_fixture(scope,
-        workflow_contract: "planned_answer",
+        workflow_contract: "planned_tool_answer",
         live_llm_routes: ["openrouter/openai/gpt-oss-120b"]
       )
 
@@ -310,26 +310,26 @@ defmodule ChatbotHubVe.WidgetTest do
 
       assert {:error, changeset} =
                Widget.update_settings(scope, settings, %{
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  live_llm_routes: ["openrouter/nvidia/nemotron-nano-9b-v2:free"]
                })
 
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
     end
 
-    test "chat_response_attrs/1 normalizes legacy planned tool workflow at validation" do
+    test "update_settings/3 normalizes legacy planned answer workflow at validation" do
       scope = scope_fixture()
 
       {:ok, settings} = Widget.get_or_create_settings(scope)
 
-      assert {:error, changeset} =
+      assert {:ok, updated} =
                Widget.update_settings(scope, settings, %{
                  llm_mode: "live_openrouter",
-                 workflow_contract: "planned_tool_answer",
+                 workflow_contract: "planned_answer",
                  live_llm_routes: ["openrouter/openai/gpt-oss-120b"]
                })
 
-      assert "is invalid" in errors_on(changeset).workflow_contract
+      assert updated.workflow_contract == "planned_tool_answer"
     end
   end
 

@@ -11,7 +11,7 @@ defmodule ChatbotHubVe.LLM.RuntimeProfile do
   def chat_response_attrs(profile, model, opts \\ [])
 
   def chat_response_attrs("demo", _model, _opts) do
-    Workflow.chat_response_attrs("demo", "planned_answer", [], [])
+    Workflow.chat_response_attrs("demo", "planned_tool_answer", [], [])
   end
 
   def chat_response_attrs(profile, model, opts)

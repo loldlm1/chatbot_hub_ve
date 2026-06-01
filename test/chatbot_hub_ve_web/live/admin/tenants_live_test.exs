@@ -234,7 +234,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert {:ok, settings} = Widget.get_or_create_settings(scope)
     assert settings.llm_mode == "live_openrouter"
     assert settings.runtime_profile == "live_production_like"
-    assert settings.workflow_contract == "planned_answer"
+    assert settings.workflow_contract == "planned_tool_answer"
     assert settings.prompt_budget_mode == "16k"
     assert settings.planner_reasoning_effort == "high"
     assert settings.final_answer_reasoning_min_effort == "medium"
@@ -252,7 +252,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     [event] = Audit.list_events(tenant_id: tenant.id, action: "admin.llm_routing.update")
     assert event.metadata["llm_mode"] == "live_openrouter"
-    assert event.metadata["workflow_contract"] == "planned_answer"
+    assert event.metadata["workflow_contract"] == "planned_tool_answer"
     assert event.metadata["context_budget_mode"] == "16k"
     assert event.metadata["planner_reasoning_effort"] == "high"
     assert event.metadata["final_answer_reasoning_min_effort"] == "medium"

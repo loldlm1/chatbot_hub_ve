@@ -11,6 +11,93 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   setup :verify_on_exit!
 
+  test "characterizes current after-tools planner cap gap before terminal-decision reducer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Busca un limpiador para poceta",
+               client_turn_id: "planned_cap_gap_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "limpiador para poceta manchas negras"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content: "La evidencia recuperada no alcanza; el planner debe decidir sin mas rondas.",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
+
+      assert workflow_state.content =~
+               "\"allowed_next_actions\":[\"answer_now\",\"needs_clarification\",\"final_answer\"]"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "limpiador sanitario antisarro para poceta manchas negras"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 6})
+       }}
+    end)
+
+    assert {:error, %{turn: failed_turn, reason: reason}} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(max_native_tool_rounds: 1, llm_response_retry_budget: 0)
+             )
+
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+    assert reason.metadata["contract_failure"] == "native_tool_loop_exhausted"
+
+    assert Enum.map(Attempts.list_for_session(scope, session), & &1.metadata["workflow_phase"]) ==
+             ["planner", "tool_orchestrator", "planner"]
+
+    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, failed_turn), & &1.phase) == [
+             "planner",
+             "tool_orchestrator",
+             "planner"
+           ]
+  end
+
   test "manual retry resumes a failed final-answer phase from the planner snapshot" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -54,7 +141,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
     assert {:error, %{turn: failed_turn}} =
              Chat.run_widget_turn(scope, turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts(llm_response_retry_budget: 0)
              )
 
@@ -96,7 +183,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, retried_turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts(llm_response_retry_budget: 0)
              )
 
@@ -141,9 +228,12 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       "catalog_intent" => catalog_intent,
       "normalized_query" => normalized_query,
       "answer_text" => "",
-      "tool_objective" => "",
+      "tool_objective" => tool_objective(turn_action, normalized_query),
       "evidence_gap" => "none",
       "memory_patch" => %{}
     })
   end
+
+  defp tool_objective("tool_assessment", normalized_query), do: normalized_query
+  defp tool_objective(_turn_action, _normalized_query), do: ""
 end

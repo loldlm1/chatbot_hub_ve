@@ -34,7 +34,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       case maybe_resume_retried_final_answer(opts) do
         {:resume, result} -> result
-        :full_run -> run_planned_answer_workflow(opts, planner_messages, current_summary)
+        :full_run -> run_planned_tool_answer_workflow(opts, planner_messages, current_summary)
       end
     else
       {:error, %{session: _session, user_message: _message} = error} ->
@@ -48,7 +48,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     end
   end
 
-  defp run_planned_answer_workflow(%{} = opts, planner_messages, current_summary) do
+  defp run_planned_tool_answer_workflow(%{} = opts, planner_messages, current_summary) do
     scope = Map.fetch!(opts, :scope)
     session = Map.fetch!(opts, :session)
     user_message = Map.fetch!(opts, :user_message)

@@ -10,7 +10,7 @@
     "temporary_stress_profile_allowed": "hardware_store_niche"
   },
   "default_behavior": {
-    "workflow_contract": "planned_answer",
+    "workflow_contract": "planned_tool_answer",
     "assistant_profile": "general_store"
   },
   "scenarios": [

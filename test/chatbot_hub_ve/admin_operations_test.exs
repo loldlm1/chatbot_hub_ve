@@ -192,7 +192,12 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     summary = AdminOperations.activity_summary(scope)
 
     assert Enum.map(summary.recent_workflow_steps, & &1.stage) == ["answer", "planner"]
-    assert Enum.all?(summary.recent_workflow_steps, &(&1.workflow_contract == "planned_answer"))
+
+    assert Enum.all?(
+             summary.recent_workflow_steps,
+             &(&1.workflow_contract == "planned_tool_answer")
+           )
+
     assert hd(summary.recent_workflow_steps).final_effort == "planner_only"
 
     refute inspect(summary.recent_workflow_steps) =~ "private workflow question"
@@ -227,7 +232,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert Enum.all?(
              audit.workflow_steps,
-             &(&1.metadata["workflow_contract"] == "planned_answer")
+             &(&1.metadata["workflow_contract"] == "planned_tool_answer")
            )
 
     assert [%{provider: "fake", model: "fake:test", workflow_phase: "planner"}] = audit.attempts
@@ -364,7 +369,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
                state_hash: String.duplicate("b", 64),
                snapshot: %{
                  "state_version" => "workflow_state_v1",
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "phase_index" => 2,
                  "tool_rounds_used" => 1,
                  "tool_round_limit_reached" => false,
@@ -409,7 +414,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
                state_hash: String.duplicate("a", 64),
                snapshot: %{
                  "state_version" => "workflow_state_v1",
-                 "workflow_contract" => "planned_answer",
+                 "workflow_contract" => "planned_tool_answer",
                  "phase_index" => 1,
                  "last_planner_decision" => %{"turn_action" => "tool_assessment"},
                  "compact_chain" => [
@@ -427,7 +432,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert [%{phase: "planner"}, tool_snapshot] = audit.workflow_state_snapshots
     assert tool_snapshot.phase == "tool_orchestrator"
     assert tool_snapshot.state_hash_short == String.duplicate("b", 12)
-    assert tool_snapshot.workflow_contract == "planned_answer"
+    assert tool_snapshot.workflow_contract == "planned_tool_answer"
     assert tool_snapshot.action == "tool_assessment"
     assert tool_snapshot.round_index == 1
     assert tool_snapshot.evidence_status == "insufficient"

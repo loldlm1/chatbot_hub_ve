@@ -232,14 +232,14 @@ Use explicit response mode plus workflow contract, not blended runtime profiles:
 
 - `Response mode = Demo response`: deterministic widget smoke with no provider quota.
 - `direct_answer`: one-step baseline.
-- `planned_answer`: structured planner, app-owned `WorkflowState`, optional
+- `planned_tool_answer`: structured planner, app-owned `WorkflowState`, optional
   native OpenRouter tool orchestration when the selected route supports it, then
   strict final answer. Demo, free, and non-native routes use the same public
   contract but run planner-to-final without the removed structured server-tools
   branch.
 
-`planned_tool_answer` is historical terminology only and should not be selected
-for new QA.
+`planned_tool_answer` is the canonical planned workflow for new QA. Legacy
+`planned_answer` data should normalize to `planned_tool_answer`.
 
 Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
 enabled assistant expertise profile. The default harness is `6` assistant cases.
@@ -435,7 +435,7 @@ mix assistant.evaluate \
 For manual storefront QA:
 
 1. Use `direct_answer` first to inspect the one-step baseline.
-2. Switch to `planned_answer` / `Planned answer` to compare the same questions
+2. Switch to `planned_tool_answer` / `Planned answer` to compare the same questions
    with planner-guided reasoning. Use a paid OpenRouter route when the native
    tool-orchestrator path is the thing being tested.
 3. Ask one discovery, one comparison, and one missing-fit prompt per pass.
@@ -522,7 +522,7 @@ when provider budget allows. Record pass/fail, aggregate token cost, source-toke
 counts, grounding/card alignment, and whether the answer stayed read-only.
 Do not paste full customer text or assistant text in the runbook.
 
-`planned_answer` is one shopper-visible widget turn. Internally it can create a
+`planned_tool_answer` is one shopper-visible widget turn. Internally it can create a
 planner provider request, a deterministic server-tools step, and a final-answer
 provider request. In admin audit, verify the visible turn count separately from
 provider request count; two provider requests for one visible user message is
@@ -655,7 +655,7 @@ Latest known Phase 30 live staging baseline, captured on 2026-05-21:
 
 - Report path in the staging container:
   `/tmp/assistant_evaluation/assistant-evaluation-20260521T022034Z-ten_g6PuNsp2Cjaz4cpT.json`
-- Workflow and route: `planned_answer`, `cerebras/gpt-oss-120b`.
+- Workflow and route: `planned_tool_answer`, `cerebras/gpt-oss-120b`.
 - Completed cases: 6.
 - Runtime failed cases: 0.
 - Failure labels: `price_comparison_missing` in 2 cases.
@@ -665,7 +665,7 @@ Latest known Phase 30 live staging baseline, captured on 2026-05-21:
 For Phase 31, use the Phase 30 corpus runner for answer-quality parity with the
 widget backend path and staging manual/browser smoke for iframe rendering parity.
 Long-chat QA should be human-realistic e-commerce service dialogue with changing
-but coherent constraints, not repeated filler text. Compare `planned_answer` and
+but coherent constraints, not repeated filler text. Compare `planned_tool_answer` and
 `direct_answer` only with a dry-run budget first, then a capped live run that
 respects the Cerebras `5 RPM` limit.
 
@@ -686,7 +686,7 @@ mix assistant.evaluate \
   --daily-attempt-limit 80 \
   --rpm-limit 5 \
   --corpus general_store_long_chat_service_v1 \
-  --workflow-contracts direct_answer,planned_answer
+  --workflow-contracts direct_answer,planned_tool_answer
 ```
 
 Run live only when the dry-run budget fits the daily cap and no other Cerebras
@@ -699,7 +699,7 @@ mix assistant.evaluate \
   --daily-attempt-limit 80 \
   --rpm-limit 5 \
   --corpus general_store_long_chat_service_v1 \
-  --workflow-contracts direct_answer,planned_answer \
+  --workflow-contracts direct_answer,planned_tool_answer \
   --execute
 ```
 

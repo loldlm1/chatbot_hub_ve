@@ -781,7 +781,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Compara estas opciones",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -800,7 +800,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
            ]
   end
 
-  test "planned_answer OpenRouter native path records planner tool planner final chain metadata" do
+  test "planned_tool_answer OpenRouter native path records planner tool planner final chain metadata" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -900,7 +900,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Busco un regalo util",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_openrouter_llm_opts()
              )
 
@@ -919,7 +919,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert List.last(result.attempts).metadata["structured_outputs_sent"] == true
   end
 
-  test "planned_answer OpenRouter native widget path persists workflow state snapshots" do
+  test "planned_tool_answer OpenRouter native widget path persists workflow state snapshots" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -999,7 +999,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: native_openrouter_llm_opts()
              )
 
@@ -1033,7 +1033,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     tool_snapshot = Enum.at(snapshots, 1)
     final_snapshot = List.last(snapshots)
 
-    assert planner_snapshot.snapshot["workflow_contract"] == "planned_answer"
+    assert planner_snapshot.snapshot["workflow_contract"] == "planned_tool_answer"
     assert planner_snapshot.snapshot["last_planner_decision"]["turn_action"] == "tool_assessment"
 
     assert planner_snapshot.snapshot["last_planner_decision"]["tool_objective"] ==
@@ -1087,11 +1087,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  use_embeddings: false
                ]
              )
@@ -1141,7 +1141,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                scope,
                session.public_id,
                "Muestrame opciones buenas por menos de 15",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -1217,7 +1217,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                scope,
                session.public_id,
                "Busca opciones por menos de 15 USD y ordenalas por precio.",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -1260,7 +1260,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                scope,
                session.public_id,
                "Necesito un repuesto compatible con un modelo que no mencione todavia.",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -1320,7 +1320,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                scope,
                session.public_id,
                "Puedes sugerirme algo para un evento familiar?",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -1363,7 +1363,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                scope,
                session.public_id,
                "Puedes recomendarme algo con buen precio?",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
@@ -1404,11 +1404,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:error, %{turn: failed_turn, reason: %Error{} = error}} =
              Chat.run_widget_turn(scope, turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  use_embeddings: false
                ]
              )
@@ -1477,11 +1477,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider: :mock,
                  provider_module: ChatbotHubVe.LLM.MockProvider,
-                 workflow_contract: "planned_answer",
+                 workflow_contract: "planned_tool_answer",
                  use_embeddings: false
                ]
              )
@@ -1536,7 +1536,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert {:ok, result} =
              Chat.respond_to_user_message(scope, session.public_id, "Necesito una recomendacion",
-               workflow_contract: "planned_answer",
+               workflow_contract: "planned_tool_answer",
                llm_opts: [
                  provider_module: ChatbotHubVe.LLM.MockProvider,
                  route_ids: [
