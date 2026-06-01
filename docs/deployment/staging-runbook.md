@@ -24,6 +24,66 @@ Current status:
 - Rails storefront widget smoke passed on May 12, 2026 after rotating the Hub widget token in the Spree operator admin.
 - Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that changes widget assets.
 
+## Phase 47 Planned Tool Answer QA
+
+Phase 47 makes `planned_tool_answer` the canonical planner-led widget runtime.
+Tenant settings no longer expose native tool round caps. The server owns the
+fixed budget:
+
+- `initial_plan`: first planner decision, no tool evidence yet.
+- `evidence_review`: planner review after server-side evidence/tool results.
+- `terminal_decision`: final planner decision when no more useful tool attempt
+  is allowed or when the next step must be clarification/final answer.
+
+Reaching the fixed cap is not an error by itself. After `initial_plan`, at most
+one materially refined tool attempt may be requested from `evidence_review`.
+When the cap is reached, the workflow must either answer with explicit
+limitations or ask the minimum useful clarification. Treat a turn as timed out
+only when provider/backend timing metadata shows a receive timeout, provider
+timeout, failed worker, or public stream deadline. A successful
+`terminal_decision` with limitations is intentional bounded behavior, not a
+stuck workflow.
+
+Expected safe audit shape:
+
+- Workflow contract: `planned_tool_answer`.
+- Planner stages: `initial_plan`, optional `evidence_review`, and optional
+  `terminal_decision`.
+- Prompt layers include XML-rendered stage policy/context names such as
+  `planner_stage`, `evidence_review_context`, `terminal_decision_context`,
+  `planner_grounding`, `planner_recent_transcript`, and `workflow_state`.
+- Evidence review shows compact product evidence only: citation key, title,
+  short description excerpt, and VES/USD price references when available.
+- Widget progress may show bounded `tool_activity_text`, but it must not be
+  stored as a permanent assistant message.
+
+Compact staging commands:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+```
+
+Phase 47 staging checklist:
+
+- Happy path: a clear product-discovery prompt completes through
+  `initial_plan -> tools -> evidence_review -> final_answer`.
+- False-positive RAG sufficiency: a vague or mismatched catalog prompt does not
+  accept five returned products blindly; `evidence_review` judges query/evidence
+  fit.
+- Refined query: a second tool attempt happens only when the revised normalized
+  query is materially different from prior queries.
+- Cap reached: the next planner stage is `terminal_decision`; no extra tools
+  run, and the customer answer states limitations or asks one focused
+  clarification.
+- Clarification: missing intent or product constraints produce the minimum
+  useful question instead of repeated tool attempts.
+- Admin audit UI: prompt manifests are readable as XML layers, planner outputs
+  remain JSON-schema validated, and reports reference safe public ids
+  (`chat_sess_*`, `chat_turn_*`, attempt ids) instead of raw transcripts,
+  prompts, provider payloads, credentials, or tokens.
+
 ## Phase 46 Dynamic OpenRouter Model Catalog QA
 
 Phase 46 makes the OpenRouter model catalog the source of truth for live
@@ -243,10 +303,11 @@ Use explicit response mode plus workflow contract, not blended runtime profiles:
 
 Before formal evaluation, confirm semantic RAG is healthy and the tenant has an
 enabled assistant expertise profile. The default harness is `6` assistant cases.
-Non-native planned turns use one planner request plus one final-answer request;
-native OpenRouter planned turns can add bounded tool-orchestrator and after-tool
-planner requests. Larger authorized runs can expand to `30+` bounded attempts
-when the selected route and daily attempt budget support the configured
+Non-native planned turns use one planner request plus one final-answer request.
+Native OpenRouter planned turns use the fixed Phase 47 budget: `initial_plan`,
+optional tool evidence plus `evidence_review`, and optional
+`terminal_decision`. Larger authorized runs can expand to `30+` bounded
+attempts when the selected route and daily attempt budget support that fixed
 workflow ceiling.
 
 ## Phase 20 Strict Model Admission

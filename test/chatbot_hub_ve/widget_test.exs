@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.WidgetTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.LLM.OpenRouterCatalog
+  alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Widget.Settings
 
@@ -56,7 +57,7 @@ defmodule ChatbotHubVe.WidgetTest do
                  final_answer_reasoning_min_effort: "low",
                  final_answer_reasoning_max_effort: "high",
                  llm_response_retry_budget: 0,
-                 max_native_tool_rounds: 3,
+                 max_native_tool_rounds: 0,
                  openrouter_provider_strategy: "none",
                  live_llm_routes: ["openrouter/google/gemma-4-26b-a4b-it"],
                  live_llm_daily_attempt_limit: 25
@@ -80,6 +81,35 @@ defmodule ChatbotHubVe.WidgetTest do
       assert updated.openrouter_provider_strategy == "none"
       assert updated.live_llm_routes == ["openrouter/google/gemma-4-26b-a4b-it"]
       assert updated.live_llm_daily_attempt_limit == 25
+    end
+
+    test "update_settings/3 normalizes legacy native tool round values to the fixed cap" do
+      scope = scope_fixture()
+      {:ok, settings} = Widget.get_or_create_settings(scope)
+
+      assert {:ok, settings} =
+               Widget.update_settings(scope, settings, %{
+                 workflow_contract: "planned_tool_answer",
+                 live_llm_routes: ["openrouter/openai/gpt-oss-120b"]
+               })
+
+      legacy_settings =
+        settings
+        |> Ecto.Changeset.change(max_native_tool_rounds: 0)
+        |> Repo.update!()
+
+      assert legacy_settings.max_native_tool_rounds == 0
+
+      attrs = Widget.chat_response_attrs(legacy_settings)
+      assert attrs[:llm_opts][:max_native_tool_rounds] == Settings.fixed_native_tool_rounds()
+
+      assert {:ok, updated} =
+               Widget.update_settings(scope, legacy_settings, %{
+                 launcher_label: "Asistente IA",
+                 max_native_tool_rounds: 1
+               })
+
+      assert updated.max_native_tool_rounds == Settings.fixed_native_tool_rounds()
     end
 
     test "validates colors, positions, prompts, avatar urls, and live LLM settings" do
@@ -124,7 +154,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert "has an invalid entry" in errors_on(changeset).live_llm_routes
 
       assert "must be less than or equal to 2" in errors_on(changeset).llm_response_retry_budget
-      assert "must be less than or equal to 3" in errors_on(changeset).max_native_tool_rounds
+      refute Map.has_key?(errors_on(changeset), :max_native_tool_rounds)
 
       assert "must be greater than or equal to 1" in errors_on(changeset).live_llm_daily_attempt_limit
     end

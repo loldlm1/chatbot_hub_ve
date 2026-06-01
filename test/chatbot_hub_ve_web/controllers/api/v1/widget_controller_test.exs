@@ -524,7 +524,6 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       widget_settings_fixture(scope,
         llm_mode: "live_openrouter",
         live_llm_routes: ["openrouter/openai/gpt-oss-120b"],
-        max_native_tool_rounds: 0,
         live_llm_daily_attempt_limit: 10
       )
 
@@ -534,18 +533,19 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         assert ["Bearer sk-test"] = Plug.Conn.get_req_header(conn, "authorization")
         assert {:ok, body, conn} = Plug.Conn.read_body(conn)
         payload = Jason.decode!(body)
-        phase = get_in(payload, ["response_format", "json_schema", "name"])
+        phase = widget_openrouter_phase(payload, Agent.get(request_phases, & &1))
         Agent.update(request_phases, &(&1 ++ [phase]))
 
         assert payload["stream"] == false
         assert payload["models"] == ["openai/gpt-oss-120b"]
         assert payload["provider"]["require_parameters"] == true
         refute Map.has_key?(payload["provider"], "max_price")
-        assert payload["response_format"]["type"] == "json_schema"
-        refute Map.has_key?(payload, "tools")
 
         case phase do
           "assistant_turn_plan" ->
+            assert payload["response_format"]["type"] == "json_schema"
+            refute Map.has_key?(payload, "tools")
+
             json(conn, 200, %{
               "id" => "gen_widget_live_planner",
               "model" => "openai/gpt-oss-120b",
@@ -565,7 +565,59 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
               }
             })
 
+          "native_tool" ->
+            assert is_list(payload["tools"])
+            assert payload["tool_choice"] == "auto"
+            refute Map.has_key?(payload, "response_format")
+
+            json(conn, 200, %{
+              "id" => "gen_widget_live_tool",
+              "model" => "openai/gpt-oss-120b",
+              "choices" => [
+                %{
+                  "finish_reason" => "tool_calls",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" => "",
+                    "tool_calls" => [
+                      %{
+                        "id" => "call_widget_search_catalog",
+                        "type" => "function",
+                        "function" => %{
+                          "name" => "search_catalog",
+                          "arguments" => Jason.encode!(%{"query" => "producto para correr"})
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "usage" => %{"prompt_tokens" => 50, "completion_tokens" => 12, "total_tokens" => 62}
+            })
+
+          "assistant_turn_plan_after_tools" ->
+            assert payload["response_format"]["type"] == "json_schema"
+            refute Map.has_key?(payload, "tools")
+
+            json(conn, 200, %{
+              "id" => "gen_widget_live_evidence_review",
+              "model" => "openai/gpt-oss-120b",
+              "choices" => [
+                %{
+                  "finish_reason" => "stop",
+                  "message" => %{
+                    "role" => "assistant",
+                    "content" => planner_final_answer_content("producto para correr")
+                  }
+                }
+              ],
+              "usage" => %{"prompt_tokens" => 54, "completion_tokens" => 10, "total_tokens" => 64}
+            })
+
           "assistant_answer" ->
+            assert payload["response_format"]["type"] == "json_schema"
+            refute Map.has_key?(payload, "tools")
+
             json(conn, 200, %{
               "id" => "gen_widget_live_answer",
               "model" => "openai/gpt-oss-120b",
@@ -607,7 +659,13 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert assistant_json["metadata"]["model"] == "openai/gpt-oss-120b"
       assert assistant_json["metadata"]["estimated_cost_micros"] > 0
       refute inspect(assistant_json) =~ raw_token
-      assert Agent.get(request_phases, & &1) == ["assistant_turn_plan", "assistant_answer"]
+
+      assert Agent.get(request_phases, & &1) == [
+               "assistant_turn_plan",
+               "native_tool",
+               "assistant_turn_plan_after_tools",
+               "assistant_answer"
+             ]
 
       assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_assistant.metadata["provider"] == "openrouter"
@@ -1011,5 +1069,32 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       "answer_text" => "",
       "memory_patch" => %{}
     })
+  end
+
+  defp planner_final_answer_content(normalized_query) do
+    Jason.encode!(%{
+      "turn_action" => "final_answer",
+      "catalog_intent" => "product_recommendation",
+      "normalized_query" => normalized_query,
+      "answer_text" => "",
+      "memory_patch" => %{}
+    })
+  end
+
+  defp widget_openrouter_phase(%{"tools" => tools}, _prior_phases) when is_list(tools),
+    do: "native_tool"
+
+  defp widget_openrouter_phase(payload, prior_phases) do
+    case get_in(payload, ["response_format", "json_schema", "name"]) do
+      "assistant_turn_plan" ->
+        if "native_tool" in prior_phases do
+          "assistant_turn_plan_after_tools"
+        else
+          "assistant_turn_plan"
+        end
+
+      phase ->
+        phase
+    end
   end
 end

@@ -95,6 +95,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert html =~ "Save widget experience"
     assert html =~ "Save LLM routing"
     assert html =~ "Ordered routes"
+    refute html =~ "Native tool rounds"
     assert html =~ "Assistant expertise"
     assert html =~ "Effective prompt preview"
     assert html =~ "Compaction contract"
@@ -222,7 +223,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
           "final_answer_reasoning_min_effort" => "medium",
           "final_answer_reasoning_max_effort" => "high",
           "llm_response_retry_budget" => "0",
-          "max_native_tool_rounds" => "3",
           "openrouter_provider_strategy" => "none",
           "live_llm_routes" =>
             "openrouter/google/gemma-4-26b-a4b-it\nopenrouter/google/gemma-4-26b-a4b-it\nopenrouter/openai/gpt-oss-120b",
@@ -258,7 +258,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert event.metadata["final_answer_reasoning_min_effort"] == "medium"
     assert event.metadata["final_answer_reasoning_max_effort"] == "high"
     assert event.metadata["llm_retry_budget"] == 0
-    assert event.metadata["max_native_tool_rounds"] == 3
+    refute Map.has_key?(event.metadata, "max_native_tool_rounds")
     assert event.metadata["openrouter_provider_strategy"] == "none"
     assert event.metadata["ordered_route_count"] == 2
 

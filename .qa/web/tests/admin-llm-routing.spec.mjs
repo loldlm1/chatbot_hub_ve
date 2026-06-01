@@ -37,6 +37,12 @@ test("admin tenant settings splits widget experience and LLM routing forms", asy
   await expect(page.getByRole("button", { name: "Save LLM routing" })).toBeVisible();
   await expect(page.getByText("OpenRouter fallback models")).toHaveCount(0);
   await expect(page.locator('textarea[name="widget[openrouter_model_fallbacks]"]')).toHaveCount(0);
+  await expect(page.getByText("Native tool rounds")).toHaveCount(0);
+  await expect(page.locator('[name="widget[max_native_tool_rounds]"]')).toHaveCount(0);
+  await expect(page.getByText("Planner attempts")).toBeVisible();
+  await expect(page.getByText("3 fixed")).toBeVisible();
+  await expect(page.getByText("Tool retries")).toBeVisible();
+  await expect(page.getByText("Evidence-gated")).toBeVisible();
 
   const routeTextarea = page.locator('textarea[name="widget[live_llm_routes]"]');
   await expect(routeTextarea).toBeVisible();

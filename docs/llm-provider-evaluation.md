@@ -218,6 +218,15 @@ not as an answer-quality failure.
 `planned_answer` input should be normalized to `planned_tool_answer` instead of
 preserving a separate runtime branch.
 
+Phase 47 fixes the planned runtime budget server-side. Tenant settings must not
+control native tool round counts. The bounded planner stages are
+`initial_plan`, optional `evidence_review`, and optional `terminal_decision`.
+After server evidence, `evidence_review` may request one materially different
+tool attempt; otherwise the workflow must move to a final answer or the minimum
+useful clarification. Hitting `terminal_decision` or the cap is expected bounded
+behavior, not a timeout, unless provider/backend timing metadata separately
+shows a failed or expired request.
+
 Tenant expertise belongs between the global system contract and grounding. Good
 profiles describe store domain, customer segments, jobs to be done, customer
 language, selection dimensions, disambiguation policy, and niche boundaries.
@@ -648,15 +657,16 @@ The default operator harness runs `6` assistant-turn cases:
 - `1` safe staging route by default: `cerebras/gpt-oss-120b`.
 
 With non-native routes, `planned_tool_answer` uses one planner request and one
-final-answer request. Supported native OpenRouter routes can add a
-tool-orchestrator request plus an after-tool planner request for each bounded
-tool round, and `WorkflowState` carries the safe phase handoff. Reserve provider
-budget from the configured workflow ceiling rather than assuming server-side
-tools are free. Larger authorized runs may expand the matrix to at least `30`
-bounded Cerebras requests when staging capacity allows. The command is dry-run
-by default and refuses to execute if semantic RAG is unhealthy, tenant expertise
-is not enabled, an unknown route is supplied, or the configured daily attempt
-budget cannot cover the worst-case request ceiling.
+final-answer request. Supported native OpenRouter routes can add server-side
+tool evidence, an `evidence_review` planner request, and, only when the cap or
+evidence ambiguity requires it, a `terminal_decision` planner request.
+`WorkflowState` carries the safe phase handoff. Reserve provider budget from the
+fixed Phase 47 workflow ceiling rather than assuming server-side tools are free.
+Larger authorized runs may expand the matrix to at least `30` bounded Cerebras
+requests when staging capacity allows. The command is dry-run by default and
+refuses to execute if semantic RAG is unhealthy, tenant expertise is not
+enabled, an unknown route is supplied, or the configured daily attempt budget
+cannot cover the worst-case request ceiling.
 
 ```bash
 mix assistant.evaluate \

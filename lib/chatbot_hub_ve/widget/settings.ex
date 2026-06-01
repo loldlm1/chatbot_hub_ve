@@ -15,8 +15,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   @openrouter_provider_strategies ~w(none weighted)
   @llm_response_retry_budget_min 0
   @llm_response_retry_budget_max 2
-  @max_native_tool_rounds_min 0
-  @max_native_tool_rounds_max 3
+  @fixed_native_tool_rounds 3
   @live_llm_routes_max 10
   @default_prompts [
     "Busco un producto especifico",
@@ -48,7 +47,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     field :final_answer_reasoning_min_effort, :string, default: "medium"
     field :final_answer_reasoning_max_effort, :string, default: "high"
     field :llm_response_retry_budget, :integer, default: 1
-    field :max_native_tool_rounds, :integer, default: 3
+    field :max_native_tool_rounds, :integer, default: @fixed_native_tool_rounds
 
     field :openrouter_provider_strategy, :string, default: "weighted"
 
@@ -75,8 +74,7 @@ defmodule ChatbotHubVe.Widget.Settings do
   def llm_response_retry_budget_range,
     do: @llm_response_retry_budget_min..@llm_response_retry_budget_max
 
-  def max_native_tool_rounds_range,
-    do: @max_native_tool_rounds_min..@max_native_tool_rounds_max
+  def fixed_native_tool_rounds, do: @fixed_native_tool_rounds
 
   def live_llm_routes_max, do: @live_llm_routes_max
 
@@ -101,7 +99,7 @@ defmodule ChatbotHubVe.Widget.Settings do
       final_answer_reasoning_min_effort: "medium",
       final_answer_reasoning_max_effort: "high",
       llm_response_retry_budget: 1,
-      max_native_tool_rounds: 3,
+      max_native_tool_rounds: @fixed_native_tool_rounds,
       openrouter_provider_strategy: "weighted",
       live_llm_routes: [],
       live_llm_daily_attempt_limit: LiveOpenRouter.default_daily_attempt_limit(),
@@ -130,7 +128,6 @@ defmodule ChatbotHubVe.Widget.Settings do
       :final_answer_reasoning_min_effort,
       :final_answer_reasoning_max_effort,
       :llm_response_retry_budget,
-      :max_native_tool_rounds,
       :openrouter_provider_strategy,
       :live_llm_routes,
       :live_llm_daily_attempt_limit,
@@ -154,6 +151,7 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> normalize_openrouter_provider_strategy()
     |> normalize_routes()
     |> normalize_prompts()
+    |> put_change(:max_native_tool_rounds, @fixed_native_tool_rounds)
     |> maybe_sync_legacy_runtime_fields(opts)
     |> validate_required([
       :tenant_id,
@@ -189,10 +187,6 @@ defmodule ChatbotHubVe.Widget.Settings do
     |> validate_number(:llm_response_retry_budget,
       greater_than_or_equal_to: @llm_response_retry_budget_min,
       less_than_or_equal_to: @llm_response_retry_budget_max
-    )
-    |> validate_number(:max_native_tool_rounds,
-      greater_than_or_equal_to: @max_native_tool_rounds_min,
-      less_than_or_equal_to: @max_native_tool_rounds_max
     )
     |> validate_inclusion(:openrouter_provider_strategy, @openrouter_provider_strategies)
     |> maybe_validate_live_llm_routes(opts)
