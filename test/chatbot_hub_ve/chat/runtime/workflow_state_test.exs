@@ -33,6 +33,14 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert WorkflowState.metadata(state)["tool_round_limit_reached"] == false
     assert [%{"round_index" => 1, "tools_called" => ["search_catalog"]}] = state.tool_progress
     assert state.evidence_status == "sufficient"
+    assert hd(state.tool_progress)["server_retrieval_status"] == "candidates_found"
+
+    assert hd(state.tool_progress)["query_history"] == [
+             %{
+               "query" => "taladro compacto",
+               "normalized_query" => "taladro compacto"
+             }
+           ]
 
     state =
       state
@@ -105,6 +113,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert after_tools_render =~ "\"phase\":\"planner_after_tools\""
     assert after_tools_render =~ "\"planner_stage\":\"evidence_review\""
     assert after_tools_render =~ "\"evidence_status\":\"sufficient\""
+    assert after_tools_render =~ "\"server_retrieval_status\":\"candidates_found\""
+    assert after_tools_render =~ "\"query_history\""
     assert after_tools_render =~ "\"evidence_gap\":\"catalog_needed\""
     assert after_tools_render =~ "\"tool_round_limit_reached\":true"
 
@@ -263,7 +273,15 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
         "rounds" => round,
         "tools_called" => tools_called,
         "queries" => ["taladro compacto"],
+        "query_history" => [
+          %{"query" => "taladro compacto", "normalized_query" => "taladro compacto"}
+        ],
+        "latest_query_change" => %{
+          "status" => "material",
+          "normalized_query" => "taladro compacto"
+        },
         "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
         "candidate_count" => candidate_count,
         "matched_count" => 1,
         "filtered_count" => 0,
@@ -272,6 +290,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       },
       tools_evidence: %{
         "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
         "tool_names" => tools_called,
         "candidate_count" => candidate_count,
         "matched_count" => 1,

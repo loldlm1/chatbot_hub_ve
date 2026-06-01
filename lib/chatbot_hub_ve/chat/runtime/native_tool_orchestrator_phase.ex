@@ -318,6 +318,9 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
 
     %{
       "evidence_status" => metadata["evidence_status"] || native_tool_status(tool_result),
+      "server_retrieval_status" =>
+        metadata["server_retrieval_status"] ||
+          native_server_retrieval_status(context, tool_result),
       "tool_names" => tool_result.tool_names,
       "tool_result_count" => tool_result.tool_result_count,
       "failed_tool_count" => tool_result.failed_tool_count,
@@ -335,7 +338,10 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
       "price_filter" => metadata["price_filter"] || %{},
       "required_evidence" => metadata["required_evidence"] || [],
       "limitations" => metadata["limitations"] || [],
-      "products" => Enum.map(context.citations, &citation_map/1)
+      "products" =>
+        context.results
+        |> Enum.zip(context.citations)
+        |> Enum.map(fn {result, citation} -> citation_map(citation, result) end)
     }
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
@@ -344,6 +350,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
   defp tools_evidence(_context, tool_result) do
     %{
       "evidence_status" => native_tool_status(tool_result),
+      "server_retrieval_status" => native_server_retrieval_status(nil, tool_result),
       "tool_names" => tool_result.tool_names,
       "tool_result_count" => tool_result.tool_result_count,
       "failed_tool_count" => tool_result.failed_tool_count,
@@ -351,15 +358,18 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     }
   end
 
-  defp citation_map(citation) do
+  defp citation_map(citation, result) do
     citation
     |> Map.from_struct()
     |> Map.take([
       :title,
+      :description_excerpt,
       :external_id,
       :sku,
       :currency,
       :price,
+      :price_ves,
+      :price_usd,
       :reference_currency,
       :reference_price,
       :in_stock,
@@ -367,9 +377,21 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
       :purchasable,
       :facts_source
     ])
+    |> Map.put(:match_signals, match_signals(result))
     |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
     |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
   end
+
+  defp match_signals(%{score: score, retrieval_mode: retrieval_mode}) do
+    %{
+      "score" => if(is_number(score), do: Float.round(score, 4)),
+      "retrieval_mode" => retrieval_mode
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
+
+  defp match_signals(_result), do: %{}
 
   defp capture_tool_audit(%{} = state, attempt, conclusion, tool_chain_summary) do
     _ignored =
@@ -436,6 +458,20 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
     do: "sufficient"
 
   defp native_tool_status(_tool_result), do: "insufficient"
+
+  defp native_server_retrieval_status(_context, %{failed_tool_count: failed})
+       when is_integer(failed) and failed > 0,
+       do: "tool_failure"
+
+  defp native_server_retrieval_status(%RAGContext{} = context, _tool_result) do
+    if length(context.citations || []) > 0 do
+      "candidates_found"
+    else
+      "no_candidates"
+    end
+  end
+
+  defp native_server_retrieval_status(_context, _tool_result), do: "no_candidates"
 
   defp candidate_count(%RAGContext{} = context), do: length(context.citations)
   defp candidate_count(_context), do: 0

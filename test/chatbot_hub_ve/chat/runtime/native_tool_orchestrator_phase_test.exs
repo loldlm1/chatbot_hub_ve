@@ -324,13 +324,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert Keyword.get(opts, :structured_outputs) == true
       assert Keyword.get(opts, :tools_enabled) == false
 
-      planner_grounding =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+      evidence_review =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "evidence_review_context"))
 
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert planner_grounding.content =~ "Martillo nativo"
+      assert evidence_review.content =~ "Martillo nativo"
+      assert evidence_review.content =~ "\"server_retrieval_status\":\"candidates_found\""
       assert workflow_state.content =~ "search_catalog"
 
       {:ok,
@@ -480,13 +481,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :phase_call_index) == 3
 
-      planner_grounding =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+      evidence_review =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "evidence_review_context"))
 
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert planner_grounding.content =~ "Taladro compacto"
+      assert evidence_review.content =~ "Taladro compacto"
+      assert evidence_review.content =~ "\"query_history\""
       assert workflow_state.content =~ "search_catalog"
       assert workflow_state.content =~ "\"tool_rounds_used\":1"
       refute workflow_state.content =~ "\"tool_round_limit_reached\":true"
@@ -544,13 +546,13 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :phase_call_index) == 5
 
-      planner_grounding =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "planner_grounding"))
+      evidence_review =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "evidence_review_context"))
 
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert planner_grounding.content =~ "Taladro compacto"
+      assert evidence_review.content =~ "Taladro compacto"
       assert workflow_state.content =~ "\"tool_rounds_used\":2"
       assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
 

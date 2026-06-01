@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
 
   @max_products 5
   @default_minimum_sufficient_score 0.35
+  @description_excerpt_chars 220
 
   def build(%Scope{} = scope, base_context, decision, opts \\ []) when is_map(decision) do
     with {:ok, tool_result} <-
@@ -45,6 +46,8 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
         metadata:
           Map.merge(context.metadata || %{}, %{
             "evidence_status" => evidence_status(candidates, ranked, decision, tool_result),
+            "server_retrieval_status" =>
+              server_retrieval_status(candidates, ranked, decision, tool_result),
             "planner_completion_mode" => decision.completion_mode,
             "planner_catalog_intent" => decision.catalog_intent,
             "planner_ranking_strategy" => Map.get(decision, :ranking_strategy)
@@ -58,6 +61,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   defp apply_decision(_context, decision, tool_result) do
     evidence = %{
       "evidence_status" => "insufficient",
+      "server_retrieval_status" => server_retrieval_status([], [], decision, tool_result),
       "candidate_count" => 0,
       "matched_count" => 0,
       "filtered_count" => 0,
@@ -161,6 +165,8 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
 
     %{
       "evidence_status" => status,
+      "server_retrieval_status" =>
+        server_retrieval_status(original_results, filtered_results, decision, tool_result),
       "completion_mode" => decision.completion_mode,
       "catalog_intent" => decision.catalog_intent,
       "normalized_query" => decision.normalized_query,
@@ -206,6 +212,25 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
 
       true ->
         "sufficient"
+    end
+  end
+
+  defp server_retrieval_status(candidates, matched, decision, tool_result) do
+    cond do
+      ambiguous_currency?(decision) ->
+        "price_ambiguous"
+
+      candidates == [] and (tool_result.failed_tool_count || 0) > 0 ->
+        "tool_failure"
+
+      candidates == [] ->
+        "no_candidates"
+
+      matched == [] ->
+        "no_usable_matches"
+
+      true ->
+        "candidates_found"
     end
   end
 
@@ -255,11 +280,15 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
       currency = price_currency(%{"currency" => citation.reference_currency || citation.currency})
 
       %{
-        "title" => citation.title,
+        "title" => safe_string(citation.title, 140),
+        "description_excerpt" =>
+          safe_string(citation.description_excerpt, @description_excerpt_chars),
         "external_id" => citation.external_id,
         "sku" => citation.sku,
         "currency" => citation.currency,
         "price" => citation.price,
+        "price_ves" => citation.price_ves,
+        "price_usd" => citation.price_usd,
         "reference_currency" => citation.reference_currency,
         "reference_price" => citation.reference_price,
         "in_stock" => citation.in_stock,
@@ -268,12 +297,33 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
         "facts_source" => citation.facts_source,
         "comparable_price" => result |> comparable_price(currency) |> maybe_decimal_to_string(),
         "comparable_currency" => currency,
+        "match_signals" => match_signals(result),
         "score" => Float.round(result.score, 4)
       }
       |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
       |> Map.new()
     end)
   end
+
+  defp match_signals(%ProductResult{} = result) do
+    %{
+      "score" => Float.round(result.score, 4),
+      "retrieval_mode" => result.retrieval_mode,
+      "score_band" => score_band(result.score)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
+
+  defp score_band(score) when is_number(score) do
+    cond do
+      score < minimum_sufficient_score() -> "weak"
+      score < 0.7 -> "candidate"
+      true -> "strong"
+    end
+  end
+
+  defp score_band(_score), do: nil
 
   defp comparable_price_count(results, decision) do
     currency = price_currency(Map.get(decision, :price_filter))
@@ -328,6 +378,17 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
 
   defp maybe_decimal_to_string(%Decimal{} = decimal), do: Decimal.to_string(decimal, :normal)
   defp maybe_decimal_to_string(_decimal), do: nil
+
+  defp safe_string(nil, _max), do: nil
+
+  defp safe_string(value, max) do
+    value
+    |> to_string()
+    |> String.replace(~r/[\r\n\t]+/, " ")
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+    |> String.slice(0, max)
+  end
 
   defp price_currency(nil), do: nil
   defp price_currency(%{"currency" => currency}) when currency in ["USD", "VES"], do: currency

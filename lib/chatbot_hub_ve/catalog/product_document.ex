@@ -54,6 +54,21 @@ defmodule ChatbotHubVe.Catalog.ProductDocument do
   def catalog_statuses, do: @catalog_statuses
   def embedding_statuses, do: @embedding_statuses
 
+  def description_excerpt(value, max_length \\ 220)
+
+  def description_excerpt(%__MODULE__{description: description}, max_length),
+    do: description_excerpt(description, max_length)
+
+  def description_excerpt(description, max_length) when is_binary(description) do
+    description
+    |> String.replace(~r/[\r\n\t]+/, " ")
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+    |> String.slice(0, max_length)
+  end
+
+  def description_excerpt(_description, _max_length), do: nil
+
   def changeset(product_document, attrs) do
     product_document
     |> cast(attrs, [

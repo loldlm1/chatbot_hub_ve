@@ -210,6 +210,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "older_context_recall",
              "grounding_context",
              "workflow_state",
+             "evidence_review_context",
              "planner_grounding",
              "recent_transcript",
              "planner_recent_transcript",
@@ -370,20 +371,32 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
         "rounds" => 1,
         "tools_called" => ["search_catalog"],
         "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
         "candidate_count" => 1,
-        "queries" => ["taladro compacto"]
+        "queries" => ["taladro compacto"],
+        "query_history" => [
+          %{"query" => "taladro compacto", "normalized_query" => "taladro compacto"}
+        ],
+        "latest_query_change" => %{
+          "status" => "material",
+          "normalized_query" => "taladro compacto"
+        }
       },
       tools_evidence: %{
         "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
         "tool_names" => ["search_catalog"],
         "candidate_count" => 1,
         "products" => [
           %{
             "title" => "Taladro compacto",
+            "description_excerpt" => "Taladro compacto para concreto y madera.",
             "external_id" => "prod_native_drill",
             "sku" => "SKU-NATIVE-DRILL",
             "currency" => "USD",
-            "price" => "39.00"
+            "price" => "39.00",
+            "price_usd" => "USD 39.00",
+            "match_signals" => %{"score" => 0.92, "retrieval_mode" => "semantic"}
           }
         ]
       },
@@ -454,9 +467,19 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              )
 
     assert after_tools_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
+    assert after_tools_prompt.context_manifest["source_tokens"]["evidence_review_context"] > 0
     assert after_tools_prompt.context_manifest["metadata"]["planner_stage"] == "evidence_review"
+    assert after_tools_prompt.context_manifest["metadata"]["evidence_review_view"] == "compact_v2"
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "planner_decision")
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "tool_state")
+    refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "memory")
+
+    refute Map.has_key?(
+             after_tools_prompt.context_manifest["source_tokens"],
+             "planner_recent_transcript"
+           )
+
+    refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "planner_grounding")
 
     after_tools_state_layer =
       Enum.find(after_tools_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
@@ -467,8 +490,28 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert after_tools_state_content =~ "\"phase\":\"planner_after_tools\""
     assert after_tools_state_content =~ "\"planner_stage\":\"evidence_review\""
     assert after_tools_state_content =~ "\"evidence_status\":\"sufficient\""
+    assert after_tools_state_content =~ "\"server_retrieval_status\":\"candidates_found\""
     refute after_tools_state_content =~ "prod_native_drill"
     refute after_tools_state_content =~ "SKU-NATIVE-DRILL"
+
+    evidence_review_layer =
+      Enum.find(
+        after_tools_prompt.context_manifest["layers"],
+        &(&1["name"] == "evidence_review_context")
+      )
+
+    evidence_review_content =
+      evidence_review_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert evidence_review_content =~ "<evidence_review_context>"
+    assert evidence_review_content =~ "\"server_retrieval_status\":\"candidates_found\""
+    assert evidence_review_content =~ "\"query_history\""
+    assert evidence_review_content =~ "Taladro compacto"
+    assert evidence_review_content =~ "Taladro compacto para concreto y madera."
+    assert evidence_review_content =~ "\"price_usd\":\"USD 39.00\""
+    assert evidence_review_content =~ "\"match_signals\""
+    refute evidence_review_content =~ "\"raw_tool_arguments\""
+    refute evidence_review_content =~ "\"tool_calls\""
 
     assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
 

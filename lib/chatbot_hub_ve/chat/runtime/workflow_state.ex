@@ -320,11 +320,14 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "workflow_contract" => state.workflow_contract,
       "phase_index" => state.phase_index,
       "evidence_status" => state.evidence_status,
+      "server_retrieval_status" => first_tool_value(state, "server_retrieval_status"),
       "candidate_count" => first_tool_value(state, "candidate_count"),
       "matched_count" => first_tool_value(state, "matched_count"),
       "filtered_count" => first_tool_value(state, "filtered_count"),
       "failed_tool_count" => first_tool_value(state, "failed_tool_count"),
       "limitations" => compact_list(first_tool_value(state, "limitations"), @max_limitations),
+      "query_history" => first_tool_value(state, "query_history"),
+      "latest_query_change" => first_tool_value(state, "latest_query_change"),
       "prior_planner_objective" =>
         state.last_planner_decision
         |> Map.take(["turn_action", "catalog_intent", "normalized_query", "evidence_gap"])
@@ -455,9 +458,18 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       ])
       |> safe_string(80)
 
+    server_retrieval_status =
+      first_present([
+        tools_evidence["server_retrieval_status"],
+        summary["server_retrieval_status"],
+        fetch(attrs, :server_retrieval_status)
+      ])
+      |> safe_string(80)
+
     %{
       "round_index" => round_index,
       "evidence_status" => evidence_status,
+      "server_retrieval_status" => server_retrieval_status,
       "tools_called" =>
         compact_list(
           first_present([
@@ -468,6 +480,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
           @max_tools
         ),
       "queries" => compact_list(summary["queries"], @max_queries),
+      "query_history" => compact_query_history(summary["query_history"]),
+      "latest_query_change" => compact_query_change(summary["latest_query_change"]),
       "candidate_count" =>
         integer_or_nil(
           first_present([
@@ -506,7 +520,10 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "rounds" => integer_or_nil(summary["rounds"]),
       "tools_called" => compact_list(summary["tools_called"], @max_tools),
       "queries" => compact_list(summary["queries"], @max_queries),
+      "query_history" => compact_query_history(summary["query_history"]),
+      "latest_query_change" => compact_query_change(summary["latest_query_change"]),
       "evidence_status" => safe_string(summary["evidence_status"], 80),
+      "server_retrieval_status" => safe_string(summary["server_retrieval_status"], 80),
       "candidate_count" => integer_or_nil(summary["candidate_count"]),
       "matched_count" => integer_or_nil(summary["matched_count"]),
       "filtered_count" => integer_or_nil(summary["filtered_count"]),
@@ -529,6 +546,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     evidence
     |> Map.take([
       "evidence_status",
+      "server_retrieval_status",
       "tool_names",
       "tool_result_count",
       "failed_tool_count",
@@ -704,6 +722,38 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   end
 
   defp query_revision(_value), do: %{}
+
+  defp compact_query_history(values) when is_list(values) do
+    values
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(fn value ->
+      %{
+        "query" => safe_string(value["query"] || value[:query], 180),
+        "normalized_query" =>
+          safe_string(value["normalized_query"] || value[:normalized_query], 180)
+      }
+      |> reject_empty()
+    end)
+    |> Enum.reject(&(&1 == %{}))
+    |> Enum.take(@max_queries)
+  end
+
+  defp compact_query_history(_values), do: []
+
+  defp compact_query_change(%{} = value) do
+    %{
+      "status" => safe_string(value["status"] || value[:status], 40),
+      "normalized_query" =>
+        safe_string(value["normalized_query"] || value[:normalized_query], 180),
+      "compared_to" => safe_string(value["compared_to"] || value[:compared_to], 180),
+      "added_terms" => compact_list(value["added_terms"] || value[:added_terms], @max_queries),
+      "removed_terms" =>
+        compact_list(value["removed_terms"] || value[:removed_terms], @max_queries)
+    }
+    |> reject_empty()
+  end
+
+  defp compact_query_change(_value), do: %{}
 
   defp value(map, key, default \\ nil) when is_map(map) do
     Map.get(map, key, Map.get(map, to_string(key), default))

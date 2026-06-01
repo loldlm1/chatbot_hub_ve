@@ -14,6 +14,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummaryTest do
         ],
         tools_evidence: %{
           "evidence_status" => "sufficient",
+          "server_retrieval_status" => "candidates_found",
           "candidate_count" => 5,
           "matched_count" => 3,
           "filtered_count" => 1,
@@ -29,7 +30,17 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummaryTest do
     assert summary["rounds"] == 2
     assert summary["tools_called"] == ["search_catalog", "get_live_facts"]
     assert summary["queries"] == ["martillo reforzado"]
+
+    assert summary["query_history"] == [
+             %{
+               "query" => "martillo reforzado",
+               "normalized_query" => "martillo reforzado"
+             }
+           ]
+
+    assert summary["latest_query_change"]["status"] == "duplicate"
     assert summary["evidence_status"] == "sufficient"
+    assert summary["server_retrieval_status"] == "candidates_found"
     assert summary["candidate_count"] == 5
     assert summary["matched_count"] == 3
     assert summary["filtered_count"] == 1
@@ -54,5 +65,37 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummaryTest do
     assert ToolChainSummary.build(%{tool_names: [], tool_results: [], tools_evidence: %{}}) == %{
              "rounds" => 0
            }
+  end
+
+  test "classifies duplicate and material Spanish query revisions deterministically" do
+    previous = [
+      "limpiador inodoro para eliminar manchas oscuras sarro poceta sucia"
+    ]
+
+    duplicate = "  Limpiador, INODORO para eliminar manchas oscuras: sarro poceta sucia! "
+
+    refute ToolChainSummary.materially_different_query?(duplicate, previous)
+    assert ToolChainSummary.duplicate_query?(duplicate, previous)
+
+    not_material = "limpiador para inodoro sarro poceta"
+
+    refute ToolChainSummary.materially_different_query?(not_material, [
+             "limpiador inodoro sarro poceta"
+           ])
+
+    refined = "limpiador inodoro quitamanchas sarro desinfectante poceta"
+
+    assert ToolChainSummary.materially_different_query?(refined, previous)
+
+    assert %{
+             "status" => "material",
+             "added_terms" => added_terms,
+             "removed_terms" => removed_terms
+           } = ToolChainSummary.query_change(refined, previous)
+
+    assert "desinfectante" in added_terms
+    assert "quitamanchas" in added_terms
+    assert "manchas" in removed_terms
+    assert "oscuras" in removed_terms
   end
 end

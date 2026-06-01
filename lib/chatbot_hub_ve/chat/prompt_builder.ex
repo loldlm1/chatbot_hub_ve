@@ -16,6 +16,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
+  @evidence_review_context_budget 3_600
+
   @system_prompt """
   <rol_asistente>
   Eres el asistente de una tienda en Venezuela.
@@ -261,6 +263,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             "Estado compacto del flujo nativo: fase, hashes, rondas, objetivo, brechas y terminalidad."
         },
         %{
+          name: "evidence_review_context",
+          description:
+            "Vista compacta para evidence_review con estado de recuperacion, historial de consultas, limitaciones y evidencia de productos."
+        },
+        %{
           name: "planner_grounding",
           description:
             "Productos ya visibles usados solo para resolver referencias del planificador."
@@ -441,55 +448,40 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
-    recent_messages =
-      :planner
-      |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
+    planner_stage = planner_stage(opts, WorkflowState.evidence_review_stage())
+    allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
 
-    with {:ok, prompt} <-
-           build_planner(scope, session, user_message,
-             assistant_profile: Keyword.get(opts, :assistant_profile),
-             memory: Keyword.get(opts, :memory),
-             prompt_budget: Keyword.get(opts, :prompt_budget),
-             current_summary: Keyword.get(opts, :current_summary),
-             grounding_context: Keyword.get(opts, :grounding_context),
-             recent_messages: recent_messages,
-             planner_stage: planner_stage(opts, WorkflowState.evidence_review_stage()),
-             allowed_next_actions: Keyword.get(opts, :allowed_next_actions),
-             workflow_state: Keyword.get(opts, :workflow_state)
-           ) do
-      handoff_messages = tool_handoff_messages(opts, :planner_after_tools, "tool_state")
-
-      messages =
-        prompt.messages
-        |> insert_before_latest_user(handoff_messages)
-
-      context_manifest =
-        PromptManifest.build(messages,
-          memory: Keyword.get(opts, :memory),
-          current_summary: Keyword.get(opts, :current_summary),
-          transcript_messages: recent_messages,
-          metadata:
-            Map.merge(
-              %{
-                "prompt_kind" => "planner",
-                "prompt_variant" => "after_tools",
-                "planner_stage" => planner_stage(opts, WorkflowState.evidence_review_stage())
-              },
-              PromptWindowPolicy.manifest_metadata(:planner, recent_messages,
-                phase_variant: "after_tools"
-              )
-            )
+    messages =
+      [
+        tagged_message(
+          :system,
+          planner_contract(planner_stage, allowed_next_actions),
+          "planner_contract",
+          %{tenant_public_id: scope.tenant_public_id}
         )
+      ] ++
+        evidence_review_context_messages(opts) ++
+        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
 
-      {:ok,
-       %{
-         prompt
-         | messages: messages,
-           input_hash: input_hash(messages),
-           input_message_count: length(messages),
-           context_manifest: context_manifest
-       }}
-    end
+    context_manifest =
+      PromptManifest.build(messages,
+        transcript_messages: [],
+        metadata: %{
+          "prompt_kind" => "planner",
+          "prompt_variant" => "after_tools",
+          "planner_stage" => planner_stage,
+          "evidence_review_view" => "compact_v2"
+        }
+      )
+
+    {:ok,
+     %{
+       messages: messages,
+       input_hash: input_hash(messages),
+       input_message_count: length(messages),
+       session_public_id: session.public_id,
+       context_manifest: context_manifest
+     }}
   end
 
   def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
@@ -835,6 +827,62 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp workflow_state_messages(_state, _workflow_phase), do: []
 
+  defp evidence_review_context_messages(opts) do
+    workflow_state_messages(Keyword.get(opts, :workflow_state), :planner_after_tools) ++
+      evidence_review_evidence_messages(opts)
+  end
+
+  defp evidence_review_evidence_messages(opts) do
+    tool_state = Keyword.get(opts, :tool_state)
+    evidence = tool_state_value(tool_state, :tools_evidence, %{})
+
+    summary =
+      tool_state_value(tool_state, :tool_chain_summary, %{}) |> compact_tool_chain_summary()
+
+    evidence_text = evidence_review_evidence_text(evidence, Keyword.get(opts, :grounding_context))
+
+    if evidence_text == "" and summary == %{} do
+      []
+    else
+      [
+        tagged_message(
+          :system,
+          """
+          <evidence_review_context>
+          #{evidence_text}
+          #{tool_chain_summary_xml(summary)}
+          <evidence_review_policy>
+          - Usa este contexto solo para juzgar si la evidencia coincide con la intencion del usuario y decidir final_answer, needs_clarification o tool_assessment.
+          - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
+          - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
+          - Si pides otra herramienta, query_revision.revised_query debe ser materialmente diferente a query_history.
+          - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
+          </evidence_review_policy>
+          </evidence_review_context>
+          """
+          |> String.trim(),
+          "evidence_review_context"
+        )
+      ]
+    end
+  end
+
+  defp evidence_review_evidence_text(%{} = evidence, _grounding_context)
+       when map_size(evidence) > 0 do
+    evidence
+    |> EvidenceContract.from_tools_evidence()
+    |> EvidenceContract.render_xml(character_budget: @evidence_review_context_budget)
+  end
+
+  defp evidence_review_evidence_text(_evidence, grounding_context),
+    do: grounding_context_text(grounding_context, @evidence_review_context_budget)
+
+  defp tool_state_value(%{} = tool_state, key, default) do
+    Map.get(tool_state, key, Map.get(tool_state, to_string(key), default))
+  end
+
+  defp tool_state_value(_tool_state, _key, default), do: default
+
   defp planner_decision_messages(%{decision: decision}) when is_map(decision) do
     planner_decision_messages(decision)
   end
@@ -932,6 +980,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     summary
     |> Map.take([
       "evidence_status",
+      "server_retrieval_status",
       "tools_called",
       "tool_result_count",
       "failed_tool_count",
@@ -941,6 +990,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       "ranking_strategy",
       "ranking_basis",
       "queries",
+      "query_history",
+      "latest_query_change",
       "limitations"
     ])
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
@@ -960,12 +1011,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           product
           |> Map.take([
             "title",
+            "description_excerpt",
             "external_id",
             "sku",
             "currency",
             "price",
+            "price_ves",
+            "price_usd",
             "reference_currency",
             "reference_price",
+            "match_signals",
             "in_stock",
             "available"
           ])
@@ -980,6 +1035,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     evidence
     |> Map.take([
       "evidence_status",
+      "server_retrieval_status",
       "tool_names",
       "tool_result_count",
       "failed_tool_count",
@@ -1001,15 +1057,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp maybe_put_compact_products(map, []), do: map
   defp maybe_put_compact_products(map, products), do: Map.put(map, "products", products)
-
-  defp insert_before_latest_user(messages, []), do: messages
-
-  defp insert_before_latest_user(messages, extra_messages) do
-    case Enum.split_while(messages, &(&1.metadata["context_layer"] != "latest_user_message")) do
-      {_prefix, []} -> messages ++ extra_messages
-      {prefix, suffix} -> prefix ++ extra_messages ++ suffix
-    end
-  end
 
   defp planner_grounding_messages(nil), do: []
 

@@ -55,6 +55,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       |> merge_metadata(metadata)
       |> merge_metadata(%{
         "evidence_status" => "insufficient",
+        "server_retrieval_status" => "price_ambiguous",
         "limitations" => ["Falta moneda explicita para comparar precios."]
       })
     else
@@ -482,6 +483,8 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       metadata
       |> Map.merge(%{
         "evidence_status" => native_evidence_status(candidates, filtered, metadata),
+        "server_retrieval_status" =>
+          native_server_retrieval_status(candidates, filtered, metadata),
         "candidate_count" => length(candidates),
         "matched_count" => length(filtered),
         "filtered_count" => max(length(candidates) - length(filtered), 0),
@@ -680,6 +683,22 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
 
       true ->
         "sufficient"
+    end
+  end
+
+  defp native_server_retrieval_status(_candidates, _filtered, %{
+         "evidence_status" => "insufficient",
+         "price_filter" => price_filter
+       })
+       when is_map(price_filter) do
+    if ambiguous_price_filter?(price_filter), do: "price_ambiguous", else: "no_candidates"
+  end
+
+  defp native_server_retrieval_status(candidates, filtered, _metadata) do
+    cond do
+      candidates == [] -> "no_candidates"
+      filtered == [] -> "no_usable_matches"
+      true -> "candidates_found"
     end
   end
 

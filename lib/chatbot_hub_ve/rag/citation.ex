@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.RAG.Citation do
   alias ChatbotHubVe.Ecommerce.PriceReference
+  alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.RAG.ProductResult
 
   @enforce_keys [:key, :title]
@@ -8,11 +9,14 @@ defmodule ChatbotHubVe.RAG.Citation do
     :title,
     :url,
     :image_url,
+    :description_excerpt,
     :external_id,
     :sku,
     :facts_source,
     :currency,
     :price,
+    :price_ves,
+    :price_usd,
     :reference_currency,
     :reference_price,
     :exchange_rate,
@@ -28,11 +32,14 @@ defmodule ChatbotHubVe.RAG.Citation do
           title: String.t(),
           url: String.t() | nil,
           image_url: String.t() | nil,
+          description_excerpt: String.t() | nil,
           external_id: String.t() | nil,
           sku: String.t() | nil,
           facts_source: String.t() | nil,
           currency: String.t() | nil,
           price: String.t() | nil,
+          price_ves: String.t() | nil,
+          price_usd: String.t() | nil,
           reference_currency: String.t() | nil,
           reference_price: String.t() | nil,
           exchange_rate: String.t() | nil,
@@ -55,11 +62,26 @@ defmodule ChatbotHubVe.RAG.Citation do
       url: safe_url(product.url, connection_base_url),
       image_url:
         product.image_urls |> List.wrap() |> List.first() |> safe_url(connection_base_url),
+      description_excerpt: ProductDocument.description_excerpt(product),
       external_id: product.external_id,
       sku: product.sku,
       facts_source: facts_source(live_fact),
       currency: fact_value(live_fact, :currency, product.currency),
       price: fact_price(live_fact, product),
+      price_ves:
+        price_by_currency(
+          "VES",
+          fact_value(live_fact, :currency, product.currency),
+          fact_price(live_fact, product),
+          price_reference
+        ),
+      price_usd:
+        price_by_currency(
+          "USD",
+          fact_value(live_fact, :currency, product.currency),
+          fact_price(live_fact, product),
+          price_reference
+        ),
       reference_currency: price_reference["reference_currency"],
       reference_price: PriceReference.reference_price_text(price_reference),
       exchange_rate: price_reference["exchange_rate"],
@@ -99,6 +121,22 @@ defmodule ChatbotHubVe.RAG.Citation do
 
   defp fact_price(live_fact, _product), do: live_fact.price
 
+  defp price_by_currency(target_currency, currency, price, price_reference) do
+    cond do
+      currency == target_currency and present?(price) ->
+        "#{target_currency} #{price}"
+
+      price_reference["reference_currency"] == target_currency ->
+        case PriceReference.reference_price_text(price_reference) do
+          text when is_binary(text) and text != "" -> "#{target_currency} #{text}"
+          _other -> nil
+        end
+
+      true ->
+        nil
+    end
+  end
+
   defp connection_base_url(product) do
     case Map.get(product, :ecommerce_connection_setting) do
       %{base_url: base_url} when is_binary(base_url) and base_url != "" -> base_url
@@ -113,6 +151,9 @@ defmodule ChatbotHubVe.RAG.Citation do
   end
 
   defp safe_url(_value, _connection_base_url), do: nil
+
+  defp present?(value) when is_binary(value), do: String.trim(value) != ""
+  defp present?(value), do: not is_nil(value)
 
   defp maybe_use_connection_scheme(value, nil), do: value
 

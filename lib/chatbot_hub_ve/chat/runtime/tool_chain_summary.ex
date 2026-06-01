@@ -12,6 +12,12 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
   @max_queries 6
   @max_limitations 6
   @max_required_evidence 6
+  @stop_words MapSet.new(~w(
+    a al algo algun alguna algunas algunos ante bajo cabe con contra cual cuales cuando de del
+    desde donde dos el ella ellas ellos en entre era es esta estan estar este esto estos hacia
+    hasta hay la las lo los mas mi mis mucha muchas mucho muchos necesito para por que quiero se
+    sea ser si sin sobre su sus un una unas unos y ya
+  ))
 
   def build(opts) when is_map(opts) do
     context = Map.get(opts, :grounding_context) || Map.get(opts, "grounding_context")
@@ -20,13 +26,22 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
     tool_names = Map.get(opts, :tool_names) || Map.get(opts, "tool_names") || []
 
     metadata = metadata(context)
+    raw_queries = tool_queries(tool_results)
+    query_history = query_history(raw_queries)
 
     %{
       "rounds" => nonnegative_integer(Map.get(opts, :native_rounds) || Map.get(opts, "rounds")),
       "tools_called" => normalized_tool_names(tool_names, tool_results, evidence),
-      "queries" => queries(tool_results),
+      "queries" => Enum.map(query_history, & &1["query"]),
+      "query_history" => query_history,
+      "latest_query_change" => latest_query_change(raw_queries),
       "evidence_status" =>
         first_present([evidence["evidence_status"], metadata["evidence_status"]]),
+      "server_retrieval_status" =>
+        first_present([
+          evidence["server_retrieval_status"],
+          metadata["server_retrieval_status"]
+        ]),
       "candidate_count" =>
         first_present([evidence["candidate_count"], metadata["candidate_count"]]),
       "matched_count" => first_present([evidence["matched_count"], metadata["matched_count"]]),
@@ -77,6 +92,66 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
 
   def build(_opts), do: %{}
 
+  def duplicate_query?(query, previous_queries) do
+    normalized = normalize_query(query)
+
+    normalized != "" and
+      previous_queries
+      |> List.wrap()
+      |> Enum.any?(&(normalize_query(&1) == normalized))
+  end
+
+  def materially_different_query?(query, previous_queries) do
+    case query_change(query, previous_queries) do
+      %{"status" => "material"} -> true
+      _change -> false
+    end
+  end
+
+  def query_change(query, previous_queries) do
+    normalized = normalize_query(query)
+    previous_queries = previous_queries |> List.wrap() |> Enum.filter(&is_binary/1)
+
+    cond do
+      normalized == "" ->
+        %{"status" => "empty", "normalized_query" => ""}
+
+      duplicate_query?(query, previous_queries) ->
+        %{"status" => "duplicate", "normalized_query" => normalized}
+
+      previous_queries == [] ->
+        %{"status" => "material", "normalized_query" => normalized}
+
+      true ->
+        previous = List.last(previous_queries)
+        current_terms = material_terms(query)
+        previous_terms = material_terms(previous)
+        added = MapSet.difference(current_terms, previous_terms) |> sorted_terms()
+        removed = MapSet.difference(previous_terms, current_terms) |> sorted_terms()
+
+        %{
+          "status" => if(added == [] and removed == [], do: "not_material", else: "material"),
+          "normalized_query" => normalized,
+          "compared_to" => normalize_query(previous),
+          "added_terms" => added,
+          "removed_terms" => removed
+        }
+        |> Enum.reject(fn {_key, value} -> empty?(value) end)
+        |> Map.new()
+    end
+  end
+
+  def normalize_query(query) when is_binary(query) do
+    query
+    |> String.downcase()
+    |> strip_accents()
+    |> String.replace(~r/[^\p{L}\p{N}\s]+/u, " ")
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+  end
+
+  def normalize_query(_query), do: ""
+
   defp metadata(%RAGContext{metadata: metadata}) when is_map(metadata), do: metadata
   defp metadata(_context), do: %{}
 
@@ -99,19 +174,79 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
   defp tool_name(%{tool: tool}), do: tool
   defp tool_name(_tool_result), do: nil
 
-  defp queries(tool_results) do
+  defp tool_queries(tool_results) do
     tool_results
     |> List.wrap()
-    |> Enum.flat_map(fn
-      %{"query" => query} -> [query]
-      %{query: query} -> [query]
-      _result -> []
+    |> Enum.flat_map(fn result ->
+      case tool_query(result) do
+        query when is_binary(query) -> [query]
+        _query -> []
+      end
     end)
-    |> Enum.filter(&is_binary/1)
-    |> Enum.map(&String.slice(String.trim(&1), 0, 300))
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
+  end
+
+  defp query_history(queries) do
+    queries
+    |> Enum.map(&query_history_entry/1)
+    |> Enum.reject(&(&1 == %{}))
+    |> uniq_by_normalized_query()
     |> Enum.take(@max_queries)
+  end
+
+  defp tool_query(%{"query" => query}), do: query
+  defp tool_query(%{query: query}), do: query
+  defp tool_query(_result), do: nil
+
+  defp query_history_entry(query) do
+    normalized = normalize_query(query)
+
+    %{
+      "query" => query |> String.trim() |> String.slice(0, 300),
+      "normalized_query" => String.slice(normalized, 0, 300)
+    }
+    |> Enum.reject(fn {_key, value} -> empty?(value) end)
+    |> Map.new()
+  end
+
+  defp uniq_by_normalized_query(entries) do
+    entries
+    |> Enum.reduce({[], MapSet.new()}, fn entry, {kept, seen} ->
+      normalized = entry["normalized_query"]
+
+      if MapSet.member?(seen, normalized) do
+        {kept, seen}
+      else
+        {kept ++ [entry], MapSet.put(seen, normalized)}
+      end
+    end)
+    |> elem(0)
+  end
+
+  defp latest_query_change([query]), do: query_change(query, [])
+
+  defp latest_query_change([_ | _] = queries) do
+    latest = List.last(queries)
+    previous = Enum.drop(queries, -1)
+    query_change(latest, previous)
+  end
+
+  defp latest_query_change(_history), do: nil
+
+  defp material_terms(query) do
+    query
+    |> normalize_query()
+    |> String.split(" ", trim: true)
+    |> Enum.reject(&MapSet.member?(@stop_words, &1))
+    |> Enum.reject(&(String.length(&1) < 3))
+    |> MapSet.new()
+  end
+
+  defp sorted_terms(%MapSet{} = terms), do: terms |> MapSet.to_list() |> Enum.sort()
+
+  defp strip_accents(value) do
+    value
+    |> String.normalize(:nfd)
+    |> String.replace(~r/[\x{0300}-\x{036f}]/u, "")
   end
 
   defp limited_list(values, limit) when is_list(values) do

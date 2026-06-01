@@ -24,6 +24,8 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
       "version" => @version,
       "source" => "server_tools",
       "evidence_status" => safe_string(evidence["evidence_status"] || "unknown", 40),
+      "server_retrieval_status" =>
+        safe_string(evidence["server_retrieval_status"] || "unknown", 40),
       "completion_mode" => safe_string(evidence["completion_mode"] || "unknown", 60),
       "catalog_intent" => safe_string(evidence["catalog_intent"] || "unknown", 80),
       "normalized_query" => safe_string(evidence["normalized_query"] || "", 180),
@@ -56,24 +58,33 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
 
   def from_context(%RAGContext{} = context) do
     products =
-      context.citations
+      context.results
+      |> Enum.zip(context.citations)
       |> Enum.take(@max_products)
       |> Enum.with_index(1)
-      |> Enum.map(fn {citation, index} ->
+      |> Enum.map(fn {{result, citation}, index} ->
         %{
           "evidence_id" => "product_#{index}",
           "title" => safe_string(citation.title, 140),
+          "description_excerpt" => safe_string(citation.description_excerpt, 220),
           "external_id" => safe_string(citation.external_id, 120),
           "sku" => safe_string(citation.sku, 120),
           "url" => safe_string(citation.url, 500),
           "currency" => safe_string(citation.currency, 12),
           "price" => safe_string(citation.price, 80),
+          "price_ves" => safe_string(citation.price_ves, 80),
+          "price_usd" => safe_string(citation.price_usd, 80),
           "reference_currency" => safe_string(citation.reference_currency, 12),
           "reference_price" => safe_string(citation.reference_price, 80),
           "in_stock" => safe_boolean(citation.in_stock),
           "available" => safe_boolean(citation.available),
           "purchasable" => safe_boolean(citation.purchasable),
-          "facts_source" => safe_string(citation.facts_source || "catalog", 80)
+          "facts_source" => safe_string(citation.facts_source || "catalog", 80),
+          "match_signals" =>
+            safe_map(%{
+              "score" => safe_number(result.score),
+              "retrieval_mode" => safe_string(result.retrieval_mode, 80)
+            })
         }
         |> compact()
       end)
@@ -82,6 +93,8 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
       "version" => @version,
       "source" => "grounding_context",
       "evidence_status" => safe_string(context.metadata["evidence_status"] || "unknown", 40),
+      "server_retrieval_status" =>
+        safe_string(context.metadata["server_retrieval_status"] || "unknown", 40),
       "retrieval_mode" => safe_string(context.retrieval_mode || "unknown", 80),
       "live_facts_status" => safe_string(context.live_facts_status || "skipped", 80),
       "trace_public_id" => safe_string(context.trace_public_id, 160),
@@ -159,6 +172,7 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
           "version",
           "source",
           "evidence_status",
+          "server_retrieval_status",
           "completion_mode",
           "catalog_intent",
           "retrieval_mode",
@@ -184,14 +198,18 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
       %{
         "evidence_id" => "product_#{index}",
         "title" => safe_string(product["title"], 140),
+        "description_excerpt" => safe_string(product["description_excerpt"], 220),
         "external_id" => safe_string(product["external_id"], 120),
         "sku" => safe_string(product["sku"], 120),
         "currency" => safe_string(product["currency"], 12),
         "price" => safe_string(product["price"], 80),
+        "price_ves" => safe_string(product["price_ves"], 80),
+        "price_usd" => safe_string(product["price_usd"], 80),
         "reference_currency" => safe_string(product["reference_currency"], 12),
         "reference_price" => safe_string(product["reference_price"], 80),
         "comparable_currency" => safe_string(product["comparable_currency"], 12),
         "comparable_price" => safe_string(product["comparable_price"], 80),
+        "match_signals" => safe_map(product["match_signals"] || %{}),
         "in_stock" => safe_boolean(product["in_stock"]),
         "available" => safe_boolean(product["available"]),
         "purchasable" => safe_boolean(product["purchasable"]),
