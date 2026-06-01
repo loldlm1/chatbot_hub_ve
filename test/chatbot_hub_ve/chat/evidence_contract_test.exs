@@ -3,7 +3,7 @@ defmodule ChatbotHubVe.Chat.EvidenceContractTest do
 
   alias ChatbotHubVe.Chat.EvidenceContract
 
-  test "budgeted XML rendering keeps a valid JSON payload instead of slicing text" do
+  test "budgeted XML rendering keeps a valid XML payload instead of slicing text" do
     contract =
       EvidenceContract.from_tools_evidence(%{
         "evidence_status" => "sufficient",
@@ -26,13 +26,17 @@ defmodule ChatbotHubVe.Chat.EvidenceContractTest do
     assert rendered =~ "</evidencia_del_catalogo>"
     assert rendered =~ "Usa la evidencia del catalogo como fuente unica"
 
-    [json] =
-      Regex.run(~r/<evidencia_del_catalogo>\s*(.*?)\s*<\/evidencia_del_catalogo>/s, rendered,
+    [xml] =
+      Regex.run(
+        ~r/<evidencia_del_catalogo>\s*(.*?)\s*<\/evidencia_del_catalogo>/s,
+        rendered,
         capture: :all_but_first
       )
 
-    assert {:ok, decoded} = Jason.decode(json)
-    assert decoded["evidence_status"] == "sufficient"
+    assert xml =~ "<evidence_status>sufficient</evidence_status>"
+    assert xml =~ "<catalog_intent>product_recommendation</catalog_intent>"
+    refute xml =~ "{"
+    refute xml =~ "\"evidence_status\""
   end
 
   test "normalizes server retrieval status and compact VES/USD product evidence" do

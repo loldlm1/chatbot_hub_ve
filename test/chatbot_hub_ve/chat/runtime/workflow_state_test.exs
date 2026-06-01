@@ -137,7 +137,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
              )
   end
 
-  test "renders phase-specific XML-wrapped compact JSON within budgets" do
+  test "renders phase-specific XML-native context within budgets" do
     state =
       [max_native_tool_rounds: 1]
       |> WorkflowState.new()
@@ -148,25 +148,27 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     tool_render = WorkflowState.render(:tool_orchestrator, state)
     assert tool_render =~ "<workflow_state>"
-    assert tool_render =~ "\"phase\":\"tool_orchestrator\""
-    assert tool_render =~ "\"planner_stage\":\"initial_plan\""
-    assert tool_render =~ "\"planner_objective\""
-    assert tool_render =~ "\"tool_objective\":\"buscar taladro compacto\""
-    assert tool_render =~ "\"prior_tool_progress\""
+    assert tool_render =~ "<phase>tool_orchestrator</phase>"
+    assert tool_render =~ "<planner_stage>initial_plan</planner_stage>"
+    assert tool_render =~ "<planner_objective>"
+    assert tool_render =~ "<tool_objective>buscar taladro compacto</tool_objective>"
+    assert tool_render =~ "<prior_tool_progress>"
     refute tool_render =~ "```"
     assert String.length(tool_render) <= WorkflowState.render_character_budget(:tool_orchestrator)
 
     after_tools_render = WorkflowState.render(:planner_after_tools, state)
-    assert after_tools_render =~ "\"phase\":\"planner_after_tools\""
-    assert after_tools_render =~ "\"planner_stage\":\"evidence_review\""
-    assert after_tools_render =~ "\"evidence_status\":\"sufficient\""
-    assert after_tools_render =~ "\"server_retrieval_status\":\"candidates_found\""
-    assert after_tools_render =~ "\"query_history\""
-    assert after_tools_render =~ "\"evidence_gap\":\"catalog_needed\""
-    assert after_tools_render =~ "\"tool_round_limit_reached\":true"
+    assert after_tools_render =~ "<phase>planner_after_tools</phase>"
+    assert after_tools_render =~ "<planner_stage>evidence_review</planner_stage>"
+    assert after_tools_render =~ "<evidence_status>sufficient</evidence_status>"
 
     assert after_tools_render =~
-             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\"]"
+             "<server_retrieval_status>candidates_found</server_retrieval_status>"
+
+    assert after_tools_render =~ "<query_history>"
+    assert after_tools_render =~ "<evidence_gap>catalog_needed</evidence_gap>"
+    assert after_tools_render =~ "<tool_round_limit_reached>true</tool_round_limit_reached>"
+    assert after_tools_render =~ "<action>final_answer</action>"
+    assert after_tools_render =~ "<action>needs_clarification</action>"
 
     assert after_tools_render =~ "Catalogo sin politicas conectadas"
     refute after_tools_render =~ "```"
@@ -176,12 +178,15 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       |> WorkflowState.require_terminal_decision("tool_round_limit_reached")
       |> then(&WorkflowState.render(:terminal_decision, &1))
 
-    assert terminal_render =~ "\"phase\":\"terminal_decision\""
-    assert terminal_render =~ "\"planner_stage\":\"terminal_decision\""
-    assert terminal_render =~ "\"terminal_decision_reason\":\"tool_round_limit_reached\""
+    assert terminal_render =~ "<phase>terminal_decision</phase>"
+    assert terminal_render =~ "<planner_stage>terminal_decision</planner_stage>"
 
     assert terminal_render =~
-             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+             "<terminal_decision_reason>tool_round_limit_reached</terminal_decision_reason>"
+
+    assert terminal_render =~ "<action>final_answer</action>"
+    assert terminal_render =~ "<action>needs_clarification</action>"
+    assert terminal_render =~ "<action>answer_now</action>"
 
     refute terminal_render =~ "```"
 
@@ -197,12 +202,12 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       )
 
     final_render = WorkflowState.render(:final_answer, state)
-    assert final_render =~ "\"phase\":\"final_answer\""
-    assert final_render =~ "\"terminal_decision\""
-    assert final_render =~ "\"tool_chain_summary\""
-    assert final_render =~ "\"terminal\""
-    refute final_render =~ "\"tool_objective\""
-    refute final_render =~ "\"evidence_gap\""
+    assert final_render =~ "<phase>final_answer</phase>"
+    assert final_render =~ "<terminal_decision>"
+    assert final_render =~ "<tool_chain_summary>"
+    assert final_render =~ "<terminal>"
+    refute final_render =~ "<tool_objective>"
+    refute final_render =~ "<evidence_gap>"
     refute final_render =~ "prior_tool_progress"
     refute final_render =~ "```"
     assert String.length(final_render) <= WorkflowState.render_character_budget(:final_answer)

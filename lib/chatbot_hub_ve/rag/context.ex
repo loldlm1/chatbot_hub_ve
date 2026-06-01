@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.RAG.Context do
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.RAG.Citation
   alias ChatbotHubVe.RAG.Citations
   alias ChatbotHubVe.RAG.ProductResult
@@ -159,28 +160,10 @@ defmodule ChatbotHubVe.RAG.Context do
       end)
 
     """
-    <retrieved_products_context>
-    #{json_payload(%{"products" => products, "live_facts_status" => live_facts_status})}
-    </retrieved_products_context>
-    <retrieved_products_usage_policy>
-    - Las claves de cita identifican productos para el sistema; no las muestres al cliente.
-    - Recomienda solo productos recuperados que sean pertinentes.
-    - No inventes disponibilidad, precio ni politicas.
-    - Usa tarjetas recommended solo si recomiendas productos concretos.
-    - Usa tarjetas related solo si ofreces alternativas utiles no exactas.
-    - Usa none si no hay producto adecuado o solo pides aclaracion.
-    - Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none.
-    </retrieved_products_usage_policy>
+    #{PromptXml.render("retrieved_products_context", %{"products" => products, "live_facts_status" => live_facts_status}, item_tags: %{"categories" => "category", "products" => "product"})}
+    #{PromptXml.rules("retrieved_products_usage_policy", ["Las claves de cita identifican productos para el sistema; no las muestres al cliente.", "Recomienda solo productos recuperados que sean pertinentes.", "No inventes disponibilidad, precio ni politicas.", "Usa tarjetas recommended solo si recomiendas productos concretos.", "Usa tarjetas related solo si ofreces alternativas utiles no exactas.", "Usa none si no hay producto adecuado o solo pides aclaracion.", "Selecciona tarjetas por external_id y/o SKU de productos realmente presentados, en el mismo orden en que deben mostrarse; no selecciones productos cuando uses none."])}
     """
     |> String.trim()
-  end
-
-  defp json_payload(payload) do
-    payload
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
   end
 
   defp dedupe_results(results) do

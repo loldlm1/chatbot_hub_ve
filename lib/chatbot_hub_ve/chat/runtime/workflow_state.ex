@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
 
   alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.PlannerDecision
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Runtime.ToolChainSummary
 
   @state_version "workflow_state_v1"
@@ -523,6 +524,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
         "next_planner_stage",
         "allowed_next_actions",
         "evidence_status",
+        "terminal_decision_reason",
         "terminal"
       ])
       |> Map.put("truncated", true)
@@ -531,12 +533,16 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   end
 
   defp do_xml_payload(payload) do
-    """
-    <workflow_state>
-    #{Jason.encode!(payload)}
-    </workflow_state>
-    """
-    |> String.trim()
+    PromptXml.render("workflow_state", payload,
+      item_tags: %{
+        "allowed_next_actions" => "action",
+        "compact_chain" => "step",
+        "limitations" => "limitation",
+        "query_history" => "query",
+        "tool_progress" => "tool_step",
+        "tools_called" => "tool"
+      }
+    )
   end
 
   defp planner_decision(decision) do

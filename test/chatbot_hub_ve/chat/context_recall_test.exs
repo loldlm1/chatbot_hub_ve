@@ -32,8 +32,8 @@ defmodule ChatbotHubVe.Chat.ContextRecallTest do
     assert content =~ "techo de tejas"
 
     assert ContextRecall.prompt_text(recall) =~ "<recuerdo_de_contexto_anterior>"
-    assert ContextRecall.prompt_text(recall) =~ "\"sequence\":#{old_user.sequence}"
-    assert ContextRecall.prompt_text(recall) =~ "\"role\":\"user\""
+    assert ContextRecall.prompt_text(recall) =~ "<sequence>#{old_user.sequence}</sequence>"
+    assert ContextRecall.prompt_text(recall) =~ "<role>user</role>"
     assert ContextRecall.prompt_text(recall) =~ "<politica_de_uso_del_recuerdo>"
   end
 end

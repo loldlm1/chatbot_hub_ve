@@ -115,8 +115,8 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     assert attrs.metadata["prior_product_context"] == []
 
     prompt_text = Memory.prompt_text(struct(SessionMemory, attrs))
-    assert prompt_text =~ "\"active_products\""
-    assert prompt_text =~ "\"external_id\":\"prod_dados_40\""
+    assert prompt_text =~ "<active_products>"
+    assert prompt_text =~ "<external_id>prod_dados_40</external_id>"
 
     shifted_attrs =
       Memory.update_attrs(
@@ -155,15 +155,16 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     without_prior_topics = Memory.prompt_text(memory, include_prior_topics: false)
 
     assert with_prior_topics =~ "<memoria_de_la_conversacion>"
-    assert with_prior_topics =~ "\"prior_topics\":[\"quiero una camisa formal\"]"
+    assert with_prior_topics =~ "<prior_topics>"
+    assert with_prior_topics =~ "<topic>quiero una camisa formal</topic>"
     assert with_prior_topics =~ "quiero una camisa formal"
-    refute without_prior_topics =~ "\"prior_topics\""
+    refute without_prior_topics =~ "<prior_topics>"
     refute without_prior_topics =~ "quiero una camisa formal"
-    assert without_prior_topics =~ "\"active_intent\":\"busco un regalo\""
+    assert without_prior_topics =~ "<active_intent>busco un regalo</active_intent>"
     assert without_prior_topics =~ "busco un regalo"
   end
 
-  test "budgeted prompt text preserves parseable XML JSON memory payload" do
+  test "budgeted prompt text preserves XML memory payload" do
     memory = %SessionMemory{
       active_intent: String.duplicate("busco un regalo formal ", 20),
       prior_topics: [
@@ -183,15 +184,17 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     assert prompt_text =~ "<memoria_de_la_conversacion>"
     assert prompt_text =~ "</memoria_de_la_conversacion>"
 
-    [json] =
+    [xml] =
       Regex.run(
         ~r/<memoria_de_la_conversacion>\s*(.*?)\s*<\/memoria_de_la_conversacion>/s,
         prompt_text,
         capture: :all_but_first
       )
 
-    assert {:ok, decoded} = Jason.decode(json)
-    assert decoded["semantic_memory"]["active_intent"] =~ "busco un regalo formal"
+    assert xml =~ "<semantic_memory>"
+    assert xml =~ "<active_intent>busco un regalo formal"
+    refute xml =~ "{"
+    refute xml =~ "\"semantic_memory\""
   end
 
   test "does not anchor model-visible card titles without catalog identity" do

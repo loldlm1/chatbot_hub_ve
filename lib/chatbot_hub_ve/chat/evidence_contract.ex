@@ -2,11 +2,12 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
   @moduledoc """
   Compact model-facing evidence contract for grounded catalog answers.
 
-  The contract is XML-wrapped JSON: XML separates the layer, JSON carries exact
-  product identities and evidence state. It is intentionally app-owned and safe
-  to store in prompt manifests because it contains only redacted catalog facts.
+  The contract is rendered as XML-native prompt context. Internal state remains
+  map/JSONB friendly, while prompt manifests get readable escaped sections with
+  exact product identities and evidence state.
   """
 
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.RAG.Context, as: RAGContext
 
   @version 2
@@ -135,16 +136,8 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
 
   defp render_contract_xml(%{} = contract) do
     """
-    <evidencia_del_catalogo>
-    #{json_payload(contract)}
-    </evidencia_del_catalogo>
-    <politica_del_uso_de_evidencia>
-    Usa la evidencia del catalogo como fuente unica para productos, precios, monedas, stock y disponibilidad.
-    Si el estatus de la evidencia no es suficiente, explica la limitacion y pide el dato minimo util.
-    Para recomendar productos, usa solo los datos presentes en la evidencia del catalogo.
-    No inventes productos, precios, moneda, disponibilidad ni politicas.
-    No muestres ningun dato interno de la evidencia del catalogo al cliente.
-    </politica_del_uso_de_evidencia>
+    #{PromptXml.render("evidencia_del_catalogo", contract, item_tags: %{"allowed_product_ids" => "product_id", "limitations" => "limitation", "products" => "product", "required_evidence" => "requirement", "tool_names" => "tool"})}
+    #{PromptXml.rules("politica_del_uso_de_evidencia", ["Usa la evidencia del catalogo como fuente unica para productos, precios, monedas, stock y disponibilidad.", "Si el estatus de la evidencia no es suficiente, explica la limitacion y pide el dato minimo util.", "Para recomendar productos, usa solo los datos presentes en la evidencia del catalogo.", "No inventes productos, precios, moneda, disponibilidad ni politicas.", "No muestres ningun dato interno de la evidencia del catalogo al cliente."])}
     """
     |> String.trim()
   end
@@ -272,13 +265,5 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     map
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
-  end
-
-  defp json_payload(payload) do
-    payload
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
   end
 end

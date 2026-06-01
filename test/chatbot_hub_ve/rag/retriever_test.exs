@@ -34,9 +34,9 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert [%{key: "P1", title: "Zapatos rojos deportivos"}] = context.citations
     assert hd(context.citations).url == red.url
     assert context.prompt_text =~ "<retrieved_products_context>"
-    assert context.prompt_text =~ "\"citation_key\":\"P1\""
-    assert context.prompt_text =~ "\"title\":\"Zapatos rojos deportivos\""
-    assert context.prompt_text =~ "\"external_id\":\"prod_red\""
+    assert context.prompt_text =~ "<citation_key>P1</citation_key>"
+    assert context.prompt_text =~ "<title>Zapatos rojos deportivos</title>"
+    assert context.prompt_text =~ "<external_id>prod_red</external_id>"
     assert context.prompt_text =~ "<retrieved_products_usage_policy>"
 
     assert {:ok, other_context} =
@@ -93,7 +93,7 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert context.retrieval_mode == "lexical"
     assert [%{product: %{external_id: "prod_red_chunked"}, chunk: chunk}] = context.results
     assert chunk.chunk_kind == "description"
-    assert context.prompt_text =~ "\"chunk\":\""
+    assert context.prompt_text =~ "<chunk>"
     assert context.prompt_text =~ "Amortiguacion especial"
   end
 

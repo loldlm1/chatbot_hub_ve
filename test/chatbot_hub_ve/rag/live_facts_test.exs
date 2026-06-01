@@ -56,9 +56,9 @@ defmodule ChatbotHubVe.RAG.LiveFactsTest do
              }
            ] = enriched.citations
 
-    assert enriched.prompt_text =~ "\"reference_price\":\"USD 15.00\""
-    assert enriched.prompt_text =~ "\"exchange_rate\":\"VES 109.20 por USD 1\""
-    assert enriched.prompt_text =~ "\"live_facts_status\":\"succeeded\""
+    assert enriched.prompt_text =~ "<reference_price>USD 15.00</reference_price>"
+    assert enriched.prompt_text =~ "<exchange_rate>VES 109.20 por USD 1</exchange_rate>"
+    assert enriched.prompt_text =~ "<live_facts_status>succeeded</live_facts_status>"
     assert enriched.prompt_text =~ "<retrieved_products_usage_policy>"
   end
 

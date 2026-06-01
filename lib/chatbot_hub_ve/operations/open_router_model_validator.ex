@@ -434,7 +434,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       session_public_id: "chat_sess_openrouter_model_validation_tool",
       model: model_id,
       messages: [
-        Message.new!(:system, "Usa una herramienta si necesitas validar datos de catalogo."),
+        Message.new!(:system, PromptBuilder.tool_orchestrator_prompt()),
         Message.new!(:user, "Busca un producto disponible para una validacion breve.")
       ],
       max_output_tokens: 640,

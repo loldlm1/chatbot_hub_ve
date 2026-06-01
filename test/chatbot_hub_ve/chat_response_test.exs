@@ -160,7 +160,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       system_text = Enum.map_join(request.messages, "\n", & &1.content)
       assert system_text =~ "<memoria_de_la_conversacion>"
-      assert system_text =~ "\"evidence_memory\""
+      assert system_text =~ "<evidence_memory>"
       assert system_text =~ "pocesa negra"
 
       {:ok,
@@ -761,7 +761,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                request.messages,
                &String.contains?(
                  &1.content,
-                 "\"normalized_query\":\"comparar opciones recuperadas\""
+                 "<normalized_query>comparar opciones recuperadas</normalized_query>"
                )
              )
 
@@ -833,9 +833,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert workflow_state.content =~ "\"phase\":\"tool_orchestrator\""
-      assert workflow_state.content =~ "\"tool_objective\":\"regalo util para oficina\""
-      assert workflow_state.content =~ "\"evidence_gap\":\"catalog_needed\""
+      assert workflow_state.content =~ "<phase>tool_orchestrator</phase>"
+      assert workflow_state.content =~ "<tool_objective>regalo util para oficina</tool_objective>"
+      assert workflow_state.content =~ "<evidence_gap>catalog_needed</evidence_gap>"
 
       {:ok,
        %Response{
@@ -854,8 +854,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
       assert workflow_state.content =~ "No hay evidencia suficiente"
-      assert workflow_state.content =~ "\"tool_rounds_used\":1"
-      refute workflow_state.content =~ "\"tool_round_limit_reached\":true"
+      assert workflow_state.content =~ "<tool_rounds_used>1</tool_rounds_used>"
+      refute workflow_state.content =~ "<tool_round_limit_reached>true</tool_round_limit_reached>"
 
       {:ok,
        %Response{
@@ -1189,7 +1189,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert workflow_state.content =~ "\"phase\":\"final_answer\""
+      assert workflow_state.content =~ "<phase>final_answer</phase>"
       assert workflow_state.content =~ "opciones por menos de 15 USD"
 
       refute Enum.any?(

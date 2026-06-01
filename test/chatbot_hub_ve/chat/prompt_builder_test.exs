@@ -107,7 +107,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
     assert Enum.at(prompt.messages, 2).content =~ "<resumen_de_conversacion>"
-    assert Enum.at(prompt.messages, 2).content =~ "\"summary_text\""
+    assert Enum.at(prompt.messages, 2).content =~ "<summary_text>"
     assert List.last(prompt.messages).content =~ "Quiere talla 38"
   end
 
@@ -135,8 +135,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "Ferreteria"
-    assert Enum.at(prompt.messages, 2).content =~ "trabajos_a_realizar"
-    assert Enum.at(prompt.messages, 2).content =~ "dimensiones_de_seleccion"
+    assert Enum.at(prompt.messages, 2).content =~ "<jobs_to_be_done>"
+    assert Enum.at(prompt.messages, 2).content =~ "<selection_dimensions>"
     refute Enum.at(prompt.messages, 2).content =~ "No inventes stock"
   end
 
@@ -163,7 +163,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
     assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
     assert Enum.at(prompt.messages, 0).content =~ "<planner_stage_context>"
-    assert Enum.at(prompt.messages, 0).content =~ "\"planner_stage\":\"initial_plan\""
+    assert Enum.at(prompt.messages, 0).content =~ "<planner_stage>initial_plan</planner_stage>"
     assert Enum.at(prompt.messages, 0).content =~ "precio"
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
     assert Enum.at(prompt.messages, 0).content =~ "esquema estructurado adjunto"
@@ -174,8 +174,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "Moda"
-    assert Enum.at(prompt.messages, 2).content =~ "guia_de_lenguaje"
-    assert Enum.at(prompt.messages, 2).content =~ "politica_de_desambiguacion"
+    assert Enum.at(prompt.messages, 2).content =~ "<language_guidance>"
+    assert Enum.at(prompt.messages, 2).content =~ "<disambiguation_policy>"
     assert prompt.context_manifest["metadata"]["planner_stage"] == "initial_plan"
   end
 
@@ -195,7 +195,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert preview.compaction_contract =~ "<rol_de_compactacion>"
     assert preview.compaction_contract =~ "<contrato_de_salida>"
     assert preview.planner_contract =~ "<politica_de_planificacion_herramientas>"
-    assert preview.planner_contract =~ "\"planner_stage\":\"initial_plan\""
+    assert preview.planner_contract =~ "<planner_stage>initial_plan</planner_stage>"
     refute preview.final_answer_contract =~ "<voz_del_asistente>"
     assert preview.final_answer_voice_contract =~ "<voz_del_asistente>"
     assert preview.planner_tenant_context =~ "<nicho_del_asistente>"
@@ -244,7 +244,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "Pide aclaracion solo cuando falte un dato critico"
     assert prompt =~ "Busca evidencia cuando el cliente pida productos"
     assert prompt =~ "No inventes moneda, precios, stock"
-    assert prompt =~ "\"planner_stage\":\"initial_plan\""
+    assert prompt =~ "<planner_stage>initial_plan</planner_stage>"
   end
 
   test "planner prompts include bounded recent sanitized context before the latest user message" do
@@ -303,7 +303,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     memory_message = Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "memory"))
 
     assert memory_message.content =~ "busco un regalo"
-    refute memory_message.content =~ "\"prior_topics\""
+    refute memory_message.content =~ "<prior_topics>"
     refute memory_message.content =~ "quiero una camisa formal"
 
     assert {:ok, prompt_without_transcript} =
@@ -312,7 +312,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     memory_message =
       Enum.find(prompt_without_transcript.messages, &(&1.metadata["context_layer"] == "memory"))
 
-    assert memory_message.content =~ "\"prior_topics\""
+    assert memory_message.content =~ "<prior_topics>"
     assert memory_message.content =~ "quiero una camisa formal"
   end
 
@@ -341,12 +341,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert planner_state.metadata["context_layer"] == "planner_state"
     assert planner_state.content =~ "<estado_del_planificador>"
-    assert planner_state.content =~ "\"turn_action\":\"tool_assessment\""
-    assert planner_state.content =~ "\"completion_mode\":\"needs_evidence\""
-    assert planner_state.content =~ "\"normalized_query\":\"herramientas para pared exterior\""
-    refute planner_state.content =~ "\"tool_objective\""
-    refute planner_state.content =~ "\"evidence_gap\""
-    refute planner_state.content =~ "\"tool\""
+    assert planner_state.content =~ "<turn_action>tool_assessment</turn_action>"
+    assert planner_state.content =~ "<completion_mode>needs_evidence</completion_mode>"
+
+    assert planner_state.content =~
+             "<normalized_query>herramientas para pared exterior</normalized_query>"
+
+    refute planner_state.content =~ "<tool_objective>"
+    refute planner_state.content =~ "<evidence_gap>"
     refute planner_state.content =~ "```"
     assert planner_state.content =~ "<politica_de_uso_del_estado_del_planificador>"
   end
@@ -451,13 +453,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     workflow_state_content = workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    assert workflow_state_content =~ "\"phase\":\"tool_orchestrator\""
-    assert workflow_state_content =~ "\"normalized_query\":\"taladro compacto\""
+    assert workflow_state_content =~ "<phase>tool_orchestrator</phase>"
+    assert workflow_state_content =~ "<normalized_query>taladro compacto</normalized_query>"
 
     assert workflow_state_content =~
-             "\"tool_objective\":\"buscar taladros compactos recuperables\""
+             "<tool_objective>buscar taladros compactos recuperables</tool_objective>"
 
-    assert workflow_state_content =~ "\"evidence_gap\":\"catalog_needed\""
+    assert workflow_state_content =~ "<evidence_gap>catalog_needed</evidence_gap>"
 
     assert {:ok, after_tools_prompt} =
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
@@ -493,10 +495,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     after_tools_state_content =
       after_tools_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    assert after_tools_state_content =~ "\"phase\":\"planner_after_tools\""
-    assert after_tools_state_content =~ "\"planner_stage\":\"evidence_review\""
-    assert after_tools_state_content =~ "\"evidence_status\":\"sufficient\""
-    assert after_tools_state_content =~ "\"server_retrieval_status\":\"candidates_found\""
+    assert after_tools_state_content =~ "<phase>planner_after_tools</phase>"
+    assert after_tools_state_content =~ "<planner_stage>evidence_review</planner_stage>"
+    assert after_tools_state_content =~ "<evidence_status>sufficient</evidence_status>"
+
+    assert after_tools_state_content =~
+             "<server_retrieval_status>candidates_found</server_retrieval_status>"
+
     refute after_tools_state_content =~ "prod_native_drill"
     refute after_tools_state_content =~ "SKU-NATIVE-DRILL"
 
@@ -512,14 +517,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert evidence_review_content =~ "<evidence_review_context>"
     assert evidence_review_content =~ "<evidence_review_policy>"
     assert evidence_review_content =~ "<rule>Usa este contexto solo para juzgar"
-    assert evidence_review_content =~ "\"server_retrieval_status\":\"candidates_found\""
-    assert evidence_review_content =~ "\"query_history\""
+
+    assert evidence_review_content =~
+             "<server_retrieval_status>candidates_found</server_retrieval_status>"
+
+    assert evidence_review_content =~ "<query_history>"
     assert evidence_review_content =~ "Taladro compacto"
     assert evidence_review_content =~ "Taladro compacto para concreto y madera."
-    assert evidence_review_content =~ "\"price_usd\":\"USD 39.00\""
-    assert evidence_review_content =~ "\"match_signals\""
-    refute evidence_review_content =~ "\"raw_tool_arguments\""
-    refute evidence_review_content =~ "\"tool_calls\""
+    assert evidence_review_content =~ "<price_usd>USD 39.00</price_usd>"
+    assert evidence_review_content =~ "<match_signals>"
+    refute evidence_review_content =~ "<raw_tool_arguments>"
+    refute evidence_review_content =~ "<tool_calls>"
     refute evidence_review_content =~ "query_revision.revised_query debe ser materialmente"
     refute evidence_review_content =~ "terminal_decision_policy"
     assert_no_markdown_policy_bullets(evidence_review_content)
@@ -546,10 +554,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert terminal_prompt.context_manifest["source_tokens"]["terminal_decision_context"] > 0
 
     terminal_contract = hd(terminal_prompt.messages).content
-    assert terminal_contract =~ "\"planner_stage\":\"terminal_decision\""
+    assert terminal_contract =~ "<planner_stage>terminal_decision</planner_stage>"
 
-    assert terminal_contract =~
-             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+    assert terminal_contract =~ "<action>final_answer</action>"
+    assert terminal_contract =~ "<action>needs_clarification</action>"
+    assert terminal_contract =~ "<action>answer_now</action>"
 
     assert terminal_contract =~ "esta prohibido pedir herramientas"
     assert terminal_contract =~ "<planner_stage_policy>"
@@ -562,8 +571,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     terminal_state_content =
       terminal_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    assert terminal_state_content =~ "\"phase\":\"terminal_decision\""
-    assert terminal_state_content =~ "\"terminal_decision_reason\":\"revised_query_not_material\""
+    assert terminal_state_content =~ "<phase>terminal_decision</phase>"
+
+    assert terminal_state_content =~
+             "<terminal_decision_reason>revised_query_not_material</terminal_decision_reason>"
 
     terminal_context_layer =
       Enum.find(
@@ -606,9 +617,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     final_workflow_state_content =
       final_workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
-    assert final_workflow_state_content =~ "\"phase\":\"final_answer\""
-    refute final_workflow_state_content =~ "\"tool_objective\""
-    refute final_workflow_state_content =~ "\"evidence_gap\""
+    assert final_workflow_state_content =~ "<phase>final_answer</phase>"
+    refute final_workflow_state_content =~ "<tool_objective>"
+    refute final_workflow_state_content =~ "<evidence_gap>"
 
     grounding_context_layer =
       Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "grounding_context"))
@@ -617,7 +628,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       grounding_context_layer["messages"] |> hd() |> Map.fetch!("content")
 
     assert grounding_context_content =~ "<resumen_de_herramientas>"
-    assert grounding_context_content =~ "\"tools_called\":[\"search_catalog\"]"
+    assert grounding_context_content =~ "<tools_called>"
+    assert grounding_context_content =~ "<tool>search_catalog</tool>"
     assert grounding_context_content =~ "<conclusion_del_bucle_de_herramientas>"
   end
 
@@ -625,7 +637,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute content =~ ~r/^\s*-\s/m
   end
 
-  test "renders tool evidence as XML-wrapped compact JSON for final answer prompts" do
+  test "renders tool evidence as XML-native context for final answer prompts" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -671,17 +683,22 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert grounding_context
     assert grounding_context.content =~ "<contexto_de_evidencia>"
     assert grounding_context.content =~ "<evidencia_del_catalogo>"
-    assert grounding_context.content =~ "\"evidence_status\":\"sufficient\""
-    assert grounding_context.content =~ "\"normalized_query\":\"nivel aluminio\""
-    assert grounding_context.content =~ "\"tool_names\":[\"search_products\",\"get_live_facts\"]"
-    assert grounding_context.content =~ "\"evidence_id\":\"product_1\""
-    assert grounding_context.content =~ "\"title\":\"Set baberos x3\""
-    assert grounding_context.content =~ "\"external_id\":\"spree_product_125\""
-    assert grounding_context.content =~ "\"price\":\"5216.01\""
-    assert grounding_context.content =~ "\"comparable_price\":\"9.90\""
+    assert grounding_context.content =~ "<evidence_status>sufficient</evidence_status>"
+    assert grounding_context.content =~ "<normalized_query>nivel aluminio</normalized_query>"
+    assert grounding_context.content =~ "<tool_names>"
+    assert grounding_context.content =~ "<tool>search_products</tool>"
+    assert grounding_context.content =~ "<tool>get_live_facts</tool>"
+    assert grounding_context.content =~ "<evidence_id>product_1</evidence_id>"
+    assert grounding_context.content =~ "<title>Set baberos x3</title>"
+    assert grounding_context.content =~ "<external_id>spree_product_125</external_id>"
+    assert grounding_context.content =~ "<price>5216.01</price>"
+    assert grounding_context.content =~ "<comparable_price>9.90</comparable_price>"
     assert grounding_context.content =~ "<politica_de_uso_del_contexto_de_evidencia>"
-    assert grounding_context.content =~ "- No digas que necesitas ver el catalogo"
-    assert grounding_context.content =~ "- Selecciona selected_products"
+
+    assert grounding_context.content =~
+             "<rule>No digas que necesitas ver el catalogo cuando evidencia_del_catalogo ya esta presente.</rule>"
+
+    assert grounding_context.content =~ "<rule>Selecciona selected_products"
 
     refute grounding_context.content =~ "```"
   end
@@ -707,7 +724,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert grounding_context
     assert grounding_context.content =~ "<contexto_de_evidencia>"
     assert grounding_context.content =~ "<resumen_de_herramientas>"
-    assert grounding_context.content =~ "\"tools_called\":[\"search_catalog\"]"
+    assert grounding_context.content =~ "<tools_called>"
+    assert grounding_context.content =~ "<tool>search_catalog</tool>"
     assert grounding_context.content =~ "<conclusion_del_bucle_de_herramientas>"
     assert grounding_context.content =~ "Evidencia lista"
     assert grounding_context.content =~ "fuente unica"

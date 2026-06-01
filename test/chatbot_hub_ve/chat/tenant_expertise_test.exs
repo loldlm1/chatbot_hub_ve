@@ -4,7 +4,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.Tenants.AssistantProfile
 
-  test "compiles renamed expertise fields into XML JSON without operator notes" do
+  test "compiles renamed expertise fields into XML without operator notes" do
     profile = %AssistantProfile{
       enabled: true,
       store_domain: "Ferreteria y herramientas",
@@ -20,13 +20,21 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
     prompt = TenantExpertise.compile(profile)
 
     assert prompt =~ "<nicho_del_asistente>"
-    assert prompt =~ "dominio_de_tienda: Ferreteria y herramientas"
-    assert prompt =~ "segmentos_de_clientes: hogares; contratistas"
-    assert prompt =~ "trabajos_a_realizar: reparar fugas; fijar objetos"
-    assert prompt =~ "guia_de_lenguaje: interpretar terminos tecnicos incompletos"
-    assert prompt =~ "dimensiones_de_seleccion: medida; material; uso interior/exterior"
-    assert prompt =~ "politica_de_desambiguacion"
-    assert prompt =~ "limites_del_nicho"
+    assert prompt =~ "<store_domain>Ferreteria y herramientas</store_domain>"
+    assert prompt =~ "<customer_segments>"
+    assert prompt =~ "<segment>hogares</segment>"
+    assert prompt =~ "<segment>contratistas</segment>"
+    assert prompt =~ "<jobs_to_be_done>"
+    assert prompt =~ "<job>reparar fugas</job>"
+    assert prompt =~ "<job>fijar objetos</job>"
+    assert prompt =~ "<language_guidance>"
+    assert prompt =~ "interpretar terminos tecnicos incompletos"
+    assert prompt =~ "<selection_dimensions>"
+    assert prompt =~ "<dimension>medida</dimension>"
+    assert prompt =~ "<dimension>material</dimension>"
+    assert prompt =~ "<dimension>uso interior/exterior</dimension>"
+    assert prompt =~ "<disambiguation_policy>"
+    assert prompt =~ "<niche_boundaries>"
     assert prompt =~ "<politica_del_nicho>"
     refute prompt =~ "Nota interna"
     refute prompt =~ "No inventes stock"
@@ -48,13 +56,17 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
     prompt = TenantExpertise.compile_for_planner(profile)
 
     assert prompt =~ "<nicho_del_asistente>"
-    assert prompt =~ "dominio_de_tienda: Ferreteria"
-    assert prompt =~ "trabajos_a_realizar: obra liviana"
-    assert prompt =~ "guia_de_lenguaje: tolerar errores ortograficos"
-    assert prompt =~ "dimensiones_de_seleccion: medida"
-    assert prompt =~ "politica_de_desambiguacion: confirmar medida cuando falte"
+    assert prompt =~ "<store_domain>Ferreteria</store_domain>"
+    assert prompt =~ "<jobs_to_be_done>"
+    assert prompt =~ "<job>obra liviana</job>"
+    assert prompt =~ "<language_guidance>"
+    assert prompt =~ "<guidance>tolerar errores ortograficos</guidance>"
+    assert prompt =~ "<selection_dimensions>"
+    assert prompt =~ "<dimension>medida</dimension>"
+    assert prompt =~ "<disambiguation_policy>"
+    assert prompt =~ "<rule>confirmar medida cuando falte</rule>"
     refute prompt =~ "contratistas"
-    assert prompt =~ "limites_del_nicho: no inferir garantia"
+    assert prompt =~ "<boundary>no inferir garantia</boundary>"
     refute prompt =~ "solo admin"
   end
 

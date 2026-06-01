@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.Chat.TenantExpertise do
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.AssistantProfile
 
@@ -86,36 +87,55 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
 
   defp final_answer_lines(profile) do
     [
-      "<nicho_del_asistente>",
-      "dominio_de_tienda: #{profile.store_domain}",
-      "segmentos_de_clientes: #{clean_list(profile.customer_segments) |> Enum.join("; ")}",
-      "trabajos_a_realizar: #{clean_list(profile.jobs_to_be_done) |> Enum.join("; ")}",
-      "guia_de_lenguaje: #{clean_list(profile.language_guidance) |> Enum.join("; ")}",
-      "dimensiones_de_seleccion: #{clean_list(profile.selection_dimensions) |> Enum.join("; ")}",
-      "politica_de_desambiguacion: #{clean_list(profile.disambiguation_policy) |> Enum.join("; ")}",
-      "limites_del_nicho: #{clean_list(profile.niche_boundaries) |> Enum.join("; ")}",
-      "</nicho_del_asistente>",
-      "<politica_del_nicho>",
-      "Usa este contexto solo para decidir como ayudar dentro de este nicho.",
-      "No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo.",
-      "</politica_del_nicho>"
+      PromptXml.render("nicho_del_asistente", profile_context(profile),
+        item_tags: profile_item_tags()
+      ),
+      PromptXml.rules("politica_del_nicho", [
+        "Usa este contexto solo para decidir como ayudar dentro de este nicho.",
+        "No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo."
+      ])
     ]
+    |> Enum.join("\n")
+    |> String.split("\n", trim: true)
   end
 
   defp planner_lines(profile) do
+    profile =
+      profile
+      |> profile_context()
+      |> Map.drop(["customer_segments"])
+
     [
-      "<nicho_del_asistente>",
-      "dominio_de_tienda: #{profile.store_domain}",
-      "trabajos_a_realizar: #{clean_list(profile.jobs_to_be_done) |> Enum.join("; ")}",
-      "guia_de_lenguaje: #{clean_list(profile.language_guidance) |> Enum.join("; ")}",
-      "dimensiones_de_seleccion: #{clean_list(profile.selection_dimensions) |> Enum.join("; ")}",
-      "politica_de_desambiguacion: #{clean_list(profile.disambiguation_policy) |> Enum.join("; ")}",
-      "limites_del_nicho: #{clean_list(profile.niche_boundaries) |> Enum.join("; ")}",
-      "</nicho_del_asistente>",
-      "<politica_del_nicho>",
-      "Usa este contexto solo para interpretar mejor la consulta actual.",
-      "</politica_del_nicho>"
+      PromptXml.render("nicho_del_asistente", profile, item_tags: profile_item_tags()),
+      PromptXml.rules("politica_del_nicho", [
+        "Usa este contexto solo para interpretar mejor la consulta actual."
+      ])
     ]
+    |> Enum.join("\n")
+    |> String.split("\n", trim: true)
+  end
+
+  defp profile_context(%AssistantProfile{} = profile) do
+    %{
+      "store_domain" => profile.store_domain,
+      "customer_segments" => clean_list(profile.customer_segments),
+      "jobs_to_be_done" => clean_list(profile.jobs_to_be_done),
+      "language_guidance" => clean_list(profile.language_guidance),
+      "selection_dimensions" => clean_list(profile.selection_dimensions),
+      "disambiguation_policy" => clean_list(profile.disambiguation_policy),
+      "niche_boundaries" => clean_list(profile.niche_boundaries)
+    }
+  end
+
+  defp profile_item_tags do
+    %{
+      "customer_segments" => "segment",
+      "disambiguation_policy" => "rule",
+      "jobs_to_be_done" => "job",
+      "language_guidance" => "guidance",
+      "niche_boundaries" => "boundary",
+      "selection_dimensions" => "dimension"
+    }
   end
 
   defp build_preview(lines, budget, warnings) do

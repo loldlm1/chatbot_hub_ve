@@ -59,13 +59,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
+      assert workflow_state.content =~ "<tool_round_limit_reached>true</tool_round_limit_reached>"
+
+      assert workflow_state.content =~ "<action>final_answer</action>"
+      assert workflow_state.content =~ "<action>needs_clarification</action>"
+      assert workflow_state.content =~ "<action>answer_now</action>"
+
+      assert workflow_state.content =~ "<planner_stage>terminal_decision</planner_stage>"
 
       assert workflow_state.content =~
-               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
-
-      assert workflow_state.content =~ "\"planner_stage\":\"terminal_decision\""
-      assert workflow_state.content =~ "\"terminal_decision_reason\":\"tool_round_limit_reached\""
+               "<terminal_decision_reason>tool_round_limit_reached</terminal_decision_reason>"
 
       {:ok,
        %Response{
@@ -192,7 +195,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert workflow_state.content =~ "\"query_history\""
+      assert workflow_state.content =~ "<query_history>"
       assert workflow_state.content =~ "limpiador poceta"
 
       {:ok,
@@ -225,10 +228,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
       assert workflow_state.content =~
-               "\"terminal_decision_reason\":\"revised_query_not_material\""
+               "<terminal_decision_reason>revised_query_not_material</terminal_decision_reason>"
 
-      assert workflow_state.content =~
-               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+      assert workflow_state.content =~ "<action>final_answer</action>"
+      assert workflow_state.content =~ "<action>needs_clarification</action>"
+      assert workflow_state.content =~ "<action>answer_now</action>"
 
       {:ok,
        %Response{

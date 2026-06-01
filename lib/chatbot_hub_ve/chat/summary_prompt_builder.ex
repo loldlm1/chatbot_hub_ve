@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.SessionSummaryContract
@@ -152,32 +153,10 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
 
   defp source_prompt_text(messages, previous_summary) do
     """
-    <fuente_de_compactacion>
-    #{json_payload(%{"current_summary" => previous_summary, "redacted_messages" => messages})}
-    </fuente_de_compactacion>
-    <tarea_de_compactacion>
-    - resumen operativo breve
-    - intencion estable del visitante
-    - restricciones, preferencias y dudas abiertas
-    - productos o categorias mencionadas sin inventar atributos
-    - criterio actual de precio, valor o compatibilidad si el cliente lo definio
-    - hallazgos negativos del catalogo si aparecieron
-    - alternativas seguras solo si ya fueron mencionadas o son genericamente seguras
-    - decisiones ya aclaradas que no deben repetirse
-    - contexto viejo o descartado para no reintroducirlo
-    </tarea_de_compactacion>
+    #{PromptXml.render("fuente_de_compactacion", %{"current_summary" => previous_summary, "redacted_messages" => messages}, item_tags: %{"redacted_messages" => "message"})}
+    #{PromptXml.items("tarea_de_compactacion", ["resumen operativo breve", "intencion estable del visitante", "restricciones, preferencias y dudas abiertas", "productos o categorias mencionadas sin inventar atributos", "criterio actual de precio, valor o compatibilidad si el cliente lo definio", "hallazgos negativos del catalogo si aparecieron", "alternativas seguras solo si ya fueron mencionadas o son genericamente seguras", "decisiones ya aclaradas que no deben repetirse", "contexto viejo o descartado para no reintroducirlo"], item_tag: "objetivo")}
     """
     |> String.trim()
-  end
-
-  defp json_payload(payload) do
-    payload
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
-    |> Map.new()
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
   end
 
   defp source_sequence(messages, :first), do: messages |> List.first() |> sequence()

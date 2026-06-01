@@ -30,8 +30,8 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
 
     prompt_text = List.last(prompt.messages).content
     assert prompt_text =~ "<fuente_de_compactacion>"
-    assert prompt_text =~ "\"sequence\":1"
-    assert prompt_text =~ "\"role\":\"user\""
+    assert prompt_text =~ "<sequence>1</sequence>"
+    assert prompt_text =~ "<role>user</role>"
     assert prompt_text =~ "criterio actual de precio"
     assert prompt_text =~ "[EMAIL]"
     assert prompt_text =~ "[TOKEN]"
@@ -40,7 +40,7 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
     refute prompt_text =~ "chv_wgt_abc123XYZ"
   end
 
-  test "budgeted compaction source keeps parseable XML JSON" do
+  test "budgeted compaction source keeps parseable XML" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -56,15 +56,17 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilderTest do
 
     prompt_text = List.last(prompt.messages).content
 
-    [json] =
+    [xml] =
       Regex.run(
         ~r/<fuente_de_compactacion>\s*(.*?)\s*<\/fuente_de_compactacion>/s,
         prompt_text,
         capture: :all_but_first
       )
 
-    assert {:ok, decoded} = Jason.decode(json)
-    assert is_list(decoded["redacted_messages"])
+    assert xml =~ "<redacted_messages>"
+    assert xml =~ "<message>"
+    refute xml =~ "{"
+    refute xml =~ "\"redacted_messages\""
     assert prompt_text =~ "</tarea_de_compactacion>"
   end
 

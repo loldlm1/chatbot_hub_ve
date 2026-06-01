@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.ContextRecall do
   @moduledoc false
 
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.LLM.PromptBudget
 
   @default_top_k 2
@@ -55,26 +56,13 @@ defmodule ChatbotHubVe.Chat.ContextRecall do
 
   def prompt_text(%{fragments: fragments}) when is_list(fragments) do
     """
-    <recuerdo_de_contexto_anterior>
-    #{json_payload(%{"fragments" => fragments})}
-    </recuerdo_de_contexto_anterior>
-    <politica_de_uso_del_recuerdo>
-    - Usa solo lo que siga siendo relevante para el turno actual.
-    - No lo muestres como memoria interna.
-    </politica_de_uso_del_recuerdo>
+    #{PromptXml.render("recuerdo_de_contexto_anterior", %{"fragments" => fragments}, item_tags: %{"fragments" => "fragment"})}
+    #{PromptXml.rules("politica_de_uso_del_recuerdo", ["Usa solo lo que siga siendo relevante para el turno actual.", "No lo muestres como memoria interna."])}
     """
     |> String.trim()
   end
 
   def prompt_text(_recall), do: nil
-
-  defp json_payload(payload) do
-    payload
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
-  end
 
   defp recent_sequences(messages) do
     messages

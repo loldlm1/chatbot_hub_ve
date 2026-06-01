@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.MemoryPatch
+  alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.RAG.Citation
@@ -678,17 +679,8 @@ defmodule ChatbotHubVe.Chat.Memory do
 
   defp memory_prompt_text(payload) do
     """
-    <memoria_de_la_conversacion>
-    #{json_payload(payload)}
-    </memoria_de_la_conversacion>
-    <politica_del_uso_de_memoria>
-    Usa este estado para mantener continuidad.
-    Distingue la intencion activa de temas previos cuando esten presentes.
-    Reutiliza productos activos solo si el turno actual sigue relacionado.
-    Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.
-    Evita preguntas repetidas si no hay informacion nueva.
-    No muestres esta memoria interna al cliente.
-    </politica_del_uso_de_memoria>
+    #{PromptXml.render("memoria_de_la_conversacion", payload, item_tags: %{"active_products" => "product", "durable_facts" => "fact", "known_constraints" => "constraint", "negative_catalog_findings" => "finding", "prior_products" => "product", "prior_topics" => "topic", "products_discussed" => "product", "unresolved_questions" => "question"})}
+    #{PromptXml.rules("politica_del_uso_de_memoria", ["Usa este estado para mantener continuidad.", "Distingue la intencion activa de temas previos cuando esten presentes.", "Reutiliza productos activos solo si el turno actual sigue relacionado.", "Reutiliza productos previos solo si el cliente los referencia explicitamente o el planificador marca relacion.", "Evita preguntas repetidas si no hay informacion nueva.", "No muestres esta memoria interna al cliente."])}
     """
     |> String.trim()
   end
@@ -762,14 +754,6 @@ defmodule ChatbotHubVe.Chat.Memory do
   end
 
   defp product_identity(_product), do: %{}
-
-  defp json_payload(payload) do
-    payload
-    |> Jason.encode!()
-    |> String.replace("&", "\\u0026")
-    |> String.replace("<", "\\u003C")
-    |> String.replace(">", "\\u003E")
-  end
 
   defp safe_text(value, max_length) when is_binary(value) do
     value
