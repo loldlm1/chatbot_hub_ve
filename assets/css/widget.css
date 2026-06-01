@@ -936,6 +936,9 @@ textarea {
 }
 
 .chv-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   border-top: 1px solid var(--chv-border);
   background: color-mix(in srgb, var(--chv-soft) 34%, white);
@@ -943,6 +946,21 @@ textarea {
   font-size: 12px;
   font-weight: 620;
   padding: 8px 16px;
+}
+
+.chv-status__indicator {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--chv-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--chv-primary) 12%, transparent);
+  animation: chv-blink 1s step-end infinite;
+}
+
+.chv-status__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chv-status--error,

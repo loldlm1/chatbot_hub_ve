@@ -12,6 +12,7 @@ defmodule ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow do
   alias ChatbotHubVe.Chat.Runtime.AttemptRunner
   alias ChatbotHubVe.Chat.Runtime.FinalAnswerPhase
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.BudgetPolicy
@@ -533,7 +534,13 @@ defmodule ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow do
   defp stored_public_grounding(_message), do: %{}
 
   defp maybe_notify_tool_progress(llm_opts) do
+    metadata = ToolActivity.metadata(Keyword.get(llm_opts, :tool_activity_text))
+
     case Keyword.get(llm_opts, :on_tool_progress) do
+      fun when is_function(fun, 1) ->
+        _ignored = fun.(metadata)
+        :ok
+
       fun when is_function(fun, 0) ->
         _ignored = fun.()
         :ok

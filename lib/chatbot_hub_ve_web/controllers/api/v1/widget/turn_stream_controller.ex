@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.StreamEvent
@@ -64,7 +65,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     encode_sse("tool_call", %{
       "status" => "running",
       "turn" => turn_json(%{turn | status: "running", public_status: "tool_running"}),
-      "tool_activity_text" => safe_tool_activity_text(metadata["tool_activity_text"])
+      "tool_activity_text" => ToolActivity.public_text(metadata["tool_activity_text"])
     })
   end
 
@@ -143,12 +144,22 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       public_status: turn.public_status,
       retry_count: turn.retry_count
     }
+    |> maybe_put_tool_activity_text(turn)
   end
 
-  defp safe_tool_activity_text(text) when is_binary(text),
-    do: text |> String.trim() |> String.slice(0, 140)
+  defp maybe_put_tool_activity_text(
+         payload,
+         %Turn{status: status, public_status: "tool_running"} = turn
+       )
+       when status in ["queued", "running"] do
+    Map.put(
+      payload,
+      :tool_activity_text,
+      ToolActivity.public_text((turn.metadata || %{})["tool_activity_text"])
+    )
+  end
 
-  defp safe_tool_activity_text(_text), do: ""
+  defp maybe_put_tool_activity_text(payload, _turn), do: payload
 
   defp message_json(%Message{} = message) do
     %{

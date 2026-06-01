@@ -28,6 +28,7 @@ import {
   const DEFAULT_WELCOME =
     "Hola, soy el asistente IA de la tienda. Puedo ayudarte a encontrar productos y resolver dudas.";
   const DEFAULT_PLACEHOLDER = "Pregunta por productos...";
+  const DEFAULT_TOOL_ACTIVITY_TEXT = "Estoy revisando informacion disponible para responder mejor.";
   const PREVIEW_PRODUCT_PROMPT = "Vista previa de 3 productos";
   const PREVIEW_PRODUCT_MIN = 1;
   const PREVIEW_PRODUCT_MAX = 5;
@@ -291,6 +292,16 @@ import {
     }
 
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
+
+  const normalizeToolActivityText = (value) => {
+    const text = String(value || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140)
+      .trim();
+
+    return text || DEFAULT_TOOL_ACTIVITY_TEXT;
   };
 
   const primaryColor = () => state.config?.primary_color || DEFAULT_PRIMARY;
@@ -680,7 +691,15 @@ import {
       return "";
     }
 
-    return `<div class="chv-status chv-status--${safeText(state.status)}" role="status">${safeText(state.statusText)}</div>`;
+    const active = ["searching", "streaming"].includes(state.status);
+    const indicator = active ? `<span class="chv-status__indicator" aria-hidden="true"></span>` : "";
+
+    return `
+      <div class="chv-status chv-status--${safeText(state.status)}" role="status">
+        ${indicator}
+        <span class="chv-status__text">${safeText(state.statusText)}</span>
+      </div>
+    `;
   };
 
   const hasSessionMenu = () => state.messages.length > 0 || state.sessionId;
@@ -1195,6 +1214,7 @@ import {
     writeStoredText(storageKey(), state.sessionId);
     hydrateMessages(data.messages || []);
     hydrateTurns(data.turns || []);
+    syncProgressFromTurns(data.turns || []);
     return state.sessionId;
   };
 
@@ -1240,6 +1260,7 @@ import {
       state.restoringSession = false;
       hydrateMessages(data.messages || []);
       hydrateTurns(data.turns || []);
+      syncProgressFromTurns(data.turns || []);
       scheduleTerminalRefresh(data.turns || []);
     })();
 
@@ -1279,6 +1300,7 @@ import {
 
       replaceMessagesFromSnapshot(data.messages || []);
       hydrateTurns(data.turns || []);
+      syncProgressFromTurns(data.turns || []);
       scheduleTerminalRefresh(data.turns || []);
 
       if (hadRestoredPending && !hasRestoredPendingTurn() && (!state.open || !state.frameVisible)) {
@@ -1339,12 +1361,43 @@ import {
   };
 
   const pendingLabelForTurn = (turn) => {
-    if (turn?.public_status === "tool_running") return "Consultando datos relevantes...";
+    if (turn?.public_status === "tool_running") return "Pensando...";
     if (turn?.public_status === "thinking") return "Pensando...";
     return "Buscando en el catalogo...";
   };
 
   const isNonTerminalTurn = (turn) => turn && ["queued", "running"].includes(turn.status);
+
+  const syncProgressFromTurns = (turns) => {
+    if (!Array.isArray(turns)) {
+      return;
+    }
+
+    const activeTurn = [...turns].reverse().find(isNonTerminalTurn);
+
+    if (!activeTurn) {
+      if (!state.streaming && !hasRestoredPendingTurn() && ["searching", "streaming"].includes(state.status)) {
+        state.status = "ready";
+        state.statusText = "";
+      }
+      return;
+    }
+
+    if (activeTurn.public_status === "tool_running") {
+      state.status = "searching";
+      state.statusText = normalizeToolActivityText(activeTurn.tool_activity_text);
+      return;
+    }
+
+    if (activeTurn.public_status === "thinking") {
+      state.status = "streaming";
+      state.statusText = "Generando respuesta...";
+      return;
+    }
+
+    state.status = "searching";
+    state.statusText = "Buscando en el catalogo...";
+  };
 
   const clearTerminalRefresh = () => {
     if (state.terminalRefreshTimer) {
@@ -1729,8 +1782,8 @@ import {
 
     if (event.name === "tool_call") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
-      assistant.pendingLabel = "Consultando datos relevantes...";
-      setStatus("searching", "Consultando datos relevantes...");
+      assistant.pendingLabel = "Pensando...";
+      setStatus("searching", normalizeToolActivityText(payload.tool_activity_text || payload.turn?.tool_activity_text));
     }
 
     if (event.name === "delta") {

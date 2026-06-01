@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   """
 
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Repo
@@ -33,7 +34,11 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         started_at: nil,
         deadline_at: nil,
         completed_at: nil,
-        metadata: clear_failure_metadata(turn.metadata || %{})
+        metadata:
+          turn.metadata
+          |> Kernel.||(%{})
+          |> clear_failure_metadata()
+          |> ToolActivity.clear_metadata()
       })
       |> Repo.update()
       |> case do
@@ -61,7 +66,11 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         completed_at: nil,
         error_type: nil,
         error_message: nil,
-        metadata: clear_failure_metadata(turn.metadata || %{})
+        metadata:
+          turn.metadata
+          |> Kernel.||(%{})
+          |> clear_failure_metadata()
+          |> ToolActivity.clear_metadata()
       })
       |> Repo.update()
       |> case do
@@ -74,7 +83,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     end
   end
 
-  def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status) do
+  def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status, metadata \\ %{}) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = current_turn <- Repo.reload!(turn),
          :ok <- ensure_tenant(scope, current_turn) do
@@ -82,7 +91,10 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
         {:ok, preload(current_turn)}
       else
         current_turn
-        |> Turn.update_changeset(%{public_status: public_status})
+        |> Turn.update_changeset(%{
+          public_status: public_status,
+          metadata: public_status_metadata(current_turn.metadata || %{}, public_status, metadata)
+        })
         |> Repo.update()
         |> case do
           {:ok, turn} -> {:ok, preload(turn)}
@@ -113,6 +125,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
           current_turn.metadata
           |> Kernel.||(%{})
           |> clear_failure_metadata()
+          |> ToolActivity.clear_metadata()
           |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
       })
       |> Repo.update()
@@ -142,7 +155,11 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
              completed_at: utc_now(),
              error_type: Atom.to_string(error.type),
              error_message: LLMError.sanitize_message(error.message),
-             metadata: put_failure_metadata(current_turn.metadata || %{}, error)
+             metadata:
+               current_turn.metadata
+               |> Kernel.||(%{})
+               |> ToolActivity.clear_metadata()
+               |> put_failure_metadata(error)
            })
            |> Repo.update() do
       {:ok, preload(turn)}
@@ -167,6 +184,20 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   defp clear_failure_metadata(metadata) when is_map(metadata) do
     Map.drop(metadata, ["failure_category", "provider_retry"])
   end
+
+  defp public_status_metadata(metadata, "tool_running", progress_metadata) do
+    ToolActivity.put_metadata(metadata, progress_metadata_value(progress_metadata))
+  end
+
+  defp public_status_metadata(metadata, _public_status, _progress_metadata) do
+    ToolActivity.clear_metadata(metadata)
+  end
+
+  defp progress_metadata_value(%{} = metadata) do
+    metadata["tool_activity_text"] || metadata[:tool_activity_text]
+  end
+
+  defp progress_metadata_value(_metadata), do: nil
 
   defp public_provider_retry_metadata(%LLMError{metadata: metadata}) when is_map(metadata) do
     metadata

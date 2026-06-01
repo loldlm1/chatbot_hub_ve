@@ -3,6 +3,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.Widget
@@ -56,7 +57,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
     encode_sse("tool_call", %{
       "status" => "running",
       "tool_calls" => safe_tool_progress(metadata["tool_calls"]),
-      "tool_activity_text" => safe_tool_activity_text(metadata["tool_activity_text"])
+      "tool_activity_text" => ToolActivity.public_text(metadata["tool_activity_text"])
     })
   end
 
@@ -167,9 +168,4 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   end
 
   defp safe_tool_progress(_tool_calls), do: []
-
-  defp safe_tool_activity_text(text) when is_binary(text),
-    do: text |> String.trim() |> String.slice(0, 140)
-
-  defp safe_tool_activity_text(_text), do: ""
 end

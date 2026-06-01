@@ -4,6 +4,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
@@ -134,8 +135,23 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       "inserted_at" => turn.inserted_at,
       "completed_at" => turn.completed_at
     }
+    |> maybe_put_tool_activity_text(turn)
     |> maybe_put("error", public_turn_error(turn))
   end
+
+  defp maybe_put_tool_activity_text(
+         payload,
+         %Turn{status: status, public_status: "tool_running"} = turn
+       )
+       when status in ["queued", "running"] do
+    maybe_put(
+      payload,
+      "tool_activity_text",
+      ToolActivity.public_text((turn.metadata || %{})["tool_activity_text"])
+    )
+  end
+
+  defp maybe_put_tool_activity_text(payload, _turn), do: payload
 
   defp public_message_metadata(%Message{role: "assistant", metadata: metadata})
        when is_map(metadata) do

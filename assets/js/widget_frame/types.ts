@@ -34,6 +34,7 @@ export interface WidgetTurnPayload {
   id?: string | null;
   status?: string | null;
   public_status?: string | null;
+  tool_activity_text?: string | null;
   retry_count?: number | null;
   user_sequence?: number | null;
   assistant_sequence?: number | null;

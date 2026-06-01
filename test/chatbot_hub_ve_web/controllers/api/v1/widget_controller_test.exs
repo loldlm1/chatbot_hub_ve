@@ -5,6 +5,10 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.TurnEvents
+  alias ChatbotHubVe.Chat.TurnLifecycle
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.Tenants
 
   import ChatbotHubVe.EcommerceFixtures
@@ -738,6 +742,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert body =~ "event: message_started"
       assert body =~ "event: completed"
       assert body =~ "assistant_response"
+      refute body =~ "tool_activity_text"
       refute body =~ raw_token
 
       assert [user_message, assistant_message] = Chat.list_recent_messages(scope, session)
@@ -788,6 +793,65 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   end
 
   describe "POST /api/v1/widget/sessions/:session_id/turns/stream" do
+    test "streams fallback tool activity for an active durable tool turn without storing it as assistant text",
+         %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Busco herramientas",
+                 client_turn_id: "widget_turn_stream_tool_progress_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+      assert {:ok, tool_turn} =
+               TurnLifecycle.update_public_status(scope, running_turn, "tool_running")
+
+      Task.start(fn ->
+        Process.sleep(300)
+
+        {:ok, %{message: assistant_message}} =
+          Chat.append_assistant_message(scope, session, "Listo para revisar opciones.")
+
+        {:ok, completed_turn} =
+          TurnLifecycle.mark_completed(scope, tool_turn, assistant_message, runtime_warnings: [])
+
+        TurnEvents.broadcast(
+          completed_turn,
+          StreamEvent.completed(
+            %Response{
+              content: assistant_message.content_redacted,
+              provider: "test",
+              model: "test",
+              usage: %ChatbotHubVe.LLM.Usage{}
+            },
+            %{"assistant_message" => assistant_message, "grounding" => %{}}
+          )
+        )
+      end)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/turns/stream", %{
+          tenant_public_id: tenant.public_id,
+          message: "Busco herramientas",
+          client_turn_id: "widget_turn_stream_tool_progress_123"
+        })
+
+      body = response(conn, 200)
+      assert body =~ "event: tool_call"
+      assert body =~ "event: completed"
+      assert body =~ "Estoy revisando informacion disponible para responder mejor."
+      assert body =~ "Listo para revisar opciones."
+
+      assert [_user_message, assistant_message] = Chat.list_recent_messages(scope, session)
+      assert assistant_message.role == "assistant"
+      assert assistant_message.content_redacted == "Listo para revisar opciones."
+    end
+
     test "replays an already-completed durable turn without adding another user message", %{
       conn: conn
     } do
@@ -824,6 +888,61 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
                "assistant"
              ]
     end
+  end
+
+  test "session snapshot exposes redacted active tool activity only for active turns", %{
+    conn: conn
+  } do
+    %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+    session = chat_session_fixture(scope, origin: origin)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito limpiar una poceta",
+               client_turn_id: "widget_snapshot_tool_progress_123",
+               enqueue?: false
+             )
+
+    secret_text =
+      "Voy a revisar opciones para ana@example.com con Bearer chv_wgt_secretWidgetToken y " <>
+        String.duplicate("detalles ", 40)
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+    assert {:ok, tool_turn} =
+             TurnLifecycle.update_public_status(scope, running_turn, "tool_running", %{
+               "tool_activity_text" => secret_text
+             })
+
+    conn =
+      conn
+      |> widget_headers(raw_token, origin)
+      |> get("/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}")
+
+    assert %{"turns" => [turn_json]} = json_response(conn, 200)
+    assert turn_json["id"] == tool_turn.public_id
+    assert turn_json["public_status"] == "tool_running"
+    assert turn_json["tool_activity_text"] =~ "[EMAIL]"
+    assert turn_json["tool_activity_text"] =~ "[TOKEN]"
+    assert String.length(turn_json["tool_activity_text"]) <= 140
+    refute inspect(turn_json) =~ "ana@example.com"
+    refute inspect(turn_json) =~ "chv_wgt_secretWidgetToken"
+
+    {:ok, %{message: assistant_message}} =
+      Chat.append_assistant_message(scope, session, "Respuesta final.")
+
+    assert {:ok, _completed_turn} =
+             TurnLifecycle.mark_completed(scope, tool_turn, assistant_message,
+               runtime_warnings: []
+             )
+
+    conn =
+      build_conn()
+      |> widget_headers(raw_token, origin)
+      |> get("/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}")
+
+    assert %{"turns" => [completed_turn_json]} = json_response(conn, 200)
+    assert completed_turn_json["public_status"] == "completed"
+    refute Map.has_key?(completed_turn_json, "tool_activity_text")
   end
 
   defp widget_setup(opts \\ []) do

@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionStore
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.TurnLifecycle
@@ -304,7 +305,7 @@ defmodule ChatbotHubVe.Chat do
 
   defp publish_turn_tool_progress(%Scope{} = scope, %Turn{} = turn, metadata) do
     turn =
-      case TurnLifecycle.update_public_status(scope, turn, "tool_running") do
+      case TurnLifecycle.update_public_status(scope, turn, "tool_running", metadata) do
         {:ok, updated_turn} -> updated_turn
         {:error, _reason} -> turn
       end
@@ -783,7 +784,7 @@ defmodule ChatbotHubVe.Chat do
 
           event_metadata =
             %{"tool_calls" => tool_calls}
-            |> maybe_put_tool_activity_text(activity_text)
+            |> Map.merge(ToolActivity.metadata(activity_text))
 
           {events ++ [StreamEvent.tool_call_delta(event_metadata)], activity_text}
 
@@ -793,11 +794,6 @@ defmodule ChatbotHubVe.Chat do
     end)
     |> elem(0)
   end
-
-  defp maybe_put_tool_activity_text(metadata, text) when is_binary(text) and text != "",
-    do: Map.put(metadata, "tool_activity_text", String.slice(text, 0, 140))
-
-  defp maybe_put_tool_activity_text(metadata, _text), do: metadata
 
   defp prompt_budget(attrs) do
     CompactionCoordinator.prompt_budget(attrs)
@@ -829,10 +825,7 @@ defmodule ChatbotHubVe.Chat do
   defp maybe_mark_trace_completed(_scope, _trace, _assistant_message, _attempt), do: :ok
 
   defp maybe_notify_tool_progress(llm_opts) do
-    metadata =
-      llm_opts
-      |> Keyword.get(:tool_activity_text)
-      |> tool_activity_metadata()
+    metadata = ToolActivity.metadata(Keyword.get(llm_opts, :tool_activity_text))
 
     case Keyword.get(llm_opts, :on_tool_progress) do
       fun when is_function(fun, 1) ->
@@ -847,18 +840,6 @@ defmodule ChatbotHubVe.Chat do
         :ok
     end
   end
-
-  defp tool_activity_metadata(text) when is_binary(text) do
-    text = String.trim(text)
-
-    if text == "" do
-      %{}
-    else
-      %{"tool_activity_text" => String.slice(text, 0, 140)}
-    end
-  end
-
-  defp tool_activity_metadata(_text), do: %{}
 
   defp context_recall_enabled?(attrs) do
     attrs

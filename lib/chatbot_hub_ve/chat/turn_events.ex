@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.TurnEvents do
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.StreamEvent
   alias ChatbotHubVe.Repo
@@ -47,7 +48,10 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   def initial_events(%Turn{status: status} = turn) when status in ["failed", "cancelled"],
     do: [failed_event(turn)]
 
-  def initial_events(%Turn{public_status: "tool_running"}), do: [tool_event()]
+  def initial_events(%Turn{status: status, public_status: "tool_running", metadata: metadata})
+      when status in ["queued", "running"],
+      do: [tool_event(metadata || %{})]
+
   def initial_events(%Turn{public_status: "thinking"}), do: [started_event()]
   def initial_events(_turn), do: []
 
@@ -56,7 +60,7 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   def tool_event(metadata \\ %{}) do
     metadata =
       metadata
-      |> safe_metadata()
+      |> tool_activity_metadata()
       |> Map.put("tool_calls", [%{"function" => %{"name" => "tool"}}])
 
     StreamEvent.tool_call_delta(metadata)
@@ -80,18 +84,9 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   defp terminal?(%Turn{status: status}), do: status in ["completed", "failed", "cancelled"]
   defp terminal_event?(%StreamEvent{type: type}), do: type in [:completed, :failed]
 
-  defp safe_metadata(%{} = metadata) do
-    metadata
-    |> Map.take(["tool_activity_text"])
-    |> Map.new(fn {key, value} -> {key, safe_string(value, 140)} end)
-    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
-    |> Map.new()
+  defp tool_activity_metadata(%{} = metadata) do
+    ToolActivity.metadata(metadata["tool_activity_text"] || metadata[:tool_activity_text])
   end
 
-  defp safe_metadata(_metadata), do: %{}
-
-  defp safe_string(value, max) when is_binary(value),
-    do: value |> String.trim() |> String.slice(0, max)
-
-  defp safe_string(_value, _max), do: nil
+  defp tool_activity_metadata(_metadata), do: ToolActivity.metadata(nil)
 end
