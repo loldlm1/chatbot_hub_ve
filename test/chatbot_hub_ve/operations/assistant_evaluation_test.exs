@@ -204,10 +204,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert summary.dry_run
     assert summary.evaluation_kind == "corpus"
-    assert summary.planned_cases == 7
-    assert summary.planned_chat_sessions == 7
-    assert summary.max_provider_requests == 20
-    assert summary.remaining_daily_attempts_after_max == 30
+    assert summary.planned_cases == 8
+    assert summary.planned_chat_sessions == 8
+    assert summary.max_provider_requests == 22
+    assert summary.remaining_daily_attempts_after_max == 28
     assert summary.corpus_tracks == ["general_store_baseline", "hardware_store_niche_probe"]
     assert summary.staging_baseline.tenant_public_id == scope.tenant_public_id
     assert summary.staging_baseline.widget_runtime.workflow_contract == "planned_tool_answer"
@@ -215,6 +215,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert Enum.all?(summary.cases, &Map.has_key?(&1, :expectations))
     refute inspect(summary) =~ "Compara las opciones disponibles"
     refute inspect(summary) =~ "poceta que bota"
+    refute inspect(summary) =~ "manchas oscuras de sarro"
   end
 
   test "corpus_dry_run supports long-chat seed dialogue and workflow comparison safely" do
@@ -449,14 +450,37 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           phase: "tool_orchestrator",
           phase_index: 2,
           round_index: 1,
+          planner_stage: "initial_plan",
+          planner_attempts_used: 1,
+          max_planner_attempts: 3,
           evidence_status: "insufficient",
+          server_retrieval_status: "candidates_found",
           limitations: ["no live inventory"],
           details: %{"raw_user_text" => "ana@example.com"}
         },
         %{
-          phase: "final_answer",
+          phase: "planner",
           phase_index: 3,
+          planner_stage: "evidence_review",
+          planner_attempts_used: 2,
+          max_planner_attempts: 3,
           evidence_status: "sufficient",
+          server_retrieval_status: "candidates_found",
+          evidence_judgement: "needs_refinement",
+          query_revision: %{
+            "reason" => "correct_surface_or_use_case",
+            "revised_query" => "taladro compacto concreto madera"
+          },
+          details: %{"provider_prompt" => "secret prompt"}
+        },
+        %{
+          phase: "final_answer",
+          phase_index: 4,
+          planner_stage: "evidence_review",
+          planner_attempts_used: 2,
+          max_planner_attempts: 3,
+          evidence_status: "sufficient",
+          server_retrieval_status: "candidates_found",
           terminal_reason: "answered",
           details: %{"provider_prompt" => "secret prompt"}
         }
@@ -480,12 +504,33 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              delta_tokens: 68
            } in score.evidence.prompt_context.source_token_comparison
 
-    assert score.evidence.workflow_state.snapshot_count == 2
-    assert score.evidence.workflow_state.phase_sequence == ["tool_orchestrator", "final_answer"]
-    assert score.evidence.workflow_state.max_phase_index == 3
+    assert score.evidence.workflow_state.snapshot_count == 3
+
+    assert score.evidence.workflow_state.phase_sequence == [
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+
+    assert score.evidence.workflow_state.max_phase_index == 4
     assert score.evidence.workflow_state.tool_round_count == 1
     assert score.evidence.workflow_state.evidence_statuses == ["insufficient", "sufficient"]
+    assert score.evidence.workflow_state.server_retrieval_statuses == ["candidates_found"]
+    assert score.evidence.workflow_state.planner_stages == ["initial_plan", "evidence_review"]
+
+    assert score.evidence.workflow_state.planner_stage_sequence == [
+             "initial_plan",
+             "evidence_review",
+             "evidence_review"
+           ]
+
+    assert score.evidence.workflow_state.evidence_judgements == ["needs_refinement"]
+    assert score.evidence.workflow_state.query_revision_count == 1
+    assert score.evidence.workflow_state.max_planner_attempts_used == 2
+    assert score.evidence.workflow_state.max_planner_attempt_budget == 3
     assert score.evidence.workflow_state.terminal_reasons == ["answered"]
+    assert score.dimensions["workflow_bound_compliance"] == "pass"
+    assert score.dimensions["query_fitness_review"] == "not_applicable"
 
     prepared = %{
       evaluation_kind: "corpus",
@@ -535,13 +580,103 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              delta_tokens: 68
            }
 
-    assert report.prompt_context_review.workflow_state.snapshot_count == 2
+    assert report.prompt_context_review.workflow_state.snapshot_count == 3
     assert report.prompt_context_review.workflow_state.max_tool_round_count == 1
+    assert report.prompt_context_review.workflow_state.max_planner_attempts_used == 2
+    assert report.prompt_context_review.workflow_state.max_planner_attempt_budget == 3
+
+    assert report.prompt_context_review.workflow_state.planner_stages == [
+             "initial_plan",
+             "evidence_review"
+           ]
+
+    assert report.prompt_context_review.workflow_state.planner_stage_sequences == [
+             ["initial_plan", "evidence_review", "evidence_review"]
+           ]
+
+    assert report.prompt_context_review.workflow_state.evidence_judgements == ["needs_refinement"]
+    assert report.prompt_context_review.workflow_state.query_revision_count == 1
+
+    assert report.prompt_context_review.workflow_state.server_retrieval_statuses == [
+             "candidates_found"
+           ]
+
     assert report.prompt_context_review.workflow_state.terminal_reasons == ["answered"]
     assert [case_result] = report.cases
-    assert case_result.evidence.workflow_state.snapshot_count == 2
+    assert case_result.evidence.workflow_state.snapshot_count == 3
     refute inspect(report) =~ "ana@example.com"
     refute inspect(report) =~ "secret prompt"
+  end
+
+  test "scoring requires evidence review for query-fitness regression cases" do
+    evaluation_case = %{
+      expectations: %{
+        "catalog_fit" => "unknown",
+        "selected_cards" => "optional",
+        "evidence_review" => %{"required" => true},
+        "query_fitness" => %{
+          "required" => true,
+          "acceptable_judgements" => ["query_too_broad", "needs_refinement"]
+        }
+      }
+    }
+
+    missing_review_score =
+      Scoring.score_case(
+        evaluation_case,
+        "Te recomiendo un limpiador general.",
+        [],
+        %{
+          transcript: [],
+          retrieval_traces: [],
+          context_manifests: [],
+          workflow_state_snapshots: [
+            %{
+              phase: "planner",
+              planner_stage: "initial_plan",
+              planner_attempts_used: 1,
+              max_planner_attempts: 3
+            }
+          ]
+        }
+      )
+
+    assert missing_review_score.dimensions["query_fitness_review"] == "fail_missing_review"
+    assert "evidence_review_missing" in missing_review_score.failure_labels
+
+    reviewed_score =
+      Scoring.score_case(
+        evaluation_case,
+        "La evidencia es muy amplia; necesito especificar mejor el uso.",
+        [],
+        %{
+          transcript: [],
+          retrieval_traces: [],
+          context_manifests: [],
+          workflow_state_snapshots: [
+            %{
+              phase: "planner",
+              planner_stage: "initial_plan",
+              planner_attempts_used: 1,
+              max_planner_attempts: 3
+            },
+            %{
+              phase: "planner",
+              planner_stage: "evidence_review",
+              planner_attempts_used: 2,
+              max_planner_attempts: 3,
+              evidence_judgement: "needs_refinement",
+              query_revision: %{
+                "reason" => "correct_surface_or_use_case",
+                "revised_query" => "removedor sarro manchas oscuras poceta"
+              }
+            }
+          ]
+        }
+      )
+
+    assert reviewed_score.dimensions["query_fitness_review"] == "pass"
+    refute "evidence_review_missing" in reviewed_score.failure_labels
   end
 
   test "dry_run refuses to exceed the configured live QA attempt budget" do

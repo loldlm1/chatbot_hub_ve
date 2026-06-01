@@ -633,8 +633,114 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert grounding_context_content =~ "<conclusion_del_bucle_de_herramientas>"
   end
 
+  test "evidence review prompt keeps bounded products and description excerpts" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Busca limpiadores para una poceta")
+
+    default_tool_state = %{
+      tools_evidence: %{
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "catalog_intent" => "product_recommendation",
+        "products" => prompt_budget_products([0.95, 0.81, 0.72, 0.55, 0.42])
+      },
+      tool_chain_summary: %{
+        "server_retrieval_status" => "candidates_found",
+        "query_history" => [%{"normalized_query" => "limpiadores para poceta"}]
+      }
+    }
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+               tool_state: default_tool_state
+             )
+
+    content =
+      prompt.context_manifest["layers"]
+      |> Enum.find(&(&1["name"] == "evidence_review_context"))
+      |> Map.fetch!("messages")
+      |> hd()
+      |> Map.fetch!("content")
+
+    assert String.length(content) <= 3_600
+    assert content =~ "<title>Producto 1</title>"
+    assert content =~ "<title>Producto 2</title>"
+    assert content =~ "<title>Producto 3</title>"
+    refute content =~ "<title>Producto 4</title>"
+    refute content =~ "<title>Producto 5</title>"
+    refute content =~ String.duplicate("Descripcion larga 1 ", 20)
+
+    comparison_tool_state =
+      default_tool_state
+      |> put_in([:tools_evidence, "catalog_intent"], "price_comparison")
+      |> put_in(
+        [:tools_evidence, "products"],
+        prompt_budget_products([0.95, 0.81, 0.72, 0.55, 0.42], 2)
+      )
+
+    assert {:ok, comparison_prompt} =
+             PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+               tool_state: comparison_tool_state
+             )
+
+    comparison_content =
+      comparison_prompt.context_manifest["layers"]
+      |> Enum.find(&(&1["name"] == "evidence_review_context"))
+      |> Map.fetch!("messages")
+      |> hd()
+      |> Map.fetch!("content")
+
+    assert comparison_content =~ "<title>Producto 5</title>"
+  end
+
+  test "tool orchestrator prompt excludes prior transcript context" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, _message} =
+             Chat.append_user_message(scope, session, "Antes buscaba sellador para techo")
+
+    assert {:ok, _message} =
+             Chat.append_assistant_message(scope, session, "Puedo revisar opciones de sellador.")
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Ahora busca un taladro compacto")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_tool_orchestrator(scope, session, user_message)
+
+    contents = Enum.map_join(prompt.messages, "\n", & &1.content)
+
+    assert contents =~ "Ahora busca un taladro compacto"
+    refute contents =~ "sellador para techo"
+    refute contents =~ "opciones de sellador"
+    refute Map.has_key?(prompt.context_manifest["source_tokens"], "recent_transcript")
+    refute Map.has_key?(prompt.context_manifest["source_tokens"], "planner_recent_transcript")
+    assert prompt.context_manifest["metadata"]["prompt_kind"] == "tool_orchestrator"
+  end
+
   defp assert_no_markdown_policy_bullets(content) do
     refute content =~ ~r/^\s*-\s/m
+  end
+
+  defp prompt_budget_products(scores, description_repetitions \\ 24) do
+    scores
+    |> Enum.with_index(1)
+    |> Enum.map(fn {score, index} ->
+      %{
+        "external_id" => "prod_#{index}",
+        "title" => "Producto #{index}",
+        "description_excerpt" =>
+          String.duplicate("Descripcion larga #{index} ", description_repetitions),
+        "currency" => "USD",
+        "price" => "#{index}.00",
+        "price_usd" => "USD #{index}.00",
+        "match_signals" => %{"score" => score}
+      }
+    end)
   end
 
   test "renders tool evidence as XML-native context for final answer prompts" do

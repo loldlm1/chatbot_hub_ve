@@ -90,6 +90,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
     assert report.strict_attempt_count == 1
     assert report.summary.response_healing_requested_count == 1
     assert report.summary.hidden_model_fallback_count == 0
+    assert report.summary.planner_stages == %{"initial_plan" => 1}
 
     assert report.summary.strict_schema_failure_categories == %{
              "structured_output_truncated" => 1
@@ -98,6 +99,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
     [row] = report.attempts
     assert row.attempt_id == attempt.id
     assert row.workflow_phase == "planner"
+    assert row.planner_stage == "initial_plan"
     assert row.route_id == "openrouter/openai/gpt-oss-120b"
     assert row.route_candidate_role == "primary"
     assert row.ordered_route_index == 1
@@ -175,6 +177,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReportTest do
     %{
       "session_public_id" => session_public_id,
       "workflow_phase" => "planner",
+      "planner_stage" => "initial_plan",
       "phase_call_index" => 1,
       "phase_retry_index" => 0,
       "route_id" => route_id,

@@ -52,8 +52,9 @@ Expected safe audit shape:
 - Prompt layers include XML-rendered stage policy/context names such as
   `planner_stage`, `evidence_review_context`, `terminal_decision_context`,
   `planner_grounding`, `planner_recent_transcript`, and `workflow_state`.
-- Evidence review shows compact product evidence only: citation key, title,
-  short description excerpt, and VES/USD price references when available.
+- Evidence review shows compact product evidence only: evidence id, title,
+  short description excerpt, VES/USD price references when available,
+  availability, and bounded match signals.
 - Widget progress may show bounded `tool_activity_text`, but it must not be
   stored as a permanent assistant message.
 
@@ -64,6 +65,23 @@ kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Ap
 
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
+
+Before spending live provider requests on the corpus path, dry-run the query
+fitness and evidence-budget regressions:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --corpus hardware_store_niche_probe_v1 \
+  --corpus evidence_budget_regression_v1 \
+  --daily-attempt-limit 80
+```
+
+Review safe report fields only. The relevant Phase 47 signals are
+`query_fitness_review`, `workflow_bound_compliance`, `planner_stages`,
+`evidence_judgements`, `query_revision_count`, `server_retrieval_statuses`,
+`max_planner_attempts_used <= 3`, and `max_tool_round_count <= 3`.
 
 Phase 47 staging checklist:
 
@@ -100,9 +118,9 @@ The global admin workflow is:
    `vendor/model-name`.
 3. Let the Oban validation worker run, or click **Retry** for a failed model
    that still has attempts remaining.
-4. Inspect the safe validation report. It should show the five admission gates:
-   `metadata`, `strict_planner_schema`, `strict_final_answer_schema`,
-   `native_tool`, and `real_workflow`.
+4. Inspect the safe validation report. It should show the six admission gates:
+   `metadata`, `strict_planner_schema`, `strict_evidence_review_schema`,
+   `strict_final_answer_schema`, `native_tool`, and `real_workflow`.
 5. Inspect **Provider ranking** for eligible endpoints, excluded endpoints,
    score components, selected provider names, and missing metrics. The UI must
    never expose raw endpoint payloads, raw prompts, raw provider responses,
@@ -162,7 +180,7 @@ kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_I
 ```
 
 Use the admin page or a safe release eval to confirm the worker moved the model
-to `validated` and the latest validation run contains all five gates. This eval
+to `validated` and the latest validation run contains all six gates. This eval
 does not print prompts, provider bodies, or endpoint snapshots.
 
 ```bash
@@ -174,8 +192,9 @@ kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_I
 For a known-bad or likely-problematic model, expect `validation_failed` or
 eventual `discarded` with a safe failure code such as
 `metadata_model_not_found`, `metadata_no_compatible_endpoints`,
-`strict_planner_schema_failed`, `strict_final_answer_schema_failed`,
-`native_tool_failed`, or `workflow_gate_failed`.
+`strict_planner_schema_failed`, `strict_evidence_review_schema_failed`,
+`strict_final_answer_schema_failed`, `native_tool_failed`, or
+`workflow_gate_failed`.
 
 ```bash
 BAD_MODEL_ID="vendor/known-bad-model"
@@ -192,8 +211,8 @@ After model admission QA, confirm tenant routing and the widget path:
    it without losing the current valid order.
 5. Run one storefront widget turn from `http://82.39.186.26:34159`.
 6. Open the resulting safe strict-schema report and confirm planner/tool/final
-   phases completed, provider strategy is expected, and
-   `hidden_model_fallback_count = 0`.
+   phases completed, `planner_stages` includes the expected stage sequence,
+   provider strategy is expected, and `hidden_model_fallback_count = 0`.
 
 Run the compact browser smoke against the deployed admin surface:
 

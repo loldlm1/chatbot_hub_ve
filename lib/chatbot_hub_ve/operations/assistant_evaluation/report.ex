@@ -152,9 +152,40 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
         |> Enum.map(&Map.get(&1, :tool_round_count))
         |> Enum.filter(&is_integer/1)
         |> Enum.max(fn -> 0 end),
+      max_planner_attempts_used:
+        chain_summaries
+        |> Enum.map(&Map.get(&1, :max_planner_attempts_used))
+        |> Enum.filter(&is_integer/1)
+        |> Enum.max(fn -> 0 end),
+      max_planner_attempt_budget:
+        chain_summaries
+        |> Enum.map(&Map.get(&1, :max_planner_attempt_budget))
+        |> Enum.filter(&is_integer/1)
+        |> Enum.max(fn -> 0 end),
+      planner_stages:
+        chain_summaries
+        |> Enum.flat_map(&List.wrap(Map.get(&1, :planner_stages, [])))
+        |> Enum.uniq(),
+      planner_stage_sequences:
+        chain_summaries
+        |> Enum.map(&List.wrap(Map.get(&1, :planner_stage_sequence, [])))
+        |> Enum.reject(&(&1 == [])),
+      evidence_judgements:
+        chain_summaries
+        |> Enum.flat_map(&List.wrap(Map.get(&1, :evidence_judgements, [])))
+        |> Enum.uniq(),
+      query_revision_count:
+        chain_summaries
+        |> Enum.map(&Map.get(&1, :query_revision_count, 0))
+        |> Enum.map(&safe_integer/1)
+        |> Enum.sum(),
       evidence_statuses:
         chain_summaries
         |> Enum.flat_map(&List.wrap(Map.get(&1, :evidence_statuses, [])))
+        |> Enum.uniq(),
+      server_retrieval_statuses:
+        chain_summaries
+        |> Enum.flat_map(&List.wrap(Map.get(&1, :server_retrieval_statuses, [])))
         |> Enum.uniq(),
       terminal_reasons:
         chain_summaries

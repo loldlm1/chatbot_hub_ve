@@ -92,4 +92,74 @@ defmodule ChatbotHubVe.Chat.EvidenceContractTest do
     refute Map.has_key?(unknown, "price_ves")
     refute Map.has_key?(unknown, "price_usd")
   end
+
+  test "keeps only top three products by default for prompt cost control" do
+    contract =
+      EvidenceContract.from_tools_evidence(%{
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "limpiador general",
+        "products" => products_with_scores([0.95, 0.81, 0.72, 0.55, 0.42])
+      })
+
+    assert Enum.map(contract["products"], & &1["title"]) == [
+             "Producto 1",
+             "Producto 2",
+             "Producto 3"
+           ]
+
+    assert contract["allowed_product_ids"] == ["product_1", "product_2", "product_3"]
+  end
+
+  test "allows five products for explicit comparison or close-score evidence" do
+    comparison_contract =
+      EvidenceContract.from_tools_evidence(%{
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "catalog_intent" => "price_comparison",
+        "ranking_strategy" => "cheapest",
+        "products" => products_with_scores([0.95, 0.81, 0.72, 0.55, 0.42])
+      })
+
+    close_score_contract =
+      EvidenceContract.from_tools_evidence(%{
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "catalog_intent" => "product_recommendation",
+        "products" => products_with_scores([0.95, 0.93, 0.91, 0.89, 0.88])
+      })
+
+    assert comparison_contract["allowed_product_ids"] == [
+             "product_1",
+             "product_2",
+             "product_3",
+             "product_4",
+             "product_5"
+           ]
+
+    assert close_score_contract["allowed_product_ids"] == [
+             "product_1",
+             "product_2",
+             "product_3",
+             "product_4",
+             "product_5"
+           ]
+  end
+
+  defp products_with_scores(scores) do
+    scores
+    |> Enum.with_index(1)
+    |> Enum.map(fn {score, index} ->
+      %{
+        "external_id" => "prod_#{index}",
+        "title" => "Producto #{index}",
+        "description_excerpt" => String.duplicate("Descripcion #{index} ", 30),
+        "currency" => "USD",
+        "price" => "#{index}.00",
+        "price_usd" => "USD #{index}.00",
+        "match_signals" => %{"score" => score}
+      }
+    end)
+  end
 end

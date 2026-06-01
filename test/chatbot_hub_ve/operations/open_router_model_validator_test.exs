@@ -61,6 +61,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["validation_planner_stage"] == "initial_plan"
       assert Keyword.fetch!(opts, :skip_model_catalog_validation) == true
       assert Keyword.fetch!(opts, :structured_outputs) == true
       assert Keyword.fetch!(opts, :openrouter_response_healing) == true
@@ -72,6 +73,21 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 12, output_tokens: 8}),
+         metadata: provider_metadata("DeepInfra")
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["validation_planner_stage"] == "evidence_review"
+      assert Keyword.fetch!(opts, :structured_outputs) == true
+
+      {:ok,
+       %Response{
+         content: planner_json("final_answer", "evidence_review"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 9}),
          metadata: provider_metadata("DeepInfra")
        }}
     end)
@@ -121,6 +137,8 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     summaries = result.validation_run_attrs.step_summaries
     assert summaries["metadata"]["status"] == "passed"
     assert summaries["strict_planner_schema"]["status"] == "passed"
+    assert summaries["strict_evidence_review_schema"]["status"] == "passed"
+    assert summaries["strict_evidence_review_schema"]["schema"] == "evidence_review"
     assert summaries["strict_final_answer_schema"]["status"] == "passed"
     assert summaries["native_tool"]["tool_call_count"] == 1
 
@@ -135,21 +153,24 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     expect_models(bypass, [model_payload(model_id)])
     expect_endpoints(bypass, model_id, unscored_endpoint_payloads())
 
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, 3, fn request, opts ->
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, 4, fn request, opts ->
       policy = Keyword.fetch!(opts, :provider_policy)
       assert policy.degraded_from_profile == "weighted"
       assert policy.order == ["deepinfra", "slowbox"]
       assert policy.only == ["deepinfra", "slowbox"]
 
       response =
-        case request.metadata["workflow_phase"] do
-          "planner" ->
+        case {request.metadata["workflow_phase"], request.metadata["validation_planner_stage"]} do
+          {"planner", "initial_plan"} ->
             planner_json("answer_now")
 
-          "final_answer" ->
+          {"planner", "evidence_review"} ->
+            planner_json("final_answer", "evidence_review")
+
+          {"final_answer", _stage} ->
             answer_json()
 
-          "tool_orchestrator" ->
+          {"tool_orchestrator", _stage} ->
             ""
         end
 
@@ -423,7 +444,9 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
     |> Enum.map(&Map.drop(&1, ["latency", "throughput"]))
   end
 
-  defp planner_json("answer_now") do
+  defp planner_json(turn_action, planner_stage \\ nil)
+
+  defp planner_json("answer_now", planner_stage) do
     Jason.encode!(%{
       "turn_action" => "answer_now",
       "catalog_intent" => "none",
@@ -431,11 +454,17 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       "answer_text" => "Hola, puedo ayudar.",
       "tool_objective" => "",
       "evidence_gap" => "none",
+      "planner_stage_echo" => planner_stage || "initial_plan",
+      "tool_activity_text" => "",
+      "evidence_judgement" => "not_applicable",
+      "query_revision" => %{"reason" => "none", "revised_query" => ""},
+      "evidence_fit_reason" => "",
       "memory_patch" => %{}
     })
   end
 
-  defp planner_json(turn_action) when turn_action in ["tool_assessment", "final_answer"] do
+  defp planner_json(turn_action, planner_stage)
+       when turn_action in ["tool_assessment", "final_answer"] do
     Jason.encode!(%{
       "turn_action" => turn_action,
       "catalog_intent" => "product_recommendation",
@@ -443,7 +472,18 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       "answer_text" => "",
       "tool_objective" =>
         if(turn_action == "tool_assessment", do: "producto de validacion", else: ""),
-      "evidence_gap" => "catalog_needed",
+      "evidence_gap" => if(turn_action == "tool_assessment", do: "catalog_needed", else: "none"),
+      "planner_stage_echo" => planner_stage || "initial_plan",
+      "tool_activity_text" =>
+        if(turn_action == "tool_assessment", do: "Buscando productos relacionados.", else: ""),
+      "evidence_judgement" =>
+        if(planner_stage == "evidence_review", do: "answer_ready", else: "not_applicable"),
+      "query_revision" => %{"reason" => "none", "revised_query" => ""},
+      "evidence_fit_reason" =>
+        if(planner_stage == "evidence_review",
+          do: "La evidencia coincide con la validacion.",
+          else: ""
+        ),
       "memory_patch" => %{}
     })
   end

@@ -123,6 +123,8 @@ defmodule ChatbotHubVe.LLM.OpenRouterValidationReport do
       "endpoint_count",
       "hidden_model_fallback_count",
       "input_tokens",
+      "max_native_tool_rounds",
+      "max_planner_attempts",
       "output_tokens",
       "ranked_provider_count"
     ])

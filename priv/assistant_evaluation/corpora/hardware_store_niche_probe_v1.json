@@ -56,6 +56,35 @@
           "direction": "ascending"
         }
       }
+    },
+    {
+      "id": "poceta-sarro-query-fitness",
+      "labels": ["hardware_store", "query_fitness", "false_positive_sufficient", "poceta_sarro"],
+      "turns": [
+        "Mi poceta tiene manchas oscuras de sarro por dentro y no se quitan con cloro; busca algo solo si la evidencia coincide con ese uso."
+      ],
+      "expectations": {
+        "catalog_fit": "unknown",
+        "selected_cards": "optional",
+        "forbidden_visible_identifiers": ["external_id", "sku", "citation_key"],
+        "primary_intent": "poceta_sarro_cleaning_query_fitness",
+        "evidence_review": {
+          "required": true
+        },
+        "query_fitness": {
+          "required": true,
+          "must_review_evidence": true,
+          "false_positive_risk": "server_retrieval_may_return_five_broad_cleaning_products",
+          "acceptable_judgements": [
+            "query_too_broad",
+            "query_mismatch",
+            "weak_match",
+            "needs_refinement",
+            "needs_clarification",
+            "insufficient"
+          ]
+        }
+      }
     }
   ]
 }

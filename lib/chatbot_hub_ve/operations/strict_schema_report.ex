@@ -99,6 +99,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReport do
       status: attempt.status,
       error_type: attempt.error_type,
       workflow_phase: metadata["workflow_phase"],
+      planner_stage: metadata["planner_stage"] || metadata["validation_planner_stage"],
       phase_call_index: metadata["phase_call_index"],
       phase_retry_index: metadata["phase_retry_index"],
       provider: attempt.provider,
@@ -162,6 +163,7 @@ defmodule ChatbotHubVe.Operations.StrictSchemaReport do
     %{
       statuses: frequencies(rows, :status),
       workflow_phases: frequencies(rows, :workflow_phase),
+      planner_stages: frequencies(rows, :planner_stage),
       failure_categories: frequencies(rows, :failure_category),
       strict_schema_failure_categories: frequencies(rows, :strict_schema_failure_category),
       contract_failures: frequencies(rows, :contract_failure),

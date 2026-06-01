@@ -687,6 +687,15 @@ checks for grounding, niche fit, clarification quality, unsupported-claim
 avoidance, read-only compliance, plain-text compliance, and helpful fallback
 behavior without printing raw prompts or assistant answers.
 
+Phase 47 corpus reports also include bounded workflow guardrail fields for
+planned native-tool turns: `query_fitness_review`,
+`workflow_bound_compliance`, `planner_stages`, `evidence_judgements`,
+`query_revision_count`, `server_retrieval_statuses`,
+`max_planner_attempts_used`, and `max_tool_round_count`. Use these fields to
+confirm that five broad RAG results do not automatically become answer-ready
+evidence and that any second tool attempt came from a materially revised query.
+Provider-reported cost reconciliation remains a separate Sprint 11 concern.
+
 ## Phase 6 Boundary Rules
 
 - Use hub-owned structs for requests, messages, responses, usage, errors, retries, and attempts.

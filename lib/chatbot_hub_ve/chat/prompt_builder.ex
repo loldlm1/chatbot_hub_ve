@@ -217,14 +217,24 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def system_prompt, do: @system_prompt
 
-  def planner_prompt do
-    planner_contract(
-      WorkflowState.initial_planner_stage(),
-      WorkflowState.allowed_next_actions_for_planner_stage(
-        WorkflowState.initial_planner_stage(),
-        nil
-      )
-    )
+  def planner_prompt, do: planner_prompt(WorkflowState.initial_planner_stage())
+
+  def planner_prompt(planner_stage, allowed_next_actions \\ nil) do
+    planner_stage =
+      if planner_stage in WorkflowState.planner_stages(),
+        do: planner_stage,
+        else: WorkflowState.initial_planner_stage()
+
+    allowed_next_actions =
+      case allowed_next_actions do
+        actions when is_list(actions) and actions != [] ->
+          actions
+
+        _other ->
+          WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, nil)
+      end
+
+    planner_contract(planner_stage, allowed_next_actions)
   end
 
   def tool_orchestrator_prompt, do: @tool_orchestrator_prompt
@@ -900,7 +910,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
        when map_size(evidence) > 0 do
     evidence
     |> EvidenceContract.from_tools_evidence()
-    |> EvidenceContract.render_xml(character_budget: @evidence_review_context_budget)
+    |> EvidenceContract.render_xml(
+      character_budget: @evidence_review_context_budget,
+      include_policy?: false
+    )
   end
 
   defp evidence_review_evidence_text(_evidence, grounding_context),

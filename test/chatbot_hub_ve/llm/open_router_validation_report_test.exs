@@ -48,6 +48,18 @@ defmodule ChatbotHubVe.LLM.OpenRouterValidationReportTest do
             "response_format_sent" => true,
             "output_tokens" => "42",
             "hidden_reasoning" => "HIDDEN_REASONING"
+          },
+          "strict_evidence_review_schema" => %{
+            "status" => "passed",
+            "schema" => "evidence_review",
+            "provider_require_parameters" => true,
+            "response_format_sent" => true
+          },
+          "real_workflow" => %{
+            "status" => "passed",
+            "attempt_count" => 4,
+            "max_native_tool_rounds" => 3,
+            "max_planner_attempts" => 3
           }
         },
         metadata: %{
@@ -128,6 +140,17 @@ defmodule ChatbotHubVe.LLM.OpenRouterValidationReportTest do
     strict_step = Enum.find(report.steps, &(&1.name == "strict_planner_schema"))
     assert strict_step.strict_flags["provider_require_parameters"] == true
     assert strict_step.strict_flags["response_format_sent"] == true
+
+    evidence_review_step =
+      Enum.find(report.steps, &(&1.name == "strict_evidence_review_schema"))
+
+    assert evidence_review_step.schema == "evidence_review"
+    assert evidence_review_step.strict_flags["provider_require_parameters"] == true
+
+    workflow_step = Enum.find(report.steps, &(&1.name == "real_workflow"))
+    assert workflow_step.counts["attempt_count"] == 4
+    assert workflow_step.counts["max_native_tool_rounds"] == 3
+    assert workflow_step.counts["max_planner_attempts"] == 3
 
     deepinfra = Enum.find(report.provider_score_summary, &(&1.provider_slug == "deepinfra"))
     assert deepinfra.provider_name == "DeepInfra"

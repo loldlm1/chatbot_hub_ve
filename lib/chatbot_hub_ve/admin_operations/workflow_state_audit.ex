@@ -13,8 +13,14 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
     workflow_contract
     phase_index
     state_hash
+    planner_stage
+    next_planner_stage
+    planner_attempts_used
+    planner_attempts_remaining
+    max_planner_attempts
     tool_rounds_used
     tool_rounds_remaining
+    max_tool_rounds
     tool_round_limit_reached
     allowed_next_actions
     evidence_status
@@ -26,6 +32,11 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
     normalized_query
     tool_objective
     evidence_gap
+    planner_stage_echo
+    tool_activity_text
+    evidence_judgement
+    query_revision
+    evidence_fit_reason
     needs_clarification
     recommended_final_effort
   )
@@ -33,8 +44,11 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
   @tool_progress_keys ~w(
     round_index
     evidence_status
+    server_retrieval_status
     tools_called
     queries
+    query_history
+    latest_query_change
     candidate_count
     matched_count
     filtered_count
@@ -46,6 +60,7 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
 
   @tool_chain_summary_keys ~w(
     evidence_status
+    server_retrieval_status
     candidate_count
     matched_count
     filtered_count
@@ -66,9 +81,14 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
     phase
     phase_index
     status
+    planner_stage
     turn_action
+    normalized_query
+    tool_activity_text
+    evidence_judgement
     round_index
     evidence_status
+    next_planner_stage
     candidate_count
     failed_tool_count
     terminal_reason
@@ -110,9 +130,26 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
       state_hash_short: short_hash(snapshot.state_hash),
       workflow_contract:
         first_present([value(payload, "workflow_contract"), value(metadata, "workflow_contract")]),
+      planner_stage:
+        first_present([
+          value(payload, "planner_stage"),
+          value(planner, "planner_stage_echo"),
+          value(chain_event, "planner_stage")
+        ]),
+      next_planner_stage: value(payload, "next_planner_stage"),
+      planner_attempts_used: value(payload, "planner_attempts_used"),
+      planner_attempts_remaining: value(payload, "planner_attempts_remaining"),
+      max_planner_attempts: value(payload, "max_planner_attempts"),
       llm_attempt_id: snapshot.llm_attempt_id,
       chat_turn_workflow_step_id: snapshot.chat_turn_workflow_step_id,
       action: first_present([value(planner, "turn_action"), value(chain_event, "turn_action")]),
+      evidence_judgement:
+        first_present([
+          value(planner, "evidence_judgement"),
+          value(chain_event, "evidence_judgement")
+        ]),
+      query_revision: query_revision(planner),
+      evidence_fit_reason: value(planner, "evidence_fit_reason"),
       round_index:
         first_present([
           value(latest_tool_progress, "round_index"),
@@ -132,6 +169,11 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
           value(terminal, "evidence_status"),
           value(chain_event, "evidence_status"),
           value(payload, "evidence_status")
+        ]),
+      server_retrieval_status:
+        first_present([
+          value(latest_tool_progress, "server_retrieval_status"),
+          value(tool_chain_summary, "server_retrieval_status")
         ]),
       candidate_count:
         first_present([
@@ -194,6 +236,20 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
     |> Enum.uniq()
     |> Enum.take(6)
   end
+
+  defp query_revision(planner) when is_map(planner) do
+    case value(planner, "query_revision") do
+      %{} = revision ->
+        revision
+        |> take_present(["reason", "revised_query"])
+        |> reject_empty_values()
+
+      _revision ->
+        nil
+    end
+  end
+
+  defp query_revision(_planner), do: nil
 
   defp take_present(map, keys) when is_map(map) do
     keys

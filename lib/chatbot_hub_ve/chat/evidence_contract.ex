@@ -11,15 +11,18 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
   alias ChatbotHubVe.RAG.Context, as: RAGContext
 
   @version 2
+  @default_products 3
   @max_products 5
+  @close_score_delta 0.08
 
   def version, do: @version
 
   def from_tools_evidence(%{} = evidence) do
+    raw_products = Map.get(evidence, "products", [])
+
     products =
-      evidence
-      |> Map.get("products", [])
-      |> normalize_products()
+      raw_products
+      |> normalize_products(product_limit(evidence, raw_products))
 
     %{
       "version" => @version,
@@ -124,30 +127,43 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
 
   def render_xml(%{} = contract, opts) when is_list(opts) do
     character_budget = Keyword.get(opts, :character_budget)
+    include_policy? = Keyword.get(opts, :include_policy?, true)
 
     contract
-    |> fit_contract(character_budget)
-    |> render_contract_xml()
+    |> fit_contract(character_budget, include_policy?)
+    |> render_contract_xml(include_policy?)
   end
 
   def render_xml(%{} = contract, character_budget) when is_integer(character_budget) do
     render_xml(contract, character_budget: character_budget)
   end
 
-  defp render_contract_xml(%{} = contract) do
+  defp render_contract_xml(%{} = contract, include_policy?) do
     """
     #{PromptXml.render("evidencia_del_catalogo", contract, item_tags: %{"allowed_product_ids" => "product_id", "limitations" => "limitation", "products" => "product", "required_evidence" => "requirement", "tool_names" => "tool"})}
-    #{PromptXml.rules("politica_del_uso_de_evidencia", ["Usa la evidencia del catalogo como fuente unica para productos, precios, monedas, stock y disponibilidad.", "Si el estatus de la evidencia no es suficiente, explica la limitacion y pide el dato minimo util.", "Para recomendar productos, usa solo los datos presentes en la evidencia del catalogo.", "No inventes productos, precios, moneda, disponibilidad ni politicas.", "No muestres ningun dato interno de la evidencia del catalogo al cliente."])}
+    #{evidence_policy_xml(include_policy?)}
     """
     |> String.trim()
   end
 
-  defp fit_contract(contract, nil), do: contract
+  defp evidence_policy_xml(true) do
+    PromptXml.rules("politica_del_uso_de_evidencia", [
+      "Usa la evidencia del catalogo como fuente unica para productos, precios, monedas, stock y disponibilidad.",
+      "Si el estatus de la evidencia no es suficiente, explica la limitacion y pide el dato minimo util.",
+      "Para recomendar productos, usa solo los datos presentes en la evidencia del catalogo.",
+      "No inventes productos, precios, moneda, disponibilidad ni politicas.",
+      "No muestres ningun dato interno de la evidencia del catalogo al cliente."
+    ])
+  end
 
-  defp fit_contract(contract, character_budget)
+  defp evidence_policy_xml(_include_policy?), do: ""
+
+  defp fit_contract(contract, nil, _include_policy?), do: contract
+
+  defp fit_contract(contract, character_budget, include_policy?)
        when is_integer(character_budget) and character_budget > 0 do
     cond do
-      String.length(render_contract_xml(contract)) <= character_budget ->
+      String.length(render_contract_xml(contract, include_policy?)) <= character_budget ->
         contract
 
       match?([_ | _], contract["products"]) ->
@@ -157,7 +173,7 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
         |> Map.put("products", products)
         |> Map.put("allowed_product_ids", Enum.map(products, & &1["evidence_id"]))
         |> compact()
-        |> fit_contract(character_budget)
+        |> fit_contract(character_budget, include_policy?)
 
       true ->
         contract
@@ -180,12 +196,12 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     end
   end
 
-  defp fit_contract(contract, _character_budget), do: contract
+  defp fit_contract(contract, _character_budget, _include_policy?), do: contract
 
-  defp normalize_products(products) when is_list(products) do
+  defp normalize_products(products, limit) when is_list(products) do
     products
     |> Enum.filter(&is_map/1)
-    |> Enum.take(@max_products)
+    |> Enum.take(limit)
     |> Enum.with_index(1)
     |> Enum.map(fn {product, index} ->
       %{
@@ -213,7 +229,59 @@ defmodule ChatbotHubVe.Chat.EvidenceContract do
     end)
   end
 
-  defp normalize_products(_products), do: []
+  defp normalize_products(_products, _limit), do: []
+
+  defp product_limit(evidence, products) do
+    cond do
+      comparison_context?(evidence) -> @max_products
+      close_product_scores?(products) -> @max_products
+      true -> @default_products
+    end
+  end
+
+  defp comparison_context?(%{} = evidence) do
+    ranking_strategy = safe_string(evidence["ranking_strategy"], 80)
+    catalog_intent = safe_string(evidence["catalog_intent"], 80)
+    ranking_basis = safe_string(evidence["ranking_basis"], 120)
+    required_evidence = safe_string_list(evidence["required_evidence"])
+    price_filter = safe_map(evidence["price_filter"] || %{})
+
+    ranking_strategy in ["cheapest", "most_expensive", "best_value"] or
+      catalog_intent in ["price_comparison", "product_comparison"] or
+      String.contains?(ranking_basis || "", "price") or
+      Enum.any?(required_evidence, &String.contains?(&1, "comparison")) or
+      price_filter != %{}
+  end
+
+  defp close_product_scores?(products) when is_list(products) do
+    scores =
+      products
+      |> Enum.filter(&is_map/1)
+      |> Enum.take(@max_products)
+      |> Enum.map(&product_score/1)
+
+    case scores do
+      [top | rest] when length(rest) >= @default_products ->
+        Enum.any?(Enum.drop(rest, @default_products - 1), fn score ->
+          is_number(score) and is_number(top) and top - score <= @close_score_delta
+        end)
+
+      _scores ->
+        false
+    end
+  end
+
+  defp close_product_scores?(_products), do: false
+
+  defp product_score(product) when is_map(product) do
+    product["score"] ||
+      get_in(product, ["match_signals", "score"]) ||
+      get_in(product, [:match_signals, "score"]) ||
+      get_in(product, ["match_signals", :score]) ||
+      get_in(product, [:match_signals, :score])
+  end
+
+  defp product_score(_product), do: nil
 
   defp safe_map(%{} = map) do
     map

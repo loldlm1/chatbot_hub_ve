@@ -127,14 +127,16 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
       end)
 
     assert output =~ "evaluation_kind=corpus"
-    assert output =~ "planned_cases=7"
-    assert output =~ "max_provider_requests=20"
+    assert output =~ "planned_cases=8"
+    assert output =~ "max_provider_requests=22"
     assert output =~ "corpus_tracks=general_store_baseline,hardware_store_niche_probe"
     assert output =~ "staging_baseline tenant=#{scope.tenant_public_id}"
     assert output =~ "corpus_case=general_store_baseline_v1:general-price-comparison"
+    assert output =~ "corpus_case=hardware_store_niche_probe_v1:poceta-sarro-query-fitness"
     assert output =~ "price_required=true"
     assert output =~ "pass --execute"
     refute output =~ "Compara las opciones disponibles"
+    refute output =~ "manchas oscuras de sarro"
   end
 
   test "supports long-chat corpus dry-run with workflow comparison and hidden seeds" do

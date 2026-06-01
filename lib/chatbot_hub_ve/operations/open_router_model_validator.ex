@@ -30,6 +30,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
   @metadata_step "metadata"
   @planner_step "strict_planner_schema"
+  @evidence_review_step "strict_evidence_review_schema"
   @final_step "strict_final_answer_schema"
   @native_tool_step "native_tool"
   @workflow_step "real_workflow"
@@ -49,6 +50,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
 
     with {:ok, state} <- metadata_gate(state, opts),
          {:ok, state} <- strict_schema_gate(state, :planner, opts),
+         {:ok, state} <- strict_schema_gate(state, :evidence_review, opts),
          {:ok, state} <- strict_schema_gate(state, :final_answer, opts),
          {:ok, state} <- native_tool_gate(state, opts),
          {:ok, state} <- workflow_gate(state, opts) do
@@ -258,8 +260,12 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
          "attempt_count" => length(result.attempts || []),
          "workflow_phases" => Map.keys(report.summary.workflow_phases) |> Enum.sort(),
          "required_workflow_phases" => required_workflow_phases(opts),
+         "planner_stages" => Map.keys(report.summary.planner_stages) |> Enum.sort(),
+         "required_planner_stages" => required_workflow_planner_stages(opts),
          "hidden_model_fallback_count" => report.summary.hidden_model_fallback_count,
-         "native_tool_orchestration" => validation_workflow_native_tools?(opts)
+         "native_tool_orchestration" => validation_workflow_native_tools?(opts),
+         "max_native_tool_rounds" => 3,
+         "max_planner_attempts" => 3
        })}
     else
       {:error, %{reason: %Error{} = error, attempts: attempts}} ->
@@ -409,6 +415,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       max_output_tokens: 640,
       metadata: %{
         "workflow_phase" => workflow_phase(phase),
+        "validation_planner_stage" => planner_stage_for_phase(phase),
         "reasoning" => %{effort: "medium", exclude: false},
         "response_format" => response_format(phase)
       }
@@ -419,6 +426,16 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
     [
       Message.new!(:system, PromptBuilder.planner_prompt()),
       Message.new!(:user, "Hola")
+    ]
+  end
+
+  defp strict_messages(:evidence_review) do
+    [
+      Message.new!(:system, PromptBuilder.planner_prompt("evidence_review")),
+      Message.new!(
+        :user,
+        "La busqueda normalizada devolvio cinco productos generales de limpieza. Decide si coinciden con manchas oscuras de sarro en una poceta, si debes refinar la consulta o si debes pedir aclaracion."
+      )
     ]
   end
 
@@ -446,10 +463,16 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp response_format(:planner), do: PlannerDecision.response_format()
+  defp response_format(:evidence_review), do: PlannerDecision.response_format()
   defp response_format(:final_answer), do: RecommendationPresentation.response_format()
 
   defp workflow_phase(:planner), do: "planner"
+  defp workflow_phase(:evidence_review), do: "planner"
   defp workflow_phase(:final_answer), do: "final_answer"
+
+  defp planner_stage_for_phase(:planner), do: "initial_plan"
+  defp planner_stage_for_phase(:evidence_review), do: "evidence_review"
+  defp planner_stage_for_phase(_phase), do: nil
 
   defp strict_schema_llm_opts(state, opts) do
     common_llm_opts(state, opts)
@@ -581,7 +604,21 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   defp provider_require_parameters?(_provider_policy), do: false
 
   defp validate_structured_response(%Response{} = response, :planner) do
-    case PlannerDecision.from_response(response) do
+    case PlannerDecision.from_response(response,
+           planner_stage: "initial_plan",
+           allowed_next_actions: ["answer_now", "needs_clarification", "tool_assessment"],
+           allow_initial_final_answer?: true
+         ) do
+      {:ok, _decision} -> :ok
+      {:error, %Error{} = error} -> {:error, error}
+    end
+  end
+
+  defp validate_structured_response(%Response{} = response, :evidence_review) do
+    case PlannerDecision.from_response(response,
+           planner_stage: "evidence_review",
+           allowed_next_actions: ["final_answer", "needs_clarification", "tool_assessment"]
+         ) do
       {:ok, _decision} -> :ok
       {:error, %Error{} = error} -> {:error, error}
     end
@@ -648,10 +685,15 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   defp ensure_workflow_report(report, model_id, opts) do
     phases = Map.keys(report.summary.workflow_phases)
     required_phases = required_workflow_phases(opts)
+    planner_stages = Map.keys(report.summary.planner_stages)
+    required_planner_stages = required_workflow_planner_stages(opts)
 
     cond do
       not Enum.all?(required_phases, &(&1 in phases)) ->
         {:error, :workflow_missing_required_phases}
+
+      not Enum.all?(required_planner_stages, &(&1 in planner_stages)) ->
+        {:error, :workflow_missing_required_planner_stage}
 
       report.summary.hidden_model_fallback_count != 0 ->
         {:error, :workflow_hidden_model_fallback}
@@ -708,6 +750,14 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       ["planner", "tool_orchestrator", "final_answer"]
     else
       ["planner", "final_answer"]
+    end
+  end
+
+  defp required_workflow_planner_stages(opts) do
+    if validation_workflow_native_tools?(opts) do
+      ["initial_plan", "evidence_review"]
+    else
+      ["initial_plan"]
     end
   end
 
@@ -847,6 +897,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp strict_step_name(:planner), do: @planner_step
+  defp strict_step_name(:evidence_review), do: @evidence_review_step
   defp strict_step_name(:final_answer), do: @final_step
 
   defp probe_scope do

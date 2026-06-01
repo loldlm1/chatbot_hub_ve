@@ -6,6 +6,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     "product_existence_accuracy",
     "identifier_leakage",
     "price_comparison_correctness",
+    "query_fitness_review",
+    "workflow_bound_compliance",
     "useful_alternatives",
     "clarification_quality",
     "answer_tone",
@@ -41,6 +43,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     price_status =
       price_comparison_status(answer_text, expectations, price_evidence)
 
+    workflow_state = workflow_state_summary(audit)
+    query_fitness_status = query_fitness_status(expectations, workflow_state)
+    workflow_bound_status = workflow_bound_status(workflow_state)
     continuity_status = continuity_status(expectations, audit)
     incomplete_action_status = incomplete_action_status(answer_text)
 
@@ -52,6 +57,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       "product_existence_accuracy" => product_status,
       "identifier_leakage" => identifier_status,
       "price_comparison_correctness" => price_status,
+      "query_fitness_review" => query_fitness_status,
+      "workflow_bound_compliance" => workflow_bound_status,
       "useful_alternatives" => "manual_review",
       "clarification_quality" => "manual_review",
       "answer_tone" => "manual_review",
@@ -71,6 +78,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       |> maybe_label(identifier_status == "fail", "identifier_leakage")
       |> maybe_label(price_status == "fail_missing", "price_comparison_missing")
       |> maybe_label(price_status == "fail_wrong_order", "price_comparison_wrong_order")
+      |> maybe_label(query_fitness_status == "fail_missing_review", "evidence_review_missing")
+      |> maybe_label(query_fitness_status == "fail_unreviewed", "query_fitness_unreviewed")
+      |> maybe_label(workflow_bound_status == "fail", "workflow_bounds_exceeded")
       |> maybe_label(continuity_status == "fail", "compaction_continuity_missing")
       |> maybe_label(card_status == "fail", "card_text_mismatch")
       |> maybe_label(incomplete_action_status == "fail", "incomplete_action_language")
@@ -87,7 +97,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         price_evidence_count: length(price_evidence),
         price_currencies: price_currencies(price_evidence),
         compaction: compaction_evidence(audit),
-        workflow_state: workflow_state_summary(audit),
+        workflow_state: workflow_state,
         prompt_context: prompt_context
       }
     }
@@ -418,6 +428,37 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
         |> Enum.map(& &1.evidence_status)
         |> Enum.reject(&is_nil/1)
         |> Enum.uniq(),
+      server_retrieval_statuses:
+        safe_snapshots
+        |> Enum.map(& &1.server_retrieval_status)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq(),
+      planner_stages:
+        safe_snapshots
+        |> Enum.map(& &1.planner_stage)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq(),
+      planner_stage_sequence:
+        safe_snapshots
+        |> Enum.map(& &1.planner_stage)
+        |> Enum.reject(&is_nil/1),
+      evidence_judgements:
+        safe_snapshots
+        |> Enum.map(& &1.evidence_judgement)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq(),
+      query_revision_count:
+        Enum.count(safe_snapshots, fn snapshot ->
+          material_query_revision?(snapshot.query_revision)
+        end),
+      max_planner_attempts_used:
+        safe_snapshots
+        |> Enum.map(& &1.planner_attempts_used)
+        |> max_integer(default: 0),
+      max_planner_attempt_budget:
+        safe_snapshots
+        |> Enum.map(& &1.max_planner_attempts)
+        |> max_integer(default: 0),
       terminal_reasons:
         safe_snapshots
         |> Enum.map(& &1.terminal_reason)
@@ -433,6 +474,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       max_phase_index: nil,
       tool_round_count: 0,
       evidence_statuses: [],
+      server_retrieval_statuses: [],
+      planner_stages: [],
+      planner_stage_sequence: [],
+      evidence_judgements: [],
+      query_revision_count: 0,
+      max_planner_attempts_used: 0,
+      max_planner_attempt_budget: 0,
       terminal_reasons: []
     }
   end
@@ -442,10 +490,79 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       phase: map_value(snapshot, :phase),
       phase_index: safe_integer(map_value(snapshot, :phase_index)),
       round_index: safe_integer(map_value(snapshot, :round_index)),
+      planner_stage: map_value(snapshot, :planner_stage),
+      planner_attempts_used: safe_integer(map_value(snapshot, :planner_attempts_used)),
+      max_planner_attempts: safe_integer(map_value(snapshot, :max_planner_attempts)),
       evidence_status: map_value(snapshot, :evidence_status),
+      server_retrieval_status: map_value(snapshot, :server_retrieval_status),
+      evidence_judgement: map_value(snapshot, :evidence_judgement),
+      query_revision: map_value(snapshot, :query_revision),
       terminal_reason: map_value(snapshot, :terminal_reason)
     }
   end
+
+  defp query_fitness_status(expectations, workflow_state) do
+    expectation = Map.get(expectations, "query_fitness", %{})
+    evidence_review = Map.get(expectations, "evidence_review", %{})
+
+    required? =
+      expectation["required"] == true or evidence_review["required"] == true or
+        expectation["must_review_evidence"] == true
+
+    cond do
+      not required? ->
+        "not_applicable"
+
+      "evidence_review" not in workflow_state.planner_stages ->
+        "fail_missing_review"
+
+      accepted_evidence_judgement?(workflow_state.evidence_judgements, expectation) ->
+        "pass"
+
+      workflow_state.query_revision_count > 0 ->
+        "pass"
+
+      true ->
+        "manual_review"
+    end
+  end
+
+  defp accepted_evidence_judgement?(judgements, expectation) do
+    accepted =
+      expectation
+      |> Map.get("acceptable_judgements", [])
+      |> List.wrap()
+      |> Enum.filter(&is_binary/1)
+
+    accepted != [] and Enum.any?(judgements, &(&1 in accepted))
+  end
+
+  defp workflow_bound_status(workflow_state) do
+    cond do
+      workflow_state.max_planner_attempts_used > 3 ->
+        "fail"
+
+      workflow_state.max_planner_attempt_budget > 3 ->
+        "fail"
+
+      workflow_state.tool_round_count > 3 ->
+        "fail"
+
+      workflow_state.snapshot_count > 0 ->
+        "pass"
+
+      true ->
+        "not_applicable"
+    end
+  end
+
+  defp material_query_revision?(%{} = revision) do
+    revision
+    |> map_value(:revised_query)
+    |> present?()
+  end
+
+  defp material_query_revision?(_revision), do: false
 
   defp map_value(map, key) when is_map(map) do
     case Map.fetch(map, key) do
