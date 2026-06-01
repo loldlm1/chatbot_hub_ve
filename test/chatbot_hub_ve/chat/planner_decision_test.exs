@@ -16,6 +16,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "answer_text",
              "tool_objective",
              "evidence_gap",
+             "planner_stage_echo",
+             "tool_activity_text",
+             "evidence_judgement",
+             "query_revision",
+             "evidence_fit_reason",
              "memory_patch"
            ]
 
@@ -34,6 +39,28 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert get_in(properties, ["normalized_query", "description"]) =~ "tool_assessment"
     assert get_in(properties, ["answer_text", "description"]) =~ "answer_now"
     assert get_in(properties, ["tool_objective", "description"]) =~ "nombres de herramientas"
+
+    assert get_in(properties, ["planner_stage_echo", "enum"]) == [
+             "initial_plan",
+             "evidence_review",
+             "terminal_decision"
+           ]
+
+    assert get_in(properties, ["tool_activity_text", "description"]) =~ "progreso transitorio"
+
+    assert get_in(properties, ["evidence_judgement", "enum"]) == [
+             "not_applicable",
+             "answer_ready",
+             "query_too_broad",
+             "query_mismatch",
+             "weak_match",
+             "needs_refinement",
+             "needs_clarification",
+             "insufficient",
+             "round_limit_reached"
+           ]
+
+    assert get_in(properties, ["query_revision", "required"]) == ["reason", "revised_query"]
 
     assert get_in(properties, ["evidence_gap", "enum"]) == [
              "none",
@@ -80,6 +107,48 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.normalized_query == "regalo util para casa"
     assert decision.tool_objective == "buscar regalos utiles para casa"
     assert decision.evidence_gap == "catalog_needed"
+    assert decision.evidence_judgement == "not_applicable"
+    assert decision.query_revision == %{"reason" => "none", "revised_query" => ""}
+  end
+
+  test "accepts stage echo, evidence judgement, query revision, and safe activity text" do
+    response =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "limpiador sanitario",
+        "answer_text" => "",
+        "tool_objective" => "buscar limpiador sanitario",
+        "evidence_gap" => "weak_evidence",
+        "planner_stage_echo" => "evidence_review",
+        "tool_activity_text" =>
+          "Voy a revisar opciones para ana@example.com con token chv_wgt_abc123XYZ " <>
+            String.duplicate("ahora ", 40),
+        "evidence_judgement" => "needs_refinement",
+        "query_revision" => %{
+          "reason" => "more_specific_user_intent",
+          "revised_query" => "limpiador sanitario para poceta"
+        },
+        "evidence_fit_reason" => "La evidencia anterior era demasiado amplia.",
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} =
+             PlannerDecision.from_response(response,
+               planner_stage: "evidence_review",
+               allowed_next_actions: ["final_answer", "needs_clarification", "tool_assessment"]
+             )
+
+    assert decision.planner_stage_echo == "evidence_review"
+    assert decision.evidence_judgement == "needs_refinement"
+    assert decision.query_revision["reason"] == "more_specific_user_intent"
+    assert decision.query_revision["revised_query"] == "limpiador sanitario para poceta"
+    assert decision.evidence_fit_reason == "La evidencia anterior era demasiado amplia."
+    assert String.length(decision.tool_activity_text) <= 140
+    assert decision.tool_activity_text =~ "[EMAIL]"
+    assert decision.tool_activity_text =~ "[TOKEN]"
+    refute decision.tool_activity_text =~ "ana@example.com"
+    refute decision.tool_activity_text =~ "chv_wgt_abc123XYZ"
   end
 
   test "derives new planner fields for legacy fake provider responses" do
@@ -153,6 +222,125 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              PlannerDecision.from_response(response)
 
     assert error.metadata == %{"contract_failure" => "invalid_evidence_gap"}
+  end
+
+  test "rejects invalid planner stage, evidence judgement, and query revision enums" do
+    invalid_stage =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "planner_stage_echo" => "invented",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "invalid_planner_stage_echo"}}} =
+             PlannerDecision.from_response(invalid_stage)
+
+    invalid_judgement =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "evidence_judgement" => "invented",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "invalid_evidence_judgement"}}} =
+             PlannerDecision.from_response(invalid_judgement)
+
+    invalid_revision =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "query_revision" => %{"reason" => "invented", "revised_query" => ""},
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "invalid_query_revision"}}} =
+             PlannerDecision.from_response(invalid_revision)
+  end
+
+  test "validates turn actions against the server-owned planner stage" do
+    mismatched_stage =
+      response(%{
+        "turn_action" => "answer_now",
+        "catalog_intent" => "none",
+        "normalized_query" => "",
+        "answer_text" => "Hola.",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "planner_stage_echo" => "evidence_review",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_echo_mismatch"}}} =
+             PlannerDecision.from_response(mismatched_stage, planner_stage: "initial_plan")
+
+    terminal_tool =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "buscar martillo reforzado",
+        "evidence_gap" => "catalog_needed",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
+             PlannerDecision.from_response(terminal_tool, planner_stage: "terminal_decision")
+
+    initial_final =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "martillo reforzado",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
+             PlannerDecision.from_response(initial_final, planner_stage: "initial_plan")
+
+    assert {:ok, decision} =
+             PlannerDecision.from_response(initial_final,
+               planner_stage: "initial_plan",
+               allowed_next_actions: ["answer_now", "needs_clarification", "tool_assessment"],
+               allow_initial_final_answer?: true
+             )
+
+    assert decision.turn_action == "final_answer"
+  end
+
+  test "requires revised query for refinement or evidence-review tool reassessment" do
+    refinement =
+      response(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "limpiador",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "weak_evidence",
+        "evidence_judgement" => "needs_refinement",
+        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""},
+        "memory_patch" => %{}
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "query_revision_required"}}} =
+             PlannerDecision.from_response(refinement)
   end
 
   test "accepts answer_now with visible text" do

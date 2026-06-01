@@ -162,6 +162,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
     assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
+    assert Enum.at(prompt.messages, 0).content =~ "<planner_stage_context>"
+    assert Enum.at(prompt.messages, 0).content =~ "\"planner_stage\":\"initial_plan\""
     assert Enum.at(prompt.messages, 0).content =~ "precio"
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
     assert Enum.at(prompt.messages, 0).content =~ "esquema estructurado adjunto"
@@ -174,6 +176,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 2).content =~ "Moda"
     assert Enum.at(prompt.messages, 2).content =~ "guia_de_lenguaje"
     assert Enum.at(prompt.messages, 2).content =~ "politica_de_desambiguacion"
+    assert prompt.context_manifest["metadata"]["planner_stage"] == "initial_plan"
   end
 
   test "exposes stable prompt layers for admin preview without dynamic transcript content" do
@@ -192,6 +195,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert preview.compaction_contract =~ "<rol_de_compactacion>"
     assert preview.compaction_contract =~ "<contrato_de_salida>"
     assert preview.planner_contract =~ "<politica_de_planificacion_herramientas>"
+    assert preview.planner_contract =~ "\"planner_stage\":\"initial_plan\""
     refute preview.final_answer_contract =~ "<voz_del_asistente>"
     assert preview.final_answer_voice_contract =~ "<voz_del_asistente>"
     assert preview.planner_tenant_context =~ "<nicho_del_asistente>"
@@ -238,6 +242,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "Pide aclaracion solo cuando falte un dato critico"
     assert prompt =~ "Busca evidencia cuando el cliente pida productos"
     assert prompt =~ "No inventes moneda, precios, stock"
+    assert prompt =~ "\"planner_stage\":\"initial_plan\""
   end
 
   test "planner prompts include bounded recent sanitized context before the latest user message" do
@@ -449,6 +454,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              )
 
     assert after_tools_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
+    assert after_tools_prompt.context_manifest["metadata"]["planner_stage"] == "evidence_review"
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "planner_decision")
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "tool_state")
 
@@ -459,6 +465,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       after_tools_state_layer["messages"] |> hd() |> Map.fetch!("content")
 
     assert after_tools_state_content =~ "\"phase\":\"planner_after_tools\""
+    assert after_tools_state_content =~ "\"planner_stage\":\"evidence_review\""
     assert after_tools_state_content =~ "\"evidence_status\":\"sufficient\""
     refute after_tools_state_content =~ "prod_native_drill"
     refute after_tools_state_content =~ "SKU-NATIVE-DRILL"

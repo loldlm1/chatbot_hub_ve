@@ -53,10 +53,13 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
 
   def started_event, do: StreamEvent.started(%{"stage" => "thinking"})
 
-  def tool_event do
-    StreamEvent.tool_call_delta(%{
-      "tool_calls" => [%{"function" => %{"name" => "tool"}}]
-    })
+  def tool_event(metadata \\ %{}) do
+    metadata =
+      metadata
+      |> safe_metadata()
+      |> Map.put("tool_calls", [%{"function" => %{"name" => "tool"}}])
+
+    StreamEvent.tool_call_delta(metadata)
   end
 
   def failed_event(%Turn{} = turn) do
@@ -76,4 +79,19 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   defp topic(%Turn{} = turn), do: "chat_turn:#{turn.public_id}"
   defp terminal?(%Turn{status: status}), do: status in ["completed", "failed", "cancelled"]
   defp terminal_event?(%StreamEvent{type: type}), do: type in [:completed, :failed]
+
+  defp safe_metadata(%{} = metadata) do
+    metadata
+    |> Map.take(["tool_activity_text"])
+    |> Map.new(fn {key, value} -> {key, safe_string(value, 140)} end)
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
+
+  defp safe_metadata(_metadata), do: %{}
+
+  defp safe_string(value, max) when is_binary(value),
+    do: value |> String.trim() |> String.slice(0, max)
+
+  defp safe_string(_value, _max), do: nil
 end

@@ -302,14 +302,14 @@ defmodule ChatbotHubVe.Chat do
     turn
   end
 
-  defp publish_turn_tool_progress(%Scope{} = scope, %Turn{} = turn) do
+  defp publish_turn_tool_progress(%Scope{} = scope, %Turn{} = turn, metadata) do
     turn =
       case TurnLifecycle.update_public_status(scope, turn, "tool_running") do
         {:ok, updated_turn} -> updated_turn
         {:error, _reason} -> turn
       end
 
-    TurnEvents.broadcast(turn, TurnEvents.tool_event())
+    TurnEvents.broadcast(turn, TurnEvents.tool_event(metadata))
     turn
   end
 
@@ -325,7 +325,9 @@ defmodule ChatbotHubVe.Chat do
         |> Keyword.update(:llm_opts, [max_attempts: 1], fn llm_opts ->
           llm_opts
           |> Keyword.put(:max_attempts, 1)
-          |> Keyword.put(:on_tool_progress, fn -> publish_turn_tool_progress(scope, turn) end)
+          |> Keyword.put(:on_tool_progress, fn metadata ->
+            publish_turn_tool_progress(scope, turn, metadata)
+          end)
         end)
 
       {:ok, attrs}
@@ -767,21 +769,35 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp buffered_tool_progress_events(attempts) do
-    Enum.flat_map(attempts, fn attempt ->
-      case get_in(attempt.metadata || %{}, ["tool_names"]) do
+    attempts
+    |> Enum.reduce({[], nil}, fn attempt, {events, activity_text} ->
+      metadata = attempt.metadata || %{}
+      activity_text = metadata["tool_activity_text"] || activity_text
+
+      case metadata["tool_names"] || metadata["native_tool_names"] do
         names when is_list(names) and names != [] ->
           tool_calls =
             Enum.map(names, fn name ->
               %{"function" => %{"name" => name}}
             end)
 
-          [StreamEvent.tool_call_delta(%{"tool_calls" => tool_calls})]
+          event_metadata =
+            %{"tool_calls" => tool_calls}
+            |> maybe_put_tool_activity_text(activity_text)
+
+          {events ++ [StreamEvent.tool_call_delta(event_metadata)], activity_text}
 
         _other ->
-          []
+          {events, activity_text}
       end
     end)
+    |> elem(0)
   end
+
+  defp maybe_put_tool_activity_text(metadata, text) when is_binary(text) and text != "",
+    do: Map.put(metadata, "tool_activity_text", String.slice(text, 0, 140))
+
+  defp maybe_put_tool_activity_text(metadata, _text), do: metadata
 
   defp prompt_budget(attrs) do
     CompactionCoordinator.prompt_budget(attrs)
@@ -813,7 +829,16 @@ defmodule ChatbotHubVe.Chat do
   defp maybe_mark_trace_completed(_scope, _trace, _assistant_message, _attempt), do: :ok
 
   defp maybe_notify_tool_progress(llm_opts) do
+    metadata =
+      llm_opts
+      |> Keyword.get(:tool_activity_text)
+      |> tool_activity_metadata()
+
     case Keyword.get(llm_opts, :on_tool_progress) do
+      fun when is_function(fun, 1) ->
+        _ignored = fun.(metadata)
+        :ok
+
       fun when is_function(fun, 0) ->
         _ignored = fun.()
         :ok
@@ -822,6 +847,18 @@ defmodule ChatbotHubVe.Chat do
         :ok
     end
   end
+
+  defp tool_activity_metadata(text) when is_binary(text) do
+    text = String.trim(text)
+
+    if text == "" do
+      %{}
+    else
+      %{"tool_activity_text" => String.slice(text, 0, 140)}
+    end
+  end
+
+  defp tool_activity_metadata(_text), do: %{}
 
   defp context_recall_enabled?(attrs) do
     attrs

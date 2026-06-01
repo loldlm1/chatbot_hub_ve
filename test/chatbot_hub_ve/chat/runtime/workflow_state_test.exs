@@ -12,12 +12,14 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{attempt_id: 10})
 
     assert state.phase_index == 1
+    assert state.planner_stage == "initial_plan"
     assert state.tool_rounds_used == 0
     assert state.last_planner_decision["turn_action"] == "tool_assessment"
     assert state.last_planner_decision["normalized_query"] == "taladro compacto"
     assert state.last_planner_decision["tool_objective"] == "buscar taladro compacto"
     assert state.last_planner_decision["evidence_gap"] == "catalog_needed"
     assert state.allowed_next_actions == PlannerDecision.turn_actions()
+    assert WorkflowState.metadata(state)["planner_stage"] == "initial_plan"
 
     state =
       WorkflowState.record_tool_round(state, tool_state(round: 1), %{
@@ -34,7 +36,10 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     state =
       state
-      |> WorkflowState.record_planner(validated_decision("final_answer"), %{attempt_id: 12})
+      |> WorkflowState.record_planner(validated_decision("final_answer"), %{
+        attempt_id: 12,
+        planner_stage: "evidence_review"
+      })
       |> WorkflowState.record_final_answer(
         %{
           "card_mode" => "recommended",
@@ -54,6 +59,13 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
              "tool_orchestrator",
              "planner",
              "final_answer"
+           ]
+
+    assert Enum.map(state.compact_chain, & &1["planner_stage"]) == [
+             "initial_plan",
+             nil,
+             "evidence_review",
+             nil
            ]
   end
 
@@ -82,6 +94,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     tool_render = WorkflowState.render(:tool_orchestrator, state)
     assert tool_render =~ "<workflow_state>"
     assert tool_render =~ "\"phase\":\"tool_orchestrator\""
+    assert tool_render =~ "\"planner_stage\":\"initial_plan\""
     assert tool_render =~ "\"planner_objective\""
     assert tool_render =~ "\"tool_objective\":\"buscar taladro compacto\""
     assert tool_render =~ "\"prior_tool_progress\""
@@ -90,10 +103,14 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     after_tools_render = WorkflowState.render(:planner_after_tools, state)
     assert after_tools_render =~ "\"phase\":\"planner_after_tools\""
+    assert after_tools_render =~ "\"planner_stage\":\"evidence_review\""
     assert after_tools_render =~ "\"evidence_status\":\"sufficient\""
     assert after_tools_render =~ "\"evidence_gap\":\"catalog_needed\""
     assert after_tools_render =~ "\"tool_round_limit_reached\":true"
-    assert after_tools_render =~ "\"allowed_next_actions\""
+
+    assert after_tools_render =~
+             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\"]"
+
     assert after_tools_render =~ "Catalogo sin politicas conectadas"
     refute after_tools_render =~ "```"
 
@@ -139,6 +156,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     assert snapshot["state_version"] == "workflow_state_v1"
     assert snapshot["workflow_contract"] == "planned_tool_answer"
+    assert snapshot["planner_stage"] == "initial_plan"
     assert snapshot["state_hash"] == WorkflowState.state_hash(state)
     assert byte_size(snapshot["state_hash"]) == 64
 

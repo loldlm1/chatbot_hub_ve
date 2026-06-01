@@ -60,10 +60,11 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     })
   end
 
-  defp sse(%StreamEvent{type: :tool_call_delta}, turn) do
+  defp sse(%StreamEvent{type: :tool_call_delta, metadata: metadata}, turn) do
     encode_sse("tool_call", %{
       "status" => "running",
-      "turn" => turn_json(%{turn | status: "running", public_status: "tool_running"})
+      "turn" => turn_json(%{turn | status: "running", public_status: "tool_running"}),
+      "tool_activity_text" => safe_tool_activity_text(metadata["tool_activity_text"])
     })
   end
 
@@ -143,6 +144,11 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       retry_count: turn.retry_count
     }
   end
+
+  defp safe_tool_activity_text(text) when is_binary(text),
+    do: text |> String.trim() |> String.slice(0, 140)
+
+  defp safe_tool_activity_text(_text), do: ""
 
   defp message_json(%Message{} = message) do
     %{

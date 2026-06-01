@@ -82,6 +82,8 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
       metadata
       |> Map.take([
         "contract_failure",
+        "planner_stage",
+        "allowed_next_actions",
         "planner_output_length",
         "planner_output_sha256",
         "json_error_position",
@@ -105,6 +107,9 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
     |> Map.new()
     |> Map.take([
       "workflow_contract",
+      "planner_stage",
+      "planner_stage_echo",
+      "allowed_next_actions",
       "answer_kind",
       "completion_mode",
       "catalog_intent",
@@ -130,7 +135,11 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
       "clarification_required",
       "simple_answer_available",
       "evidence_status",
+      "evidence_judgement",
       "evidence_gap",
+      "evidence_fit_reason",
+      "query_revision",
+      "tool_activity_text",
       "matched_count",
       "filtered_count",
       "usable_match_count",

@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   @state_version "workflow_state_v1"
   @workflow_contract "planned_tool_answer"
   @max_rounds 3
+  @planner_stages ~w(initial_plan evidence_review terminal_decision)
 
   @max_chain_events 12
   @max_tool_progress 4
@@ -69,6 +70,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
 
   defstruct state_version: @state_version,
             workflow_contract: @workflow_contract,
+            planner_stage: "initial_plan",
             phase_index: 0,
             tool_rounds_used: 0,
             max_tool_rounds: @max_rounds,
@@ -89,6 +91,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
 
     %__MODULE__{
       workflow_contract: safe_string(fetch(opts, :workflow_contract, @workflow_contract), 80),
+      planner_stage: normalize_planner_stage(fetch(opts, :planner_stage, "initial_plan")),
       max_tool_rounds: max_tool_rounds,
       allowed_next_actions: allowed_next_actions(0, max_tool_rounds),
       metadata:
@@ -98,14 +101,52 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     }
   end
 
+  def planner_stages, do: @planner_stages
+  def initial_planner_stage, do: "initial_plan"
+  def evidence_review_stage, do: "evidence_review"
+  def terminal_decision_stage, do: "terminal_decision"
+
+  def allowed_next_actions_for_planner_stage(stage, %__MODULE__{} = state) do
+    case normalize_planner_stage(stage) do
+      "initial_plan" ->
+        if tool_rounds_remaining(state) > 0 do
+          ["answer_now", "needs_clarification", "tool_assessment"]
+        else
+          ["answer_now", "needs_clarification"]
+        end
+
+      "evidence_review" ->
+        if tool_rounds_remaining(state) > 0 do
+          ["final_answer", "needs_clarification", "tool_assessment"]
+        else
+          ["final_answer", "needs_clarification"]
+        end
+
+      "terminal_decision" ->
+        ["final_answer", "needs_clarification", "answer_now"]
+    end
+  end
+
+  def allowed_next_actions_for_planner_stage(stage, _state) do
+    case normalize_planner_stage(stage) do
+      "initial_plan" -> ["answer_now", "needs_clarification", "tool_assessment"]
+      "evidence_review" -> ["final_answer", "needs_clarification", "tool_assessment"]
+      "terminal_decision" -> ["final_answer", "needs_clarification", "answer_now"]
+    end
+  end
+
   def record_planner(%__MODULE__{} = state, decision, attrs \\ %{})
       when is_map(decision) and (is_map(attrs) or is_list(attrs)) do
     attrs = Map.new(attrs)
     decision = planner_decision(decision)
     status = safe_string(fetch(attrs, :status, "succeeded"), 40)
 
+    planner_stage =
+      normalize_planner_stage(fetch(attrs, :planner_stage, next_planner_stage(state)))
+
     state
     |> bump_phase()
+    |> Map.put(:planner_stage, planner_stage)
     |> Map.put(:last_planner_decision, decision)
     |> Map.put(
       :allowed_next_actions,
@@ -113,10 +154,13 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     )
     |> append_chain(%{
       "phase" => "planner",
+      "planner_stage" => planner_stage,
       "phase_index" => state.phase_index + 1,
       "status" => status,
       "turn_action" => decision["turn_action"],
       "normalized_query" => decision["normalized_query"],
+      "tool_activity_text" => decision["tool_activity_text"],
+      "evidence_judgement" => decision["evidence_judgement"],
       "attempt_id" => integer_or_nil(fetch(attrs, :attempt_id) || fetch(attrs, :llm_attempt_id)),
       "contract_failure" => safe_string(fetch(attrs, :contract_failure), 120)
     })
@@ -197,6 +241,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       %{
         "state_version" => state.state_version,
         "workflow_contract" => state.workflow_contract,
+        "planner_stage" => state.planner_stage,
         "phase_index" => state.phase_index,
         "tool_rounds_used" => state.tool_rounds_used,
         "tool_rounds_remaining" => tool_rounds_remaining(state),
@@ -219,6 +264,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     %{
       "state_version" => state.state_version,
       "workflow_contract" => state.workflow_contract,
+      "planner_stage" => state.planner_stage,
       "phase_index" => state.phase_index,
       "tool_rounds_used" => state.tool_rounds_used,
       "tool_rounds_remaining" => tool_rounds_remaining(state),
@@ -240,6 +286,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   defp render_payload(:tool_orchestrator, %__MODULE__{} = state) do
     %{
       "phase" => "tool_orchestrator",
+      "planner_stage" => state.planner_stage,
       "state_version" => state.state_version,
       "state_hash" => state_hash(state),
       "workflow_contract" => state.workflow_contract,
@@ -263,8 +310,11 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   end
 
   defp render_payload(:planner_after_tools, %__MODULE__{} = state) do
+    planner_stage = "evidence_review"
+
     %{
       "phase" => "planner_after_tools",
+      "planner_stage" => planner_stage,
       "state_version" => state.state_version,
       "state_hash" => state_hash(state),
       "workflow_contract" => state.workflow_contract,
@@ -282,7 +332,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "tool_rounds_used" => state.tool_rounds_used,
       "tool_rounds_remaining" => tool_rounds_remaining(state),
       "tool_round_limit_reached" => tool_round_limit_reached?(state),
-      "allowed_next_actions" => state.allowed_next_actions,
+      "allowed_next_actions" => allowed_next_actions_for_planner_stage(planner_stage, state),
       "tool_progress" => state.tool_progress
     }
     |> reject_empty()
@@ -291,6 +341,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   defp render_payload(:final_answer, %__MODULE__{} = state) do
     %{
       "phase" => "final_answer",
+      "planner_stage" => state.planner_stage,
       "state_version" => state.state_version,
       "state_hash" => state_hash(state),
       "workflow_contract" => state.workflow_contract,
@@ -328,6 +379,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       payload
       |> Map.take([
         "phase",
+        "planner_stage",
         "state_version",
         "state_hash",
         "workflow_contract",
@@ -363,7 +415,12 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "needs_clarification" => boolean_or_nil(value(decision, :needs_clarification)),
       "tool_objective" => safe_string(value(decision, :tool_objective), 240),
       "evidence_gap" => safe_string(value(decision, :evidence_gap), 80),
-      "memory_patch_status" => safe_string(value(decision, :memory_patch_status), 80)
+      "memory_patch_status" => safe_string(value(decision, :memory_patch_status), 80),
+      "planner_stage_echo" => safe_string(value(decision, :planner_stage_echo), 80),
+      "tool_activity_text" => safe_string(value(decision, :tool_activity_text), 140),
+      "evidence_judgement" => safe_string(value(decision, :evidence_judgement), 80),
+      "query_revision" => query_revision(value(decision, :query_revision)),
+      "evidence_fit_reason" => safe_string(value(decision, :evidence_fit_reason), 240)
     }
     |> reject_empty()
     |> sanitize_map(:snapshot)
@@ -593,6 +650,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     %{
       "state_version" => state.state_version,
       "workflow_contract" => state.workflow_contract,
+      "planner_stage" => state.planner_stage,
       "phase_index" => state.phase_index,
       "tool_rounds_used" => state.tool_rounds_used,
       "max_tool_rounds" => state.max_tool_rounds,
@@ -628,6 +686,24 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   end
 
   defp normalize_max_rounds(_value), do: @max_rounds
+
+  defp next_planner_stage(%__MODULE__{tool_rounds_used: rounds}) when rounds > 0,
+    do: "evidence_review"
+
+  defp next_planner_stage(%__MODULE__{}), do: "initial_plan"
+
+  defp normalize_planner_stage(stage) when stage in @planner_stages, do: stage
+  defp normalize_planner_stage(_stage), do: "initial_plan"
+
+  defp query_revision(%{} = value) do
+    %{
+      "reason" => safe_string(value["reason"] || value[:reason], 80),
+      "revised_query" => safe_string(value["revised_query"] || value[:revised_query], 180)
+    }
+    |> reject_empty()
+  end
+
+  defp query_revision(_value), do: %{}
 
   defp value(map, key, default \\ nil) when is_map(map) do
     Map.get(map, key, Map.get(map, to_string(key), default))

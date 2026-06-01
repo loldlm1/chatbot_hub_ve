@@ -214,7 +214,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   def system_prompt, do: @system_prompt
 
-  def planner_prompt, do: @planner_prompt
+  def planner_prompt do
+    planner_contract(
+      WorkflowState.initial_planner_stage(),
+      WorkflowState.allowed_next_actions_for_planner_stage(
+        WorkflowState.initial_planner_stage(),
+        nil
+      )
+    )
+  end
 
   def tool_orchestrator_prompt, do: @tool_orchestrator_prompt
 
@@ -224,7 +232,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     %{
       compaction_contract: SummaryPromptBuilder.system_prompt(),
-      planner_contract: @planner_prompt,
+      planner_contract: planner_prompt(),
       planner_tenant_context: planner_expertise.content,
       planner_tenant_context_size: prompt_preview_size(planner_expertise),
       final_answer_contract: @system_prompt,
@@ -276,21 +284,68 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     Map.take(preview, [:character_count, :token_estimate, :character_budget, :truncated?])
   end
 
+  defp planner_contract(planner_stage, allowed_next_actions) do
+    """
+    #{@planner_prompt}
+
+    <planner_stage_context>
+    #{json_payload(%{"planner_stage" => planner_stage, "allowed_next_actions" => allowed_next_actions})}
+    </planner_stage_context>
+    <planner_stage_policy>
+    La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.
+    Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.
+    No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente.
+    </planner_stage_policy>
+    """
+    |> String.trim()
+  end
+
+  defp planner_stage(opts, default) do
+    stage = Keyword.get(opts, :planner_stage, default)
+
+    if stage in WorkflowState.planner_stages() do
+      stage
+    else
+      default
+    end
+  end
+
+  defp planner_allowed_next_actions(opts, planner_stage) do
+    case Keyword.get(opts, :allowed_next_actions) do
+      actions when is_list(actions) and actions != [] ->
+        actions
+
+      _other ->
+        WorkflowState.allowed_next_actions_for_planner_stage(
+          planner_stage,
+          Keyword.get(opts, :workflow_state)
+        )
+    end
+  end
+
   def build_planner(
         %Scope{} = scope,
         %Session{} = session,
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
+    planner_stage = planner_stage(opts, WorkflowState.initial_planner_stage())
+    allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
+
     recent_messages =
       :planner
       |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
 
     messages =
       [
-        tagged_message(:system, @planner_prompt, "planner_contract", %{
-          tenant_public_id: scope.tenant_public_id
-        })
+        tagged_message(
+          :system,
+          planner_contract(planner_stage, allowed_next_actions),
+          "planner_contract",
+          %{
+            tenant_public_id: scope.tenant_public_id
+          }
+        )
       ] ++
         build_planner_voice_messages() ++
         build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
@@ -319,7 +374,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         transcript_messages: recent_messages,
         metadata:
           Map.merge(
-            %{"prompt_kind" => "planner"},
+            %{"prompt_kind" => "planner", "planner_stage" => planner_stage},
             PromptWindowPolicy.manifest_metadata(:planner, recent_messages)
           )
       )
@@ -397,7 +452,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
              prompt_budget: Keyword.get(opts, :prompt_budget),
              current_summary: Keyword.get(opts, :current_summary),
              grounding_context: Keyword.get(opts, :grounding_context),
-             recent_messages: recent_messages
+             recent_messages: recent_messages,
+             planner_stage: planner_stage(opts, WorkflowState.evidence_review_stage()),
+             allowed_next_actions: Keyword.get(opts, :allowed_next_actions),
+             workflow_state: Keyword.get(opts, :workflow_state)
            ) do
       handoff_messages = tool_handoff_messages(opts, :planner_after_tools, "tool_state")
 
@@ -412,7 +470,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           transcript_messages: recent_messages,
           metadata:
             Map.merge(
-              %{"prompt_kind" => "planner", "prompt_variant" => "after_tools"},
+              %{
+                "prompt_kind" => "planner",
+                "prompt_variant" => "after_tools",
+                "planner_stage" => planner_stage(opts, WorkflowState.evidence_review_stage())
+              },
               PromptWindowPolicy.manifest_metadata(:planner, recent_messages,
                 phase_variant: "after_tools"
               )

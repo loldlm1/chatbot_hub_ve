@@ -62,7 +62,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       assert workflow_state.content =~
-               "\"allowed_next_actions\":[\"answer_now\",\"needs_clarification\",\"final_answer\"]"
+               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\"]"
+
+      assert workflow_state.content =~ "\"planner_stage\":\"evidence_review\""
 
       {:ok,
        %Response{
@@ -86,15 +88,23 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
     assert failed_turn.status == "failed"
     assert failed_turn.public_status == "failed"
-    assert reason.metadata["contract_failure"] == "native_tool_loop_exhausted"
+    assert reason.metadata["contract_failure"] == "planner_stage_action_forbidden"
+    assert reason.metadata["planner_stage"] == "evidence_review"
 
-    assert Enum.map(Attempts.list_for_session(scope, session), & &1.metadata["workflow_phase"]) ==
-             ["planner", "tool_orchestrator", "planner"]
+    attempts = Attempts.list_for_session(scope, session)
 
-    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, failed_turn), & &1.phase) == [
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
              "tool_orchestrator",
              "planner"
+           ]
+
+    assert List.last(attempts).status == "failed"
+    assert List.last(attempts).metadata["contract_failure"] == "planner_stage_action_forbidden"
+
+    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, failed_turn), & &1.phase) == [
+             "planner",
+             "tool_orchestrator"
            ]
   end
 

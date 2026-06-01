@@ -59,6 +59,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
     workflow_state = initial_workflow_state(opts)
+    planner_stage = WorkflowState.initial_planner_stage()
+
+    allowed_next_actions =
+      WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
     with {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
@@ -66,7 +70,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
              current_summary: current_summary,
-             recent_messages: planner_messages
+             recent_messages: planner_messages,
+             workflow_state: workflow_state,
+             planner_stage: planner_stage,
+             allowed_next_actions: allowed_next_actions
            ),
          {:ok, planner_state} <-
            PlannerPhase.run(%{
@@ -79,6 +86,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              retrieval_trace: retrieval_trace,
              llm_opts: llm_opts,
              workflow_contract: workflow_contract,
+             planner_stage: planner_stage,
+             allowed_next_actions: allowed_next_actions,
+             allow_initial_final_answer?: true,
              ops: ops
            }) do
       workflow_state = record_planner_workflow_state(opts, workflow_state, planner_state)
@@ -286,6 +296,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     llm_opts = Map.fetch!(opts, :llm_opts)
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
+    planner_stage = WorkflowState.evidence_review_stage()
 
     with {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
@@ -305,13 +316,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              attrs: attrs,
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
-             llm_opts: llm_opts,
+             llm_opts: tool_round_llm_opts(llm_opts, planner_state),
              workflow_contract: workflow_contract,
              prior_attempts: planner_state.attempts,
              tool_round: round,
              ops: ops
            }) do
       workflow_state = record_tool_workflow_state(opts, workflow_state, tool_state)
+
+      allowed_next_actions =
+        WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
       with {:ok, after_prompt} <-
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
@@ -323,7 +337,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                grounding_context: tool_state.grounding_context || grounding_context,
                planner_state: planner_state,
                tool_state: tool_state,
-               workflow_state: workflow_state
+               workflow_state: workflow_state,
+               planner_stage: planner_stage,
+               allowed_next_actions: allowed_next_actions
              ),
            {:ok, after_planner_state} <-
              PlannerPhase.run(%{
@@ -337,6 +353,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                llm_opts: llm_opts,
                workflow_contract: workflow_contract,
                workflow_phase: "planner",
+               planner_stage: planner_stage,
+               allowed_next_actions: allowed_next_actions,
                prior_attempts: tool_state.attempts,
                attempt_number: length(tool_state.attempts) + 1,
                ops: ops
@@ -471,6 +489,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     workflow_state =
       WorkflowState.record_planner(workflow_state, decision,
         attempt_id: attempt_id(attempt),
+        planner_stage: Map.get(planner_state, :planner_stage),
         status: "succeeded"
       )
 
@@ -775,6 +794,15 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       decision: tool_state.planner_decision
     }
   end
+
+  defp tool_round_llm_opts(llm_opts, %{decision: decision}) do
+    case PlannerDecision.tool_activity_text(decision) do
+      "" -> llm_opts
+      text -> Keyword.put(llm_opts, :tool_activity_text, text)
+    end
+  end
+
+  defp tool_round_llm_opts(llm_opts, _planner_state), do: llm_opts
 
   defp simple_native_answer?(decision) when is_map(decision) do
     catalog_intent =

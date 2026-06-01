@@ -8,12 +8,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   @answer_kinds ~w(simple grounded clarification)
   @turn_actions ~w(answer_now needs_clarification tool_assessment final_answer)
+  @planner_stages ~w(initial_plan evidence_review terminal_decision)
   @legacy_turn_actions %{"needs_final_answer" => "final_answer"}
   @catalog_intents ~w(none product_discovery product_recommendation product_comparison availability_check follow_up policy_or_store_question other)
   @evidence_gaps ~w(none catalog_needed price_or_stock_needed compatibility_needed policy_needed weak_evidence round_limit_reached)
+  @evidence_judgements ~w(not_applicable answer_ready query_too_broad query_mismatch weak_match needs_refinement needs_clarification insufficient round_limit_reached)
+  @query_revision_reasons ~w(none more_specific_user_intent remove_wrong_category add_missing_constraint use_product_synonym correct_surface_or_use_case)
+  @tool_activity_text_chars 140
+  @evidence_fit_reason_chars 240
 
   def answer_kinds, do: @answer_kinds
   def turn_actions, do: @turn_actions
+  def planner_stages, do: @planner_stages
+  def evidence_judgements, do: @evidence_judgements
+  def query_revision_reasons, do: @query_revision_reasons
 
   def response_format do
     %{
@@ -58,6 +66,48 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "description" =>
                 "Tipo de evidencia que falta o bloqueo actual: none, catalog_needed, price_or_stock_needed, compatibility_needed, policy_needed, weak_evidence o round_limit_reached."
             },
+            "planner_stage_echo" => %{
+              "type" => "string",
+              "enum" => @planner_stages,
+              "description" =>
+                "Eco auditable de la etapa indicada por el servidor: initial_plan, evidence_review o terminal_decision. El servidor es la fuente de verdad; no inventes otra etapa."
+            },
+            "tool_activity_text" => %{
+              "type" => "string",
+              "description" =>
+                "Texto corto, visible y seguro para mostrar como progreso transitorio cuando turn_action sea tool_assessment. No incluyas razonamiento oculto, nombres de herramientas, JSON, XML ni datos sensibles. Usa cadena vacia si no aplica."
+            },
+            "evidence_judgement" => %{
+              "type" => "string",
+              "enum" => @evidence_judgements,
+              "description" =>
+                "Juicio semantico del planner sobre la evidencia recibida. Usa not_applicable antes de herramientas; despues de herramientas elige si la evidencia esta lista para responder, requiere refinamiento, aclaracion o es insuficiente."
+            },
+            "query_revision" => %{
+              "type" => "object",
+              "additionalProperties" => false,
+              "description" =>
+                "Revision estructurada de la consulta cuando la evidencia no encaja bien con la intencion del usuario. Usa reason none y revised_query vacia cuando no hay revision material.",
+              "properties" => %{
+                "reason" => %{
+                  "type" => "string",
+                  "enum" => @query_revision_reasons,
+                  "description" =>
+                    "Motivo de revision de consulta. Usa none cuando no hay revision material."
+                },
+                "revised_query" => %{
+                  "type" => "string",
+                  "description" =>
+                    "Consulta revisada breve. Requerida cuando evidence_judgement sea needs_refinement o cuando evidence_review pida tool_assessment; usa cadena vacia si reason es none."
+                }
+              },
+              "required" => ["reason", "revised_query"]
+            },
+            "evidence_fit_reason" => %{
+              "type" => "string",
+              "description" =>
+                "Resumen breve y auditable de por que la evidencia coincide o no con la intencion del usuario. No incluyas razonamiento oculto ni texto final visible."
+            },
             "memory_patch" => MemoryPatch.schema()
           },
           "required" => [
@@ -67,6 +117,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "answer_text",
             "tool_objective",
             "evidence_gap",
+            "planner_stage_echo",
+            "tool_activity_text",
+            "evidence_judgement",
+            "query_revision",
+            "evidence_fit_reason",
             "memory_patch"
           ]
         }
@@ -74,7 +129,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     }
   end
 
-  def from_response(%Response{content: content}), do: decode(content)
+  def from_response(%Response{content: content}, opts \\ []), do: decode(content, opts)
 
   def turn_action(%{turn_action: action}) when action in @turn_actions, do: action
   def turn_action(%{"turn_action" => action}) when action in @turn_actions, do: action
@@ -98,6 +153,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "normalized_query" => Map.get(decision, :normalized_query),
       "tool_objective" => Map.get(decision, :tool_objective),
       "evidence_gap" => Map.get(decision, :evidence_gap),
+      "planner_stage_echo" => Map.get(decision, :planner_stage_echo),
+      "tool_activity_text" => Map.get(decision, :tool_activity_text),
+      "evidence_judgement" => Map.get(decision, :evidence_judgement),
+      "query_revision" => Map.get(decision, :query_revision),
+      "evidence_fit_reason" => Map.get(decision, :evidence_fit_reason),
       "memory_patch" =>
         MemoryPatch.audit(%{
           patch: Map.get(decision, :memory_patch),
@@ -122,6 +182,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       normalized_query: "",
       tool_objective: "",
       evidence_gap: "catalog_needed",
+      planner_stage_echo: nil,
+      tool_activity_text: "",
+      evidence_judgement: "not_applicable",
+      query_revision: %{"reason" => "none", "revised_query" => ""},
+      evidence_fit_reason: "",
       simple_answer_text: "",
       clarification_question: "",
       memory_patch: nil,
@@ -130,9 +195,18 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     }
   end
 
-  defp decode(content) when is_binary(content) do
+  def tool_activity_text(decision) when is_map(decision) do
+    case Map.get(decision, :tool_activity_text, Map.get(decision, "tool_activity_text")) do
+      text when is_binary(text) -> text
+      _other -> ""
+    end
+  end
+
+  def tool_activity_text(_decision), do: ""
+
+  defp decode(content, opts) when is_binary(content) do
     with {:ok, envelope} <- Jason.decode(content),
-         {:ok, decision} <- validate(envelope) do
+         {:ok, decision} <- validate(envelope, opts) do
       {:ok, decision}
     else
       {:error, %Jason.DecodeError{} = error} ->
@@ -143,7 +217,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     end
   end
 
-  defp decode(_content), do: invalid_contract_error("invalid_planner_contract")
+  defp decode(_content, _opts), do: invalid_contract_error("invalid_planner_contract")
 
   defp validate(
          %{
@@ -151,7 +225,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
            "catalog_intent" => catalog_intent,
            "normalized_query" => normalized_query,
            "answer_text" => answer_text
-         } = envelope
+         } = envelope,
+         opts
        )
        when is_binary(raw_turn_action) and catalog_intent in @catalog_intents and
               is_binary(normalized_query) and is_binary(answer_text) do
@@ -170,6 +245,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         |> Map.get("evidence_gap")
         |> evidence_gap_value(turn_action)
 
+      query_revision = query_revision_value(Map.get(envelope, "query_revision"))
+
       %{
         answer_kind: answer_kind(turn_action, catalog_intent),
         turn_action: turn_action,
@@ -180,6 +257,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         normalized_query: normalized_query,
         tool_objective: tool_objective,
         evidence_gap: evidence_gap,
+        planner_stage_echo: planner_stage_echo_value(Map.get(envelope, "planner_stage_echo")),
+        tool_activity_text:
+          envelope
+          |> Map.get("tool_activity_text", "")
+          |> tool_activity_text_value(),
+        evidence_judgement:
+          envelope
+          |> Map.get("evidence_judgement")
+          |> evidence_judgement_value(),
+        query_revision: query_revision,
+        evidence_fit_reason:
+          envelope
+          |> Map.get("evidence_fit_reason", "")
+          |> safe_text(@evidence_fit_reason_chars),
         simple_answer_text: visible_answer_text(turn_action, answer_text, "answer_now"),
         clarification_question:
           visible_answer_text(turn_action, answer_text, "needs_clarification"),
@@ -188,14 +279,24 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         memory_patch_diagnostics: memory_patch.diagnostics
       }
       |> new_decision()
+      |> validate_stage_contract(opts)
     else
       _invalid_action -> {:error, :invalid_shape}
     end
   end
 
-  defp validate(_envelope), do: {:error, :invalid_shape}
+  defp validate(_envelope, _opts), do: {:error, :invalid_shape}
 
   defp new_decision(%{evidence_gap: :invalid_evidence_gap}), do: {:error, :invalid_evidence_gap}
+
+  defp new_decision(%{planner_stage_echo: :invalid_planner_stage_echo}),
+    do: {:error, :invalid_planner_stage_echo}
+
+  defp new_decision(%{evidence_judgement: :invalid_evidence_judgement}),
+    do: {:error, :invalid_evidence_judgement}
+
+  defp new_decision(%{query_revision: :invalid_query_revision}),
+    do: {:error, :invalid_query_revision}
 
   defp new_decision(%{turn_action: "answer_now", simple_answer_text: ""}),
     do: {:error, :answer_text_required}
@@ -249,6 +350,62 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
          needs_tools: false,
          needs_clarification: false
      }}
+  end
+
+  defp validate_stage_contract({:error, reason}, _opts), do: {:error, reason}
+
+  defp validate_stage_contract({:ok, decision}, opts) do
+    stage = planner_stage(Keyword.get(opts, :planner_stage))
+    allowed_next_actions = Keyword.get(opts, :allowed_next_actions)
+
+    cond do
+      planner_stage_echo_mismatch?(decision, stage) ->
+        {:error, :planner_stage_echo_mismatch}
+
+      not action_allowed_by_stage?(decision, stage, opts) ->
+        {:error, :planner_stage_action_forbidden}
+
+      is_list(allowed_next_actions) and allowed_next_actions != [] and
+        decision.turn_action not in allowed_next_actions and
+          not initial_final_answer_compatibility?(decision, stage, opts) ->
+        {:error, :planner_stage_action_forbidden}
+
+      query_revision_required?(decision, stage) ->
+        {:error, :query_revision_required}
+
+      true ->
+        {:ok, decision}
+    end
+  end
+
+  defp planner_stage_echo_mismatch?(_decision, nil), do: false
+
+  defp planner_stage_echo_mismatch?(%{planner_stage_echo: nil}, _stage), do: false
+
+  defp planner_stage_echo_mismatch?(%{planner_stage_echo: planner_stage_echo}, stage),
+    do: planner_stage_echo != stage
+
+  defp action_allowed_by_stage?(_decision, nil, _opts), do: true
+
+  defp action_allowed_by_stage?(%{turn_action: "tool_assessment"}, "terminal_decision", _opts),
+    do: false
+
+  defp action_allowed_by_stage?(%{turn_action: "final_answer"}, "initial_plan", opts),
+    do: Keyword.get(opts, :allow_initial_final_answer?, false) == true
+
+  defp action_allowed_by_stage?(_decision, _stage, _opts), do: true
+
+  defp initial_final_answer_compatibility?(%{turn_action: "final_answer"}, "initial_plan", opts),
+    do: Keyword.get(opts, :allow_initial_final_answer?, false) == true
+
+  defp initial_final_answer_compatibility?(_decision, _stage, _opts), do: false
+
+  defp query_revision_required?(%{} = decision, stage) do
+    revised_query = get_in(decision, [:query_revision, "revised_query"]) || ""
+
+    (decision.evidence_judgement == "needs_refinement" or
+       (stage == "evidence_review" and decision.turn_action == "tool_assessment")) and
+      revised_query == ""
   end
 
   defp invalid_contract_error(reason) do
@@ -344,6 +501,43 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp default_evidence_gap("tool_assessment"), do: "catalog_needed"
   defp default_evidence_gap(_turn_action), do: "none"
 
+  defp planner_stage(stage) when stage in @planner_stages, do: stage
+  defp planner_stage(_stage), do: nil
+
+  defp planner_stage_echo_value(value) when value in @planner_stages, do: value
+  defp planner_stage_echo_value(value) when value in [nil, ""], do: nil
+  defp planner_stage_echo_value(_value), do: :invalid_planner_stage_echo
+
+  defp evidence_judgement_value(value) when value in @evidence_judgements, do: value
+  defp evidence_judgement_value(value) when value in [nil, ""], do: "not_applicable"
+  defp evidence_judgement_value(_value), do: :invalid_evidence_judgement
+
+  defp query_revision_value(%{} = query_revision) do
+    reason = Map.get(query_revision, "reason", Map.get(query_revision, :reason, "none"))
+
+    if reason in @query_revision_reasons do
+      %{
+        "reason" => reason,
+        "revised_query" =>
+          query_revision
+          |> Map.get("revised_query", Map.get(query_revision, :revised_query, ""))
+          |> safe_text(180)
+      }
+    else
+      :invalid_query_revision
+    end
+  end
+
+  defp query_revision_value(value) when value in [nil, ""],
+    do: %{"reason" => "none", "revised_query" => ""}
+
+  defp query_revision_value(_value), do: :invalid_query_revision
+
+  defp tool_activity_text_value(value) when is_binary(value),
+    do: safe_text(value, @tool_activity_text_chars)
+
+  defp tool_activity_text_value(_value), do: ""
+
   defp safe_text(value, max) when is_binary(value) do
     value
     |> String.trim()
@@ -352,4 +546,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     |> elem(0)
     |> String.slice(0, max)
   end
+
+  defp safe_text(_value, _max), do: ""
 end

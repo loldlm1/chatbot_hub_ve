@@ -95,7 +95,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
          content:
            planner_content(
              "needs_clarification",
-             "Claro, para recomendarte mejor dime para quien es el regalo."
+             "Claro, para recomendarte mejor dime para quien es el regalo.",
+             planner_stage_echo: "evidence_review"
            ),
          provider: "openrouter",
          model: request.model,
@@ -171,7 +172,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
          content:
            planner_content(
              "needs_clarification",
-             "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?"
+             "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?",
+             planner_stage_echo: "evidence_review"
            ),
          provider: "openrouter",
          model: request.model,
@@ -336,7 +338,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
          content:
            planner_content("final_answer", "",
              normalized_query: "martillo reforzado",
-             catalog_intent: "product_recommendation"
+             catalog_intent: "product_recommendation",
+             planner_stage_echo: "evidence_review"
            ),
          provider: "openrouter",
          model: request.model,
@@ -493,7 +496,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
          content:
            planner_content("tool_assessment", "",
              normalized_query: "taladro compacto con evidencia ampliada",
-             catalog_intent: "product_recommendation"
+             catalog_intent: "product_recommendation",
+             planner_stage_echo: "evidence_review",
+             evidence_judgement: "needs_refinement",
+             query_revision: %{
+               "reason" => "add_missing_constraint",
+               "revised_query" => "taladro compacto con evidencia ampliada"
+             },
+             evidence_fit_reason: "La primera busqueda necesita evidencia de precio."
            ),
          provider: "openrouter",
          model: request.model,
@@ -549,7 +559,8 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
          content:
            planner_content("final_answer", "",
              normalized_query: "taladro compacto",
-             catalog_intent: "product_recommendation"
+             catalog_intent: "product_recommendation",
+             planner_stage_echo: "evidence_review"
            ),
          provider: "openrouter",
          model: request.model,
@@ -643,6 +654,12 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       "tool_objective" =>
         Keyword.get(opts, :tool_objective, default_tool_objective(turn_action, opts)),
       "evidence_gap" => Keyword.get(opts, :evidence_gap, default_evidence_gap(turn_action)),
+      "planner_stage_echo" => Keyword.get(opts, :planner_stage_echo, "initial_plan"),
+      "tool_activity_text" => Keyword.get(opts, :tool_activity_text, ""),
+      "evidence_judgement" => Keyword.get(opts, :evidence_judgement, "not_applicable"),
+      "query_revision" =>
+        Keyword.get(opts, :query_revision, %{"reason" => "none", "revised_query" => ""}),
+      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, ""),
       "memory_patch" => %{}
     })
   end

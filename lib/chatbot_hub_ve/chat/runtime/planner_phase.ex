@@ -29,6 +29,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
     workflow_phase = Map.get(opts, :workflow_phase, "planner")
+    planner_stage = Map.get(opts, :planner_stage, "initial_plan")
+    allowed_next_actions = Map.get(opts, :allowed_next_actions, [])
     prior_attempts = Map.get(opts, :prior_attempts, [])
     attempt_number = Map.get(opts, :attempt_number, length(prior_attempts) + 1)
 
@@ -39,7 +41,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         "planner",
         %{
           "workflow_contract" => workflow_contract,
-          "workflow_phase" => workflow_phase
+          "workflow_phase" => workflow_phase,
+          "planner_stage" => planner_stage,
+          "allowed_next_actions" => allowed_next_actions
         }
       )
 
@@ -54,6 +58,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         PlannerDecision.response_format(),
         ReasoningPolicy.for(:planner)
       )
+      |> put_planner_stage_metadata(planner_stage, allowed_next_actions)
 
     llm_opts =
       llm_opts
@@ -84,6 +89,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
              workflow_phase: workflow_phase,
+             planner_stage: planner_stage,
+             allowed_next_actions: allowed_next_actions,
+             allow_initial_final_answer?: Map.get(opts, :allow_initial_final_answer?, false),
              ops: ops
            }) do
       call!(ops, :complete_workflow_step).(
@@ -91,10 +99,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         step,
         "succeeded",
         result.attempt,
-        PlannerDecision.safe_metadata(result.decision)
+        %{
+          "planner_stage" => planner_stage,
+          "allowed_next_actions" => allowed_next_actions
+        }
+        |> Map.merge(PlannerDecision.safe_metadata(result.decision))
       )
 
-      {:ok, result |> Map.take([:decision, :attempt, :attempts]) |> Map.put(:workflow_step, step)}
+      {:ok,
+       result
+       |> Map.take([:decision, :attempt, :attempts])
+       |> Map.put(:workflow_step, step)
+       |> Map.put(:planner_stage, planner_stage)
+       |> Map.put(:allowed_next_actions, allowed_next_actions)}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
         attempts = prior_attempts ++ attempts
@@ -124,15 +141,21 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     attempts = Map.fetch!(opts, :attempts)
     response = Map.fetch!(opts, :response)
     workflow_phase = Map.get(opts, :workflow_phase, "planner")
+    planner_stage = Map.get(opts, :planner_stage)
+    allowed_next_actions = Map.get(opts, :allowed_next_actions, [])
 
-    case PlannerDecision.from_response(response) do
+    case PlannerDecision.from_response(response,
+           planner_stage: planner_stage,
+           allowed_next_actions: allowed_next_actions,
+           allow_initial_final_answer?: Map.get(opts, :allow_initial_final_answer?, false)
+         ) do
       {:ok, decision} ->
         {:ok, planner_attempt} =
           Attempts.mark_intermediate_succeeded(
             scope,
             started_attempt,
             response,
-            %{"workflow_phase" => workflow_phase}
+            %{"workflow_phase" => workflow_phase, "planner_stage" => planner_stage}
             |> Map.merge(PlannerDecision.safe_metadata(decision))
           )
 
@@ -146,6 +169,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
          }}
 
       {:error, %LLMError{} = error} ->
+        error = planner_stage_error(error, planner_stage, allowed_next_actions)
+
         {:ok, failed_attempt} =
           Attempts.mark_failed_from_response(scope, started_attempt, error, response)
 
@@ -230,6 +255,25 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     |> Keyword.put(:attempt_type, attempt_type)
     |> Keyword.put(:phase_call_index, successful_attempt_count(prior_attempts) + 1)
     |> Keyword.put_new(:phase_retry_index, 0)
+  end
+
+  defp put_planner_stage_metadata(request, planner_stage, allowed_next_actions) do
+    %{
+      request
+      | metadata:
+          request.metadata
+          |> Map.put("planner_stage", planner_stage)
+          |> Map.put("allowed_next_actions", allowed_next_actions)
+    }
+  end
+
+  defp planner_stage_error(%LLMError{} = error, planner_stage, allowed_next_actions) do
+    metadata =
+      error.metadata
+      |> Map.put("planner_stage", planner_stage)
+      |> Map.put("allowed_next_actions", allowed_next_actions)
+
+    %{error | metadata: metadata}
   end
 
   defp successful_attempt_count(attempts) when is_list(attempts) do
