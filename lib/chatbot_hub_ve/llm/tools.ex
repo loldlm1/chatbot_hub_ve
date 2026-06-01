@@ -43,7 +43,7 @@ defmodule ChatbotHubVe.LLM.Tools do
     Tool.new!(%{
       name: "search_catalog",
       description:
-        "Busca productos read-only del catalogo conectado del tenant actual. Usa query como una busqueda semantica normalizada que preserve intencion, restricciones, problema, uso, destinatario, compatibilidad y presupuesto del cliente cuando existan. Las solicitudes amplias de recomendacion son validas: busca con una query general util antes de pedir datos adicionales. Usa price_filter solo con monto numerico y moneda explicita o inferida con alta confianza. Palabras vagas como economico, barato, premium o mejor valor deben afectar query/ranking, no crear filtros numericos. Si el cliente da un monto sin moneda y no es claro si significa USD o VES, pide aclaracion antes de llamar esta herramienta.",
+        "Busca productos read-only del catalogo conectado del tenant actual.",
       parameters: %{
         "type" => "object",
         "additionalProperties" => false,
@@ -91,7 +91,7 @@ defmodule ChatbotHubVe.LLM.Tools do
                 "type" => "string",
                 "enum" => ["explicit", "inferred", "ambiguous", "none"],
                 "description" =>
-                  "Origen de la moneda. Si es ambiguous, pide aclaracion antes de llamar la herramienta."
+                  "Origen de la moneda. Si es ambiguo, pide aclaracion antes de llamar la herramienta."
               }
             }
           },

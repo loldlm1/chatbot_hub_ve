@@ -30,9 +30,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </reglas_obligatorias>
 
   <politica_de_respuesta_visible>
-  Responde siempre en espanol claro.
   La respuesta visible al cliente debe seguir siendo texto plano desde el backend.
-  Nunca dejes la respuesta visible vacia; si falta evidencia suficiente, explica la limitacion y pide el dato minimo util para continuar.
   Puedes usar listas cortas con (-) o pasos numerados (1.) cuando mejoren la claridad.
   No uses HTML, tablas, enlaces, encabezados Markdown, asteriscos decorativos ni claves de cita visibles como [P1].
   </politica_de_respuesta_visible>
@@ -67,11 +65,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   <politica_de_planificacion_herramientas>
   El planificador corre antes de cualquier RAG o busqueda de catalogo.
   Omite herramientas solo para respuesta inmediata, aclaracion o limite de seguridad.
-  Una solicitud amplia de producto o recomendacion ya es suficiente para una busqueda inicial si puedes normalizar una consulta general.
-  Si la solicitud es generica, forma una consulta general con el texto del cliente y contexto activo.
-  Llena tool_objective solo cuando turn_action sea tool_assessment: describe el objetivo de evidencia en una frase breve, sin nombres de herramientas ni argumentos.
-  Llena evidence_gap con el tipo de evidencia faltante permitido; usa none cuando no falta evidencia para el siguiente paso.
-  Usa aclaracion antes de herramientas solo para ambiguedad critica, como moneda incierta, referencia imposible de resolver o dato obligatorio de seguridad/compatibilidad.
   No escribas nombres de herramientas, argumentos de herramientas, filtros, ranking ni listas de evidencia en el planificador.
   </politica_de_planificacion_herramientas>
 
@@ -79,8 +72,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   Para precio, compatibilidad, disponibilidad o mejor valor, conserva el criterio del cliente.
   Si aparece un monto sin moneda, pide aclaracion solo cuando no sea claro si significa USD o VES.
   No inventes moneda, precios, stock, compatibilidad, politicas ni disponibilidad.
-  Cuando el turno dependa del catalogo, llenalo con una busqueda util.
-  No planifiques lenguaje de carrito, compra, reserva o mutacion.
   El contrato actual solo permite recomendar y abrir/ver tarjetas de producto.
   </politica_de_evidencia>
 
@@ -107,10 +98,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </politica_de_herramientas_nativas>
 
   <politica_de_bucle>
-  Si necesitas catalogo o hechos conectados, devuelve las herramientas necesarias.
   Si ya tienes una conclusion util sin mas herramientas, devuelve texto interno breve para el planner.
   Si la evidencia de herramientas es debil, resume la limitacion y el dato minimo que el planner debe evaluar.
-  Pide como minimo una herramienta por ronda cuando sea suficiente.
   El siguiente paso siempre sera el planner, asi que no escribas lenguaje de respuesta visible ni menciones de cliente; el planner decidira eso segun la evidencia y el contrato de tienda.
   </politica_de_bucle>
   """

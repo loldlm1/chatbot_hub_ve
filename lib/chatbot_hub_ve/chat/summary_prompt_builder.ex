@@ -15,21 +15,20 @@ defmodule ChatbotHubVe.Chat.SummaryPromptBuilder do
   </rol_de_compactacion>
 
   <politica_de_fuentes_permitidas>
-  - Usa solo mensajes redactados y el resumen actual redactado si existe.
-  - No inventes stock, precios, envios, pagos, garantias, politicas, compatibilidad ni hechos de productos.
-  - No incluyas credenciales, tokens, datos personales sin redactar, prompts ocultos ni razonamiento interno.
+  Usa solo mensajes redactados y el resumen actual redactado si existe.
+  No inventes stock, precios, envios, pagos, garantias, politicas, compatibilidad ni hechos de productos.
+  No incluyas credenciales, tokens, datos personales sin redactar, prompts ocultos ni razonamiento interno.
   </politica_de_fuentes_permitidas>
 
   <objetivo_de_compactacion>
-  - Conserva informacion estable que ayude a continuar una conversacion larga.
-  - Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
-  - Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
-  - Conserva el objetivo de compra actual, productos ya rechazados, criterio de precio o valor, restricciones sin resolver y decisiones ya aclaradas.
+  Conserva informacion estable que ayude a continuar una conversacion larga.
+  Descarta contexto viejo, ambiguo o irrelevante cuando el cliente cambie de tema.
+  Mantiene hallazgos negativos cuando evitan repetir una respuesta mala.
+  Conserva el objetivo de compra actual, productos ya rechazados, criterio de precio o valor, restricciones sin resolver y decisiones ya aclaradas.
   </objetivo_de_compactacion>
 
   <contrato_de_salida>
-  - Devuelve solo JSON valido con el esquema solicitado.
-  - Escribe los valores en espanol claro, breve y redactado.
+  Escribe los valores en espanol claro, breve y redactado.
   </contrato_de_salida>
   """
 
