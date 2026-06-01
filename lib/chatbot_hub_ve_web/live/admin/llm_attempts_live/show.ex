@@ -162,16 +162,11 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
         </div>
         <div class="grid gap-4 xl:grid-cols-2">
           <div class="space-y-3">
-            <details
+            <.prompt_manifest_panel
               :for={manifest <- @audit.context_manifests}
-              class="rounded-md bg-base-200/40 p-3"
-              open
-            >
-              <summary class="cursor-pointer text-sm font-semibold">
-                {manifest.workflow_phase} · {manifest.input_token_estimate} estimated tokens
-              </summary>
-              <pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{pretty_json(manifest)}</pre>
-            </details>
+              manifest={manifest}
+              id_prefix={"llm-attempt-#{@audit.attempt.id}-manifest"}
+            />
             <p :if={@audit.context_manifests == []} class="text-sm text-base-content/60">
               No safe prompt manifest recorded for this attempt.
             </p>

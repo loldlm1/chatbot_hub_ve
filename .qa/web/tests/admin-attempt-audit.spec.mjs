@@ -22,4 +22,14 @@ test("admin attempt audit renders sanitized provider I/O", async ({ page }) => {
   await expect(page.getByText("deepinfra/bf16").first()).toBeVisible();
   await expect(page.getByText("[EMAIL]").first()).toBeVisible();
   await expect(page.getByText("gen_browser_qa").first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Prompt manifest and structured audits" })
+  ).toBeVisible();
+  await expect(page.getByText("planner_review_policy").first()).toBeVisible();
+  await expect(page.getByText("<evidence_review_policy>").first()).toBeVisible();
+  await expect(page.getByText("XML").first()).toBeVisible();
+  await expect(page.getByText("JSON").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Copy system prompt content/i }).first()
+  ).toBeVisible();
 });

@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.AttemptIOAudits
@@ -409,6 +410,47 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                provider_http_status: 200
              )
 
+    assert {:ok, _manifest} =
+             ContextManifests.create_for_attempt(scope, attempt, %{
+               "input_token_estimate" => 89,
+               "source_tokens" => %{
+                 "planner_review_policy" => 31,
+                 "workflow_state" => 58
+               },
+               "metadata" => %{
+                 "planner_stage" => "evidence_review",
+                 "prompt_kind" => "planner",
+                 "prompt_variant" => "planned_tool_answer"
+               },
+               "layers" => [
+                 %{
+                   "name" => "planner_review_policy",
+                   "token_estimate" => 31,
+                   "messages" => [
+                     %{
+                       "role" => "system",
+                       "content" =>
+                         "<evidence_review_policy>\n<regla>Verifica la consulta normalizada contra la evidencia.</regla>\n</evidence_review_policy>"
+                     }
+                   ]
+                 },
+                 %{
+                   "name" => "workflow_state",
+                   "token_estimate" => 58,
+                   "messages" => [
+                     %{
+                       "role" => "system",
+                       "content" =>
+                         Jason.encode!(%{
+                           "phase" => "planner_after_tools",
+                           "evidence_status" => "sufficient"
+                         })
+                     }
+                   ]
+                 }
+               ]
+             })
+
     {:ok, %{message: assistant_message}} =
       Chat.append_assistant_message(scope, session, "Hola", metadata: %{provider: "openrouter"})
 
@@ -484,6 +526,17 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "deepinfra/bf16"
     assert html =~ "[EMAIL]"
     assert html =~ "gen_attempt_io"
+    assert html =~ "Prompt manifest and structured audits"
+    assert html =~ "planner_review_policy"
+    assert html =~ "workflow_state: 58"
+    assert html =~ "evidence_review"
+    assert html =~ "MIXED"
+    assert html =~ "XML"
+    assert html =~ "JSON"
+    assert html =~ "Copy"
+    assert html =~ "&lt;evidence_review_policy&gt;"
+    assert html =~ "&quot;phase&quot;: &quot;planner_after_tools&quot;"
+    assert html =~ "Manifest metadata JSON"
     assert html =~ "Workflow state"
     assert html =~ "Tool orchestrator"
     assert html =~ "dddddddddddd"

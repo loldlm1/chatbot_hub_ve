@@ -37,6 +37,33 @@ topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+const copyText = async text => {
+  if (!text) return
+
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.setAttribute("readonly", "")
+  textarea.style.position = "fixed"
+  textarea.style.top = "-1000px"
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand("copy")
+  textarea.remove()
+}
+
+window.addEventListener("chv:copy", event => {
+  const targetId = event.detail?.target
+  const target = targetId ? document.getElementById(targetId) : null
+  const text = target?.innerText || target?.textContent || ""
+
+  copyText(text).catch(() => {})
+})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 
@@ -80,4 +107,3 @@ if (process.env.NODE_ENV === "development") {
     window.liveReloader = reloader
   })
 }
-
