@@ -213,7 +213,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
 
       "tool_assessment" ->
-        if native_tool_orchestration?(Map.fetch!(opts, :llm_opts)) do
+        if native_tool_orchestration?(Map.fetch!(opts, :llm_opts)) and
+             WorkflowState.tool_rounds_remaining(workflow_state) > 0 do
           run_native_tool_round(
             opts,
             planner_state,
@@ -296,7 +297,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     llm_opts = Map.fetch!(opts, :llm_opts)
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
-    planner_stage = WorkflowState.evidence_review_stage()
 
     with {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
@@ -323,6 +323,17 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              ops: ops
            }) do
       workflow_state = record_tool_workflow_state(opts, workflow_state, tool_state)
+      planner_stage = WorkflowState.planner_stage_after_tools(workflow_state)
+
+      workflow_state =
+        if planner_stage == WorkflowState.terminal_decision_stage() do
+          WorkflowState.require_terminal_decision(
+            workflow_state,
+            terminal_reason_after_tools(workflow_state)
+          )
+        else
+          workflow_state
+        end
 
       allowed_next_actions =
         WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
@@ -363,14 +374,32 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
         case complete_after_tools(opts, tool_state, after_planner_state, workflow_state) do
           :tool_assessment ->
-            run_native_tool_round(
-              %{opts | grounding_context: tool_state.grounding_context || grounding_context},
-              after_planner_state,
-              planner_messages,
-              current_summary,
-              round + 1,
-              workflow_state
-            )
+            case WorkflowState.authorize_evidence_review_tool_retry(
+                   workflow_state,
+                   after_planner_state.decision
+                 ) do
+              {:ok, _retry} ->
+                run_native_tool_round(
+                  %{opts | grounding_context: tool_state.grounding_context || grounding_context},
+                  after_planner_state,
+                  planner_messages,
+                  current_summary,
+                  round + 1,
+                  workflow_state
+                )
+
+              {:error, reason} ->
+                workflow_state = WorkflowState.require_terminal_decision(workflow_state, reason)
+
+                run_terminal_decision(
+                  %{opts | grounding_context: tool_state.grounding_context || grounding_context},
+                  after_planner_state,
+                  tool_state,
+                  planner_messages,
+                  current_summary,
+                  workflow_state
+                )
+            end
 
           result ->
             result
@@ -385,6 +414,88 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       error ->
         error
+    end
+  end
+
+  defp terminal_reason_after_tools(%WorkflowState{} = workflow_state) do
+    cond do
+      WorkflowState.tool_round_limit_reached?(workflow_state) ->
+        "tool_round_limit_reached"
+
+      WorkflowState.planner_attempts_remaining(workflow_state) <= 1 ->
+        "planner_attempt_limit_reached"
+
+      true ->
+        "server_policy"
+    end
+  end
+
+  defp run_terminal_decision(
+         %{} = opts,
+         planner_state,
+         tool_state,
+         planner_messages,
+         current_summary,
+         workflow_state
+       ) do
+    scope = Map.fetch!(opts, :scope)
+    session = Map.fetch!(opts, :session)
+    user_message = Map.fetch!(opts, :user_message)
+    attrs = Map.fetch!(opts, :attrs)
+    grounding_context = Map.fetch!(opts, :grounding_context)
+    retrieval_trace = Map.fetch!(opts, :retrieval_trace)
+    llm_opts = Map.fetch!(opts, :llm_opts)
+    workflow_contract = Map.fetch!(opts, :workflow_contract)
+    ops = Map.fetch!(opts, :ops)
+    planner_stage = WorkflowState.terminal_decision_stage()
+
+    allowed_next_actions =
+      WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
+
+    with {:ok, terminal_prompt} <-
+           PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+             assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
+             memory: call!(ops, :get_session_memory).(scope, session),
+             prompt_budget: call!(ops, :prompt_budget).(attrs),
+             current_summary: current_summary,
+             recent_messages: planner_messages,
+             grounding_context: tool_state.grounding_context || grounding_context,
+             planner_state: planner_state,
+             tool_state: tool_state,
+             workflow_state: workflow_state,
+             planner_stage: planner_stage,
+             allowed_next_actions: allowed_next_actions
+           ),
+         {:ok, terminal_planner_state} <-
+           PlannerPhase.run(%{
+             scope: scope,
+             session: session,
+             user_message: user_message,
+             planner_prompt: terminal_prompt,
+             attrs: attrs,
+             grounding_context: tool_state.grounding_context || grounding_context,
+             retrieval_trace: retrieval_trace,
+             llm_opts: llm_opts,
+             workflow_contract: workflow_contract,
+             workflow_phase: "planner",
+             planner_stage: planner_stage,
+             allowed_next_actions: allowed_next_actions,
+             prior_attempts: planner_state.attempts,
+             attempt_number: length(planner_state.attempts) + 1,
+             ops: ops
+           }) do
+      workflow_state = record_planner_workflow_state(opts, workflow_state, terminal_planner_state)
+
+      case complete_after_tools(opts, tool_state, terminal_planner_state, workflow_state) do
+        :tool_assessment ->
+          complete_from_native_tools(opts, tool_state, workflow_state)
+
+        result ->
+          result
+      end
+    else
+      {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
+        {:error, link_failed_phase_attempts(opts, workflow_state, "planner", failure)}
     end
   end
 

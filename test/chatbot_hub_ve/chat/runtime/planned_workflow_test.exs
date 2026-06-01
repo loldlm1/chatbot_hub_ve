@@ -11,7 +11,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   setup :verify_on_exit!
 
-  test "characterizes current after-tools planner cap gap before terminal-decision reducer" do
+  test "cap path completes through terminal_decision without another tool round" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -62,17 +62,21 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
       assert workflow_state.content =~
-               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\"]"
+               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
 
-      assert workflow_state.content =~ "\"planner_stage\":\"evidence_review\""
+      assert workflow_state.content =~ "\"planner_stage\":\"terminal_decision\""
+      assert workflow_state.content =~ "\"terminal_decision_reason\":\"tool_round_limit_reached\""
 
       {:ok,
        %Response{
          content:
            planner_content(
-             "tool_assessment",
+             "final_answer",
              "product_discovery",
-             "limpiador sanitario antisarro para poceta manchas negras"
+             "limpiador para poceta manchas negras",
+             planner_stage_echo: "terminal_decision",
+             evidence_judgement: "insufficient",
+             evidence_fit_reason: "No quedan rondas de herramienta legales."
            ),
          provider: "openrouter",
          model: request.model,
@@ -80,32 +84,207 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
        }}
     end)
 
-    assert {:error, %{turn: failed_turn, reason: reason}} =
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 4
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "No tengo evidencia suficiente para confirmar un producto exacto de poceta.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
                workflow_contract: "planned_tool_answer",
                llm_opts: native_llm_opts(max_native_tool_rounds: 1, llm_response_retry_budget: 0)
              )
 
-    assert failed_turn.status == "failed"
-    assert failed_turn.public_status == "failed"
-    assert reason.metadata["contract_failure"] == "planner_stage_action_forbidden"
-    assert reason.metadata["planner_stage"] == "evidence_review"
+    assert completed_turn.status == "completed"
+    assert completed_turn.public_status == "completed"
 
     attempts = Attempts.list_for_session(scope, session)
 
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
              "planner",
              "tool_orchestrator",
-             "planner"
-           ]
-
-    assert List.last(attempts).status == "failed"
-    assert List.last(attempts).metadata["contract_failure"] == "planner_stage_action_forbidden"
-
-    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, failed_turn), & &1.phase) == [
              "planner",
-             "tool_orchestrator"
+             "final_answer"
            ]
+
+    assert Enum.count(attempts, &(&1.metadata["workflow_phase"] == "tool_orchestrator")) == 1
+    assert Enum.at(attempts, 2).metadata["planner_stage"] == "terminal_decision"
+
+    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, completed_turn), & &1.phase) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+  end
+
+  test "same evidence-review query routes to terminal_decision instead of a second tool round" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Busca un limpiador para poceta",
+               client_turn_id: "planned_duplicate_retry_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "limpiador poceta"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 5}),
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_1",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" => ~s({"query":"limpiador poceta","limit":3})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "evidence_review"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~ "\"query_history\""
+      assert workflow_state.content =~ "limpiador poceta"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "limpiador poceta",
+             planner_stage_echo: "evidence_review",
+             evidence_judgement: "needs_refinement",
+             query_revision: %{
+               "reason" => "more_specific_user_intent",
+               "revised_query" => "limpiador   poceta!!!"
+             },
+             evidence_fit_reason: "La consulta revisada no cambia materialmente."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "terminal_decision"
+      assert Keyword.get(opts, :phase_call_index) == 4
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~
+               "\"terminal_decision_reason\":\"revised_query_not_material\""
+
+      assert workflow_state.content =~
+               "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "final_answer",
+             "product_discovery",
+             "limpiador poceta",
+             planner_stage_echo: "terminal_decision",
+             evidence_judgement: "insufficient",
+             evidence_fit_reason: "La revision no justifica otra busqueda."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 5
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "No tengo evidencia suficiente para confirmar un limpiador exacto.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0, use_embeddings: false)
+             )
+
+    assert completed_turn.status == "completed"
+
+    attempts = Attempts.list_for_session(scope, session)
+
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "planner",
+             "final_answer"
+           ]
+
+    assert Enum.count(attempts, &(&1.metadata["workflow_phase"] == "tool_orchestrator")) == 1
+    assert Enum.at(attempts, 3).metadata["planner_stage"] == "terminal_decision"
   end
 
   test "manual retry resumes a failed final-answer phase from the planner snapshot" do
@@ -225,25 +404,39 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       provider_module: ChatbotHubVe.LLM.MockProvider,
       model: "openai/gpt-oss-120b",
       native_tool_orchestration: true,
-      max_native_tool_rounds: 3,
+      max_native_tool_rounds: 2,
       skip_budget: true,
       provider_pacing: false
     ]
     |> Keyword.merge(extra)
   end
 
-  defp planner_content(turn_action, catalog_intent, normalized_query) do
+  defp planner_content(turn_action, catalog_intent, normalized_query, opts \\ []) do
+    answer_text = Keyword.get(opts, :answer_text, "")
+    query_revision = Keyword.get(opts, :query_revision, default_query_revision())
+
     Jason.encode!(%{
       "turn_action" => turn_action,
       "catalog_intent" => catalog_intent,
       "normalized_query" => normalized_query,
-      "answer_text" => "",
-      "tool_objective" => tool_objective(turn_action, normalized_query),
-      "evidence_gap" => "none",
+      "answer_text" => answer_text,
+      "tool_objective" =>
+        Keyword.get(opts, :tool_objective, tool_objective(turn_action, normalized_query)),
+      "evidence_gap" => Keyword.get(opts, :evidence_gap, evidence_gap(turn_action)),
+      "planner_stage_echo" => Keyword.get(opts, :planner_stage_echo, ""),
+      "tool_activity_text" => Keyword.get(opts, :tool_activity_text, ""),
+      "evidence_judgement" => Keyword.get(opts, :evidence_judgement, "not_applicable"),
+      "query_revision" => query_revision,
+      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, ""),
       "memory_patch" => %{}
     })
   end
 
   defp tool_objective("tool_assessment", normalized_query), do: normalized_query
   defp tool_objective(_turn_action, _normalized_query), do: ""
+
+  defp evidence_gap("tool_assessment"), do: "catalog_needed"
+  defp evidence_gap(_turn_action), do: "none"
+
+  defp default_query_revision, do: %{"reason" => "none", "revised_query" => ""}
 end

@@ -225,7 +225,7 @@ defmodule ChatbotHubVe.ChatStreamResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
-      assert request.metadata["planner_stage"] == "evidence_review"
+      assert request.metadata["planner_stage"] == "terminal_decision"
 
       {:ok,
        %Response{
@@ -233,7 +233,7 @@ defmodule ChatbotHubVe.ChatStreamResponseTest do
            planner_content("final_answer", "",
              catalog_intent: "product_recommendation",
              normalized_query: "martillo",
-             planner_stage_echo: "evidence_review",
+             planner_stage_echo: "terminal_decision",
              evidence_judgement: "answer_ready",
              evidence_fit_reason: "La evidencia recuperada coincide con martillo."
            ),

@@ -169,7 +169,7 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert failed_turn.metadata["failure_category"] == "backend_turn_deadline"
   end
 
-  test "late assistant success reconciles same-retry backend deadline failure" do
+  test "late assistant success does not overwrite same-retry backend deadline failure" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -192,17 +192,45 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert {:ok, %{message: assistant_message}} =
              Chat.append_assistant_message(scope, session, "Respuesta tardia valida")
 
-    assert {:ok, completed_turn} =
+    assert {:ok, unchanged_turn} =
              TurnLifecycle.mark_completed(scope, running_turn, assistant_message,
                runtime_warnings: []
              )
 
-    assert completed_turn.status == "completed"
-    assert completed_turn.public_status == "completed"
-    assert completed_turn.assistant_message_id == assistant_message.id
-    assert completed_turn.error_type == nil
-    assert completed_turn.error_message == nil
-    refute Map.has_key?(completed_turn.metadata, "failure_category")
+    assert unchanged_turn.status == "failed"
+    assert unchanged_turn.public_status == "failed"
+    assert unchanged_turn.assistant_message_id == nil
+    assert unchanged_turn.error_type == "timeout"
+    assert unchanged_turn.metadata["failure_category"] == "backend_turn_deadline"
+  end
+
+  test "late public progress cannot overwrite terminal failed status" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_late_tool_progress_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+    error =
+      LLMError.timeout("Chat turn backend deadline exceeded", %{
+        "failure_category" => "backend_turn_deadline"
+      })
+
+    assert {:ok, failed_turn} = TurnLifecycle.fail(scope, running_turn, error)
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+
+    assert {:ok, unchanged_turn} =
+             TurnLifecycle.update_public_status(scope, running_turn, "tool_running")
+
+    assert unchanged_turn.status == "failed"
+    assert unchanged_turn.public_status == "failed"
+    assert unchanged_turn.metadata["failure_category"] == "backend_turn_deadline"
   end
 
   test "late assistant success does not overwrite an explicit retry generation" do

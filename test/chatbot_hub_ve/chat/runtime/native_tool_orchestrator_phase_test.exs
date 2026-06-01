@@ -125,7 +125,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
              "No hay una herramienta util sin saber para quien es el regalo."
   end
 
-  test "OpenRouter after-tools planner sees tool round limit when the cap is reached" do
+  test "OpenRouter terminal planner sees tool round limit when the cap is reached" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -160,12 +160,14 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "terminal_decision"
 
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
       assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
       assert workflow_state.content =~ "\"tool_rounds_used\":1"
+      assert workflow_state.content =~ "\"terminal_decision_reason\":\"tool_round_limit_reached\""
 
       {:ok,
        %Response{
@@ -173,7 +175,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
            planner_content(
              "needs_clarification",
              "No tengo suficiente evidencia para recomendarte bien. ¿Que tipo de producto buscas?",
-             planner_stage_echo: "evidence_review"
+             planner_stage_echo: "terminal_decision"
            ),
          provider: "openrouter",
          model: request.model,
@@ -544,15 +546,20 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "terminal_decision"
       assert Keyword.get(opts, :phase_call_index) == 5
 
-      evidence_review =
-        Enum.find(request.messages, &(&1.metadata["context_layer"] == "evidence_review_context"))
+      terminal_context =
+        Enum.find(
+          request.messages,
+          &(&1.metadata["context_layer"] == "terminal_decision_context")
+        )
 
       workflow_state =
         Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
 
-      assert evidence_review.content =~ "Taladro compacto"
+      assert terminal_context.content =~ "Taladro compacto"
+      assert terminal_context.content =~ "<terminal_decision_policy>"
       assert workflow_state.content =~ "\"tool_rounds_used\":2"
       assert workflow_state.content =~ "\"tool_round_limit_reached\":true"
 
@@ -562,7 +569,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
            planner_content("final_answer", "",
              normalized_query: "taladro compacto",
              catalog_intent: "product_recommendation",
-             planner_stage_echo: "evidence_review"
+             planner_stage_echo: "terminal_decision"
            ),
          provider: "openrouter",
          model: request.model,

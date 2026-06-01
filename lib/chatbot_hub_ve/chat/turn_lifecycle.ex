@@ -75,13 +75,19 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   end
 
   def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status) do
-    with :ok <- ensure_tenant(scope, turn) do
-      turn
-      |> Turn.update_changeset(%{public_status: public_status})
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
+    with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_tenant(scope, current_turn) do
+      if terminal?(current_turn) do
+        {:ok, preload(current_turn)}
+      else
+        current_turn
+        |> Turn.update_changeset(%{public_status: public_status})
+        |> Repo.update()
+        |> case do
+          {:ok, turn} -> {:ok, preload(turn)}
+          error -> error
+        end
       end
     end
   end
@@ -122,20 +128,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
 
   defp completable?(%Turn{status: "running"}, _started_turn), do: true
 
-  defp completable?(
-         %Turn{status: "failed", retry_count: retry_count, metadata: metadata},
-         %Turn{retry_count: retry_count}
-       ) do
-    backend_deadline_failure?(metadata)
-  end
-
   defp completable?(_current_turn, _started_turn), do: false
-
-  defp backend_deadline_failure?(metadata) when is_map(metadata) do
-    (metadata["failure_category"] || metadata[:failure_category]) == "backend_turn_deadline"
-  end
-
-  defp backend_deadline_failure?(_metadata), do: false
 
   def fail(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
     with :ok <- ensure_tenant(scope, turn),
@@ -191,6 +184,11 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   end
 
   defp public_provider_retry_metadata(_error), do: %{}
+
+  defp terminal?(%Turn{status: status}) when status in ["completed", "failed", "cancelled"],
+    do: true
+
+  defp terminal?(_turn), do: false
 
   defp put_runtime_warnings(metadata, []), do: metadata
 

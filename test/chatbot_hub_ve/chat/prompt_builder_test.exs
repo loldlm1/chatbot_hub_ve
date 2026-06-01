@@ -211,6 +211,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "grounding_context",
              "workflow_state",
              "evidence_review_context",
+             "terminal_decision_context",
              "planner_grounding",
              "recent_transcript",
              "planner_recent_transcript",
@@ -512,6 +513,57 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert evidence_review_content =~ "\"match_signals\""
     refute evidence_review_content =~ "\"raw_tool_arguments\""
     refute evidence_review_content =~ "\"tool_calls\""
+
+    workflow_state_for_terminal =
+      WorkflowState.require_terminal_decision(
+        workflow_state_after_tools,
+        "revised_query_not_material"
+      )
+
+    assert {:ok, terminal_prompt} =
+             PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+               planner_state: %{decision: planner_decision},
+               tool_state: tool_state,
+               workflow_state: workflow_state_for_terminal,
+               planner_stage: "terminal_decision",
+               allowed_next_actions: ["final_answer", "needs_clarification", "answer_now"]
+             )
+
+    assert terminal_prompt.context_manifest["metadata"]["planner_stage"] == "terminal_decision"
+    assert terminal_prompt.context_manifest["metadata"]["prompt_variant"] == "terminal_decision"
+    assert terminal_prompt.context_manifest["metadata"]["terminal_decision_view"] == "compact_v1"
+    assert terminal_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
+    assert terminal_prompt.context_manifest["source_tokens"]["terminal_decision_context"] > 0
+
+    terminal_contract = hd(terminal_prompt.messages).content
+    assert terminal_contract =~ "\"planner_stage\":\"terminal_decision\""
+
+    assert terminal_contract =~
+             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+
+    assert terminal_contract =~ "esta prohibido pedir herramientas"
+
+    terminal_state_layer =
+      Enum.find(terminal_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
+
+    terminal_state_content =
+      terminal_state_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert terminal_state_content =~ "\"phase\":\"terminal_decision\""
+    assert terminal_state_content =~ "\"terminal_decision_reason\":\"revised_query_not_material\""
+
+    terminal_context_layer =
+      Enum.find(
+        terminal_prompt.context_manifest["layers"],
+        &(&1["name"] == "terminal_decision_context")
+      )
+
+    terminal_context_content =
+      terminal_context_layer["messages"] |> hd() |> Map.fetch!("content")
+
+    assert terminal_context_content =~ "<terminal_decision_context>"
+    assert terminal_context_content =~ "<terminal_decision_policy>"
+    assert terminal_context_content =~ "No pidas herramientas"
 
     assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
 

@@ -13,13 +13,24 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     assert state.phase_index == 1
     assert state.planner_stage == "initial_plan"
+    assert state.next_planner_stage == "evidence_review"
+    assert state.planner_attempts_used == 1
+    assert state.max_planner_attempts == 3
     assert state.tool_rounds_used == 0
     assert state.last_planner_decision["turn_action"] == "tool_assessment"
     assert state.last_planner_decision["normalized_query"] == "taladro compacto"
     assert state.last_planner_decision["tool_objective"] == "buscar taladro compacto"
     assert state.last_planner_decision["evidence_gap"] == "catalog_needed"
-    assert state.allowed_next_actions == PlannerDecision.turn_actions()
+
+    assert state.allowed_next_actions == [
+             "final_answer",
+             "needs_clarification",
+             "tool_assessment"
+           ]
+
     assert WorkflowState.metadata(state)["planner_stage"] == "initial_plan"
+    assert WorkflowState.metadata(state)["next_planner_stage"] == "evidence_review"
+    assert WorkflowState.metadata(state)["planner_attempts_remaining"] == 2
 
     state =
       WorkflowState.record_tool_round(state, tool_state(round: 1), %{
@@ -29,6 +40,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     assert state.phase_index == 2
     assert state.tool_rounds_used == 1
+    assert state.next_planner_stage == "evidence_review"
     assert WorkflowState.metadata(state)["tool_rounds_remaining"] == 1
     assert WorkflowState.metadata(state)["tool_round_limit_reached"] == false
     assert [%{"round_index" => 1, "tools_called" => ["search_catalog"]}] = state.tool_progress
@@ -58,6 +70,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     assert state.phase_index == 4
     assert state.allowed_next_actions == []
+    assert state.planner_attempts_used == 2
+    assert state.terminal_state == "completed"
     assert state.terminal["terminal_reason"] == "answered_with_products"
     assert state.terminal["selected_product_count"] == 1
     assert state.terminal["final_attempt_id"] == 13
@@ -85,9 +99,42 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       |> WorkflowState.record_tool_round(tool_state(round: 1), %{native_tool_round: 1})
 
     refute "tool_assessment" in state.allowed_next_actions
-    assert state.allowed_next_actions == ["answer_now", "needs_clarification", "final_answer"]
+    assert state.allowed_next_actions == ["final_answer", "needs_clarification", "answer_now"]
+    assert state.next_planner_stage == "terminal_decision"
     assert WorkflowState.metadata(state)["tool_round_limit_reached"] == true
     assert WorkflowState.metadata(state)["tool_rounds_remaining"] == 0
+  end
+
+  test "authorizes only material evidence-review tool retries with remaining budgets" do
+    state =
+      [max_native_tool_rounds: 2]
+      |> WorkflowState.new()
+      |> WorkflowState.record_planner(validated_decision("tool_assessment"), %{})
+      |> WorkflowState.record_tool_round(tool_state(round: 1), %{native_tool_round: 1})
+      |> WorkflowState.record_planner(validated_decision("tool_assessment", "taladro compacto"),
+        planner_stage: "evidence_review"
+      )
+
+    assert {:error, "revised_query_not_material"} =
+             WorkflowState.authorize_evidence_review_tool_retry(
+               state,
+               validated_decision("tool_assessment", "taladro compacto")
+             )
+
+    assert {:ok, %{"query_change" => %{"status" => "material"}}} =
+             WorkflowState.authorize_evidence_review_tool_retry(
+               state,
+               validated_decision("tool_assessment", "taladro percutor compacto concreto")
+             )
+
+    capped_state =
+      WorkflowState.record_tool_round(state, tool_state(round: 2), %{native_tool_round: 2})
+
+    assert {:error, "tool_round_limit_reached"} =
+             WorkflowState.authorize_evidence_review_tool_retry(
+               capped_state,
+               validated_decision("tool_assessment", "taladro percutor compacto concreto")
+             )
   end
 
   test "renders phase-specific XML-wrapped compact JSON within budgets" do
@@ -123,6 +170,23 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
 
     assert after_tools_render =~ "Catalogo sin politicas conectadas"
     refute after_tools_render =~ "```"
+
+    terminal_render =
+      state
+      |> WorkflowState.require_terminal_decision("tool_round_limit_reached")
+      |> then(&WorkflowState.render(:terminal_decision, &1))
+
+    assert terminal_render =~ "\"phase\":\"terminal_decision\""
+    assert terminal_render =~ "\"planner_stage\":\"terminal_decision\""
+    assert terminal_render =~ "\"terminal_decision_reason\":\"tool_round_limit_reached\""
+
+    assert terminal_render =~
+             "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
+
+    refute terminal_render =~ "```"
+
+    assert String.length(terminal_render) <=
+             WorkflowState.render_character_budget(:terminal_decision)
 
     state =
       state
@@ -167,6 +231,9 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert snapshot["state_version"] == "workflow_state_v1"
     assert snapshot["workflow_contract"] == "planned_tool_answer"
     assert snapshot["planner_stage"] == "initial_plan"
+    assert snapshot["next_planner_stage"] == "evidence_review"
+    assert snapshot["planner_attempts_used"] == 1
+    assert snapshot["max_tool_rounds"] == 2
     assert snapshot["state_hash"] == WorkflowState.state_hash(state)
     assert byte_size(snapshot["state_hash"]) == 64
 
@@ -228,7 +295,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert length(state.compact_chain) <= 12
   end
 
-  defp validated_decision(turn_action) do
+  defp validated_decision(turn_action, revised_query \\ nil) do
     answer_text =
       case turn_action do
         "answer_now" -> "Hola, puedo ayudarte."
@@ -248,6 +315,11 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
               if(turn_action == "tool_assessment", do: "buscar taladro compacto", else: ""),
             "evidence_gap" =>
               if(turn_action == "tool_assessment", do: "catalog_needed", else: "none"),
+            "query_revision" => %{
+              "reason" =>
+                if(is_binary(revised_query), do: "more_specific_user_intent", else: "none"),
+              "revised_query" => revised_query || ""
+            },
             "memory_patch" => %{}
           }),
         provider: "mock",

@@ -268,6 +268,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             "Vista compacta para evidence_review con estado de recuperacion, historial de consultas, limitaciones y evidencia de productos."
         },
         %{
+          name: "terminal_decision_context",
+          description:
+            "Vista compacta para terminal_decision cuando no quedan rondas legales o una solicitud de herramienta fue rechazada por el servidor."
+        },
+        %{
           name: "planner_grounding",
           description:
             "Productos ya visibles usados solo para resolver referencias del planificador."
@@ -301,11 +306,22 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     <planner_stage_policy>
     La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.
     Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.
+    #{planner_stage_policy(planner_stage)}
     No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente.
     </planner_stage_policy>
     """
     |> String.trim()
   end
+
+  defp planner_stage_policy("terminal_decision") do
+    "En terminal_decision esta prohibido pedir herramientas: decide final_answer, needs_clarification o answer_now con la evidencia compacta disponible."
+  end
+
+  defp planner_stage_policy("evidence_review") do
+    "En evidence_review solo pide otra herramienta si query_revision.revised_query corrige materialmente la consulta previa."
+  end
+
+  defp planner_stage_policy(_stage), do: ""
 
   defp planner_stage(opts, default) do
     stage = Keyword.get(opts, :planner_stage, default)
@@ -460,18 +476,22 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           %{tenant_public_id: scope.tenant_public_id}
         )
       ] ++
-        evidence_review_context_messages(opts) ++
+        planner_review_context_messages(opts, planner_stage) ++
         [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
 
     context_manifest =
       PromptManifest.build(messages,
         transcript_messages: [],
-        metadata: %{
-          "prompt_kind" => "planner",
-          "prompt_variant" => "after_tools",
-          "planner_stage" => planner_stage,
-          "evidence_review_view" => "compact_v2"
-        }
+        metadata:
+          %{
+            "prompt_kind" => "planner",
+            "prompt_variant" => planner_review_prompt_variant(planner_stage),
+            "planner_stage" => planner_stage,
+            "evidence_review_view" => "compact_v2",
+            "terminal_decision_view" => terminal_decision_view(planner_stage)
+          }
+          |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+          |> Map.new()
       )
 
     {:ok,
@@ -827,12 +847,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp workflow_state_messages(_state, _workflow_phase), do: []
 
-  defp evidence_review_context_messages(opts) do
-    workflow_state_messages(Keyword.get(opts, :workflow_state), :planner_after_tools) ++
-      evidence_review_evidence_messages(opts)
+  defp planner_review_context_messages(opts, "terminal_decision") do
+    workflow_state_messages(Keyword.get(opts, :workflow_state), :terminal_decision) ++
+      planner_review_evidence_messages(opts, "terminal_decision")
   end
 
-  defp evidence_review_evidence_messages(opts) do
+  defp planner_review_context_messages(opts, _planner_stage) do
+    workflow_state_messages(Keyword.get(opts, :workflow_state), :planner_after_tools) ++
+      planner_review_evidence_messages(opts, "evidence_review")
+  end
+
+  defp planner_review_evidence_messages(opts, planner_stage) do
     tool_state = Keyword.get(opts, :tool_state)
     evidence = tool_state_value(tool_state, :tools_evidence, %{})
 
@@ -844,28 +869,59 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     if evidence_text == "" and summary == %{} do
       []
     else
+      context_tag = planner_review_context_tag(planner_stage)
+
       [
         tagged_message(
           :system,
           """
-          <evidence_review_context>
+          <#{context_tag}>
           #{evidence_text}
           #{tool_chain_summary_xml(summary)}
-          <evidence_review_policy>
-          - Usa este contexto solo para juzgar si la evidencia coincide con la intencion del usuario y decidir final_answer, needs_clarification o tool_assessment.
-          - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
-          - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
-          - Si pides otra herramienta, query_revision.revised_query debe ser materialmente diferente a query_history.
-          - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
-          </evidence_review_policy>
-          </evidence_review_context>
+          #{planner_review_policy_xml(planner_stage)}
+          </#{context_tag}>
           """
           |> String.trim(),
-          "evidence_review_context"
+          context_tag
         )
       ]
     end
   end
+
+  defp planner_review_policy_xml("terminal_decision") do
+    """
+    <terminal_decision_policy>
+    - Usa este contexto solo para decidir una salida terminal: final_answer, needs_clarification o answer_now.
+    - No pidas herramientas aunque la evidencia sea imperfecta; explica la limitacion o pide el dato minimo necesario.
+    - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
+    - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
+    - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
+    </terminal_decision_policy>
+    """
+    |> String.trim()
+  end
+
+  defp planner_review_policy_xml(_planner_stage) do
+    """
+    <evidence_review_policy>
+    - Usa este contexto solo para juzgar si la evidencia coincide con la intencion del usuario y decidir final_answer, needs_clarification o tool_assessment.
+    - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
+    - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
+    - Si pides otra herramienta, query_revision.revised_query debe ser materialmente diferente a query_history.
+    - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
+    </evidence_review_policy>
+    """
+    |> String.trim()
+  end
+
+  defp planner_review_context_tag("terminal_decision"), do: "terminal_decision_context"
+  defp planner_review_context_tag(_planner_stage), do: "evidence_review_context"
+
+  defp planner_review_prompt_variant("terminal_decision"), do: "terminal_decision"
+  defp planner_review_prompt_variant(_planner_stage), do: "after_tools"
+
+  defp terminal_decision_view("terminal_decision"), do: "compact_v1"
+  defp terminal_decision_view(_planner_stage), do: nil
 
   defp evidence_review_evidence_text(%{} = evidence, _grounding_context)
        when map_size(evidence) > 0 do
