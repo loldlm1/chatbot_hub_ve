@@ -475,6 +475,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "tool_state")
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "memory")
 
+    after_tools_contract = hd(after_tools_prompt.messages).content
+    assert after_tools_contract =~ "<planner_stage_policy>"
+    assert after_tools_contract =~ "<rule>En evidence_review"
+    assert_no_markdown_policy_bullets(after_tools_contract)
+
     refute Map.has_key?(
              after_tools_prompt.context_manifest["source_tokens"],
              "planner_recent_transcript"
@@ -505,6 +510,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       evidence_review_layer["messages"] |> hd() |> Map.fetch!("content")
 
     assert evidence_review_content =~ "<evidence_review_context>"
+    assert evidence_review_content =~ "<evidence_review_policy>"
+    assert evidence_review_content =~ "<rule>Usa este contexto solo para juzgar"
     assert evidence_review_content =~ "\"server_retrieval_status\":\"candidates_found\""
     assert evidence_review_content =~ "\"query_history\""
     assert evidence_review_content =~ "Taladro compacto"
@@ -513,6 +520,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert evidence_review_content =~ "\"match_signals\""
     refute evidence_review_content =~ "\"raw_tool_arguments\""
     refute evidence_review_content =~ "\"tool_calls\""
+    refute evidence_review_content =~ "query_revision.revised_query debe ser materialmente"
+    refute evidence_review_content =~ "terminal_decision_policy"
+    assert_no_markdown_policy_bullets(evidence_review_content)
 
     workflow_state_for_terminal =
       WorkflowState.require_terminal_decision(
@@ -542,6 +552,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "\"allowed_next_actions\":[\"final_answer\",\"needs_clarification\",\"answer_now\"]"
 
     assert terminal_contract =~ "esta prohibido pedir herramientas"
+    assert terminal_contract =~ "<planner_stage_policy>"
+    assert terminal_contract =~ "<rule>En terminal_decision"
+    assert_no_markdown_policy_bullets(terminal_contract)
 
     terminal_state_layer =
       Enum.find(terminal_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
@@ -563,7 +576,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert terminal_context_content =~ "<terminal_decision_context>"
     assert terminal_context_content =~ "<terminal_decision_policy>"
-    assert terminal_context_content =~ "No pidas herramientas"
+    assert terminal_context_content =~ "<rule>Si la evidencia es imperfecta"
+    refute terminal_context_content =~ "No pidas herramientas"
+    refute terminal_context_content =~ "evidence_review_policy"
+    assert_no_markdown_policy_bullets(terminal_context_content)
 
     assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
 
@@ -603,6 +619,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert grounding_context_content =~ "<resumen_de_herramientas>"
     assert grounding_context_content =~ "\"tools_called\":[\"search_catalog\"]"
     assert grounding_context_content =~ "<conclusion_del_bucle_de_herramientas>"
+  end
+
+  defp assert_no_markdown_policy_bullets(content) do
+    refute content =~ ~r/^\s*-\s/m
   end
 
   test "renders tool evidence as XML-wrapped compact JSON for final answer prompts" do

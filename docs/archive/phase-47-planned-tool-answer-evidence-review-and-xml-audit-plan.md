@@ -462,7 +462,7 @@ runtime name, and identify unused legacy code before changing behavior.
   It requires separate characterization before deletion.
 - `direct_answer` remains in evaluation/runbook documentation as a comparison
   concept, but it is not exposed by current widget settings.
-- Tenant-facing native tool round controls are intentionally left for Sprint 7;
+- Tenant-facing native tool round controls are intentionally left for Sprint 8;
   Sprint 1 only keeps the existing fixed cap behavior visible.
 
 ## Sprint 2: Planner Stage Contract V2
@@ -720,7 +720,76 @@ semantic decisions with server-owned caps and invariants.
 - **Validation**:
   - Turn lifecycle tests.
 
-## Sprint 5: XML Prompt Rendering And Admin Audit UX
+## Sprint 5: Prompt Policy XML Convention Cleanup
+
+**Goal**: Normalize the prompt policy blocks introduced by Sprint 4 so XML is
+used as the structural format, Markdown-style bullets are not embedded inside
+XML sections, machine/audit tag names stay stable, and stage-specific rules are
+not repeated more than needed.
+
+**Demo/Validation**:
+
+- Planner stage, evidence review, and terminal decision policies render as
+  XML-style policy sections with explicit rule children or plain XML text, not
+  Markdown bullet lists.
+- Machine contract tag names remain aligned with JSON schema/runtime stage
+  names such as `evidence_review` and `terminal_decision`.
+- Policy text remains Spanish and user-facing output remains unaffected.
+- Terminal decision prompts include terminal context only, while evidence review
+  prompts include evidence-review context only.
+
+### Task 5.1: Replace Markdown Bullets Inside XML Policies
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Replace `-` prefixed policy lines inside XML sections with
+  XML-native rule children or newline-separated XML text.
+- **Dependencies**: Sprint 4.
+- **Acceptance Criteria**:
+  - `terminal_decision_policy` and `evidence_review_policy` contain no
+    Markdown-style bullets.
+  - Policy blocks remain readable in manifests and attempt layer audits.
+  - Prompt text remains deterministic.
+- **Validation**:
+  - Prompt builder tests.
+
+### Task 5.2: Clarify Prompt Tag Language Convention
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Keep machine/audit tag names in English snake_case when they
+  mirror schema/runtime fields, while keeping policy rule text in Spanish.
+- **Dependencies**: Task 5.1.
+- **Acceptance Criteria**:
+  - Stage tags continue to match `planner_stage`, `evidence_review`, and
+    `terminal_decision` contract names.
+  - Spanish natural-language policy text does not invent translated schema
+    fields.
+  - Tests document the convention through expected prompt fragments.
+- **Validation**:
+  - Prompt builder tests.
+
+### Task 5.3: De-Duplicate Stage And Context Policy Rules
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
+- **Description**: Keep hard action constraints in the planner stage policy and
+  reserve evidence/terminal context policies for interpreting compact evidence,
+  limitations, and contract-critical keys.
+- **Dependencies**: Tasks 5.1-5.2.
+- **Acceptance Criteria**:
+  - `terminal_decision` still forbids tools via the stage policy.
+  - `terminal_decision_context` does not also include an evidence-review retry
+    policy.
+  - `evidence_review_context` does not include terminal-only instructions.
+  - Only contract-critical keys are named in policy text.
+- **Validation**:
+  - Prompt builder tests.
+
+## Sprint 6: XML Prompt Rendering And Admin Audit UX
 
 **Goal**: Replace dense inline JSON prompt/audit display with readable XML-style
 sections while keeping canonical maps/JSON for validation and persistence.
@@ -733,7 +802,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - XML prompt renderers are generated from maps, not manually concatenated
   unescaped strings.
 
-### Task 5.1: Add Safe XML Prompt Renderer
+### Task 6.1: Add Safe XML Prompt Renderer
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/prompt_xml.ex` or equivalent
@@ -741,7 +810,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - **Description**: Add a small renderer for trusted prompt sections that escapes
   text, renders lists/maps predictably, and supports attributes for versions and
   ids.
-- **Dependencies**: Sprint 4.
+- **Dependencies**: Sprint 5.
 - **Acceptance Criteria**:
   - Text is XML-escaped.
   - Empty fields are omitted consistently.
@@ -750,7 +819,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - **Validation**:
   - Unit tests for escaping, lists, nested maps, and deterministic ordering.
 
-### Task 5.2: Convert Dynamic Prompt Layers To XML Sections
+### Task 6.2: Convert Dynamic Prompt Layers To XML Sections
 
 - **Location**:
   - `lib/chatbot_hub_ve/chat/prompt_builder.ex`
@@ -760,7 +829,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - **Description**: Render workflow state, planner grounding/product anchor,
   evidence packet, memory handoff, and recent transcript layers as readable XML
   sections where appropriate.
-- **Dependencies**: Task 5.1.
+- **Dependencies**: Task 6.1.
 - **Acceptance Criteria**:
   - Planner outputs still use JSON Schema.
   - Internal state remains maps/JSONB.
@@ -770,7 +839,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
   - Prompt builder tests.
   - Existing strict schema tests.
 
-### Task 5.3: Pretty Admin Attempt Layer Views
+### Task 6.3: Pretty Admin Attempt Layer Views
 
 - **Location**:
   - Admin LiveView/template files for LLM attempts and prompt layers
@@ -779,7 +848,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - **Description**: Improve the attempt layer UI shown in the screenshot with
   readable section formatting, indentation, wrapping, copy controls, token
   counts, and JSON/XML detection.
-- **Dependencies**: Tasks 5.1-5.2.
+- **Dependencies**: Tasks 6.1-6.2.
 - **Acceptance Criteria**:
   - XML prompt sections are readable without horizontal scrolling for normal
     widths.
@@ -791,7 +860,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
   - Focused LiveView/component tests.
   - Browser QA smoke with `token-efficient-web-qa`.
 
-### Task 5.4: Add Audit Contract Versioning
+### Task 6.4: Add Audit Contract Versioning
 
 - **Location**:
   - prompt manifest/audit schema modules
@@ -800,7 +869,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
 - **Description**: Add optional contract version fields for prompt/evidence
   manifests if current metadata cannot reliably distinguish V1 and V2 audit
   shapes.
-- **Dependencies**: Tasks 5.1-5.3.
+- **Dependencies**: Tasks 6.1-6.3.
 - **Acceptance Criteria**:
   - Existing attempts remain readable.
   - New attempts show `prompt_contract_version` or equivalent.
@@ -809,7 +878,7 @@ sections while keeping canonical maps/JSON for validation and persistence.
   - Migration review.
   - Backward compatibility tests for old attempt metadata.
 
-## Sprint 6: Widget Tool Activity UX
+## Sprint 7: Widget Tool Activity UX
 
 **Goal**: Surface planner-generated tool activity text in the widget as a safe
 progress state, not a permanent assistant message.
@@ -822,7 +891,7 @@ progress state, not a permanent assistant message.
 - The final transcript does not store this as a normal assistant message.
 - Error/retry states remain clear.
 
-### Task 6.1: Add Public Progress Metadata To Turn API/SSE
+### Task 7.1: Add Public Progress Metadata To Turn API/SSE
 
 - **Location**:
   - widget chat API/SSE modules
@@ -838,14 +907,14 @@ progress state, not a permanent assistant message.
 - **Validation**:
   - API/SSE tests.
 
-### Task 6.2: Render Transient Widget Progress State
+### Task 7.2: Render Transient Widget Progress State
 
 - **Location**:
   - widget JS/TS files under `assets` or widget-specific source
   - widget tests
 - **Description**: Render the progress text in the existing tool/running state
   area rather than adding a permanent chat bubble.
-- **Dependencies**: Task 6.1.
+- **Dependencies**: Task 7.1.
 - **Acceptance Criteria**:
   - Progress text clears when final answer, clarification, failure, or
     cancellation arrives.
@@ -855,21 +924,21 @@ progress state, not a permanent assistant message.
   - Widget unit/characterization tests.
   - Browser QA smoke.
 
-### Task 6.3: Add Fallback Copy
+### Task 7.3: Add Fallback Copy
 
 - **Location**:
   - widget UI modules
   - prompt/planner fallback handling
 - **Description**: Provide deterministic fallback progress copy when the planner
   omits or fails validation for `tool_activity_text`.
-- **Dependencies**: Task 6.2.
+- **Dependencies**: Task 7.2.
 - **Acceptance Criteria**:
   - Missing/invalid text does not block tool execution.
   - Fallback copy is generic and does not imply unavailable actions.
 - **Validation**:
   - Widget tests.
 
-## Sprint 7: Tenant Settings Cleanup And Documentation
+## Sprint 8: Tenant Settings Cleanup And Documentation
 
 **Goal**: Remove tenant-facing workflow controls that no longer apply and update
 operator docs for the fixed three-planner-attempt runtime.
@@ -880,7 +949,7 @@ operator docs for the fixed three-planner-attempt runtime.
 - Docs explain what happens at caps.
 - Staging runbook has compact Phase 47 QA commands and expected audit shape.
 
-### Task 7.1: Remove Tenant Tool Round Form Control
+### Task 8.1: Remove Tenant Tool Round Form Control
 
 - **Location**:
   - tenant/widget settings LiveViews/templates
@@ -897,7 +966,7 @@ operator docs for the fixed three-planner-attempt runtime.
   - Settings LiveView tests.
   - Widget settings changeset tests.
 
-### Task 7.2: Document Cap Behavior
+### Task 8.2: Document Cap Behavior
 
 - **Location**:
   - `docs/deployment/staging-runbook.md`
@@ -905,7 +974,7 @@ operator docs for the fixed three-planner-attempt runtime.
 - **Description**: Document the fixed cap behavior:
   after `initial_plan`, one or two tool attempts, and `terminal_decision`, the
   workflow must answer with limitations or ask the minimum useful clarification.
-- **Dependencies**: Task 7.1.
+- **Dependencies**: Task 8.1.
 - **Acceptance Criteria**:
   - Operators understand that reaching cap is not an error by itself.
   - Timeout triage distinguishes provider slowness from intentional terminal
@@ -914,13 +983,13 @@ operator docs for the fixed three-planner-attempt runtime.
 - **Validation**:
   - Docs review.
 
-### Task 7.3: Add Phase 47 Staging QA Checklist
+### Task 8.3: Add Phase 47 Staging QA Checklist
 
 - **Location**:
   - `docs/deployment/staging-runbook.md`
 - **Description**: Add staging cases for happy path, false-positive RAG
   sufficiency, refined query, cap reached, clarification, and admin audit UI.
-- **Dependencies**: Sprint 6.
+- **Dependencies**: Sprint 7.
 - **Acceptance Criteria**:
   - Checklist references safe public ids and avoids raw transcript dumps.
   - QA can verify prompt contract version, planner stages, evidence review, and
@@ -928,7 +997,7 @@ operator docs for the fixed three-planner-attempt runtime.
 - **Validation**:
   - Dry-run or staging runbook review.
 
-## Sprint 8: Evaluation, Cost Guardrails, And Rollout
+## Sprint 9: Evaluation, Cost Guardrails, And Rollout
 
 **Goal**: Prove the new workflow improves answer quality and avoids loops
 without uncontrolled token growth.
@@ -939,7 +1008,7 @@ without uncontrolled token growth.
 - Prompt manifest token reports show bounded evidence-review context.
 - Live staging QA passes with no planner/tool timeout loops.
 
-### Task 8.1: Add Evaluation Cases For Query Fitness
+### Task 9.1: Add Evaluation Cases For Query Fitness
 
 - **Location**:
   - existing evaluation runner/corpora modules
@@ -954,14 +1023,14 @@ without uncontrolled token growth.
 - **Validation**:
   - Evaluation dry-run.
 
-### Task 8.2: Add Prompt Cost Assertions
+### Task 9.2: Add Prompt Cost Assertions
 
 - **Location**:
   - `test/chatbot_hub_ve/chat/prompt_builder_test.exs`
   - prompt manifest tests
 - **Description**: Assert evidence-review and final-answer prompt layers stay
   under agreed character/token budgets.
-- **Dependencies**: Sprint 5.
+- **Dependencies**: Sprint 6.
 - **Acceptance Criteria**:
   - Evidence review sends top 3 products by default, top 5 only when comparison
     or close scores justify it.
@@ -970,14 +1039,14 @@ without uncontrolled token growth.
 - **Validation**:
   - Prompt budget tests.
 
-### Task 8.3: Add Live Route Validation Coverage
+### Task 9.3: Add Live Route Validation Coverage
 
 - **Location**:
   - OpenRouter validation report/probe modules
   - staging runbook
 - **Description**: Extend the real workflow gate to prove candidate routes can
   handle the Phase 47 planner schema and evidence-review stage.
-- **Dependencies**: Sprint 5.
+- **Dependencies**: Sprint 6.
 - **Acceptance Criteria**:
   - Model validation checks strict schema compatibility for new planner fields.
   - Real workflow gate can exercise `initial_plan -> tools -> evidence_review ->
@@ -987,7 +1056,7 @@ without uncontrolled token growth.
   - Dry-run validation.
   - Optional paid staging probe with configured max live attempts.
 
-### Task 8.4: Rollout And Monitoring
+### Task 9.4: Rollout And Monitoring
 
 - **Location**:
   - telemetry/metrics modules
@@ -996,7 +1065,7 @@ without uncontrolled token growth.
 - **Description**: Add metrics and rollout checks for planner attempt counts,
   evidence judgements, refined query rate, terminal decisions, timeouts, and
   prompt token cost.
-- **Dependencies**: Tasks 8.1-8.3.
+- **Dependencies**: Tasks 9.1-9.3.
 - **Acceptance Criteria**:
   - Staging can compare pre/post timeout rate.
   - Audit can show when terminal decision was forced by cap/deadline.
@@ -1005,7 +1074,7 @@ without uncontrolled token growth.
   - Telemetry tests where applicable.
   - Staging smoke.
 
-## Sprint 9: Provider Usage Source Of Truth And Economics Reconciliation
+## Sprint 10: Provider Usage Source Of Truth And Economics Reconciliation
 
 **Goal**: Make completed attempt token/cost analytics trustworthy by separating
 provider-reported usage from local preflight estimates and reconciling
@@ -1020,7 +1089,7 @@ OpenRouter generation stats where useful.
 - Economics calculations can choose provider actual cost for historical audit
   and local scenario pricing for forward-looking planning.
 
-### Task 9.1: Normalize Full OpenRouter Usage Object
+### Task 10.1: Normalize Full OpenRouter Usage Object
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/providers/open_router.ex`
@@ -1044,7 +1113,7 @@ OpenRouter generation stats where useful.
 - **Validation**:
   - OpenRouter provider tests for non-streaming and streaming responses.
 
-### Task 9.2: Add Attempt-Time Provider Cost Fields Or Metadata Contract
+### Task 10.2: Add Attempt-Time Provider Cost Fields Or Metadata Contract
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/attempt.ex`
@@ -1056,7 +1125,7 @@ OpenRouter generation stats where useful.
 - **Description**: Decide whether provider-reported cost belongs in first-class
   columns or a strict metadata contract. Keep `estimated_cost_micros` as the
   local pricing/scenario estimate and add provider actual cost separately.
-- **Dependencies**: Task 9.1.
+- **Dependencies**: Task 10.1.
 - **Acceptance Criteria**:
   - Historical audit can distinguish local estimated cost from OpenRouter
     reported charge.
@@ -1071,7 +1140,7 @@ OpenRouter generation stats where useful.
   - Attempt, usage event, and rollup tests.
   - Migration review for nullable additive columns.
 
-### Task 9.3: Add OpenRouter Generation Reconciliation Client
+### Task 10.3: Add OpenRouter Generation Reconciliation Client
 
 - **Location**:
   - `lib/chatbot_hub_ve/llm/providers/open_router/generation_client.ex`
@@ -1079,7 +1148,7 @@ OpenRouter generation stats where useful.
   - tests
 - **Description**: Add a small Req client and Oban worker that can fetch
   `/api/v1/generation?id=...` for attempts with a provider generation/body id.
-- **Dependencies**: Task 9.2.
+- **Dependencies**: Task 10.2.
 - **Acceptance Criteria**:
   - Worker is tenant-scoped and idempotent.
   - It stores only safe accounting metadata: native prompt/completion/reasoning
@@ -1091,7 +1160,7 @@ OpenRouter generation stats where useful.
   - Bypass tests for success, 401/402/404/429/5xx, timeout, invalid payload, and
     idempotent retry.
 
-### Task 9.4: Reconcile Usage Analytics And Economics UI
+### Task 10.4: Reconcile Usage Analytics And Economics UI
 
 - **Location**:
   - `lib/chatbot_hub_ve/usage.ex`
@@ -1101,7 +1170,7 @@ OpenRouter generation stats where useful.
   - tests
 - **Description**: Teach analytics to show provider actual usage separately
   from local estimates and scenario pricing.
-- **Dependencies**: Tasks 9.1-9.3.
+- **Dependencies**: Tasks 10.1-10.3.
 - **Acceptance Criteria**:
   - Admin can see provider-reported token/cost source per attempt.
   - Economics screens distinguish historical provider actual cost from

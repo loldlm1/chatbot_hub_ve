@@ -304,24 +304,31 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     #{json_payload(%{"planner_stage" => planner_stage, "allowed_next_actions" => allowed_next_actions})}
     </planner_stage_context>
     <planner_stage_policy>
-    La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.
-    Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.
-    #{planner_stage_policy(planner_stage)}
-    No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente.
+    #{policy_rules_xml(planner_stage_policy_rules(planner_stage))}
     </planner_stage_policy>
     """
     |> String.trim()
   end
 
-  defp planner_stage_policy("terminal_decision") do
+  defp planner_stage_policy_rules(planner_stage) do
+    [
+      "La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.",
+      "Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.",
+      stage_policy_rule(planner_stage),
+      "No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente."
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+  end
+
+  defp stage_policy_rule("terminal_decision") do
     "En terminal_decision esta prohibido pedir herramientas: decide final_answer, needs_clarification o answer_now con la evidencia compacta disponible."
   end
 
-  defp planner_stage_policy("evidence_review") do
-    "En evidence_review solo pide otra herramienta si query_revision.revised_query corrige materialmente la consulta previa."
+  defp stage_policy_rule("evidence_review") do
+    "En evidence_review solo pide otra herramienta si query_revision.revised_query corrige materialmente query_history."
   end
 
-  defp planner_stage_policy(_stage), do: ""
+  defp stage_policy_rule(_stage), do: nil
 
   defp planner_stage(opts, default) do
     stage = Keyword.get(opts, :planner_stage, default)
@@ -891,11 +898,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp planner_review_policy_xml("terminal_decision") do
     """
     <terminal_decision_policy>
-    - Usa este contexto solo para decidir una salida terminal: final_answer, needs_clarification o answer_now.
-    - No pidas herramientas aunque la evidencia sea imperfecta; explica la limitacion o pide el dato minimo necesario.
-    - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
-    - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
-    - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
+    #{policy_rules_xml(["Usa este contexto solo para decidir una salida terminal con la evidencia compacta disponible.", "Si la evidencia es imperfecta, explica la limitacion o pide el dato minimo necesario.", "server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.", "evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.", "No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente."])}
     </terminal_decision_policy>
     """
     |> String.trim()
@@ -904,14 +907,34 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp planner_review_policy_xml(_planner_stage) do
     """
     <evidence_review_policy>
-    - Usa este contexto solo para juzgar si la evidencia coincide con la intencion del usuario y decidir final_answer, needs_clarification o tool_assessment.
-    - server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.
-    - evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.
-    - Si pides otra herramienta, query_revision.revised_query debe ser materialmente diferente a query_history.
-    - No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente.
+    #{policy_rules_xml(["Usa este contexto solo para juzgar si la evidencia coincide con la intencion del usuario.", "server_retrieval_status describe recuperacion del servidor; no significa que la respuesta final este lista.", "evidence_status es compatibilidad temporal y no reemplaza evidence_judgement.", "Usa query_history y latest_query_change solo para auditar ajuste de consulta y seguimiento.", "No muestres XML, JSON, IDs, SKU, nombres de herramientas ni razonamiento oculto al cliente."])}
     </evidence_review_policy>
     """
     |> String.trim()
+  end
+
+  defp policy_rules_xml(rules) when is_list(rules) do
+    rules
+    |> Enum.map(&safe_policy_rule/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map_join("\n", &"<rule>#{&1}</rule>")
+  end
+
+  defp safe_policy_rule(rule) when is_binary(rule) do
+    rule
+    |> String.trim()
+    |> xml_escape()
+  end
+
+  defp safe_policy_rule(_rule), do: ""
+
+  defp xml_escape(value) when is_binary(value) do
+    value
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+    |> String.replace("'", "&apos;")
   end
 
   defp planner_review_context_tag("terminal_decision"), do: "terminal_decision_context"
