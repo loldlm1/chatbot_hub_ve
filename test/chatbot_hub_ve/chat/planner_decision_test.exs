@@ -325,7 +325,37 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert decision.turn_action == "final_answer"
   end
 
-  test "requires revised query for refinement or evidence-review tool reassessment" do
+  test "allows noisy initial-plan refinement judgement without revised query" do
+    response =
+      response(%{
+        "turn_action" => "tool_assessment",
+        "catalog_intent" => "product_recommendation",
+        "normalized_query" => "limpiador",
+        "answer_text" => "",
+        "tool_objective" => "buscar limpiador",
+        "evidence_gap" => "catalog_needed",
+        "planner_stage_echo" => "initial_plan",
+        "evidence_judgement" => "needs_refinement",
+        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""},
+        "memory_patch" => %{}
+      })
+
+    assert {:ok, decision} =
+             PlannerDecision.from_response(response,
+               planner_stage: "initial_plan",
+               allowed_next_actions: ["answer_now", "needs_clarification", "tool_assessment"]
+             )
+
+    assert decision.turn_action == "tool_assessment"
+    assert decision.normalized_query == "limpiador"
+
+    assert decision.query_revision == %{
+             "reason" => "more_specific_user_intent",
+             "revised_query" => ""
+           }
+  end
+
+  test "requires revised query for evidence-review refinement or tool reassessment" do
     refinement =
       response(%{
         "turn_action" => "final_answer",
@@ -340,7 +370,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "query_revision_required"}}} =
-             PlannerDecision.from_response(refinement)
+             PlannerDecision.from_response(refinement, planner_stage: "evidence_review")
   end
 
   test "accepts answer_now with visible text" do

@@ -335,6 +335,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     "En evidence_review solo pide otra herramienta si query_revision.revised_query corrige materialmente query_history."
   end
 
+  defp stage_policy_rule("initial_plan") do
+    "En initial_plan aun no hay evidencia de herramientas: usa evidence_judgement not_applicable y query_revision reason none."
+  end
+
   defp stage_policy_rule(_stage), do: nil
 
   defp planner_stage(opts, default) do

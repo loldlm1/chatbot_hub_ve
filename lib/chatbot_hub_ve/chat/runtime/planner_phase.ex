@@ -114,7 +114,17 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
        |> Map.put(:allowed_next_actions, allowed_next_actions)}
     else
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
-        attempts = prior_attempts ++ attempts
+        attempts = merge_attempts(prior_attempts, attempts)
+
+        attempts =
+          annotate_failed_planner_attempts(
+            scope,
+            attempts,
+            workflow_phase,
+            planner_stage,
+            allowed_next_actions
+          )
+
         failed_attempt = List.last(attempts)
         call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
 
@@ -281,6 +291,63 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   end
 
   defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
+
+  defp merge_attempts(prior_attempts, attempts) do
+    (List.wrap(prior_attempts) ++ List.wrap(attempts))
+    |> Enum.reverse()
+    |> Enum.uniq_by(&attempt_key/1)
+    |> Enum.reverse()
+  end
+
+  defp attempt_key(%{id: id}) when is_integer(id), do: {:id, id}
+  defp attempt_key(attempt), do: {:term, :erlang.phash2(attempt)}
+
+  defp annotate_failed_planner_attempts(
+         scope,
+         attempts,
+         workflow_phase,
+         planner_stage,
+         allowed_next_actions
+       ) do
+    Enum.map(attempts, fn
+      %{status: "failed", metadata: metadata} = attempt when is_map(metadata) ->
+        if failed_planner_attempt?(metadata, workflow_phase) do
+          metadata =
+            metadata
+            |> put_missing_planner_metadata("workflow_phase", workflow_phase)
+            |> put_missing_planner_metadata("planner_stage", planner_stage)
+            |> put_missing_planner_metadata("allowed_next_actions", allowed_next_actions)
+            |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+            |> Map.new()
+
+          case Attempts.merge_metadata(scope, attempt, metadata) do
+            {:ok, updated_attempt} -> updated_attempt
+            _error -> attempt
+          end
+        else
+          attempt
+        end
+
+      attempt ->
+        attempt
+    end)
+  end
+
+  defp failed_planner_attempt?(metadata, workflow_phase) do
+    case metadata["workflow_phase"] do
+      nil -> workflow_phase == "planner"
+      "planner" -> workflow_phase == "planner"
+      _other -> false
+    end
+  end
+
+  defp put_missing_planner_metadata(metadata, key, value) do
+    if Map.get(metadata, key) in [nil, "", []] do
+      Map.put(metadata, key, value)
+    else
+      metadata
+    end
+  end
 
   def maybe_complete_fast_path(
         %{

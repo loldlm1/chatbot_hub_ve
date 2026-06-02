@@ -406,7 +406,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         end
       else
         {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
-          {:error, link_failed_phase_attempts(opts, workflow_state, "planner", failure)}
+          failure = link_failed_phase_attempts(opts, workflow_state, "planner", failure)
+
+          recover_after_tool_planner_failure(
+            opts,
+            planner_state,
+            tool_state,
+            planner_messages,
+            current_summary,
+            workflow_state,
+            planner_stage,
+            failure
+          )
       end
     else
       {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
@@ -416,6 +427,115 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         error
     end
   end
+
+  defp recover_after_tool_planner_failure(
+         %{} = opts,
+         planner_state,
+         tool_state,
+         planner_messages,
+         current_summary,
+         %WorkflowState{} = workflow_state,
+         planner_stage,
+         %{attempts: attempts, reason: %LLMError{} = error} = failure
+       ) do
+    if recoverable_evidence_review_failure?(planner_stage, workflow_state, tool_state, error) do
+      decision = Map.get(planner_state, :decision) || Map.get(tool_state, :planner_decision)
+
+      planner_state =
+        planner_state
+        |> Map.put(:attempts, attempts)
+        |> Map.put(:decision, decision)
+
+      tool_state =
+        tool_state
+        |> Map.put(:attempts, attempts)
+        |> Map.put(:planner_decision, decision)
+
+      workflow_state =
+        WorkflowState.require_terminal_decision(
+          workflow_state,
+          terminal_reason_from_evidence_review_failure(error)
+        )
+
+      run_terminal_decision(
+        %{
+          opts
+          | grounding_context:
+              tool_state.grounding_context || Map.fetch!(opts, :grounding_context)
+        },
+        planner_state,
+        tool_state,
+        planner_messages,
+        current_summary,
+        workflow_state
+      )
+    else
+      {:error, failure}
+    end
+  end
+
+  defp recover_after_tool_planner_failure(
+         _opts,
+         _planner_state,
+         _tool_state,
+         _planner_messages,
+         _current_summary,
+         _workflow_state,
+         _planner_stage,
+         failure
+       ) do
+    {:error, failure}
+  end
+
+  defp recoverable_evidence_review_failure?(
+         planner_stage,
+         %WorkflowState{} = workflow_state,
+         tool_state,
+         %LLMError{} = error
+       ) do
+    planner_stage == WorkflowState.evidence_review_stage() and
+      WorkflowState.planner_attempts_remaining(workflow_state) > 0 and
+      evidence_review_failure_recoverable?(error) and
+      tool_state_present?(tool_state)
+  end
+
+  defp evidence_review_failure_recoverable?(%LLMError{type: type})
+       when type in [:invalid_response, :timeout],
+       do: true
+
+  defp evidence_review_failure_recoverable?(%LLMError{}), do: false
+
+  defp terminal_reason_from_evidence_review_failure(%LLMError{type: :timeout}),
+    do: "evidence_review_planner_timeout"
+
+  defp terminal_reason_from_evidence_review_failure(%LLMError{
+         metadata: %{"contract_failure" => failure}
+       })
+       when is_binary(failure) and failure != "",
+       do: "evidence_review_contract_failure"
+
+  defp terminal_reason_from_evidence_review_failure(%LLMError{}),
+    do: "evidence_review_planner_failed"
+
+  defp tool_state_present?(%{} = tool_state) do
+    positive?(Map.get(tool_state, :tool_rounds)) or
+      present_list?(Map.get(tool_state, :tool_names)) or
+      positive?(Map.get(tool_state, :candidate_count)) or
+      positive?(get_in(tool_state, [:tool_chain_summary, "tool_result_count"])) or
+      positive?(get_in(tool_state, [:tools_evidence, "tool_result_count"])) or
+      present_string?(Map.get(tool_state, :tool_loop_conclusion))
+  end
+
+  defp tool_state_present?(_tool_state), do: false
+
+  defp positive?(value) when is_integer(value), do: value > 0
+  defp positive?(_value), do: false
+
+  defp present_list?(value) when is_list(value), do: value != []
+  defp present_list?(_value), do: false
+
+  defp present_string?(value) when is_binary(value), do: String.trim(value) != ""
+  defp present_string?(_value), do: false
 
   defp terminal_reason_after_tools(%WorkflowState{} = workflow_state) do
     cond do

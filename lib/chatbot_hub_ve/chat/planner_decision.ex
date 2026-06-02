@@ -98,7 +98,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
                 "revised_query" => %{
                   "type" => "string",
                   "description" =>
-                    "Consulta revisada breve. Requerida cuando evidence_judgement sea needs_refinement o cuando evidence_review pida tool_assessment; usa cadena vacia si reason es none."
+                    "Consulta revisada breve. En evidence_review es requerida cuando evidence_judgement sea needs_refinement o cuando se pida tool_assessment; usa cadena vacia si reason es none."
                 }
               },
               "required" => ["reason", "revised_query"]
@@ -403,8 +403,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   defp query_revision_required?(%{} = decision, stage) do
     revised_query = get_in(decision, [:query_revision, "revised_query"]) || ""
 
-    (decision.evidence_judgement == "needs_refinement" or
-       (stage == "evidence_review" and decision.turn_action == "tool_assessment")) and
+    stage == "evidence_review" and
+      (decision.evidence_judgement == "needs_refinement" or
+         decision.turn_action == "tool_assessment") and
       revised_query == ""
   end
 

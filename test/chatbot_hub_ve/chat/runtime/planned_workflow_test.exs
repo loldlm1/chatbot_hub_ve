@@ -291,6 +291,295 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
     assert Enum.at(attempts, 3).metadata["planner_stage"] == "terminal_decision"
   end
 
+  test "failed evidence-review planner escalates to terminal_decision without another tool round" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Busca algo para filtracion de techo",
+               client_turn_id: "planned_evidence_failure_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "sellador filtracion techo"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 5}),
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_roof",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" => ~s({"query":"sellador filtracion techo","limit":5})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "evidence_review"
+      assert Keyword.get(opts, :phase_call_index) == 3
+      assert Keyword.get(opts, :phase_retry_index) == 0
+
+      {:ok,
+       %Response{
+         content: Jason.encode!(%{"turn_action" => "final_answer"}),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 3})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "evidence_review"
+      assert Keyword.get(opts, :phase_call_index) == 3
+      assert Keyword.get(opts, :phase_retry_index) == 1
+
+      {:error,
+       ChatbotHubVe.LLM.Error.timeout("Provider timed out", %{
+         "transport_reason" => "recv_timeout"
+       })}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "terminal_decision"
+      assert Keyword.get(opts, :phase_call_index) == 3
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      assert workflow_state.content =~
+               "<terminal_decision_reason>evidence_review_planner_timeout</terminal_decision_reason>"
+
+      assert workflow_state.content =~ "<action>final_answer</action>"
+      assert workflow_state.content =~ "<action>needs_clarification</action>"
+      assert workflow_state.content =~ "<action>answer_now</action>"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "final_answer",
+             "product_discovery",
+             "sellador filtracion techo",
+             planner_stage_echo: "terminal_decision",
+             evidence_judgement: "insufficient",
+             evidence_fit_reason: "La revision de evidencia fallo; decide sin otra herramienta."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 4
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "No tengo evidencia suficiente para confirmar un sellador exacto.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 1, use_embeddings: false)
+             )
+
+    assert completed_turn.status == "completed"
+
+    attempts = Attempts.list_for_session(scope, session)
+
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "planner",
+             "planner",
+             "final_answer"
+           ]
+
+    assert Enum.map(attempts, & &1.status) == [
+             "succeeded",
+             "succeeded",
+             "failed",
+             "failed",
+             "succeeded",
+             "succeeded"
+           ]
+
+    assert Enum.count(attempts, &(&1.metadata["workflow_phase"] == "tool_orchestrator")) == 1
+    assert Enum.at(attempts, 2).metadata["planner_stage"] == "evidence_review"
+    assert Enum.at(attempts, 2).metadata["contract_failure"] == "invalid_shape"
+    assert Enum.at(attempts, 3).metadata["planner_stage"] == "evidence_review"
+    assert Enum.at(attempts, 3).error_type == "timeout"
+    assert Enum.at(attempts, 4).metadata["planner_stage"] == "terminal_decision"
+
+    assert Enum.map(attempts, & &1.attempt_number) == [1, 2, 3, 4, 5, 6]
+  end
+
+  test "terminal-decision planner failure preserves earlier evidence-review metadata" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Busca algo para filtracion de techo",
+               client_turn_id: "planned_terminal_failure_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "tool_assessment",
+             "product_discovery",
+             "sellador filtracion techo"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "tool_orchestrator"
+
+      {:ok,
+       %Response{
+         content: "",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 5}),
+         tool_calls: [
+           %{
+             "id" => "call_search_catalog_roof",
+             "type" => "function",
+             "function" => %{
+               "name" => "search_catalog",
+               "arguments" => ~s({"query":"sellador filtracion techo","limit":5})
+             }
+           }
+         ]
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "evidence_review"
+      assert Keyword.get(opts, :phase_retry_index) == 0
+
+      {:ok,
+       %Response{
+         content: Jason.encode!(%{"turn_action" => "final_answer"}),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 3})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "evidence_review"
+      assert Keyword.get(opts, :phase_retry_index) == 1
+
+      {:error,
+       ChatbotHubVe.LLM.Error.timeout("Provider timed out", %{
+         "transport_reason" => "recv_timeout"
+       })}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "terminal_decision"
+
+      {:error,
+       ChatbotHubVe.LLM.Error.timeout("Provider timed out", %{
+         "transport_reason" => "recv_timeout"
+       })}
+    end)
+
+    assert {:error, %{turn: failed_turn}} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 1, use_embeddings: false)
+             )
+
+    assert failed_turn.status == "failed"
+
+    attempts = Attempts.list_for_session(scope, session)
+
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "tool_orchestrator",
+             "planner",
+             "planner",
+             "planner"
+           ]
+
+    assert Enum.map(attempts, & &1.status) == [
+             "succeeded",
+             "succeeded",
+             "failed",
+             "failed",
+             "failed"
+           ]
+
+    assert Enum.at(attempts, 2).metadata["planner_stage"] == "evidence_review"
+    assert Enum.at(attempts, 3).metadata["planner_stage"] == "evidence_review"
+    assert Enum.at(attempts, 4).metadata["planner_stage"] == "terminal_decision"
+  end
+
   test "manual retry resumes a failed final-answer phase from the planner snapshot" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
