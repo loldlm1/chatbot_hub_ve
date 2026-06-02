@@ -173,6 +173,38 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
   end
 
+  defmodule TimeoutThenFallbackSuccessProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      if request.model == "openai/gpt-oss-20b" do
+        {:ok,
+         %Response{
+           content:
+             Jason.encode!(%{
+               "answer_text" => "Respuesta desde la segunda ruta ordenada.",
+               "card_mode" => "none",
+               "selected_products" => []
+             }),
+           provider: "openrouter",
+           model: request.model,
+           latency_ms: 13,
+           usage: Usage.new(%{input_tokens: 12, output_tokens: 6}),
+           metadata: %{"finish_reason" => "stop"}
+         }}
+      else
+        {:error,
+         Error.timeout("Provider timed out", %{
+           "transport_reason" => "recv_timeout"
+         })}
+      end
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
   test "fails OpenRouter missing content without degrading reasoning when no fallback candidate exists" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -597,6 +629,51 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert failed_attempt.error_type == "timeout"
     assert failed_attempt.metadata["timeout_layer"] == "provider_call_guard"
     assert failed_attempt.metadata["configured_timeout_ms"] == 10
+  end
+
+  test "falls back to the next ordered route after a timeout" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+    request = strict_openrouter_request(scope, session)
+
+    llm_opts =
+      openrouter_opts(
+        provider_module: TimeoutThenFallbackSuccessProvider,
+        route_ids: ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"],
+        llm_response_retry_budget: 0,
+        reasoning_policy: "request_metadata"
+      )
+
+    assert {:ok, response, fallback_attempt, [failed_attempt]} =
+             AttemptRunner.complete_phase_with_fallback(
+               scope,
+               session,
+               user_message,
+               request,
+               llm_opts,
+               nil,
+               nil,
+               1
+             )
+
+    assert response.content =~ "segunda ruta ordenada"
+    assert failed_attempt.status == "failed"
+    assert failed_attempt.error_type == "timeout"
+    assert failed_attempt.metadata["response_retry_decision"] == "ordered_route_fallback"
+    assert failed_attempt.metadata["ordered_route_fallback_reason"] == "timeout"
+    assert failed_attempt.metadata["ordered_route_index"] == 1
+    assert failed_attempt.metadata["ordered_route_count"] == 2
+    assert failed_attempt.metadata["ordered_route_exhausted"] == true
+
+    assert fallback_attempt.status == "started"
+    assert fallback_attempt.model == "openai/gpt-oss-20b"
+    assert fallback_attempt.attempt_number == 2
+    assert fallback_attempt.metadata["retry_policy"] == "ordered_route_fallback"
+    assert fallback_attempt.metadata["route_candidate_index"] == 2
+    assert fallback_attempt.metadata["ordered_route_index"] == 2
+    assert fallback_attempt.metadata["ordered_route_count"] == 2
+    assert fallback_attempt.metadata["ordered_route_fallback_reason"] == "timeout"
   end
 
   defp strict_openrouter_request(scope, session) do

@@ -24,6 +24,8 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           corpus_dir: :string,
           latest_session_limit: :integer,
           report_dir: :string,
+          tenant_routes: :boolean,
+          tenant_route_limit: :integer,
           compaction: :boolean,
           context_smoke: :boolean,
           tool_smoke: :boolean,
@@ -135,6 +137,16 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     )
 
     Mix.shell().info("models=#{Enum.join(summary.models, ",")}")
+    Mix.shell().info("route_mode=#{Map.get(summary, :route_mode, "single_model")}")
+    print_route_ids(Map.get(summary, :route_ids, []))
+    print_tenant_route_limit(Map.get(summary, :tenant_route_limit))
+
+    if Map.has_key?(summary, :provider_request_route_multiplier) do
+      Mix.shell().info(
+        "provider_request_route_multiplier=#{summary.provider_request_route_multiplier}"
+      )
+    end
+
     Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
 
     if Map.has_key?(summary, :prompt_families) do
@@ -199,6 +211,8 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     |> maybe_put(:corpus_dir, Keyword.get(opts, :corpus_dir))
     |> maybe_put(:latest_session_limit, Keyword.get(opts, :latest_session_limit))
     |> maybe_put(:report_dir, Keyword.get(opts, :report_dir))
+    |> maybe_put(:tenant_routes, Keyword.get(opts, :tenant_routes))
+    |> maybe_put(:tenant_route_limit, Keyword.get(opts, :tenant_route_limit))
   end
 
   defp parse_models(nil), do: nil
@@ -297,6 +311,18 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     end
   end
 
+  defp print_route_ids([]), do: :ok
+
+  defp print_route_ids(route_ids) when is_list(route_ids) do
+    Mix.shell().info("route_ids=#{Enum.join(route_ids, ",")}")
+  end
+
+  defp print_tenant_route_limit(nil), do: :ok
+
+  defp print_tenant_route_limit(limit) do
+    Mix.shell().info("tenant_route_limit=#{limit}")
+  end
+
   defp maybe_write_report(report, eval_opts) do
     report_dir = Keyword.get(eval_opts, :report_dir, "tmp/assistant_evaluation")
 
@@ -320,6 +346,10 @@ defmodule Mix.Tasks.Assistant.Evaluate do
 
   defp raise_for(:unknown_route) do
     Mix.raise("assistant evaluation requires known explicit route ids")
+  end
+
+  defp raise_for(:tenant_routes_not_configured) do
+    Mix.raise("tenant route-order evaluation requires configured widget live_llm_routes")
   end
 
   defp raise_for(:corpus_required) do

@@ -106,6 +106,46 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "pass --execute"
   end
 
+  test "supports a tenant route-order tool smoke dry-run" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    widget_settings_fixture(scope,
+      live_llm_routes: [
+        "openrouter/google/gemma-4-26b-a4b-it",
+        "openrouter/openai/gpt-oss-120b"
+      ],
+      llm_response_retry_budget: 1
+    )
+
+    output =
+      capture_io(fn ->
+        Mix.Task.rerun("assistant.evaluate", [
+          "--tenant-public-id",
+          scope.tenant_public_id,
+          "--origin",
+          "https://store.example.com",
+          "--daily-attempt-limit",
+          "50",
+          "--tool-smoke",
+          "--tenant-routes",
+          "--tenant-route-limit",
+          "2"
+        ])
+      end)
+
+    assert output =~ "evaluation_kind=single_session_tool_smoke"
+    assert output =~ "max_provider_requests=48"
+    assert output =~ "route_mode=tenant_live_llm_routes"
+
+    assert output =~
+             "route_ids=openrouter/google/gemma-4-26b-a4b-it,openrouter/openai/gpt-oss-120b"
+
+    assert output =~ "tenant_route_limit=2"
+    assert output =~ "provider_request_route_multiplier=4"
+    assert output =~ "pass --execute"
+  end
+
   test "supports a corpus dry-run with safe case plans" do
     scope = scope_fixture()
     enable_assistant_profile(scope)

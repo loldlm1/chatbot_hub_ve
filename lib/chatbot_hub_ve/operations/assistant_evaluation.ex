@@ -17,6 +17,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Widget
+  alias ChatbotHubVe.Widget.Settings
 
   def default_models, do: Cases.default_models()
   def compaction_budget_modes, do: Cases.compaction_budget_modes()
@@ -166,11 +167,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
+         runtime <- runtime_evaluation_metadata(settings, opts),
+         :ok <- check_runtime_routes(runtime),
          cases <- matrix(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit, runtime),
          token_budget <- Keyword.get(opts, :token_budget, 420_000),
          rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
@@ -184,6 +187,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runtime: runtime,
          runner: :widget_turn,
          opts: opts
        }}
@@ -194,11 +198,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
+         runtime <- runtime_evaluation_metadata(settings, opts),
+         :ok <- check_runtime_routes(runtime),
          cases <- compaction_cases(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit, runtime),
          token_budget <- Keyword.get(opts, :token_budget, 420_000),
          rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
@@ -212,6 +218,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runtime: runtime,
          runner: :widget_turn,
          opts: opts
        }}
@@ -222,11 +229,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
+         runtime <- runtime_evaluation_metadata(settings, opts),
+         :ok <- check_runtime_routes(runtime),
          cases <- context_smoke_cases(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit, runtime),
          token_budget <- Keyword.get(opts, :token_budget, 420_000),
          rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
@@ -240,6 +249,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runtime: runtime,
          runner: :widget_turn,
          opts: opts
        }}
@@ -250,11 +260,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
+         runtime <- runtime_evaluation_metadata(settings, opts),
+         :ok <- check_runtime_routes(runtime),
          cases <- tool_smoke_cases(opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit, runtime),
          token_budget <- Keyword.get(opts, :token_budget, 420_000),
          rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
@@ -268,6 +280,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runtime: runtime,
          runner: :widget_turn,
          opts: opts
        }}
@@ -280,12 +293,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          :ok <- check_semantic_gate(scope),
          {:ok, settings} <- Widget.get_or_create_settings(scope),
+         runtime <- runtime_evaluation_metadata(settings, opts),
+         :ok <- check_runtime_routes(runtime),
          {:ok, corpora} <- load_corpora(corpus_ids, opts),
          cases <- corpus_cases(corpora, opts),
          :ok <- check_models(cases),
          {:ok, assistant_profile} <- assistant_profile(scope, cases),
          daily_attempt_limit <- daily_attempt_limit(settings, opts),
-         :ok <- check_daily_budget(scope, cases, daily_attempt_limit),
+         :ok <- check_daily_budget(scope, cases, daily_attempt_limit, runtime),
          token_budget <- Keyword.get(opts, :token_budget, 420_000),
          rpm_limit <- Keyword.get(opts, :rpm_limit, 5) do
       {:ok,
@@ -299,9 +314,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
          cases: cases,
          daily_attempt_limit: daily_attempt_limit,
          current_daily_openrouter_attempts: BudgetPolicy.daily_openrouter_attempts(scope),
-         max_provider_requests: max_provider_requests(cases),
+         max_provider_requests:
+           max_provider_requests(cases) * provider_request_route_multiplier(runtime),
          token_budget: token_budget,
          rpm_limit: rpm_limit,
+         runtime: runtime,
          staging_baseline:
            StagingAudit.baseline(scope, settings,
              origin: origin,
@@ -626,7 +643,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp public_summary(prepared) do
-    max_requests = max_provider_requests(prepared.cases)
+    max_requests = prepared_max_provider_requests(prepared)
 
     %{
       dry_run: true,
@@ -640,6 +657,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       remaining_daily_attempts_after_max:
         prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
       models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      route_mode: prepared.runtime.route_mode,
+      route_ids: summary_route_ids(prepared),
+      tenant_route_limit: prepared.runtime.tenant_route_limit,
+      provider_request_route_multiplier: provider_request_route_multiplier(prepared.runtime),
       behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
       prompt_families: prepared.cases |> Enum.map(& &1.prompt_family) |> Enum.uniq(),
       prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
@@ -649,7 +670,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp public_compaction_summary(prepared) do
-    max_requests = max_provider_requests(prepared.cases)
+    max_requests = prepared_max_provider_requests(prepared)
 
     %{
       dry_run: true,
@@ -665,6 +686,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       remaining_daily_attempts_after_max:
         prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
       models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      route_mode: prepared.runtime.route_mode,
+      route_ids: summary_route_ids(prepared),
+      tenant_route_limit: prepared.runtime.tenant_route_limit,
+      provider_request_route_multiplier: provider_request_route_multiplier(prepared.runtime),
       behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
       prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
       token_budget: prepared.token_budget,
@@ -674,7 +699,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp public_context_smoke_summary(prepared) do
-    max_requests = max_provider_requests(prepared.cases)
+    max_requests = prepared_max_provider_requests(prepared)
     evaluation_kind = single_session_evaluation_kind(prepared.cases)
 
     %{
@@ -691,6 +716,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       remaining_daily_attempts_after_max:
         prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
       models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      route_mode: prepared.runtime.route_mode,
+      route_ids: summary_route_ids(prepared),
+      tenant_route_limit: prepared.runtime.tenant_route_limit,
+      provider_request_route_multiplier: provider_request_route_multiplier(prepared.runtime),
       behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
       prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
       token_budget: prepared.token_budget,
@@ -700,7 +729,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   end
 
   defp public_corpus_summary(prepared) do
-    max_requests = max_provider_requests(prepared.cases)
+    max_requests = prepared_max_provider_requests(prepared)
 
     %{
       dry_run: true,
@@ -718,6 +747,10 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       remaining_daily_attempts_after_max:
         prepared.daily_attempt_limit - prepared.current_daily_openrouter_attempts - max_requests,
       models: prepared.cases |> Enum.map(& &1.model) |> Enum.uniq(),
+      route_mode: prepared.runtime.route_mode,
+      route_ids: summary_route_ids(prepared),
+      tenant_route_limit: prepared.runtime.tenant_route_limit,
+      provider_request_route_multiplier: provider_request_route_multiplier(prepared.runtime),
       behavior_modes: prepared.cases |> Enum.map(& &1.behavior_mode) |> Enum.uniq(),
       prompt_budget_modes: prepared.cases |> Enum.map(& &1.prompt_budget_mode) |> Enum.uniq(),
       token_budget: prepared.token_budget,
@@ -727,13 +760,90 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     }
   end
 
+  defp runtime_evaluation_metadata(settings, opts) do
+    tenant_route_limit = tenant_route_limit(opts)
+    tenant_route_ids = tenant_route_ids(settings, tenant_route_limit)
+
+    %{
+      route_mode: route_mode(opts),
+      tenant_route_ids: tenant_route_ids,
+      tenant_route_limit: tenant_route_limit,
+      llm_response_retry_budget: settings.llm_response_retry_budget || 0,
+      openrouter_provider_strategy: settings.openrouter_provider_strategy
+    }
+  end
+
+  defp route_mode(opts) do
+    if Keyword.get(opts, :tenant_routes, false) do
+      "tenant_live_llm_routes"
+    else
+      "single_model"
+    end
+  end
+
+  defp tenant_route_ids(settings, tenant_route_limit) do
+    settings.live_llm_routes
+    |> RouteCatalog.normalize_route_ids()
+    |> maybe_limit_routes(tenant_route_limit)
+  end
+
+  defp tenant_route_limit(opts) do
+    case Keyword.get(opts, :tenant_route_limit) do
+      value when is_integer(value) and value > 0 -> value
+      _other -> nil
+    end
+  end
+
+  defp maybe_limit_routes(route_ids, limit) when is_integer(limit) and limit > 0,
+    do: Enum.take(route_ids, limit)
+
+  defp maybe_limit_routes(route_ids, _limit), do: route_ids
+
+  defp evaluation_route_ids(
+         %{runtime: %{route_mode: "tenant_live_llm_routes", tenant_route_ids: route_ids}},
+         _case
+       )
+       when route_ids != [],
+       do: route_ids
+
+  defp evaluation_route_ids(_prepared, evaluation_case), do: [evaluation_case.model]
+
+  defp summary_route_ids(%{
+         runtime: %{route_mode: "tenant_live_llm_routes", tenant_route_ids: route_ids}
+       }),
+       do: route_ids
+
+  defp summary_route_ids(_prepared), do: []
+
+  defp prepared_max_provider_requests(prepared),
+    do:
+      max_provider_requests(prepared.cases) * provider_request_route_multiplier(prepared.runtime)
+
+  defp provider_request_route_multiplier(%{route_mode: "tenant_live_llm_routes"} = runtime) do
+    route_count = max(length(runtime.tenant_route_ids), 1)
+    retry_multiplier = max(runtime.llm_response_retry_budget + 1, 1)
+    route_count * retry_multiplier
+  end
+
+  defp provider_request_route_multiplier(_runtime), do: 1
+
+  defp check_runtime_routes(%{route_mode: "tenant_live_llm_routes", tenant_route_ids: []}),
+    do: {:error, :tenant_routes_not_configured}
+
+  defp check_runtime_routes(_runtime), do: :ok
+
   defp chat_attrs(prepared, evaluation_case) do
+    route_ids = evaluation_route_ids(prepared, evaluation_case)
+
     runtime_attrs =
       Workflow.chat_response_attrs(
         "live",
         evaluation_case.workflow_contract,
-        [evaluation_case.model],
-        daily_attempt_limit: prepared.daily_attempt_limit
+        route_ids,
+        daily_attempt_limit: prepared.daily_attempt_limit,
+        llm_response_retry_budget: prepared.runtime.llm_response_retry_budget,
+        max_native_tool_rounds: Settings.fixed_native_tool_rounds(),
+        openrouter_provider_strategy: prepared.runtime.openrouter_provider_strategy
       )
 
     assistant_profile =
@@ -1351,9 +1461,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
     if Health.semantic_ready?(scope), do: :ok, else: {:error, :semantic_rag_not_ready}
   end
 
-  defp check_daily_budget(scope, cases, daily_attempt_limit) do
+  defp check_daily_budget(scope, cases, daily_attempt_limit, runtime) do
     current_attempts = BudgetPolicy.daily_openrouter_attempts(scope)
-    required_attempts = max_provider_requests(cases)
+    required_attempts = max_provider_requests(cases) * provider_request_route_multiplier(runtime)
 
     if current_attempts + required_attempts <= daily_attempt_limit do
       :ok

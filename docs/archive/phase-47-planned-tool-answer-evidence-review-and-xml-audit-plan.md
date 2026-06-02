@@ -1510,6 +1510,129 @@ handoff.
 - **Validation**:
   - Final plan/handoff review.
 
+## Sprint 14: Route-Order Planner Timeout Resilience And Final Go/No-Go
+
+**Goal**: Close the Sprint 13 live-QA blocker by proving the planned-tool-answer
+workflow can survive post-tool planner route timeouts through the same ordered
+tenant route list used by the real widget, then redeploy staging and make the
+final Phase 47 go/no-go call.
+
+**Demo/Validation**:
+
+- Evaluation tooling can run a tool smoke against tenant `live_llm_routes`
+  instead of pinning one model, with dry-run output that makes the route mode,
+  route list, and worst-case provider-request budget auditable.
+- Ordered route fallback is covered for planner/provider timeout failures, not
+  only structured-output shape failures.
+- Staging runs the Sprint 14 commit.
+- A live route-order tool smoke either reaches a useful final answer or reports
+  a non-looping terminal failure after exhausting bounded routes.
+- Admin audit shows route candidate metadata for any timed-out route and the
+  succeeding fallback route, without raw prompts, provider bodies, credentials,
+  widget tokens, integration tokens, or raw customer messages.
+- Phase 47 is not closed unless the live route-order smoke, admin/widget smoke,
+  and log scan pass.
+
+### Task 14.1: Add Tenant Route-Order Evaluation Mode
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `lib/mix/tasks/assistant.evaluate.ex`
+  - tests
+- **Description**: Keep existing model-specific smoke behavior, but add an
+  explicit tenant-route mode for staging validation that builds runtime attrs
+  from the tenant widget route order. Keep the route list optionally bounded for
+  cost-controlled staging runs.
+- **Dependencies**: Sprint 13.
+- **Acceptance Criteria**:
+  - Existing `--models` model-specific smoke still pins a single model.
+  - New tenant-route smoke uses widget `live_llm_routes` in order.
+  - Dry run prints route mode, selected route IDs, route limit when used, and a
+    conservative maximum provider-request budget.
+  - No tenant credentials or raw prompts are exposed in dry-run output.
+- **Validation**:
+  - Assistant evaluation tests.
+  - Mix task dry-run tests.
+
+### Task 14.2: Cover Timeout Fallback Across Ordered Routes
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/attempt_runner.ex`
+  - `test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs`
+  - related planned workflow tests if needed
+- **Description**: Verify that timeout-style planner/provider failures use the
+  existing ordered-route fallback path and preserve route candidate metadata for
+  audit.
+- **Dependencies**: Task 14.1.
+- **Acceptance Criteria**:
+  - A timeout on route 1 records `ordered_route_fallback` metadata and tries
+    route 2.
+  - The fallback attempt records candidate index/count and retry policy.
+  - Route exhaustion still produces a bounded terminal failure rather than a
+    planner/tool loop.
+- **Validation**:
+  - Focused attempt-runner tests.
+  - Focused planned workflow tests if runtime behavior changes.
+
+### Task 14.3: Local Regression And Commit
+
+- **Location**:
+  - ExUnit focused suites
+  - `mix precommit`
+  - git commit
+- **Description**: Run focused checks for Sprint 14 and commit the completed
+  sprint before staging deployment.
+- **Dependencies**: Tasks 14.1-14.2.
+- **Acceptance Criteria**:
+  - Focused tests pass.
+  - `mix precommit` passes.
+  - Diff review confirms no unrelated code, unsafe logs, credential exposure,
+    or broad refactors.
+  - Commit message references Sprint 14.
+- **Validation**:
+  - Test output and commit SHA are recorded in the handoff.
+
+### Task 14.4: Deploy Staging And Run Route-Order QA
+
+- **Location**:
+  - staging deployment
+  - assistant evaluation tool smoke
+  - admin attempt/session audit
+  - widget/admin browser smoke
+  - staging logs
+- **Description**: Deploy the Sprint 14 commit and rerun the live tool smoke
+  with tenant route order, followed by admin/widget smoke and leakage/error log
+  checks.
+- **Dependencies**: Task 14.3.
+- **Acceptance Criteria**:
+  - Staging reports the Sprint 14 commit.
+  - Route-order dry run budget is reviewed before spending provider requests.
+  - Live route-order tool smoke passes or fails only after bounded route
+    exhaustion with no repeated tool loop.
+  - Admin audit shows readable route fallback evidence and provider usage
+    provenance.
+  - Logs show no errors and no secret-like leakage.
+- **Validation**:
+  - Staging health check.
+  - Live `tool_smoke` route-order run.
+  - Browser QA smoke for admin/widget surfaces.
+  - Log scan.
+
+### Task 14.5: Final Phase 47 Go/No-Go
+
+- **Location**:
+  - Phase 47 handoff
+  - Sprint 13 report or release notes if updated
+- **Description**: Make the final Phase 47 readiness call after Sprint 14 QA.
+- **Dependencies**: Task 14.4.
+- **Acceptance Criteria**:
+  - No known critical/high workflow issue remains open.
+  - Remaining medium/low items, if any, have clear owner and deferral rationale.
+  - Production rollout gate and rollback path are explicit.
+  - Phase 47 is marked complete only if staging route-order QA passes.
+- **Validation**:
+  - Final handoff review.
+
 ## Testing Strategy
 
 - Run focused tests at each sprint boundary before broader checks.
@@ -1524,6 +1647,8 @@ handoff.
   checks.
 - Sprint 13 must re-run focused regressions, `mix precommit`, relevant browser
   QA, and final staging smoke after any audit fixes.
+- Sprint 14 must prove route-order tool smoke against tenant widget routes and
+  ordered-route timeout fallback before Phase 47 can close.
 - Final implementation validation should include:
 
 ```bash
@@ -1571,6 +1696,9 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
   into reports.
 - **Quality audit can expand scope late**: fix only confirmed critical/high or
   low-risk medium issues in Sprint 13; defer broader cleanup to a new phase.
+- **Model-specific smoke can hide real widget resilience**: keep single-model
+  evaluation for route diagnostics, but use tenant-route mode for release
+  readiness so ordered fallback is exercised.
 
 ## Rollback Plan
 
@@ -1586,6 +1714,6 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
   `tool_activity_text`; workflow execution can continue without it.
 - If staging QA finds a workflow-loop or provider-accounting regression, stop
   before production, keep the last known good staging commit recorded, and
-  deploy a targeted Sprint 13 fix before closing the phase.
+  deploy a targeted Sprint 13 or Sprint 14 fix before closing the phase.
 - Database migrations should add optional fields first. Avoid destructive
   removals until old attempts/settings are proven readable after deploy.

@@ -813,12 +813,14 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   defp terminal_failure_reason(_decision, _error), do: nil
 
   defp ordered_route_fallback_candidates(candidates, %LLMError{} = error) do
+    fallback_reason = ordered_route_fallback_reason("ordered_route_fallback", error)
+
     Enum.map(candidates, fn {route, route_opts} ->
       route_opts =
         route_opts
         |> Keyword.put(:retry_policy, "ordered_route_fallback")
         |> Keyword.put(:route_retry_index, 0)
-        |> maybe_put_opt(:ordered_route_fallback_reason, error.metadata["contract_failure"])
+        |> maybe_put_opt(:ordered_route_fallback_reason, fallback_reason)
         |> maybe_put_opt(:reasoning_preserved, error.metadata["reasoning_preserved"])
 
       {route, route_opts}

@@ -4,12 +4,72 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   import Ecto.Query
 
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Operations.AssistantEvaluation
   alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
   alias ChatbotHubVe.Operations.AssistantEvaluation.Report
   alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
+
+  defmodule TenantRouteProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      if pid = Process.get(:assistant_evaluation_test_pid) do
+        send(
+          pid,
+          {:tenant_route_provider_call, request.metadata["workflow_phase"], request.model}
+        )
+      end
+
+      content =
+        case request.metadata["workflow_phase"] do
+          "planner" -> planner_content()
+          "final_answer" -> final_answer_content()
+        end
+
+      {:ok,
+       %Response{
+         content: content,
+         provider: "openrouter",
+         model: request.model,
+         latency_ms: 5,
+         usage: Usage.new(%{input_tokens: 7, output_tokens: 5})
+       }}
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+
+    defp planner_content do
+      Jason.encode!(%{
+        "turn_action" => "final_answer",
+        "catalog_intent" => "other",
+        "normalized_query" => "saludo",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "planner_stage_echo" => "initial_plan",
+        "tool_activity_text" => "",
+        "evidence_judgement" => "not_applicable",
+        "query_revision" => %{"reason" => "none", "revised_query" => ""},
+        "evidence_fit_reason" => "",
+        "memory_patch" => %{}
+      })
+    end
+
+    defp final_answer_content do
+      Jason.encode!(%{
+        "answer_text" => "Hola, puedo ayudarte a buscar productos del catalogo.",
+        "card_mode" => "none",
+        "selected_products" => []
+      })
+    end
+  end
 
   test "default matrix compares multi-turn prompts with a bounded worst-case ceiling" do
     matrix = AssistantEvaluation.matrix()
@@ -92,6 +152,55 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                from(turn in Turn, where: turn.tenant_id == ^scope.tenant_id),
                :count
              )
+  end
+
+  test "run can use tenant widget route order instead of a pinned model" do
+    scope = scope_fixture()
+
+    widget_settings_fixture(scope,
+      live_llm_routes: [
+        "openrouter/google/gemma-4-26b-a4b-it",
+        "openrouter/openai/gpt-oss-120b"
+      ],
+      llm_response_retry_budget: 0
+    )
+
+    prompt_family = %{
+      id: "tenant_route_order",
+      prompt: "Hola",
+      turns: ["Hola"]
+    }
+
+    behavior_mode = %{
+      id: "widget_planned",
+      workflow_contract: "planned_tool_answer",
+      assistant_profile: :none
+    }
+
+    Process.put(:assistant_evaluation_test_pid, self())
+
+    assert {:ok, [result]} =
+             AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 10,
+               tenant_routes: true,
+               tenant_route_limit: 1,
+               llm_opts: [
+                 provider_module: TenantRouteProvider,
+                 skip_budget: true,
+                 provider_pacing: false
+               ],
+               prompt_families: [prompt_family],
+               behavior_modes: [behavior_mode],
+               models: ["openrouter/openai/gpt-oss-120b"]
+             )
+
+    assert result.status == "succeeded"
+    assert result.provider_requests == 2
+
+    assert_receive {:tenant_route_provider_call, "planner", "google/gemma-4-26b-a4b-it"}
+    assert_receive {:tenant_route_provider_call, "final_answer", "google/gemma-4-26b-a4b-it"}
+  after
+    Process.delete(:assistant_evaluation_test_pid)
   end
 
   test "compaction_dry_run plans one long linked chat per budget mode" do
@@ -188,6 +297,41 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     refute inspect(summary) =~ "poceta esta negra"
     refute inspect(summary) =~ "filtracion del techo"
+  end
+
+  test "tool_smoke_dry_run can budget tenant widget route order explicitly" do
+    scope = scope_fixture()
+    enable_assistant_profile(scope)
+
+    widget_settings_fixture(scope,
+      live_llm_routes: [
+        "openrouter/google/gemma-4-26b-a4b-it",
+        "openrouter/openai/gpt-oss-120b",
+        "openrouter/openai/gpt-oss-20b"
+      ],
+      llm_response_retry_budget: 1
+    )
+
+    assert {:ok, summary} =
+             AssistantEvaluation.tool_smoke_dry_run(
+               scope.tenant_public_id,
+               "https://store.example.com",
+               daily_attempt_limit: 80,
+               tenant_routes: true,
+               tenant_route_limit: 2
+             )
+
+    assert summary.route_mode == "tenant_live_llm_routes"
+
+    assert summary.route_ids == [
+             "openrouter/google/gemma-4-26b-a4b-it",
+             "openrouter/openai/gpt-oss-120b"
+           ]
+
+    assert summary.tenant_route_limit == 2
+    assert summary.provider_request_route_multiplier == 4
+    assert summary.max_provider_requests == 48
+    assert summary.remaining_daily_attempts_after_max == 32
   end
 
   test "corpus_dry_run plans paired corpus tracks with safe staging baseline metadata" do
