@@ -23,6 +23,9 @@ Current status:
 - Initial owner operator bootstrap has been run with the configured staging env.
 - Rails storefront widget smoke passed on May 12, 2026 after rotating the Hub widget token in the Spree operator admin.
 - Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that changes widget assets.
+- Phase 47 completed on June 2, 2026 at staging commit
+  `7087fed475267fd55d111449804dd82c30c65f35`; the final route-order tool smoke
+  passed with visible route diagnostics and a clean sampled log scan.
 
 ## Phase 47 Planned Tool Answer QA
 
@@ -81,7 +84,30 @@ mix assistant.evaluate \
 Review safe report fields only. The relevant Phase 47 signals are
 `query_fitness_review`, `workflow_bound_compliance`, `planner_stages`,
 `evidence_judgements`, `query_revision_count`, `server_retrieval_statuses`,
-`max_planner_attempts_used <= 3`, and `max_tool_round_count <= 3`.
+`max_planner_attempts_used <= 3`, `max_tool_round_count <= 3`, and
+`route_diagnostics` when tenant route mode is used.
+
+Route-order smoke should use tenant widget routes when validating release
+readiness. Dry-run before spending provider requests and keep route lists
+bounded for cost control:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --tool-smoke \
+  --tenant-routes \
+  --tenant-route-limit 2 \
+  --daily-attempt-limit 80 \
+  --rpm-limit 5
+```
+
+Live route-order runs should print one compact `route_diag` line per used
+route. Review only route index/count, route id or model, attempt counts,
+success/failure counts, timeout and fallback counts, token totals, provider
+actual cost micros, and failure categories. Do not paste raw prompts, customer
+messages, provider payloads, headers, credentials, widget tokens, or hidden
+reasoning into handoffs.
 
 Phase 47 staging checklist:
 

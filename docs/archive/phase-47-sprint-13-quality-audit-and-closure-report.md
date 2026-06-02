@@ -235,18 +235,42 @@ Result: PARTIAL PASS / LIVE WORKFLOW NO-GO.
 
 ## Phase 47 Closure
 
-Status: not closed.
+Status at Sprint 13: not closed.
 
-Phase 47 is not production-ready yet. The code-level Sprint 12 blockers were
-fixed and locally validated, the final staging deployment is healthy, and
-browser/admin surfaces are passing. The remaining blocker is live provider
-reliability in the post-tool planner path: valid tool evidence is available,
-but terminal planner calls can still time out before a final answer is produced.
+At Sprint 13, Phase 47 was not production-ready yet. The code-level Sprint 12
+blockers were fixed and locally validated, the final staging deployment was
+healthy, and browser/admin surfaces were passing. The remaining blocker was
+live provider reliability in the post-tool planner path: valid tool evidence
+was available, but terminal planner calls could still time out before a final
+answer was produced.
 
-Recommended next action:
+Recommended next action at Sprint 13:
 
 - Keep `planned_tool_answer` deployed on staging only.
 - Open a follow-up provider-route resilience sprint focused on post-tool planner
   timeouts, route-order evaluation, and whether terminal-decision timeout should
   fail the turn, route-fallback across tenant routes, or emit a deterministic
   degraded clarification.
+
+## Superseded Final Closure
+
+Final status after Sprints 14 and 15: closed on 2026-06-02.
+
+Sprint 14 added tenant-route evaluation mode and ordered-route timeout fallback
+coverage, then deployed staging commit `a0f0288` and proved route-order
+workflow QA. Sprint 15 added bounded route diagnostics and cost visibility,
+then deployed staging commit `7087fed475267fd55d111449804dd82c30c65f35`.
+
+Final Sprint 15 validation passed:
+
+- Focused evaluator/CLI tests and `mix precommit` with `700` tests and `0`
+  failures.
+- Staging `/up`, migrations, and release-version checks.
+- One cost-bounded tenant-route tool smoke with `search_catalog`, no
+  planner/tool loop, and visible `route_diag` output.
+- Sampled staging log scan with `errors=0` and `secret_like=0`.
+
+Provider route ordering remains an operational tuning concern because provider
+health is volatile. It is no longer a Phase 47 implementation blocker because
+route health, timeout/fallback behavior, and provider actual cost are now
+observable through evaluation diagnostics.

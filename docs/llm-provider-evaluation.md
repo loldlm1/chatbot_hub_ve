@@ -682,10 +682,11 @@ mix assistant.evaluate \
 ```
 
 Harness output stays compact: safe attempt IDs, workflow contract, route,
-duration, token totals, status, and rubric flags only. The rubric keeps fixed categorical
-checks for grounding, niche fit, clarification quality, unsupported-claim
-avoidance, read-only compliance, plain-text compliance, and helpful fallback
-behavior without printing raw prompts or assistant answers.
+duration, token totals, status, rubric flags, and bounded route diagnostics
+when tenant-route mode is used. The rubric keeps fixed categorical checks for
+grounding, niche fit, clarification quality, unsupported-claim avoidance,
+read-only compliance, plain-text compliance, and helpful fallback behavior
+without printing raw prompts or assistant answers.
 
 Phase 47 corpus reports also include bounded workflow guardrail fields for
 planned native-tool turns: `query_fitness_review`,
@@ -694,7 +695,11 @@ planned native-tool turns: `query_fitness_review`,
 `max_planner_attempts_used`, and `max_tool_round_count`. Use these fields to
 confirm that five broad RAG results do not automatically become answer-ready
 evidence and that any second tool attempt came from a materially revised query.
-Provider-reported cost reconciliation remains a separate Sprint 11 concern.
+Phase 47 also records provider-reported usage/cost separately from local
+estimates. Sprint 15 route diagnostics aggregate safe route index/count, route
+id or model, success/failure counts, timeout/fallback counts, token totals, and
+provider actual cost micros so route health and cost can be audited without
+raw prompts, provider payloads, credentials, or customer messages.
 
 ## Phase 6 Boundary Rules
 

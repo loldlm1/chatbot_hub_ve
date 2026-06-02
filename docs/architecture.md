@@ -195,15 +195,16 @@ timestamps are explicit, and database IDs are not part of the widget contract.
 
 The current `LLM` boundary uses hub-owned request, message, response, usage,
 error, retry, and attempt structs. Phase 21 replaced blended runtime behavior
-with explicit workflow contracts. Phase 44 keeps `planned_tool_answer` as the public
-workflow contract while the runtime uses app-owned `WorkflowState` as the
-server-side glue between planner, optional native tool orchestration,
-after-tool planning, and final answer phases. Supported paid OpenRouter planned
-routes can run `planner -> tool_orchestrator -> planner -> final_answer`;
-demo, free, or non-native routes stay on the same coordinator but degrade to
-planner-to-final without the removed structured server-tools branch. Historical
-`planned_answer` values are treated only as legacy audit/configuration input
-normalized to `planned_tool_answer`.
+with explicit workflow contracts. Phase 47 makes `planned_tool_answer` the
+canonical public workflow contract while the runtime uses app-owned
+`WorkflowState` as the server-side glue between `initial_plan`, optional native
+tool orchestration, optional `evidence_review`, optional `terminal_decision`,
+and final-answer phases. Supported paid OpenRouter planned routes can run the
+bounded planner/tool/evidence-review chain; demo, free, or non-native routes
+stay on the same coordinator but degrade to planner-to-final without the
+removed structured server-tools branch. Historical `planned_answer` values are
+treated only as legacy audit/configuration input normalized to
+`planned_tool_answer`.
 Multiple provider calls do not share hidden memory; each phase rebuilds its
 request from app-owned state such as the stored sanitized user message, bounded
 recent history, structured topic-aware memory, current summary, optional

@@ -1999,6 +1999,62 @@ tenant-safe route selection before a model becomes selectable.
   slow backend-deadline turns that later produce a valid answer are reconciled
   without leaving a stale retry bubble beside the successful assistant message.
 
+## Phase 47: Planned Tool Answer Evidence Review And XML Audit
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-47-planned-tool-answer-evidence-review-and-xml-audit-plan.md`.
+
+**Goal:** Make `planned_tool_answer` the canonical planner-led widget runtime
+with deterministic planner attempt stages, bounded tool/evidence review,
+auditable XML prompt layers, provider usage source-of-truth accounting, and
+route-order staging diagnostics.
+
+**Scope:**
+
+- Canonicalize active widget runtime naming to `planned_tool_answer`; keep
+  `planned_answer` only as old-data compatibility normalized at boundaries.
+- Add deterministic planner stages: `initial_plan`, optional
+  `evidence_review`, and optional `terminal_decision`.
+- Keep semantic decisions in planner attempts while server reducers own stage,
+  cap, duplicate-query, terminal-state, timeout, tenant-safety, and audit
+  invariants.
+- Treat server evidence `sufficient` as retrieval availability, not automatic
+  answer readiness; require planner evidence-fit review before answer routing.
+- Add bounded product evidence with title, description excerpt, VES/USD price
+  references, availability, and match signals.
+- Normalize system prompt/audit layers to XML-style rendering for readability
+  while keeping planner/final outputs JSON Schema validated.
+- Remove stale tenant-facing workflow controls and legacy planned-runtime code
+  that no longer belongs to the scoped OpenRouter path.
+- Preserve provider-reported token/cost usage separately from local estimates
+  and expose safe source/provenance in admin and evaluation outputs.
+- Add route-order QA for tenant widget routes, timeout fallback proof, and
+  compact `route_diag` diagnostics for route health and provider cost.
+
+**Completion Notes (2026-06-02):**
+
+- Sprint 1 through Sprint 11 delivered canonical workflow naming, staged
+  planner contracts, evidence-review context, bounded workflow reducers, XML
+  prompt/audit normalization, widget tool activity, tenant settings cleanup,
+  evaluation guardrails, and provider usage/cost reconciliation.
+- Sprint 12 deployed Phase 47 to staging and produced a staging QA report.
+  The initial live workflow QA exposed provider timeout risk after tool
+  evidence, so the phase intentionally stayed open.
+- Sprint 13 fixed material QA findings and revalidated browser/admin surfaces,
+  but kept the phase open for route-order resilience.
+- Sprint 14 added tenant-route evaluation mode and timeout fallback coverage,
+  then proved the route-order workflow on staging.
+- Sprint 15 added safe route diagnostics to evaluation results and CLI output,
+  deployed staging commit `7087fed475267fd55d111449804dd82c30c65f35`, and ran
+  the final cost-bounded tenant-route smoke.
+- Final local validation passed focused evaluator/CLI tests and `mix
+  precommit` with `700` tests and `0` failures.
+- Final staging validation passed `/up`, migrations, release version check,
+  one tenant-route tool smoke with `search_catalog`, route diagnostics, and a
+  clean sampled log scan: `errors=0`, `secret_like=0`.
+- Remaining route tuning is operational and observable through `route_diag`;
+  it is not a Phase 47 implementation blocker.
+
 ## Phase Planning Rule
 
 Before implementing any phase, create a short phase plan with:

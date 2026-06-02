@@ -2,6 +2,9 @@
 
 **Generated**: 2026-06-01
 **Estimated Complexity**: High
+**Status**: Complete
+**Completed**: 2026-06-02
+**Final Closure Commit**: `7087fed475267fd55d111449804dd82c30c65f35`
 
 ## Overview
 
@@ -39,6 +42,43 @@ There are three deterministic planner attempt kinds:
 
 They are not all mandatory for every turn. The server invokes only the needed
 attempt kinds, with a maximum of three planner calls per widget turn.
+
+## Completion Summary
+
+Phase 47 is complete as of Sprint 15. The final staging deployment ran commit
+`7087fed475267fd55d111449804dd82c30c65f35`, reported healthy from `/up`, had
+all migrations up, and passed the final cost-bounded tenant-route tool smoke
+without a planner/tool loop.
+
+Final validation highlights:
+
+- `planned_tool_answer` is the canonical active workflow contract. Legacy
+  `planned_answer` input is old-data compatibility only and normalizes to
+  `planned_tool_answer`.
+- The active workflow uses deterministic planner attempt stages:
+  `initial_plan`, optional `evidence_review`, and optional
+  `terminal_decision`.
+- Planner semantic decisions remain model-owned, while server-owned reducers
+  enforce stage, cap, duplicate-query, terminal-state, timeout, tenant-safety,
+  and audit invariants.
+- Prompt and audit layers use XML-style rendering for human readability while
+  planner/final outputs remain JSON Schema validated.
+- Product evidence sent to the planner is bounded and includes compact title,
+  description, price, availability, and match signals.
+- Provider-reported usage/cost is persisted separately from local estimates and
+  surfaced in admin/evaluation paths.
+- Route-order QA now supports tenant widget routes and route diagnostics. The
+  final live smoke printed `route_diag` for route `1/2`, used
+  `openrouter/deepseek/deepseek-v4-flash`, completed `4` provider attempts with
+  `0` failures/timeouts/fallbacks, used `search_catalog`, and recorded
+  provider actual cost micros.
+- Final local validation passed focused evaluator/CLI tests and `mix
+  precommit` with `700` tests and `0` failures.
+- Final staging log scan reported `errors=0` and `secret_like=0`.
+
+Route tuning remains an operational activity because provider health is
+volatile. It is no longer a Phase 47 implementation blocker because route
+health and cost are now visible through bounded evaluation diagnostics.
 
 ## Product Decisions
 
