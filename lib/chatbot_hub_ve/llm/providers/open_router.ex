@@ -1,7 +1,6 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   @behaviour ChatbotHubVe.LLM.Provider
 
-  alias ChatbotHubVe.LLM.CostEstimator
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.ProviderCorrelation
@@ -9,10 +8,10 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
   alias ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.UsageNormalizer
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StreamEvent
-  alias ChatbotHubVe.LLM.Usage
 
   @provider "openrouter"
   @chat_path "/chat/completions"
@@ -225,7 +224,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
         elapsed_ms: elapsed_ms,
         configured_timeout_ms: config.timeout,
         request_phase: "http_response"
-      },
+      }
+      |> Map.merge(UsageNormalizer.error_body_usage_metadata(body)),
       ProviderCorrelation.http_error(
         @provider,
         status,
@@ -342,43 +342,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
 
   defp normalize_tool_calls(_tool_calls), do: []
 
-  defp usage_from_body(%{"usage" => usage, "model" => model}, %Request{} = request)
+  defp usage_from_body(%{"usage" => usage} = body, %Request{} = request)
        when is_map(usage) do
-    input_tokens = usage["prompt_tokens"] || usage["input_tokens"] || 0
-    output_tokens = usage["completion_tokens"] || usage["output_tokens"] || 0
-    model = if is_binary(model), do: model, else: request.model
-
-    estimated_cost_micros =
-      case CostEstimator.estimate(:openrouter, model, input_tokens, output_tokens) do
-        {:ok, estimate} -> estimate.estimated_cost_micros
-        {:error, _error} -> 0
-      end
-
-    {:ok,
-     Usage.new(%{
-       input_tokens: input_tokens,
-       output_tokens: output_tokens,
-       estimated_cost_micros: estimated_cost_micros,
-       metadata:
-         %{"total_tokens" => usage["total_tokens"]}
-         |> Map.merge(pricing_metadata(model, input_tokens, output_tokens))
-     })}
+    {:ok, UsageNormalizer.response_usage(usage, selected_model(body, request))}
   end
 
-  defp usage_from_body(_body, _request), do: {:ok, %Usage{}}
+  defp usage_from_body(_body, _request), do: {:ok, UsageNormalizer.missing_usage()}
 
   defp selected_model(%{"model" => model}, _request) when is_binary(model) and model != "",
     do: model
 
   defp selected_model(_body, %Request{model: model}) when is_binary(model), do: model
   defp selected_model(_body, _request), do: "unknown"
-
-  defp pricing_metadata(model, input_tokens, output_tokens) do
-    case CostEstimator.estimate(:openrouter, model, input_tokens, output_tokens) do
-      {:ok, estimate} -> ChatbotHubVe.Usage.Pricing.pricing_metadata(estimate.pricing)
-      {:error, _error} -> %{}
-    end
-  end
 
   defp response_metadata(body, %Req.Response{} = response, wall_started_at, elapsed_ms) do
     %{

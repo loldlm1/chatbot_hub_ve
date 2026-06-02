@@ -46,6 +46,24 @@ defmodule ChatbotHubVe.LLM.Attempts do
     provider_usage_input_tokens
     provider_usage_output_tokens
     provider_usage_total_tokens
+    provider_usage_cost
+    provider_actual_cost_micros
+    provider_actual_cost_unit
+    usage_source
+    total_tokens
+    reasoning_tokens
+    cached_tokens
+    cache_write_tokens
+    prompt_audio_tokens
+    completion_audio_tokens
+    prompt_media_tokens
+    completion_media_tokens
+    generation_reconciliation_status
+    generation_reconciled_at
+    generation_id
+    generation_provider_name
+    generation_finish_reason
+    generation_latency_ms
     wall_elapsed_ms
     provider_elapsed_ms
     output_tokens_per_second
@@ -95,6 +113,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
         estimated_cost_micros: usage.estimated_cost_micros,
+        provider_actual_cost_micros: usage.provider_actual_cost_micros,
         error_type: nil,
         error_message: nil,
         metadata:
@@ -129,6 +148,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
         estimated_cost_micros: usage.estimated_cost_micros,
+        provider_actual_cost_micros: usage.provider_actual_cost_micros,
         error_type: nil,
         error_message: nil,
         metadata:
@@ -201,6 +221,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
         estimated_cost_micros: usage.estimated_cost_micros,
+        provider_actual_cost_micros: usage.provider_actual_cost_micros,
         error_type: Atom.to_string(error.type),
         error_message: Error.sanitize_message(error.message),
         metadata: safe_metadata(metadata)
@@ -228,6 +249,35 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   def merge_metadata(%Scope{}, nil, _metadata), do: {:ok, nil}
+
+  def reconcile_provider_usage(%Scope{} = scope, %Attempt{} = attempt, attrs)
+      when is_map(attrs) do
+    with :ok <- ensure_attempt_tenant(scope, attempt) do
+      metadata = safe_metadata(Map.merge(attempt.metadata || %{}, attrs[:metadata] || %{}))
+
+      update_attrs =
+        %{
+          metadata: metadata,
+          input_tokens: nonnegative_or_existing(attrs[:input_tokens], attempt.input_tokens),
+          output_tokens: nonnegative_or_existing(attrs[:output_tokens], attempt.output_tokens),
+          estimated_cost_micros:
+            nonnegative_or_existing(attrs[:estimated_cost_micros], attempt.estimated_cost_micros),
+          provider_actual_cost_micros:
+            nonnegative_or_existing(
+              attrs[:provider_actual_cost_micros],
+              attempt.provider_actual_cost_micros
+            )
+        }
+        |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+        |> Map.new()
+
+      attempt
+      |> Attempt.update_changeset(update_attrs)
+      |> Repo.update()
+      |> tap_attempt_io_outcome(scope)
+      |> tap_usage(scope)
+    end
+  end
 
   defp tap_structured_failure(
          {:ok, %Attempt{} = attempt} = result,
@@ -288,6 +338,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
     )
     |> maybe_put_integer(:input_tokens, metadata["provider_usage_input_tokens"])
     |> maybe_put_integer(:output_tokens, metadata["provider_usage_output_tokens"])
+    |> maybe_put_integer(:provider_actual_cost_micros, metadata["provider_actual_cost_micros"])
   end
 
   defp failed_usage_attrs(_metadata), do: %{}
@@ -303,6 +354,10 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   defp maybe_put_integer(attrs, _key, _value), do: attrs
+
+  defp nonnegative_or_existing(value, _existing) when is_integer(value) and value > 0, do: value
+  defp nonnegative_or_existing(0, existing) when existing in [nil, 0], do: 0
+  defp nonnegative_or_existing(_value, existing), do: existing
 
   defp sensitive_key?(key) do
     normalized = key |> to_string() |> String.downcase()

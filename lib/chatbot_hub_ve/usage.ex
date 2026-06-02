@@ -67,7 +67,7 @@ defmodule ChatbotHubVe.Usage do
   end
 
   def record_llm_attempt(%Scope{} = scope, %Attempt{} = attempt) do
-    record_event(scope, %{
+    upsert_event(scope, %{
       event_type: "llm.attempt",
       source: "llm",
       status: attempt_status(attempt),
@@ -81,7 +81,9 @@ defmodule ChatbotHubVe.Usage do
       llm_attempt_count: 1,
       input_tokens: attempt.input_tokens || 0,
       output_tokens: attempt.output_tokens || 0,
-      estimated_cost_micros: attempt.estimated_cost_micros || 0
+      estimated_cost_micros: attempt.estimated_cost_micros || 0,
+      provider_actual_cost_micros: attempt.provider_actual_cost_micros || 0,
+      metadata: llm_attempt_usage_metadata(attempt)
     })
   end
 
@@ -221,7 +223,9 @@ defmodule ChatbotHubVe.Usage do
         workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
         input_tokens: attempt.input_tokens,
         output_tokens: attempt.output_tokens,
-        estimated_cost_micros: attempt.estimated_cost_micros
+        estimated_cost_micros: attempt.estimated_cost_micros,
+        provider_actual_cost_micros: attempt.provider_actual_cost_micros,
+        usage_source: fragment("?->>?", attempt.metadata, "usage_source")
       })
       |> Repo.all()
 
@@ -248,8 +252,14 @@ defmodule ChatbotHubVe.Usage do
       compaction_request_count: Enum.sum(Enum.map(completed_rows, & &1.compaction_requests)),
       averages: averages,
       billable_averages: billable_averages,
+      provider_actual_cost_per_message_micros: average_provider_actual_cost_micros(billable_rows),
+      historical_cost_per_message_micros: average_historical_cost_micros(billable_rows, pricing),
       estimated_cost_per_message_micros: cost_per_message_micros,
       estimated_cost_samples: cost_samples(cost_per_message_micros),
+      provider_actual_cost_samples:
+        billable_rows
+        |> average_provider_actual_cost_micros()
+        |> cost_samples(),
       tiers: tier_rows(cost_per_message_micros, margin_target)
     }
   end
@@ -308,6 +318,7 @@ defmodule ChatbotHubVe.Usage do
         input_tokens: coalesce(sum(event.input_tokens), 0),
         output_tokens: coalesce(sum(event.output_tokens), 0),
         estimated_cost_micros: coalesce(sum(event.estimated_cost_micros), 0),
+        provider_actual_cost_micros: coalesce(sum(event.provider_actual_cost_micros), 0),
         error_count: filter(count(event.id), event.status == "failed"),
         rate_limited_count: filter(count(event.id), event.status == "rate_limited")
       })
@@ -459,7 +470,12 @@ defmodule ChatbotHubVe.Usage do
 
     input_tokens = Enum.sum(Enum.map(attempts, &(&1.input_tokens || 0)))
     output_tokens = Enum.sum(Enum.map(attempts, &(&1.output_tokens || 0)))
-    recorded_cost = Enum.sum(Enum.map(attempts, &(&1.estimated_cost_micros || 0)))
+    local_estimated_cost = Enum.sum(Enum.map(attempts, &(&1.estimated_cost_micros || 0)))
+    provider_actual_cost = Enum.sum(Enum.map(attempts, &(&1.provider_actual_cost_micros || 0)))
+    scenario_cost = estimated_cost(input_tokens, output_tokens, pricing)
+
+    selected_local_estimate =
+      if(local_estimated_cost > 0, do: local_estimated_cost, else: scenario_cost)
 
     %{
       completed?: completed?,
@@ -469,11 +485,11 @@ defmodule ChatbotHubVe.Usage do
       provider_requests: length(attempts),
       failed_provider_requests: Enum.count(attempts, &(&1.status in ["failed", "retrying"])),
       compaction_requests: Enum.count(attempts, &(&1.workflow_phase == "compaction")),
-      estimated_cost_micros:
-        if(recorded_cost > 0,
-          do: recorded_cost,
-          else: estimated_cost(input_tokens, output_tokens, pricing)
-        )
+      estimated_cost_micros: selected_local_estimate,
+      local_estimated_cost_micros: selected_local_estimate,
+      provider_actual_cost_micros: provider_actual_cost,
+      historical_cost_micros:
+        if(provider_actual_cost > 0, do: provider_actual_cost, else: selected_local_estimate)
     }
   end
 
@@ -522,6 +538,35 @@ defmodule ChatbotHubVe.Usage do
           row.estimated_cost_micros
         else
           estimated_cost(row.input_tokens, row.output_tokens, pricing)
+        end
+      end)
+      |> Enum.sum()
+
+    div(total, max(length(rows), 1))
+  end
+
+  defp average_provider_actual_cost_micros([]), do: 0
+
+  defp average_provider_actual_cost_micros(rows) do
+    total = Enum.sum(Enum.map(rows, &(&1.provider_actual_cost_micros || 0)))
+    div(total, max(length(rows), 1))
+  end
+
+  defp average_historical_cost_micros([], _pricing), do: 0
+
+  defp average_historical_cost_micros(rows, pricing) do
+    total =
+      rows
+      |> Enum.map(fn row ->
+        cond do
+          row.provider_actual_cost_micros > 0 ->
+            row.provider_actual_cost_micros
+
+          row.estimated_cost_micros > 0 ->
+            row.estimated_cost_micros
+
+          true ->
+            estimated_cost(row.input_tokens, row.output_tokens, pricing)
         end
       end)
       |> Enum.sum()
@@ -603,6 +648,70 @@ defmodule ChatbotHubVe.Usage do
     |> Map.put_new("model", "none")
     |> Map.put("metadata", Event.safe_metadata(attrs["metadata"] || %{}))
   end
+
+  defp upsert_event(%Scope{} = scope, attrs) when is_map(attrs) or is_list(attrs) do
+    attrs =
+      attrs
+      |> Map.new()
+      |> stringify_keys()
+      |> Map.put("tenant_id", scope.tenant_id)
+      |> Map.put_new("occurred_at", utc_now())
+      |> normalize_defaults()
+
+    %Event{}
+    |> Event.changeset(attrs)
+    |> Repo.insert()
+    |> case do
+      {:ok, event} ->
+        emit_usage_telemetry(event)
+        {:ok, event}
+
+      {:error, changeset} = error ->
+        if idempotency_conflict?(changeset) do
+          update_conflicting_event(scope, attrs)
+        else
+          error
+        end
+    end
+  end
+
+  defp update_conflicting_event(%Scope{} = scope, attrs) do
+    case Repo.get_by(Event, tenant_id: scope.tenant_id, idempotency_key: attrs["idempotency_key"]) do
+      %Event{} = event ->
+        event
+        |> Event.changeset(attrs)
+        |> Repo.update()
+
+      nil ->
+        {:error, :idempotency_conflict_not_found}
+    end
+  end
+
+  defp llm_attempt_usage_metadata(%Attempt{} = attempt) do
+    metadata = attempt.metadata || %{}
+
+    %{}
+    |> maybe_put_metadata("usage_source", metadata["usage_source"] || usage_source(attempt))
+    |> maybe_put_metadata("provider_actual_cost_unit", metadata["provider_actual_cost_unit"])
+    |> maybe_put_metadata(
+      "generation_reconciliation_status",
+      metadata["generation_reconciliation_status"]
+    )
+  end
+
+  defp usage_source(%Attempt{provider_actual_cost_micros: cost})
+       when is_integer(cost) and cost > 0,
+       do: "provider_actual"
+
+  defp usage_source(%Attempt{input_tokens: input, output_tokens: output})
+       when is_integer(input) or is_integer(output),
+       do: "local_estimate"
+
+  defp usage_source(%Attempt{}), do: "missing_provider_usage"
+
+  defp maybe_put_metadata(metadata, _key, nil), do: metadata
+  defp maybe_put_metadata(metadata, _key, ""), do: metadata
+  defp maybe_put_metadata(metadata, key, value), do: Map.put(metadata, key, value)
 
   defp attempt_status(%Attempt{error_type: "rate_limited"}), do: "rate_limited"
   defp attempt_status(%Attempt{status: "succeeded"}), do: "succeeded"

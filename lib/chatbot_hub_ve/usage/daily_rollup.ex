@@ -20,6 +20,7 @@ defmodule ChatbotHubVe.Usage.DailyRollup do
     field :input_tokens, :integer, default: 0
     field :output_tokens, :integer, default: 0
     field :estimated_cost_micros, :integer, default: 0
+    field :provider_actual_cost_micros, :integer, default: 0
     field :error_count, :integer, default: 0
     field :rate_limited_count, :integer, default: 0
     field :metadata, :map, default: %{}
@@ -47,6 +48,7 @@ defmodule ChatbotHubVe.Usage.DailyRollup do
       :input_tokens,
       :output_tokens,
       :estimated_cost_micros,
+      :provider_actual_cost_micros,
       :error_count,
       :rate_limited_count,
       :metadata
@@ -67,6 +69,9 @@ defmodule ChatbotHubVe.Usage.DailyRollup do
       name: :usage_daily_rollups_unique_dimension_index
     )
     |> check_constraint(:event_count, name: :usage_daily_rollups_counts_nonnegative_check)
+    |> check_constraint(:provider_actual_cost_micros,
+      name: :usage_daily_rollups_provider_actual_cost_nonnegative_check
+    )
   end
 
   defp validate_nonnegative_counts(changeset) do
@@ -80,6 +85,7 @@ defmodule ChatbotHubVe.Usage.DailyRollup do
         :input_tokens,
         :output_tokens,
         :estimated_cost_micros,
+        :provider_actual_cost_micros,
         :error_count,
         :rate_limited_count
       ],

@@ -7,6 +7,8 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Usage.Event
 
   test "records started and succeeded attempts with safe metadata" do
     scope = scope_fixture()
@@ -44,6 +46,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
           Usage.new(%{
             input_tokens: 4,
             output_tokens: 2,
+            provider_actual_cost_micros: 9,
             metadata: %{"pricing_scenario_name" => "Fake current"}
           }),
         metadata: %{deterministic: true, provider_response: "raw"}
@@ -54,6 +57,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert succeeded.assistant_message_id == assistant_message.id
     assert succeeded.input_tokens == 4
     assert succeeded.output_tokens == 2
+    assert succeeded.provider_actual_cost_micros == 9
 
     assert succeeded.metadata == %{
              "deterministic" => true,
@@ -188,6 +192,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
         "provider_usage_input_tokens" => 44,
         "provider_usage_output_tokens" => 11,
         "provider_usage_total_tokens" => 55,
+        "provider_actual_cost_micros" => 222,
         "provider_correlation" => %{"hub_elapsed_ms" => 702, "http_status" => 200}
       })
 
@@ -198,6 +203,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.latency_ms == 702
     assert failed.input_tokens == 44
     assert failed.output_tokens == 11
+    assert failed.provider_actual_cost_micros == 222
     assert failed.metadata["failure_category"] == "structured_output_truncated"
     assert failed.metadata["contract_failure"] == "structured_output_truncated_no_content"
     assert failed.metadata["provider_usage_input_tokens"] == 44
@@ -227,7 +233,7 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
       provider: "openrouter",
       model: "openai/gpt-oss-120b",
       latency_ms: 321,
-      usage: Usage.new(%{input_tokens: 15, output_tokens: 9}),
+      usage: Usage.new(%{input_tokens: 15, output_tokens: 9, provider_actual_cost_micros: 24}),
       metadata: %{
         "finish_reason" => "length",
         "provider_correlation" => %{"http_status" => 200},
@@ -249,11 +255,71 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     assert failed.latency_ms == 321
     assert failed.input_tokens == 15
     assert failed.output_tokens == 9
+    assert failed.provider_actual_cost_micros == 24
     assert failed.metadata["finish_reason"] == "length"
     assert failed.metadata["provider_correlation"] == %{"http_status" => 200}
     assert failed.metadata["contract_failure"] == "invalid_json"
     assert failed.metadata["failure_category"] == "invalid_structured_output"
     assert failed.metadata["strict_schema_failure_category"] == "structured_output_truncated"
     refute Map.has_key?(failed.metadata, "provider_response")
+  end
+
+  test "reconciles provider actual cost and refreshes the usage event" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "answer"}
+             })
+
+    assert {:ok, succeeded} =
+             Attempts.mark_intermediate_succeeded(
+               scope,
+               attempt,
+               %Response{
+                 content: "Respuesta",
+                 provider: "openrouter",
+                 model: "openai/gpt-oss-120b",
+                 usage: Usage.new(%{input_tokens: 10, output_tokens: 2})
+               },
+               %{"workflow_phase" => "answer"}
+             )
+
+    assert Repo.get_by(Event, idempotency_key: "llm_attempt:#{succeeded.id}:succeeded")
+           |> Map.fetch!(:provider_actual_cost_micros) == 0
+
+    assert {:ok, reconciled} =
+             Attempts.reconcile_provider_usage(scope, succeeded, %{
+               input_tokens: 10,
+               output_tokens: 2,
+               estimated_cost_micros: 6,
+               provider_actual_cost_micros: 123,
+               metadata: %{
+                 "usage_source" => "openrouter_generation",
+                 "provider_actual_cost_unit" => "openrouter_credits",
+                 "generation_reconciliation_status" => "succeeded"
+               }
+             })
+
+    assert reconciled.provider_actual_cost_micros == 123
+    assert reconciled.metadata["usage_source"] == "openrouter_generation"
+
+    event = Repo.get_by!(Event, idempotency_key: "llm_attempt:#{succeeded.id}:succeeded")
+    assert event.provider_actual_cost_micros == 123
+
+    assert event.metadata == %{
+             "generation_reconciliation_status" => "succeeded",
+             "provider_actual_cost_unit" => "openrouter_credits",
+             "usage_source" => "openrouter_generation"
+           }
   end
 end

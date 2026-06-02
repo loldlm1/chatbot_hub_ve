@@ -3,12 +3,14 @@ defmodule ChatbotHubVe.LLM.Usage do
   defstruct input_tokens: 0,
             output_tokens: 0,
             estimated_cost_micros: 0,
+            provider_actual_cost_micros: 0,
             metadata: %{}
 
   @type t :: %__MODULE__{
           input_tokens: non_neg_integer(),
           output_tokens: non_neg_integer(),
           estimated_cost_micros: non_neg_integer(),
+          provider_actual_cost_micros: non_neg_integer(),
           metadata: map()
         }
 
@@ -20,6 +22,10 @@ defmodule ChatbotHubVe.LLM.Usage do
       output_tokens: nonnegative_integer(attrs[:output_tokens] || attrs["output_tokens"]),
       estimated_cost_micros:
         nonnegative_integer(attrs[:estimated_cost_micros] || attrs["estimated_cost_micros"]),
+      provider_actual_cost_micros:
+        nonnegative_integer(
+          attrs[:provider_actual_cost_micros] || attrs["provider_actual_cost_micros"]
+        ),
       metadata: metadata(attrs[:metadata] || attrs["metadata"] || %{})
     }
   end

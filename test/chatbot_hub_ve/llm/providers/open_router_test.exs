@@ -61,7 +61,23 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
             }
           }
         ],
-        "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 20, "total_tokens" => 120}
+        "usage" => %{
+          "prompt_tokens" => 100,
+          "completion_tokens" => 20,
+          "total_tokens" => 120,
+          "cost" => "0.000123",
+          "prompt_tokens_details" => %{
+            "cached_tokens" => 12,
+            "cache_write_tokens" => 5,
+            "audio_tokens" => 2,
+            "image_tokens" => 3
+          },
+          "completion_tokens_details" => %{
+            "reasoning_tokens" => 7,
+            "audio_tokens" => 1,
+            "image_tokens" => 4
+          }
+        }
       })
     end)
 
@@ -74,6 +90,18 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert response.usage.input_tokens == 100
     assert response.usage.output_tokens == 20
     assert response.usage.estimated_cost_micros > 0
+    assert response.usage.provider_actual_cost_micros == 123
+    assert response.usage.metadata["usage_source"] == "openrouter_response"
+    assert response.usage.metadata["provider_usage_total_tokens"] == 120
+    assert response.usage.metadata["provider_usage_cost"] == "0.000123"
+    assert response.usage.metadata["provider_actual_cost_unit"] == "openrouter_credits"
+    assert response.usage.metadata["reasoning_tokens"] == 7
+    assert response.usage.metadata["cached_tokens"] == 12
+    assert response.usage.metadata["cache_write_tokens"] == 5
+    assert response.usage.metadata["prompt_audio_tokens"] == 2
+    assert response.usage.metadata["completion_audio_tokens"] == 1
+    assert response.usage.metadata["prompt_media_tokens"] == 3
+    assert response.usage.metadata["completion_media_tokens"] == 4
     assert response.metadata["id"] == "gen_123"
     assert response.metadata["generation_id"] == "gen_header_123"
     assert response.metadata["provider_correlation"]["generation_id"] == "gen_header_123"
@@ -92,9 +120,37 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
            ]
   end
 
+  test "marks missing provider usage explicitly", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
+      json(conn, 200, %{
+        "id" => "gen_without_usage",
+        "model" => "openai/gpt-oss-120b",
+        "choices" => [
+          %{"finish_reason" => "stop", "message" => %{"role" => "assistant", "content" => "Hola"}}
+        ]
+      })
+    end)
+
+    assert {:ok, %Response{} = response} =
+             OpenRouter.complete(request_fixture(), openrouter_opts(bypass))
+
+    assert response.usage.input_tokens == 0
+    assert response.usage.output_tokens == 0
+    assert response.usage.provider_actual_cost_micros == 0
+    assert response.usage.metadata["usage_source"] == "missing_provider_usage"
+  end
+
   test "maps provider errors to typed sanitized errors", %{bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
-      json(conn, 402, %{"error" => %{"message" => "No credits for Bearer sk-secret-value"}})
+      json(conn, 402, %{
+        "error" => %{"message" => "No credits for Bearer sk-secret-value"},
+        "usage" => %{
+          "prompt_tokens" => 40,
+          "completion_tokens" => 5,
+          "total_tokens" => 45,
+          "cost" => "0.000045"
+        }
+      })
     end)
 
     assert {:error, %Error{type: :payment_required, message: message, metadata: metadata}} =
@@ -102,6 +158,11 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
 
     assert message =~ "[TOKEN]"
     assert metadata["status"] == 402
+    assert metadata["usage_source"] == "openrouter_response"
+    assert metadata["provider_usage_input_tokens"] == 40
+    assert metadata["provider_usage_output_tokens"] == 5
+    assert metadata["provider_usage_total_tokens"] == 45
+    assert metadata["provider_actual_cost_micros"] == 45
   end
 
   test "keeps retry hints for OpenRouter 429 responses", %{bypass: bypass} do

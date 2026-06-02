@@ -20,6 +20,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
     field :input_tokens, :integer
     field :output_tokens, :integer
     field :estimated_cost_micros, :integer
+    field :provider_actual_cost_micros, :integer
     field :error_type, :string
     field :error_message, :string
     field :metadata, :map, default: %{}
@@ -51,6 +52,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
       :input_tokens,
       :output_tokens,
       :estimated_cost_micros,
+      :provider_actual_cost_micros,
       :error_type,
       :error_message,
       :metadata
@@ -78,6 +80,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
       :input_tokens,
       :output_tokens,
       :estimated_cost_micros,
+      :provider_actual_cost_micros,
       :error_type,
       :error_message,
       :metadata
@@ -96,6 +99,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
     |> validate_number(:input_tokens, greater_than_or_equal_to: 0)
     |> validate_number(:output_tokens, greater_than_or_equal_to: 0)
     |> validate_number(:estimated_cost_micros, greater_than_or_equal_to: 0)
+    |> validate_number(:provider_actual_cost_micros, greater_than_or_equal_to: 0)
     |> validate_length(:error_type, max: 80)
     |> validate_length(:error_message, max: 500)
     |> validate_metadata_map()
@@ -107,6 +111,9 @@ defmodule ChatbotHubVe.LLM.Attempt do
     |> check_constraint(:attempt_number, name: :llm_attempts_attempt_number_positive_check)
     |> check_constraint(:input_message_count,
       name: :llm_attempts_input_message_count_nonnegative_check
+    )
+    |> check_constraint(:provider_actual_cost_micros,
+      name: :llm_attempts_provider_actual_cost_nonnegative_check
     )
   end
 

@@ -150,11 +150,28 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,
       output_tokens: attempt.output_tokens,
+      provider_usage_total_tokens: metadata["provider_usage_total_tokens"],
+      provider_usage_cost: metadata["provider_usage_cost"],
+      usage_source: metadata["usage_source"] || fallback_usage_source(attempt),
       wall_elapsed_ms: metadata["wall_elapsed_ms"] || attempt.latency_ms,
       provider_elapsed_ms: metadata["provider_elapsed_ms"],
       output_tokens_per_second: metadata["output_tokens_per_second"],
       provider_output_tokens_per_second: metadata["provider_output_tokens_per_second"],
       estimated_cost_micros: attempt.estimated_cost_micros,
+      provider_actual_cost_micros: attempt.provider_actual_cost_micros,
+      provider_actual_cost_unit: metadata["provider_actual_cost_unit"],
+      reasoning_tokens: metadata["reasoning_tokens"],
+      cached_tokens: metadata["cached_tokens"],
+      cache_write_tokens: metadata["cache_write_tokens"],
+      prompt_audio_tokens: metadata["prompt_audio_tokens"],
+      completion_audio_tokens: metadata["completion_audio_tokens"],
+      prompt_media_tokens: metadata["prompt_media_tokens"],
+      completion_media_tokens: metadata["completion_media_tokens"],
+      generation_reconciliation_status: metadata["generation_reconciliation_status"],
+      generation_reconciled_at: metadata["generation_reconciled_at"],
+      generation_provider_name: metadata["generation_provider_name"],
+      generation_finish_reason: metadata["generation_finish_reason"],
+      generation_latency_ms: metadata["generation_latency_ms"],
       latency_ms: attempt.latency_ms,
       error_type: attempt.error_type,
       error_message: attempt.error_message,
@@ -185,9 +202,21 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       error_type: attempt.error_type,
       contract_failure: metadata["contract_failure"],
       latency_ms: attempt.latency_ms,
-      total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0)
+      total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0),
+      provider_actual_cost_micros: attempt.provider_actual_cost_micros,
+      usage_source: metadata["usage_source"] || fallback_usage_source(attempt)
     }
   end
+
+  defp fallback_usage_source(%Attempt{provider_actual_cost_micros: cost})
+       when is_integer(cost) and cost > 0,
+       do: "provider_actual"
+
+  defp fallback_usage_source(%Attempt{input_tokens: input, output_tokens: output})
+       when is_integer(input) or is_integer(output),
+       do: "local_estimate"
+
+  defp fallback_usage_source(%Attempt{}), do: "missing_provider_usage"
 
   defp safe_session(%Session{} = session) do
     %{

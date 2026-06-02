@@ -15,7 +15,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
 
     data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"Hola "}}]}
 
-    data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+    data: {"id":"gen_1","model":"openai/gpt-oss-120b","choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"cost":"0.000012","prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":4}}}
 
     data: [DONE]
 
@@ -29,6 +29,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParserTest do
     assert response.content == "Hola mundo"
     assert response.usage.input_tokens == 10
     assert response.usage.output_tokens == 2
+    assert response.usage.provider_actual_cost_micros == 12
+    assert response.usage.metadata["usage_source"] == "openrouter_response"
+    assert response.usage.metadata["provider_usage_total_tokens"] == 12
+    assert response.usage.metadata["provider_usage_cost"] == "0.000012"
+    assert response.usage.metadata["cached_tokens"] == 3
+    assert response.usage.metadata["reasoning_tokens"] == 4
     assert response.metadata["provider_correlation"]["generation_id"] == "gen_1"
     assert parser.done?
   end

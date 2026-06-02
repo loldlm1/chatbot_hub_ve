@@ -18,6 +18,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
     assert html =~ "Starter price"
     assert html =~ "Growth price"
     assert html =~ "Pro price"
+    assert html =~ "Scenario estimate / turn"
+    assert html =~ "Provider actual / turn"
+    assert html =~ "Historical audit / turn"
 
     scenario_name = "Admin QA Scenario #{System.unique_integer([:positive])}"
 

@@ -32,6 +32,7 @@ defmodule ChatbotHubVe.Usage.Event do
     field :input_tokens, :integer, default: 0
     field :output_tokens, :integer, default: 0
     field :estimated_cost_micros, :integer, default: 0
+    field :provider_actual_cost_micros, :integer, default: 0
     field :metadata, :map, default: %{}
 
     belongs_to :tenant, Tenant
@@ -63,6 +64,7 @@ defmodule ChatbotHubVe.Usage.Event do
       :input_tokens,
       :output_tokens,
       :estimated_cost_micros,
+      :provider_actual_cost_micros,
       :metadata
     ])
     |> validate_required([:tenant_id, :event_type, :source, :status, :occurred_at])
@@ -83,6 +85,9 @@ defmodule ChatbotHubVe.Usage.Event do
     )
     |> check_constraint(:status, name: :usage_events_status_check)
     |> check_constraint(:message_count, name: :usage_events_counts_nonnegative_check)
+    |> check_constraint(:provider_actual_cost_micros,
+      name: :usage_events_provider_actual_cost_nonnegative_check
+    )
   end
 
   def safe_metadata(metadata) when is_map(metadata) do
@@ -103,7 +108,8 @@ defmodule ChatbotHubVe.Usage.Event do
         :integration_event_count,
         :input_tokens,
         :output_tokens,
-        :estimated_cost_micros
+        :estimated_cost_micros,
+        :provider_actual_cost_micros
       ],
       changeset,
       &validate_number(&2, &1, greater_than_or_equal_to: 0)

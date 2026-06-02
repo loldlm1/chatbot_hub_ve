@@ -463,7 +463,21 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                  provider: "openrouter",
                  model: "openai/gpt-oss-120b",
                  latency_ms: 10,
-                 usage: ChatbotHubVe.LLM.Usage.new(%{input_tokens: 8, output_tokens: 2}),
+                 usage:
+                   ChatbotHubVe.LLM.Usage.new(%{
+                     input_tokens: 8,
+                     output_tokens: 2,
+                     provider_actual_cost_micros: 123_456,
+                     metadata: %{
+                       "usage_source" => "openrouter_response",
+                       "provider_usage_total_tokens" => 10,
+                       "provider_usage_cost" => "0.123456",
+                       "provider_actual_cost_unit" => "openrouter_credits",
+                       "reasoning_tokens" => 1,
+                       "cached_tokens" => 2,
+                       "cache_write_tokens" => 3
+                     }
+                   }),
                  metadata: %{"finish_reason" => "stop"}
                },
                assistant_message
@@ -521,6 +535,13 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
       |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-attempts/#{attempt.id}")
 
     assert html =~ "LLM attempt audit"
+    assert html =~ "Usage source"
+    assert html =~ "OpenRouter response usage"
+    assert html =~ "Provider actual"
+    assert html =~ "openrouter_credits"
+    assert html =~ "0.123456"
+    assert html =~ "Cache tokens"
+    assert html =~ "2 / 3"
     assert html =~ "Provider request JSON"
     assert html =~ "Provider output JSON"
     assert html =~ "deepinfra/bf16"

@@ -1,10 +1,9 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
-  alias ChatbotHubVe.LLM.CostEstimator
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Providers.OpenRouter.UsageNormalizer
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StreamEvent
-  alias ChatbotHubVe.LLM.Usage
 
   defstruct request: nil,
             buffer: "",
@@ -210,39 +209,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.StreamParser do
   end
 
   defp usage(%__MODULE__{} = parser) do
-    input_tokens = parser.usage["prompt_tokens"] || parser.usage["input_tokens"] || 0
-    output_tokens = parser.usage["completion_tokens"] || parser.usage["output_tokens"] || 0
+    case parser.usage do
+      usage when is_map(usage) and map_size(usage) > 0 ->
+        UsageNormalizer.response_usage(usage, parser.model || parser.request.model)
 
-    estimated_cost_micros =
-      case CostEstimator.estimate(
-             :openrouter,
-             parser.model || parser.request.model,
-             input_tokens,
-             output_tokens
-           ) do
-        {:ok, estimate} -> estimate.estimated_cost_micros
-        {:error, _error} -> 0
-      end
-
-    Usage.new(%{
-      input_tokens: input_tokens,
-      output_tokens: output_tokens,
-      estimated_cost_micros: estimated_cost_micros,
-      metadata:
-        %{"total_tokens" => parser.usage["total_tokens"]}
-        |> Map.merge(pricing_metadata(parser, input_tokens, output_tokens))
-    })
-  end
-
-  defp pricing_metadata(parser, input_tokens, output_tokens) do
-    case CostEstimator.estimate(
-           :openrouter,
-           parser.model || parser.request.model,
-           input_tokens,
-           output_tokens
-         ) do
-      {:ok, estimate} -> ChatbotHubVe.Usage.Pricing.pricing_metadata(estimate.pricing)
-      {:error, _error} -> %{}
+      _other ->
+        UsageNormalizer.missing_usage()
     end
   end
 

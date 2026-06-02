@@ -35,7 +35,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
         back={back_path(@tenant, @audit)}
       />
 
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <.stat label="Status" value={@audit.attempt.status} />
         <.stat label="Phase" value={@audit.attempt.workflow_phase || "-"} />
         <.stat label="Provider path" value={provider_path_label(@audit)} />
@@ -44,8 +44,12 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
           value={(@audit.attempt.input_tokens || 0) + (@audit.attempt.output_tokens || 0)}
         />
         <.stat
-          label="Cost"
+          label="Local estimate"
           value={format_money_micros(@audit.attempt.estimated_cost_micros || 0)}
+        />
+        <.stat
+          label="Provider actual"
+          value={format_money_micros(@audit.attempt.provider_actual_cost_micros || 0)}
         />
       </div>
 
@@ -97,6 +101,58 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
           <div>
             <dt class="text-base-content/60">Latency</dt>
             <dd>{@audit.attempt.latency_ms || "-"} ms</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Usage source</dt>
+            <dd>{usage_source_label(@audit.attempt.usage_source)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Local estimate</dt>
+            <dd>{format_money_micros(@audit.attempt.estimated_cost_micros || 0)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Provider actual</dt>
+            <dd>{format_money_micros(@audit.attempt.provider_actual_cost_micros || 0)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Provider unit</dt>
+            <dd>{@audit.attempt.provider_actual_cost_unit || "-"}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Provider usage cost</dt>
+            <dd>{@audit.attempt.provider_usage_cost || "-"}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Provider total tokens</dt>
+            <dd>{@audit.attempt.provider_usage_total_tokens || "-"}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Reasoning tokens</dt>
+            <dd>{@audit.attempt.reasoning_tokens || "-"}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Cache tokens</dt>
+            <dd>{token_pair(@audit.attempt.cached_tokens, @audit.attempt.cache_write_tokens)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Audio tokens</dt>
+            <dd>
+              {token_pair(@audit.attempt.prompt_audio_tokens, @audit.attempt.completion_audio_tokens)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Media tokens</dt>
+            <dd>
+              {token_pair(@audit.attempt.prompt_media_tokens, @audit.attempt.completion_media_tokens)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Generation reconciliation</dt>
+            <dd>{generation_reconciliation_label(@audit.attempt)}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Generation provider</dt>
+            <dd>{@audit.attempt.generation_provider_name || "-"}</dd>
           </div>
         </dl>
       </section>
@@ -345,6 +401,38 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
 
   defp format_average_latency(nil), do: "-"
   defp format_average_latency(value), do: "#{value} ms"
+
+  defp usage_source_label("openrouter_response"), do: "OpenRouter response usage"
+  defp usage_source_label("openrouter_generation"), do: "OpenRouter generation reconciliation"
+  defp usage_source_label("missing_provider_usage"), do: "Missing provider usage"
+  defp usage_source_label("local_estimate"), do: "Local estimate"
+  defp usage_source_label("provider_actual"), do: "Provider actual"
+  defp usage_source_label(source) when is_binary(source) and source != "", do: source
+  defp usage_source_label(_source), do: "-"
+
+  defp token_pair(nil, nil), do: "-"
+  defp token_pair(left, nil), do: to_string(left)
+  defp token_pair(nil, right), do: to_string(right)
+  defp token_pair(left, right), do: "#{left} / #{right}"
+
+  defp generation_reconciliation_label(%{generation_reconciliation_status: nil}), do: "-"
+
+  defp generation_reconciliation_label(attempt) do
+    [
+      attempt.generation_reconciliation_status,
+      attempt.generation_finish_reason,
+      generation_latency(attempt.generation_latency_ms),
+      attempt.generation_reconciled_at
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> "-"
+      parts -> Enum.join(parts, " · ")
+    end
+  end
+
+  defp generation_latency(nil), do: nil
+  defp generation_latency(value), do: "#{value} ms"
 
   defp artifact_summary(%{id: id, status: status}) when not is_nil(status),
     do: "#{id} · #{status}"

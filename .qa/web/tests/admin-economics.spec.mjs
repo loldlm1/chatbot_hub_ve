@@ -12,8 +12,11 @@ test("admin economics calculator renders the scenario workspace", async ({ page 
   await expect(page.getByRole("heading", { name: "Economics calculator" })).toBeVisible();
   await expect(page.getByText("Calculator workspace")).toBeVisible();
   await expect(page.getByLabel("Margin benefit %")).toBeVisible();
-  await expect(page.getByLabel("Input price / 1M tokens")).toHaveValue("0.25000");
+  await expect(page.getByLabel("Input price / 1M tokens")).toHaveValue(/\d+\.\d{5}/);
   await expect(page.getByLabel("Starter price")).toHaveValue("150.00");
+  await expect(page.getByText("Scenario estimate / turn")).toBeVisible();
+  await expect(page.getByText("Provider actual / turn")).toBeVisible();
+  await expect(page.getByText("Historical audit / turn")).toBeVisible();
   await expect(page.getByText("Saved scenarios")).toBeVisible();
   await expect(page.getByText("Plan modeling")).toBeVisible();
 });

@@ -304,6 +304,30 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
                 {@calculator.baseline.averages.mean_provider_requests}
               </dd>
             </div>
+            <div>
+              <dt class="text-xs font-semibold uppercase text-base-content/60">
+                Scenario estimate / turn
+              </dt>
+              <dd class="mt-1 text-xl font-semibold">
+                {format_money_micros(@calculator.baseline.estimated_cost_per_message_micros)}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold uppercase text-base-content/60">
+                Provider actual / turn
+              </dt>
+              <dd class="mt-1 text-xl font-semibold">
+                {format_money_micros(@calculator.baseline.provider_actual_cost_per_message_micros)}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold uppercase text-base-content/60">
+                Historical audit / turn
+              </dt>
+              <dd class="mt-1 text-xl font-semibold">
+                {format_money_micros(@calculator.baseline.historical_cost_per_message_micros)}
+              </dd>
+            </div>
           </dl>
         </section>
       </div>

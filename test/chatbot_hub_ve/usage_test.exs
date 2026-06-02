@@ -65,7 +65,8 @@ defmodule ChatbotHubVe.UsageTest do
                llm_attempt_count: 1,
                input_tokens: 10,
                output_tokens: 5,
-               estimated_cost_micros: 0
+               estimated_cost_micros: 0,
+               provider_actual_cost_micros: 7
              })
 
     assert {:ok, _event} =
@@ -78,7 +79,8 @@ defmodule ChatbotHubVe.UsageTest do
                llm_attempt_count: 1,
                input_tokens: 20,
                output_tokens: 15,
-               estimated_cost_micros: 0
+               estimated_cost_micros: 0,
+               provider_actual_cost_micros: 11
              })
 
     assert {:ok, _event} =
@@ -98,6 +100,7 @@ defmodule ChatbotHubVe.UsageTest do
     assert rollup.llm_attempt_count == 2
     assert rollup.input_tokens == 30
     assert rollup.output_tokens == 20
+    assert rollup.provider_actual_cost_micros == 18
 
     assert Usage.list_daily_rollups(other_scope, date: today) == []
   end
@@ -127,7 +130,16 @@ defmodule ChatbotHubVe.UsageTest do
                  content: "{}",
                  provider: "openrouter",
                  model: "openai/gpt-oss-120b",
-                 usage: LLMUsage.new(%{input_tokens: 1_000, output_tokens: 120})
+                 usage:
+                   LLMUsage.new(%{
+                     input_tokens: 1_000,
+                     output_tokens: 120,
+                     provider_actual_cost_micros: 100,
+                     metadata: %{
+                       "usage_source" => "openrouter_response",
+                       "provider_actual_cost_unit" => "openrouter_credits"
+                     }
+                   })
                },
                %{"workflow_phase" => "compaction"}
              )
@@ -152,7 +164,16 @@ defmodule ChatbotHubVe.UsageTest do
                  content: "Respuesta",
                  provider: "openrouter",
                  model: "openai/gpt-oss-120b",
-                 usage: LLMUsage.new(%{input_tokens: 2_000, output_tokens: 300})
+                 usage:
+                   LLMUsage.new(%{
+                     input_tokens: 2_000,
+                     output_tokens: 300,
+                     provider_actual_cost_micros: 200,
+                     metadata: %{
+                       "usage_source" => "openrouter_response",
+                       "provider_actual_cost_unit" => "openrouter_credits"
+                     }
+                   })
                },
                %{"workflow_phase" => "answer"}
              )
@@ -165,6 +186,8 @@ defmodule ChatbotHubVe.UsageTest do
     assert economics.averages.mean_input_tokens == 3_000
     assert economics.averages.mean_output_tokens == 420
     assert economics.estimated_cost_per_message_micros > 0
+    assert economics.provider_actual_cost_per_message_micros == 300
+    assert economics.historical_cost_per_message_micros == 300
     assert economics.tiers["Starter"].monthly_price_micros == 150_000_000
     assert economics.tiers["Pro"].customer_label == "unlimited"
     refute inspect(economics) =~ "private customer question"
