@@ -1756,6 +1756,349 @@ and how much usage each route consumed before Phase 47 is marked complete.
   - Staging health and log scan.
   - Cost-bounded live route-order smoke.
 
+## Merged Sprint 12 Staging QA Report
+
+This section absorbs the former standalone Sprint 12 staging QA report so Phase
+47 keeps one canonical archive document.
+
+Date: 2026-06-02.
+
+Sprint 12 deployed Phase 47 to staging and exercised the
+`planned_tool_answer` runtime, widget surfaces, admin audit views, provider
+accounting, and safe log handling.
+
+Staging targets and release:
+
+- Hub: `http://82.39.186.26:34160`.
+- Storefront: `http://82.39.186.26:34159`.
+- Deployed image:
+  `ghcr.io/loldlm1/chatbot_hub_ve:3f808045382a679894c5fa8c958281d0dc75046a`.
+- Source commit: `3f80804`.
+- Last Phase 47 code commit before the Sprint 12 plan/report commits:
+  `c99a65a`.
+- Rollback path: `kamal rollback <version> -d staging`, or staging raw-port
+  recovery with `kamal app stop -d staging && kamal deploy -d staging`.
+
+Deployment result: PASS.
+
+- Pre-deploy `git status --short` was clean.
+- Pre-deploy `/up` returned `200`.
+- Deployed with `kamal app stop -d staging && kamal deploy -d staging`.
+- Release image built successfully, including `mix compile`,
+  `mix assets.deploy`, and `mix release`.
+- New container reported healthy on image `3f80804...`.
+- Release migrations ran with
+  `kamal app exec -d staging -p --reuse "bin/migrate"`.
+- Applied migrations:
+  - `20260601174426` canonicalized `widget_settings.workflow_contract` to
+    `planned_tool_answer`.
+  - `20260601220807` added provider usage accounting fields and constraints.
+- Post-deploy checks passed:
+  - `/up`: `200`.
+  - `/admin/login`: `200`.
+  - `/widget/v1/embed.js`: `200`.
+  - `/widget/v1/frame?tenant_public_id=...&preview=true`: `200`.
+  - Storefront `/`: `200`.
+  - Checked `widget_settings.workflow_contract` rows used
+    `planned_tool_answer`.
+  - Oban queues had completed jobs for `catalog`, `chat`, `default`,
+    `embeddings`, `llm_validation`, and `usage`.
+  - Sampled staging logs after deploy and live QA had zero secret-like,
+    authorization-like, raw-prompt-like, or boot error indicators.
+
+Browser QA result: PASS, with one QA harness improvement committed in Sprint
+12.
+
+- Admin economics:
+  `BASE_URL=http://82.39.186.26:34160 npx playwright test tests/admin-economics.spec.mjs --project=chromium --reporter=line`
+  returned `1 passed`.
+- Staging widget storefront:
+  `BASE_URL=http://82.39.186.26:34159/ HUB_URL=http://82.39.186.26:34160 npx playwright test tests/staging-widget.spec.mjs --reporter=line`
+  returned `10 passed`, `10 skipped`.
+- Widget tool activity:
+  `HUB_URL=http://82.39.186.26:34160 npx playwright test tests/widget-tool-activity.spec.mjs --reporter=line`
+  returned `1 passed`, `3 skipped`.
+- Admin chat audit on the live Sprint 12 session:
+  `chat_sess_Z0AOxMeLtBlWbVCV6SPTwXBc`,
+  `chat_turn_HQqi5LVCmz3O0HQqO-IWTmCI`, tenant `2`; returned `1 passed`.
+- Admin LLM attempt audit on real post-tool planner attempt `1024`, expecting
+  `openrouter/openai/gpt-oss-120b`, `OpenRouter response usage`, and
+  `<evidence_review_policy>`; returned `1 passed`.
+- The attempt-audit smoke became parameterizable so local fixture assertions
+  remained the default while staging could assert real provider/model and XML
+  prompt layer text.
+
+Live workflow QA result: BLOCKED.
+
+- Dry run:
+  - Runner: `widget_turn`.
+  - Evaluation kind: `single_session_tool_smoke`.
+  - Workflow contract: `planned_tool_answer`.
+  - Prompt budget: `8k`.
+  - Planned live turns: `6`.
+  - Max provider requests: `12`.
+  - Daily attempt limit: `80`.
+  - Remaining daily attempts after max: `68`.
+- Live run:
+  - Session: `chat_sess_Z0AOxMeLtBlWbVCV6SPTwXBc`.
+  - Result: `{:error, ...}`.
+  - Failure type: `timeout`.
+  - Duration: `98_512 ms`.
+  - Provider requests before failure: `5`.
+  - Aggregated usage in failed run: `8_580` input tokens and `1_377` output
+    tokens.
+- Safe attempt summary:
+  - Attempt `1020`: `planner`, `initial_plan`, succeeded,
+    `openrouter_response`, provider actual cost `170` micros.
+  - Attempt `1021`: `planner`, failed `invalid_response`,
+    `missing_message_content`.
+  - Attempt `1022`: `planner`, `initial_plan`, succeeded, reconciled to
+    `openrouter_generation`, provider actual cost `911` micros.
+  - Attempt `1023`: `tool_orchestrator`, succeeded with provider tool calls,
+    `openrouter_response`, provider actual cost `93` micros.
+  - Attempt `1024`: `planner`, `evidence_review`, failed `invalid_response`,
+    `invalid_shape`; had `search_catalog`, `5` server-side results, and
+    `live_facts_status=succeeded`.
+  - Attempt `1025`: `planner`, failed `timeout`, `receive_timeout`; had
+    `search_catalog`, `5` server-side results, and no provider usage.
+- Workflow behavior:
+  - First live turn completed.
+  - Second live turn reached the intended `planner -> tool -> evidence_review`
+    shape, but the evidence-review planner failed strict output validation and
+    then timed out on retry.
+  - The workflow did not loop endlessly, but it also did not recover to
+    `terminal_decision`, a refined query, a clarification, or a useful final
+    answer.
+  - The Sprint 12 acceptance criterion that a live staging turn prove recovery
+    from insufficient or mismatched evidence without looping was not satisfied.
+
+Provider accounting result: PASS, with the live workflow blocker noted
+separately.
+
+- Successful OpenRouter response attempts recorded `usage_source` from provider
+  response usage.
+- Attempt `1022` generation reconciliation succeeded once and then skipped on a
+  second call, proving idempotence for the sampled generation id.
+- Attempt `1025` skipped reconciliation because the timeout attempt had no
+  usable generation/usage data.
+- Usage events for attempts `1021` through `1025` separated:
+  - `openrouter_generation` for reconciled attempt `1022`.
+  - `openrouter_response` for attempts `1023` and `1024`.
+  - `missing_provider_usage` for timeout attempt `1025`.
+  - local-estimate fallback for attempt `1021`.
+- Daily rollup for tenant `2` and date `2026-06-02` refreshed successfully:
+  - Succeeded OpenRouter attempt rollup: `3` events, provider actual cost
+    `1_174` micros.
+  - Failed OpenRouter attempt rollup: `3` events, provider actual cost `162`
+    micros.
+
+Sprint 12 blocker:
+
+- Severity: HIGH.
+- The real `planned_tool_answer` workflow failed in the post-tool planner path
+  on staging.
+- The failure was not catalog retrieval itself: server evidence included
+  `search_catalog`, `5` results, and successful live facts.
+- The failure path was planner/provider handling after evidence review:
+  `evidence_review` strict output failed with `invalid_shape`; the follow-up
+  planner retry timed out with `receive_timeout`; the turn ended failed instead
+  of escalating deterministically to `terminal_decision`, revised-query gating,
+  clarification, or final answer.
+- Sprint 13 focus:
+  - Audit `evidence_review` structured-output parsing and retry handling.
+  - Add deterministic fallback when evidence review has valid server evidence
+    but strict output fails or retry times out.
+  - Preserve the max-three-planner-call contract and avoid another
+    materially-identical tool round.
+  - Add a regression around `search_catalog` evidence with `5` results where
+    evidence-review output is malformed or times out.
+
+Sprint 12 go/no-go:
+
+- No-go for production rollout and no-go for closing Phase 47.
+- Go for Sprint 13 quality audit/fixes. Deployment, admin/widget browser smoke,
+  provider accounting, log-safety sampling, XML prompt audit rendering, and
+  usage rollups were healthy enough to continue.
+
+## Merged Sprint 13 Quality Audit And Closure Report
+
+This section absorbs the former standalone Sprint 13 quality audit report so
+Phase 47 keeps one canonical archive document.
+
+Date: 2026-06-02.
+
+Sprint 13 audited Phase 47 after the Sprint 12 staging blocker, fixed material
+workflow issues, redeployed staging, and reran focused workflow, admin, widget,
+and log-safety checks.
+
+Runtime under review:
+
+- Canonical workflow contract: `planned_tool_answer`.
+- Planner stages: `initial_plan`, optional `evidence_review`, optional
+  `terminal_decision`.
+- Max planner calls: `3` logical planner stages, with provider retry attempts
+  recorded as separate LLM attempts.
+- Read-only ecommerce tool surface: catalog retrieval, product context, and
+  live facts.
+
+Quality audit findings and decisions:
+
+- HIGH: Evidence-review planner failure ended the turn after valid tool
+  evidence.
+  - Sprint 12 attempts `1024` and `1025` reached
+    `planner -> tool_orchestrator -> evidence_review` with `search_catalog`,
+    `5` server-side results, and successful live facts, then failed on
+    `invalid_shape` followed by `receive_timeout`.
+  - Impact: valid tool evidence could still produce a failed widget turn when
+    post-tool planner output was malformed or strict-output retry timed out.
+  - Remediation: added `PlannedWorkflow.recover_after_tool_planner_failure/8`,
+    allowed only for `evidence_review`, only while planner capacity remains,
+    only for `:invalid_response` or `:timeout`, and only when actual tool
+    evidence is present. The fallback requires `terminal_decision` and does not
+    open another tool round.
+  - Regression coverage landed in
+    `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`.
+- MEDIUM: Planner retry failures could duplicate prior attempts and lose stage
+  metadata.
+  - Impact: attempt lists could inflate in failure paths, and timeout retry
+    attempts did not consistently carry planner stage metadata.
+  - Remediation: de-duplicate by persisted attempt id and backfill missing safe
+    `workflow_phase`, `planner_stage`, and `allowed_next_actions` metadata on
+    failed planner attempts.
+- HIGH: Initial planner could fail before tools on post-tool-only query
+  revision policy.
+  - First Sprint 13 staging smoke on commit `84446e5` failed before tools with
+    `contract_failure=query_revision_required`.
+  - Remediation: `PlannerDecision.query_revision_required?/2` now requires
+    non-empty `query_revision.revised_query` only in `evidence_review`; prompt
+    policy tells `initial_plan` to keep evidence-review-only fields quiet before
+    tools.
+- NO ACTION: Legacy workflow naming remains compatibility-only.
+  - Active references to `planned_answer` are limited to normalization, legacy
+    profile mapping, old-data test coverage, and historical migrations.
+  - Public/default paths continue to use `planned_tool_answer`.
+- NO ACTION: Secret and raw prompt leakage audit found expected sanitizer/test
+  fixtures only.
+  - No new logging, telemetry, rendered assigns, provider prompts, or
+    token-bearing payloads were added in Sprint 13.
+- NO ACTION: Provider usage accounting remained unchanged by the workflow fix.
+  - Sprint 12 accounting checks had already passed for `openrouter_response`,
+    `openrouter_generation`, and `missing_provider_usage`.
+- MEDIUM: Failed planner metadata annotation could overwrite earlier failed
+  stages.
+  - Final staging attempt `1047` showed an evidence-review prompt manifest, but
+    attempt metadata had been overwritten to `planner_stage=terminal_decision`
+    after a later terminal-decision timeout merged prior failed attempts.
+  - Remediation: `PlannerPhase.annotate_failed_planner_attempts/5` now fills
+    only missing `workflow_phase`, `planner_stage`, and
+    `allowed_next_actions`, preserving existing stage metadata.
+
+Implemented Sprint 13 fixes:
+
+- `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - Recovers failed post-tool `evidence_review` planner attempts by requiring
+    `terminal_decision` when valid tool evidence exists and the failure is a
+    strict output or timeout failure.
+  - Preserves failed attempts and prior planner/tool state for audit.
+- `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - De-duplicates failure attempt lists.
+  - Backfills missing safe planner-stage metadata on failed planner attempts
+    without overwriting earlier failed stages.
+- `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - Adds the Sprint 12 blocker regression and failed-stage metadata
+    preservation regression.
+- `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - Makes revised-query enforcement stage-specific to `evidence_review`.
+- `lib/chatbot_hub_ve/chat/prompt_builder.ex`
+  - Adds an initial-plan policy rule to keep evidence-review-only fields quiet
+    before tools.
+- `test/chatbot_hub_ve/chat/planner_decision_test.exs`
+  - Covers the initial-plan staging failure shape and the retained
+    evidence-review guard.
+
+Sprint 13 local validation result: PASS.
+
+- `git diff --check`: passed.
+- `mix format --check-formatted`: passed.
+- `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`:
+  `4 tests, 0 failures`.
+- `mix test test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs`:
+  `6 tests, 0 failures`.
+- Combined planner/workflow state/planner phase focused run:
+  `30 tests, 0 failures`.
+- Expanded runtime/prompt/planner focused run: `59 tests, 0 failures`.
+- Final expanded runtime/prompt/planner focused run after metadata
+  preservation: `60 tests, 0 failures`.
+- `mix precommit`: `692 tests, 0 failures`.
+- `mix precommit`: `693 tests, 0 failures` after the initial-plan contract
+  fix.
+- `mix precommit`: `694 tests, 0 failures` after the metadata preservation
+  fix.
+
+Sprint 13 staging confirmation result: PARTIAL PASS / LIVE WORKFLOW NO-GO.
+
+- Deployed commit `b6a8f7c` to staging, then redeployed the final amended
+  Sprint 13 commit after the metadata preservation fix.
+- Release migrations: already up.
+- HTTP health:
+  - `/up`: `200`.
+  - `/admin/login`: `200`.
+  - `/widget/v1/embed.js`: `200`.
+- Browser QA:
+  - Admin economics: `1 passed`.
+  - Staging widget storefront: `10 passed`, `10 skipped`.
+  - Widget tool activity: `1 passed`, `3 skipped`.
+  - Admin chat audit on latest live session: `1 passed`.
+- Live OpenRouter workflow QA:
+  - Default tool-smoke route `openrouter/openai/gpt-oss-120b` failed before
+    tools on initial planner model conformance and receive timeout paths after
+    the first code fix.
+  - Tenant first route `openrouter/deepseek/deepseek-v4-flash` reached
+    `initial_plan -> tool_orchestrator -> evidence_review/terminal_decision`
+    with `search_catalog`, `5` server-side products, and
+    `live_facts_status=succeeded`.
+  - The live turn still failed because post-tool planner calls timed out with
+    `receive_timeout` before the workflow could produce the final answer.
+  - Latest inspected session: `chat_sess_R47x_AqKmIiAsqmTf44Idy4e`.
+  - Latest inspected attempts: `1045` succeeded planner, `1046` succeeded tool
+    orchestrator, `1047` and `1048` failed planner receive timeouts after valid
+    tool evidence.
+
+Sprint 13 closure status:
+
+- Status at Sprint 13: not closed.
+- At Sprint 13, the code-level Sprint 12 blockers were fixed and locally
+  validated, the final staging deployment was healthy, and browser/admin
+  surfaces were passing.
+- The remaining blocker was live provider reliability in the post-tool planner
+  path: valid tool evidence was available, but terminal planner calls could
+  still time out before a final answer was produced.
+- Recommended next action at Sprint 13 was a follow-up provider-route
+  resilience sprint focused on post-tool planner timeouts, route-order
+  evaluation, and whether terminal-decision timeout should fail the turn,
+  route-fallback across tenant routes, or emit a deterministic degraded
+  clarification.
+
+Superseded final closure:
+
+- Final status after Sprints 14 and 15: closed on 2026-06-02.
+- Sprint 14 added tenant-route evaluation mode and ordered-route timeout
+  fallback coverage, then deployed staging commit `a0f0288` and proved
+  route-order workflow QA.
+- Sprint 15 added bounded route diagnostics and cost visibility, then deployed
+  staging commit `7087fed475267fd55d111449804dd82c30c65f35`.
+- Final Sprint 15 validation passed:
+  - Focused evaluator/CLI tests and `mix precommit` with `700` tests and `0`
+    failures.
+  - Staging `/up`, migrations, and release-version checks.
+  - One cost-bounded tenant-route tool smoke with `search_catalog`, no
+    planner/tool loop, and visible `route_diag` output.
+  - Sampled staging log scan with `errors=0` and `secret_like=0`.
+- Provider route ordering remains operational tuning because provider health is
+  volatile. It is no longer a Phase 47 implementation blocker because route
+  health, timeout/fallback behavior, and provider actual cost are observable
+  through evaluation diagnostics.
+
 ## Testing Strategy
 
 - Run focused tests at each sprint boundary before broader checks.
