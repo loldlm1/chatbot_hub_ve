@@ -146,6 +146,42 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
     assert output =~ "pass --execute"
   end
 
+  test "formats route diagnostics without provider payloads" do
+    lines =
+      Mix.Tasks.Assistant.Evaluate.route_diagnostic_lines(%{
+        case_id: "tool_smoke:8k:openrouter/openai/gpt-oss-120b",
+        route_diagnostics: %{
+          routes: [
+            %{
+              route_index: 1,
+              route_count: 3,
+              route_id: "openrouter/deepseek/deepseek-v4-flash",
+              models: ["deepseek/deepseek-v4-flash"],
+              attempts: 2,
+              succeeded: 1,
+              failed: 1,
+              timeout_count: 1,
+              invalid_response_count: 0,
+              fallback_count: 0,
+              structured_retry_count: 0,
+              input_tokens: 1200,
+              output_tokens: 220,
+              provider_actual_cost_micros: 7,
+              failure_types: ["timeout"],
+              fallback_reasons: ["timeout"]
+            }
+          ]
+        }
+      })
+
+    assert lines == [
+             "route_diag case=tool_smoke:8k:openrouter/openai/gpt-oss-120b route_index=1/3 route=openrouter/deepseek/deepseek-v4-flash attempts=2 succeeded=1 failed=1 timeouts=1 invalid_responses=0 fallbacks=0 structured_retries=0 input_tokens=1200 output_tokens=220 provider_actual_cost_micros=7 failure_types=timeout fallback_reasons=timeout"
+           ]
+
+    refute Enum.join(lines, "\n") =~ "Bearer"
+    refute Enum.join(lines, "\n") =~ "prompt"
+  end
+
   test "supports a corpus dry-run with safe case plans" do
     scope = scope_fixture()
     enable_assistant_profile(scope)

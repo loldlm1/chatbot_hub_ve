@@ -6,6 +6,16 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   @shortdoc "Runs the bounded tenant assistant evaluation harness"
   @requirements ["app.start"]
 
+  @doc false
+  def route_diagnostic_lines(%{route_diagnostics: %{routes: routes}} = result)
+      when is_list(routes) do
+    Enum.map(routes, fn route ->
+      "route_diag case=#{result.case_id} route_index=#{route_position(route)} route=#{route_label(route)} attempts=#{route.attempts} succeeded=#{route.succeeded} failed=#{route.failed} timeouts=#{route.timeout_count} invalid_responses=#{route.invalid_response_count} fallbacks=#{route.fallback_count} structured_retries=#{route.structured_retry_count} input_tokens=#{route.input_tokens} output_tokens=#{route.output_tokens} provider_actual_cost_micros=#{route.provider_actual_cost_micros} failure_types=#{Enum.join(route.failure_types, ",")} fallback_reasons=#{Enum.join(route.fallback_reasons, ",")}"
+    end)
+  end
+
+  def route_diagnostic_lines(_result), do: []
+
   @impl Mix.Task
   def run(args) do
     {opts, _argv, _invalid} =
@@ -190,6 +200,8 @@ defmodule Mix.Tasks.Assistant.Evaluate do
           "case=#{result.case_id} status=#{result.status} workflow=#{result.workflow_contract} route=#{result.model} turns=#{result.prompt_count || 1} provider_requests=#{result.provider_requests} attempt_ids=#{Enum.join(Enum.map(result.attempt_ids, &to_string/1), ",")} duration_ms=#{result.duration_ms} input_tokens=#{usage.input_tokens} output_tokens=#{usage.output_tokens} plain_text=#{result.rubric_flags["plain_text_compliance"] || "n/a"}"
         )
     end
+
+    print_route_diagnostics(result)
   end
 
   defp evaluation_opts(opts) do
@@ -322,6 +334,28 @@ defmodule Mix.Tasks.Assistant.Evaluate do
   defp print_tenant_route_limit(limit) do
     Mix.shell().info("tenant_route_limit=#{limit}")
   end
+
+  defp print_route_diagnostics(%{route_diagnostics: %{routes: routes}} = result)
+       when is_list(routes) do
+    result
+    |> route_diagnostic_lines()
+    |> Enum.each(&Mix.shell().info/1)
+  end
+
+  defp print_route_diagnostics(_result), do: :ok
+
+  defp route_position(%{route_index: index, route_count: count})
+       when is_integer(index) and is_integer(count),
+       do: "#{index}/#{count}"
+
+  defp route_position(%{route_index: index}) when is_integer(index), do: to_string(index)
+  defp route_position(_route), do: "n/a"
+
+  defp route_label(%{route_id: route_id}) when is_binary(route_id) and route_id != "",
+    do: route_id
+
+  defp route_label(%{models: [model | _rest]}) when is_binary(model), do: model
+  defp route_label(_route), do: "unknown"
 
   defp maybe_write_report(report, eval_opts) do
     report_dir = Keyword.get(eval_opts, :report_dir, "tmp/assistant_evaluation")

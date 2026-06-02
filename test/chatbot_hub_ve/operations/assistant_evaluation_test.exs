@@ -26,20 +26,30 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         )
       end
 
-      content =
-        case request.metadata["workflow_phase"] do
-          "planner" -> planner_content()
-          "final_answer" -> final_answer_content()
-        end
+      if Process.get(:assistant_evaluation_timeout_first_route?) == true and
+           request.model == "google/gemma-4-26b-a4b-it" do
+        {:error, Error.timeout("Provider timed out", %{"transport_reason" => "recv_timeout"})}
+      else
+        content =
+          case request.metadata["workflow_phase"] do
+            "planner" -> planner_content()
+            "final_answer" -> final_answer_content()
+          end
 
-      {:ok,
-       %Response{
-         content: content,
-         provider: "openrouter",
-         model: request.model,
-         latency_ms: 5,
-         usage: Usage.new(%{input_tokens: 7, output_tokens: 5})
-       }}
+        {:ok,
+         %Response{
+           content: content,
+           provider: "openrouter",
+           model: request.model,
+           latency_ms: 5,
+           usage:
+             Usage.new(%{
+               input_tokens: 7,
+               output_tokens: 5,
+               provider_actual_cost_micros: 3
+             })
+         }}
+      end
     end
 
     @impl true
@@ -199,8 +209,96 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert_receive {:tenant_route_provider_call, "planner", "google/gemma-4-26b-a4b-it"}
     assert_receive {:tenant_route_provider_call, "final_answer", "google/gemma-4-26b-a4b-it"}
+
+    assert result.route_diagnostics.totals.attempts == 2
+    assert [route] = result.route_diagnostics.routes
+    assert route.route_id == "openrouter/google/gemma-4-26b-a4b-it"
+    assert route.route_index == 1
+    assert route.route_count == 1
+    assert route.succeeded == 2
+    assert route.failed == 0
+    assert route.provider_actual_cost_micros == 6
   after
     Process.delete(:assistant_evaluation_test_pid)
+  end
+
+  test "run reports route diagnostics when tenant route order falls back" do
+    scope = scope_fixture()
+
+    widget_settings_fixture(scope,
+      live_llm_routes: [
+        "openrouter/google/gemma-4-26b-a4b-it",
+        "openrouter/openai/gpt-oss-120b"
+      ],
+      llm_response_retry_budget: 0
+    )
+
+    prompt_family = %{
+      id: "tenant_route_fallback",
+      prompt: "Hola",
+      turns: ["Hola"]
+    }
+
+    behavior_mode = %{
+      id: "widget_planned",
+      workflow_contract: "planned_tool_answer",
+      assistant_profile: :none
+    }
+
+    Process.put(:assistant_evaluation_test_pid, self())
+    Process.put(:assistant_evaluation_timeout_first_route?, true)
+
+    assert {:ok, [result]} =
+             AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
+               daily_attempt_limit: 10,
+               tenant_routes: true,
+               tenant_route_limit: 2,
+               llm_opts: [
+                 provider_module: TenantRouteProvider,
+                 skip_budget: true,
+                 provider_pacing: false
+               ],
+               prompt_families: [prompt_family],
+               behavior_modes: [behavior_mode],
+               models: ["openrouter/openai/gpt-oss-120b"]
+             )
+
+    assert result.status == "succeeded"
+    assert result.provider_requests == 4
+
+    assert [
+             %{
+               route_id: "openrouter/google/gemma-4-26b-a4b-it",
+               route_index: 1,
+               route_count: 2,
+               attempts: 2,
+               succeeded: 0,
+               failed: 2,
+               timeout_count: 2,
+               fallback_count: 0,
+               fallback_reasons: ["timeout"]
+             },
+             %{
+               route_id: "openrouter/openai/gpt-oss-120b",
+               route_index: 2,
+               route_count: 2,
+               attempts: 2,
+               succeeded: 2,
+               failed: 0,
+               timeout_count: 0,
+               fallback_count: 2,
+               fallback_reasons: ["timeout"],
+               provider_actual_cost_micros: 6
+             }
+           ] = result.route_diagnostics.routes
+
+    assert result.route_diagnostics.totals.attempts == 4
+    assert result.route_diagnostics.totals.timeout_count == 2
+    assert result.route_diagnostics.totals.fallback_count == 2
+    assert result.route_diagnostics.totals.provider_actual_cost_micros == 6
+  after
+    Process.delete(:assistant_evaluation_test_pid)
+    Process.delete(:assistant_evaluation_timeout_first_route?)
   end
 
   test "compaction_dry_run plans one long linked chat per budget mode" do

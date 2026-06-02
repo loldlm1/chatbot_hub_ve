@@ -1633,6 +1633,89 @@ final Phase 47 go/no-go call.
 - **Validation**:
   - Final handoff review.
 
+## Sprint 15: Route Diagnostics, Cost Visibility, And Phase Closure
+
+**Goal**: Close the remaining provider reliability/cost follow-up from Sprint
+14 by making route-order smoke output self-explanatory: every live evaluation
+should show which route candidates were used, which ones failed or fell back,
+and how much usage each route consumed before Phase 47 is marked complete.
+
+**Demo/Validation**:
+
+- Evaluation result maps include compact route diagnostics derived from safe
+  attempt metadata.
+- Mix task output prints a bounded route summary for live runs without raw
+  prompts, provider bodies, headers, credentials, widget tokens, or raw
+  customer messages.
+- Route diagnostics include route index/count, model, attempts, succeeded,
+  failed, timeout count, invalid-response count, fallback count, input/output
+  tokens, and provider actual cost micros when present.
+- No automatic route reordering is introduced in this sprint; provider ordering
+  remains an operator decision because route health is volatile.
+- Staging runs Sprint 15 and a cost-bounded tenant-route smoke proves the new
+  diagnostics are visible.
+- If Sprint 15 staging QA passes, Phase 47 can be closed with route tuning as an
+  operational follow-up rather than an implementation blocker.
+
+### Task 15.1: Add Safe Route Diagnostics To Evaluation Results
+
+- **Location**:
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - tests
+- **Description**: Aggregate route candidate metadata from LLM attempts into a
+  compact, safe result field for successful and failed evaluation runs.
+- **Dependencies**: Sprint 14.
+- **Acceptance Criteria**:
+  - Results include `route_diagnostics` for standard, compaction, context smoke,
+    tool smoke, corpus, and failure paths where attempts exist.
+  - Diagnostics are grouped by ordered route index and model.
+  - Diagnostics count successful/failed attempts, timeouts, invalid responses,
+    ordered-route fallbacks, and structured retries.
+  - Diagnostics include token usage and provider actual cost micros only from
+    persisted attempt fields, not from raw provider payloads.
+- **Validation**:
+  - Assistant evaluation tests.
+
+### Task 15.2: Print Route Diagnostics In The Evaluation CLI
+
+- **Location**:
+  - `lib/mix/tasks/assistant.evaluate.ex`
+  - tests
+- **Description**: Print one compact `route_diag` line per route so staging
+  handoffs can explain route health and cost without extra database queries.
+- **Dependencies**: Task 15.1.
+- **Acceptance Criteria**:
+  - Live CLI output prints route diagnostics after each result when present.
+  - Dry-run output remains unchanged except for existing route-mode budgeting
+    lines.
+  - Output remains safe and bounded.
+- **Validation**:
+  - Mix task tests.
+
+### Task 15.3: Local Regression, Commit, Deploy, And Final Staging QA
+
+- **Location**:
+  - focused ExUnit suites
+  - `mix precommit`
+  - staging deploy
+  - route-order smoke
+  - logs
+- **Description**: Validate locally, commit Sprint 15, deploy staging, and run a
+  cost-bounded tenant-route smoke that demonstrates route diagnostics.
+- **Dependencies**: Tasks 15.1-15.2.
+- **Acceptance Criteria**:
+  - Focused tests and `mix precommit` pass.
+  - Sprint 15 commit is deployed to staging.
+  - Route-order dry run is reviewed before live execution.
+  - Live route-order smoke prints `route_diag` lines and completes without a
+    workflow/tool loop.
+  - Staging logs show no errors and no secret-like leakage.
+- **Validation**:
+  - Focused tests.
+  - `mix precommit`.
+  - Staging health and log scan.
+  - Cost-bounded live route-order smoke.
+
 ## Testing Strategy
 
 - Run focused tests at each sprint boundary before broader checks.
@@ -1649,6 +1732,8 @@ final Phase 47 go/no-go call.
   QA, and final staging smoke after any audit fixes.
 - Sprint 14 must prove route-order tool smoke against tenant widget routes and
   ordered-route timeout fallback before Phase 47 can close.
+- Sprint 15 must make route health/cost diagnostics visible in the evaluator
+  output and run one cost-bounded route-order smoke before closure.
 - Final implementation validation should include:
 
 ```bash
@@ -1699,6 +1784,9 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
 - **Model-specific smoke can hide real widget resilience**: keep single-model
   evaluation for route diagnostics, but use tenant-route mode for release
   readiness so ordered fallback is exercised.
+- **Route diagnostics can become noisy**: aggregate by route/model and keep
+  only counts, token totals, cost totals, and failure categories. Do not print
+  prompts, responses, provider payloads, headers, or transcript content.
 
 ## Rollback Plan
 
@@ -1714,6 +1802,7 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
   `tool_activity_text`; workflow execution can continue without it.
 - If staging QA finds a workflow-loop or provider-accounting regression, stop
   before production, keep the last known good staging commit recorded, and
-  deploy a targeted Sprint 13 or Sprint 14 fix before closing the phase.
+  deploy a targeted Sprint 13, Sprint 14, or Sprint 15 fix before closing the
+  phase.
 - Database migrations should add optional fields first. Avoid destructive
   removals until old attempts/settings are proven readable after deploy.

@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
   alias ChatbotHubVe.Operations.AssistantEvaluation.Cases
   alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
   alias ChatbotHubVe.Operations.AssistantEvaluation.Report
+  alias ChatbotHubVe.Operations.AssistantEvaluation.RouteDiagnostics
   alias ChatbotHubVe.Operations.AssistantEvaluation.Rubric
   alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
   alias ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit
@@ -1098,6 +1099,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, & &1.id),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       rubric_flags: rubric_flags(evaluation_case.prompt_family, final_answer.content_redacted)
     }
   end
@@ -1124,6 +1126,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, & &1.id),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       current_summary: safe_compaction_summary(audit.current_summary),
       summary_history_count: length(audit.summaries),
       context_budget: safe_context_budget(audit.context_budget),
@@ -1154,6 +1157,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, & &1.id),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       current_summary: safe_compaction_summary(audit.current_summary),
       summary_history_count: length(audit.summaries),
       context_budget: safe_context_budget(audit.context_budget),
@@ -1192,6 +1196,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, & &1.id),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       scoring: scoring,
       failure_labels: scoring.failure_labels,
       rubric_flags: Map.take(scoring.dimensions, Rubric.dimensions())
@@ -1211,6 +1216,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       error_type: safe_error_type(reason),
       rubric_flags: %{}
     }
@@ -1234,6 +1240,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       current_summary: nil,
       context_budget: nil,
       error_type: safe_error_type(reason),
@@ -1259,6 +1266,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       current_summary: nil,
       context_budget: nil,
       error_type: safe_error_type(reason),
@@ -1290,6 +1298,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation do
       provider_requests: length(attempts),
       attempt_ids: Enum.map(attempts, &safe_attempt_id/1) |> Enum.reject(&is_nil/1),
       usage: aggregate_usage(attempts),
+      route_diagnostics: RouteDiagnostics.build(attempts),
       error_type: safe_error_type(reason),
       scoring: %{dimensions: %{}, failure_labels: [failure_label], evidence: %{}},
       failure_labels: [failure_label],
