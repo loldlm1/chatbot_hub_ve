@@ -1239,6 +1239,277 @@ OpenRouter generation stats where useful.
   - Admin LiveView tests.
   - Browser QA smoke for changed admin screens.
 
+## Sprint 12: Staging Deploy And Real Workflow QA
+
+**Goal**: Deploy Phase 47 to staging and perform robust end-to-end QA across
+the planned-tool-answer workflow, admin audit surfaces, provider accounting, and
+the real chat widget workflow with live staging configuration.
+
+**Demo/Validation**:
+
+- Staging is running the latest Phase 47 commit with migrations applied.
+- Real widget chat can execute the deterministic planner attempt kinds:
+  `initial_plan`, `evidence_review`, and `terminal_decision`.
+- A live staging turn proves `planner -> tools attempt -> server-side evidence
+  -> planner` can recover from insufficient or mismatched evidence without
+  looping.
+- Admin audit views show XML prompt layers, JSON planner outputs, workflow
+  state snapshots, provider usage source, provider actual cost, and safe
+  evidence/product context.
+- No raw prompts, provider bodies, credentials, widget tokens, integration
+  tokens, or raw customer messages appear in logs, telemetry, LiveView assigns,
+  rendered HTML, or audit metadata.
+
+### Task 12.1: Prepare Staging Deployment Window
+
+- **Location**:
+  - deployment checklist/docs
+  - staging runtime configuration
+  - `priv/repo/migrations/*`
+- **Description**: Confirm deploy target, current commit, migration readiness,
+  OpenRouter staging credentials, widget test tenant, read-only e-commerce
+  integration settings, rollback command, and expected QA data.
+- **Dependencies**: Sprint 11.
+- **Acceptance Criteria**:
+  - Deployment target and commit SHA are recorded before deploy.
+  - Staging database migration impact is reviewed; additive migrations are
+    confirmed safe.
+  - Live OpenRouter and widget credentials are available server-side only.
+  - QA tenant/widget origin/integration settings are known and scoped to
+    staging.
+- **Validation**:
+  - `git status --short` is clean before deploy.
+  - Staging deploy checklist is completed.
+  - Rollback command/path is recorded before applying migrations.
+
+### Task 12.2: Deploy Phase 47 To Staging
+
+- **Location**:
+  - deployment command/runbook
+  - staging application logs
+  - staging database migrations
+- **Description**: Deploy the latest Phase 47 commit to staging, apply
+  migrations, restart workers, and confirm the app boots without migration,
+  Oban, provider config, or asset errors.
+- **Dependencies**: Task 12.1.
+- **Acceptance Criteria**:
+  - Staging reports the expected commit/build.
+  - New provider usage accounting migration is applied.
+  - Oban queues are healthy, including `usage`.
+  - Admin pages and widget endpoints respond successfully.
+- **Validation**:
+  - Staging health/admin smoke.
+  - Migration status check.
+  - Log review for boot errors, migration errors, and secret leakage.
+
+### Task 12.3: Run Admin Audit And Economics QA
+
+- **Location**:
+  - admin chat session audit
+  - admin LLM attempt audit
+  - admin economics page
+  - usage events and daily rollups
+- **Description**: Verify the operator-facing audit experience for Phase 47
+  artifacts and provider usage economics.
+- **Dependencies**: Task 12.2.
+- **Acceptance Criteria**:
+  - Attempt audit clearly separates local estimate, provider actual cost, and
+    usage source.
+  - Prompt manifests render XML layers readably and JSON planner outputs remain
+    valid/prettified.
+  - Workflow state snapshots expose deterministic attempt kind/phase context
+    without raw private payloads.
+  - Economics shows provider actual historical cost separately from
+    forward-looking scenario pricing.
+- **Validation**:
+  - Browser smoke for admin economics and attempt audit.
+  - Manual inspection of at least one successful turn and one failed/retried
+    provider attempt when available.
+  - Metadata/log review for secret/raw transcript leakage.
+
+### Task 12.4: Run Real Chat Widget Workflow QA
+
+- **Location**:
+  - staging storefront/widget embed
+  - `/widget/v1/embed.js`
+  - `/widget/v1/frame`
+  - widget message/stream API
+  - staging admin chat session/turn audit
+- **Description**: Exercise the real embedded widget against the staging tenant
+  using the planned-tool-answer workflow and live read-only catalog tools.
+- **Dependencies**: Task 12.2.
+- **Acceptance Criteria**:
+  - Widget initializes with only widget-level credentials and valid origin.
+  - A normal product-discovery prompt reaches a useful final answer with
+    evidence-backed product references.
+  - A broad or mismatched prompt triggers evidence review, revised query logic,
+    or terminal clarification instead of a tool loop.
+  - Tool activity/status UX is visible as status, not saved as permanent
+    transcript content.
+  - Product evidence shown to the planner includes the intended compact title,
+    description, and VES/USD price context when present.
+  - The final answer does not hallucinate unavailable product details beyond
+    evidence/live facts.
+- **Validation**:
+  - Browser QA smoke on desktop and mobile viewport for widget open/send/reply.
+  - Admin audit review of the same widget turn.
+  - Confirm max 3 planner calls and no repeated materially-identical tool query
+    loop.
+  - Confirm public/widget logs do not include tokens, raw messages, provider
+    prompts, authorization headers, or provider bodies.
+
+### Task 12.5: Verify Provider Accounting And Reconciliation In Staging
+
+- **Location**:
+  - `llm_attempts`
+  - `usage_events`
+  - `usage_daily_rollups`
+  - OpenRouter generation reconciliation worker
+  - admin attempt/economics pages
+- **Description**: Confirm live OpenRouter response usage and optional
+  generation reconciliation produce trustworthy historical accounting without
+  double-counting local estimates.
+- **Dependencies**: Tasks 12.2-12.4.
+- **Acceptance Criteria**:
+  - Successful OpenRouter attempts record `usage_source=openrouter_response`
+    when response usage is present.
+  - Missing provider usage is explicit as `missing_provider_usage`.
+  - Provider actual cost is stored separately from `estimated_cost_micros`.
+  - Reconciliation skips non-OpenRouter and id-less attempts.
+  - Reconciliation is idempotent and refreshes the usage event instead of
+    double-counting.
+- **Validation**:
+  - Inspect a small sample of staging attempts/events/rollups.
+  - Trigger or manually enqueue one reconciliation job only when a safe
+    generation id exists.
+  - Confirm economics numbers and attempt audit source labels match stored data.
+
+### Task 12.6: Produce Staging QA Report And Go/No-Go Decision
+
+- **Location**:
+  - `docs/` or release handoff notes
+  - staging QA artifacts
+- **Description**: Summarize tested paths, evidence, screenshots/artifacts when
+  useful, provider spend, failures, fixes required before production, and a
+  clear go/no-go recommendation.
+- **Dependencies**: Tasks 12.1-12.5.
+- **Acceptance Criteria**:
+  - QA report lists commit SHA, staging URL/context, tested widget prompts,
+    admin pages, provider accounting checks, and browser QA results.
+  - Any blocker has owner, reproduction, severity, and proposed fix.
+  - Non-blocking issues are explicitly deferred to Sprint 13 or later.
+- **Validation**:
+  - Report reviewed before starting Sprint 13.
+
+## Sprint 13: Quality Agent Audit, Fixes, And Final Staging Confirmation
+
+**Goal**: Run a focused quality-agent audit over Phase 47, fix any material
+issues found, redeploy staging, and close the phase with a clean completion
+handoff.
+
+**Demo/Validation**:
+
+- Quality audit findings are triaged by severity with file/line evidence.
+- Critical/high issues are fixed or explicitly blocked with rationale.
+- Focused regression tests, `mix precommit`, and relevant browser QA pass after
+  fixes.
+- Staging is redeployed after fixes and the real widget/admin smoke still
+  passes.
+- Phase 47 has a final completion handoff with residual risks and production
+  readiness notes.
+
+### Task 13.1: Run Focused Quality Agent Audit
+
+- **Location**:
+  - Phase 47 changed files
+  - `docs/archive/phase-47-planned-tool-answer-evidence-review-and-xml-audit-plan.md`
+  - staging QA report from Sprint 12
+- **Description**: Perform a code-review-style audit over Phase 47 with emphasis
+  on workflow-loop prevention, tenant scoping, token/privacy safety,
+  provider-accounting correctness, prompt/audit token efficiency, and widget UX
+  regressions.
+- **Dependencies**: Sprint 12.
+- **Acceptance Criteria**:
+  - Findings lead with severity, file/line references, impact, and remediation.
+  - Audit includes explicit checks for stale legacy paths, secret leakage,
+    double-counting, non-idempotent workers, and planner/tool loop regressions.
+  - No broad refactor suggestions are accepted unless tied to a concrete bug,
+    security issue, or maintainability blocker.
+- **Validation**:
+  - Audit report produced and triaged before fixes start.
+
+### Task 13.2: Triage And Implement Audit Fixes
+
+- **Location**:
+  - files identified by Task 13.1
+  - related tests
+- **Description**: Apply scoped fixes for confirmed audit findings. Keep fixes
+  narrow, behavior-preserving where possible, and covered by focused tests.
+- **Dependencies**: Task 13.1.
+- **Acceptance Criteria**:
+  - Critical/high findings are fixed or explicitly marked blocked with reason.
+  - Medium findings are fixed when low-risk or deferred with rationale.
+  - Low/noise findings do not expand Phase 47 scope.
+  - Tests are added or updated for any behavior/security/accounting fix.
+- **Validation**:
+  - Focused tests for each fix.
+  - Diff review confirms no unrelated refactors or secret exposure.
+
+### Task 13.3: Run Final Regression And Browser QA
+
+- **Location**:
+  - ExUnit focused suites
+  - `mix precommit`
+  - `.qa/web` browser smoke
+- **Description**: Re-run the relevant native and browser checks after audit
+  fixes, including real workflow paths affected by Sprint 12 findings.
+- **Dependencies**: Task 13.2.
+- **Acceptance Criteria**:
+  - `mix precommit` passes.
+  - Focused workflow/provider/accounting tests pass.
+  - Admin economics/attempt audit browser smoke passes.
+  - Widget browser smoke passes for the staging workflow surface or documented
+    environment limitation is recorded.
+- **Validation**:
+  - Test output summarized in the Sprint 13 handoff.
+
+### Task 13.4: Redeploy Staging And Confirm Fixes
+
+- **Location**:
+  - deployment command/runbook
+  - staging application
+  - staging logs/admin/widget QA surfaces
+- **Description**: Deploy the post-audit fix commit to staging and repeat the
+  minimum smoke that proves the fixes did not regress the Phase 47 workflow.
+- **Dependencies**: Task 13.3.
+- **Acceptance Criteria**:
+  - Staging runs the post-audit commit.
+  - Any new migrations are applied safely.
+  - Fixed issues are verified in staging.
+  - Real widget and admin audit smoke remain healthy.
+- **Validation**:
+  - Staging health/admin/widget smoke.
+  - Log review for errors and leakage.
+  - Recheck any Sprint 12 blocker reproduction.
+
+### Task 13.5: Close Phase 47
+
+- **Location**:
+  - Phase 47 plan/handoff notes
+  - release notes or project tracking docs
+- **Description**: Mark Phase 47 complete after staging passes, with final
+  implementation summary, validation evidence, residual risks, rollback notes,
+  and recommended production rollout gates.
+- **Dependencies**: Tasks 13.1-13.4.
+- **Acceptance Criteria**:
+  - Phase 47 completion criteria are explicitly satisfied or deferred with
+    owner and reason.
+  - Final handoff includes commits, migrations, tests, browser QA, staging QA,
+    provider spend, and rollout/rollback notes.
+  - No known critical/high issue remains open.
+- **Validation**:
+  - Final plan/handoff review.
+
 ## Testing Strategy
 
 - Run focused tests at each sprint boundary before broader checks.
@@ -1248,6 +1519,11 @@ OpenRouter generation stats where useful.
 - Use live OpenRouter only for opt-in staging validation with strict max attempt
   caps.
 - Run browser QA only for admin attempt UI and widget progress UX changes.
+- Sprint 12 must include a staging QA report that covers real widget workflow,
+  admin audit surfaces, provider usage accounting, loop prevention, and leakage
+  checks.
+- Sprint 13 must re-run focused regressions, `mix precommit`, relevant browser
+  QA, and final staging smoke after any audit fixes.
 - Final implementation validation should include:
 
 ```bash
@@ -1288,6 +1564,13 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
 - **E-commerce contract confusion**: this phase changes internal evidence and
   prompt contracts only. The external read-only e-commerce integration contract
   should remain unchanged unless new upstream data is required.
+- **Staging QA can spend live provider credits**: cap prompts, record spend, and
+  keep live OpenRouter calls opt-in and scoped to staging.
+- **Staging data can leak into audit artifacts**: use test products/prompts when
+  possible, redact screenshots/handoffs, and never paste raw customer content
+  into reports.
+- **Quality audit can expand scope late**: fix only confirmed critical/high or
+  low-risk medium issues in Sprint 13; defer broader cleanup to a new phase.
 
 ## Rollback Plan
 
@@ -1301,5 +1584,8 @@ For UI work, also run the project browser QA gate described in `AGENTS.md`.
   back to existing XML-wrapped JSON sections using the prompt contract version.
 - If widget progress UX causes regressions, stop emitting/rendering
   `tool_activity_text`; workflow execution can continue without it.
+- If staging QA finds a workflow-loop or provider-accounting regression, stop
+  before production, keep the last known good staging commit recorded, and
+  deploy a targeted Sprint 13 fix before closing the phase.
 - Database migrations should add optional fields first. Avoid destructive
   removals until old attempts/settings are proven readable after deploy.
