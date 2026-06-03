@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
@@ -130,8 +131,13 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
       })
       |> Repo.update()
       |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
+        {:ok, turn} ->
+          turn = preload(turn)
+          _ignored = enqueue_memory_ingestion(turn)
+          {:ok, turn}
+
+        error ->
+          error
       end
     else
       false -> {:ok, preload(Repo.reload!(turn))}
@@ -142,6 +148,15 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   defp completable?(%Turn{status: "running"}, _started_turn), do: true
 
   defp completable?(_current_turn, _started_turn), do: false
+
+  defp enqueue_memory_ingestion(%Turn{status: "completed", tenant_id: tenant_id, id: turn_id}) do
+    case IngestTurnWorker.enqueue(tenant_id, turn_id) do
+      {:ok, _job} -> :ok
+      {:error, _reason} -> :ok
+    end
+  end
+
+  defp enqueue_memory_ingestion(%Turn{}), do: :ok
 
   def fail(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
     with :ok <- ensure_tenant(scope, turn),

@@ -7,6 +7,8 @@ defmodule ChatbotHubVe.ChatTurnTest do
   alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
+  alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Attempts
 
@@ -132,6 +134,57 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert running_turn.status == "running"
     assert %DateTime{} = running_turn.deadline_at
     assert DateTime.compare(running_turn.deadline_at, running_turn.started_at) == :gt
+  end
+
+  test "completed widget turns enqueue memory ingestion without running it inline" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_memory_ingest_123",
+               enqueue?: false
+             )
+
+    assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
+
+    assert completed_turn.status == "completed"
+
+    assert_enqueued(
+      worker: IngestTurnWorker,
+      args: %{
+        "tenant_id" => scope.tenant_id,
+        "memory_chat_turn_id" => completed_turn.id,
+        "job_kind" => "agent_memory_ingest_turn"
+      }
+    )
+
+    assert AgentMemory.get_session_by_chat_session(scope, session) == nil
+  end
+
+  test "failed widget turns do not enqueue normal memory ingestion" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Hola",
+               client_turn_id: "widget_turn_memory_failed_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+    assert {:ok, failed_turn} = TurnLifecycle.fail(scope, running_turn, LLMError.timeout("boom"))
+
+    assert failed_turn.status == "failed"
+
+    refute_enqueued(
+      worker: IngestTurnWorker,
+      args: %{
+        "tenant_id" => scope.tenant_id,
+        "memory_chat_turn_id" => failed_turn.id,
+        "job_kind" => "agent_memory_ingest_turn"
+      }
+    )
   end
 
   test "deadline worker fails stale running turns with a distinct category" do

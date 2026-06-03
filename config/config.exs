@@ -17,6 +17,7 @@ config :chatbot_hub_ve, Oban,
   repo: ChatbotHubVe.Repo,
   queues: [
     default: 10,
+    agent_memory: 2,
     chat: 10,
     catalog: 5,
     embeddings: 2,
