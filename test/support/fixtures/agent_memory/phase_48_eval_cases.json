@@ -1,0 +1,165 @@
+{
+  "version": "phase_48_agent_memory_eval_v1",
+  "cases": [
+    {
+      "id": "plumbing_follow_up_list_reference",
+      "title": "Resolve all mentioned plumbing options",
+      "category": "anaphora",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Tengo una poceta que no llena bien el tanque. Que pieza necesito?"},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Puede ser el flotador o la valvula de llenado. La poceta es de tanque externo o empotrado?"},
+        {"sequence": 3, "role": "user", "content_redacted": "Generica, tanque externo."},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Lo mas probable es flotador o valvula de llenado. No encontre una pieza exacta en catalogo."},
+        {"sequence": 5, "role": "user", "content_redacted": "Que mas hay en ferreteria o plomeria aparte de teflon?"},
+        {"sequence": 6, "role": "assistant", "content_redacted": "Opciones: teflon, pega PVC, silicon, llave ajustable y llave de paso 1/2."},
+        {"sequence": 7, "role": "user", "content_redacted": "Todas las que mencionaste"}
+      ],
+      "expectations": {
+        "current_intent": "revisar todas las opciones de plomeria mencionadas",
+        "context_layers": ["recent_transcript", "assistant_commitments", "negative_findings"],
+        "commitments": [{"kind": "listed_options", "source_sequence": 6, "items": ["teflon", "pega PVC", "silicon", "llave ajustable", "llave de paso 1/2"]}],
+        "rejected_memory_patches": [{"field": "conversation_goal", "value": "explorar utiles escolares", "reason": "unsupported_topic_drift"}],
+        "known_failure_labels": ["planner_topic_drift"]
+      }
+    },
+    {
+      "id": "yes_clarification_follow_up",
+      "title": "Resolve yes after clarification",
+      "category": "anaphora",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Busco pintura para pared con humedad."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Quieres pintura antihumedad o sellador primero?"},
+        {"sequence": 3, "role": "user", "content_redacted": "Si por fa"}
+      ],
+      "expectations": {
+        "current_intent": "aclarar seleccion entre pintura antihumedad y sellador",
+        "context_layers": ["recent_transcript", "assistant_commitments"],
+        "commitments": [{"kind": "clarification_options", "source_sequence": 2, "items": ["pintura antihumedad", "sellador"]}]
+      }
+    },
+    {
+      "id": "explicit_topic_change",
+      "title": "Allow explicit topic change",
+      "category": "topic_change",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Necesito un repuesto para lavamanos."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Puedo buscar sifon, llave o manguera flexible."},
+        {"sequence": 3, "role": "user", "content_redacted": "Cambiando de tema, ahora busco cemento para una pared."}
+      ],
+      "expectations": {
+        "current_intent": "buscar cemento para pared",
+        "context_layers": ["recent_transcript", "prior_topics"],
+        "accepted_topic_change": true
+      }
+    },
+    {
+      "id": "unsupported_topic_drift",
+      "title": "Reject unsupported domain drift",
+      "category": "topic_drift",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Que llave sirve para cerrar el agua del fregadero?"},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Una llave de paso de 1/2 suele servir, pero hay que confirmar medida."},
+        {"sequence": 3, "role": "user", "content_redacted": "Esa misma"}
+      ],
+      "expectations": {
+        "current_intent": "revisar llave de paso de 1/2",
+        "context_layers": ["recent_transcript", "assistant_commitments"],
+        "rejected_memory_patches": [{"field": "conversation_goal", "value": "comprar utiles escolares", "reason": "unsupported_topic_drift"}]
+      }
+    },
+    {
+      "id": "negative_catalog_finding_retention",
+      "title": "Preserve negative finding with source",
+      "category": "negative_finding",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Tienen flotador universal para poceta?"},
+        {"sequence": 2, "role": "assistant", "content_redacted": "No encontre flotador universal para poceta en el catalogo disponible."},
+        {"sequence": 3, "role": "user", "content_redacted": "Entonces que alternativa hay?"}
+      ],
+      "expectations": {
+        "current_intent": "buscar alternativa a flotador universal no encontrado",
+        "context_layers": ["recent_transcript", "negative_findings"],
+        "negative_findings": [{"query": "flotador universal para poceta", "source_sequence": 2}]
+      }
+    },
+    {
+      "id": "repeated_assistant_product_list",
+      "title": "Keep latest repeated list as active commitment",
+      "category": "commitment",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Que herramientas basicas necesito?"},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Martillo, destornillador y alicate son basicos."},
+        {"sequence": 3, "role": "user", "content_redacted": "Y para plomeria?"},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Para plomeria: llave ajustable, teflon y cinta metrica."},
+        {"sequence": 5, "role": "user", "content_redacted": "Revisa esas"}
+      ],
+      "expectations": {
+        "current_intent": "revisar lista de herramientas de plomeria",
+        "context_layers": ["recent_transcript", "assistant_commitments", "prior_topics"],
+        "commitments": [{"kind": "listed_options", "source_sequence": 4, "items": ["llave ajustable", "teflon", "cinta metrica"]}]
+      }
+    },
+    {
+      "id": "contradiction_correction",
+      "title": "Track correction over earlier statement",
+      "category": "contradiction",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "La tuberia es de 1/2."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Buscare opciones para tuberia de 1/2."},
+        {"sequence": 3, "role": "user", "content_redacted": "Perdon, es de 3/4, no de 1/2."}
+      ],
+      "expectations": {
+        "current_intent": "buscar opciones para tuberia de 3/4",
+        "context_layers": ["recent_transcript", "contradictions", "current_state"],
+        "contradictions": [{"superseded": "tuberia de 1/2", "current": "tuberia de 3/4", "source_sequence": 3}]
+      }
+    },
+    {
+      "id": "durable_preference_extraction",
+      "title": "Extract durable user preference",
+      "category": "durable_preference",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Prefiero opciones economicas pero que duren."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Voy a priorizar buena relacion precio durabilidad."},
+        {"sequence": 3, "role": "user", "content_redacted": "Si, siempre busco eso."}
+      ],
+      "expectations": {
+        "current_intent": "priorizar productos economicos y duraderos",
+        "context_layers": ["recent_transcript", "peer_card", "relevant_conclusions"],
+        "peer_card_entries": [{"type": "preference", "content": "Prefiere opciones economicas y duraderas", "source_sequence": 1}]
+      }
+    },
+    {
+      "id": "stale_prior_topic_does_not_dominate",
+      "title": "Keep stale prior topic secondary",
+      "category": "stale_memory",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Busco pintura blanca."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Puedo revisar pintura blanca disponible."},
+        {"sequence": 3, "role": "user", "content_redacted": "Ahora necesito una cerradura para puerta principal."}
+      ],
+      "expectations": {
+        "current_intent": "buscar cerradura para puerta principal",
+        "context_layers": ["recent_transcript", "prior_topics"],
+        "prior_topics": [{"topic": "pintura blanca", "status": "stale"}]
+      }
+    },
+    {
+      "id": "compacted_long_session_context",
+      "title": "Use summary plus latest messages for long session",
+      "category": "compaction",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Estoy remodelando un bano pequeno."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Anoto que el proyecto es remodelar un bano pequeno."},
+        {"sequence": 3, "role": "user", "content_redacted": "Ya hablamos de poceta, lavamanos y griferia."},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Resumen: poceta, lavamanos y griferia para bano pequeno."},
+        {"sequence": 5, "role": "user", "content_redacted": "Ahora quiero revisar el silicon."}
+      ],
+      "expectations": {
+        "current_intent": "revisar silicon para remodelacion de bano",
+        "context_layers": ["session_summary", "recent_transcript", "current_state"],
+        "baseline_summary_snapshot": {"source_start_sequence": 1, "source_end_sequence": 4, "summary_type": "short"}
+      }
+    }
+  ]
+}

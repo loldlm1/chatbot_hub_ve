@@ -224,6 +224,42 @@ Bounded older-context recall exists as a tenant-scoped sanitized layer with a
 strict token cap and remains disabled by default outside QA until later quality
 evaluation proves its benefit.
 
+Phase 48 replaces planner-owned memory mutation and standalone context
+compaction with an Elixir-native `AgentMemory` boundary inspired by Honcho's
+store, reason, query, and inject loop. Honcho remains an architecture reference
+only; the Hub does not add a Honcho runtime dependency, external memory service,
+or provider abstraction. Accepted memory is stored only in the Hub Postgres
+database under tenant-scoped contexts.
+
+`AgentMemory` owns memory products derived from completed safe turns, not the
+planner. The intended module responsibilities are:
+
+- `MemoryIngestor`: converts completed redacted turns, safe tool outcomes,
+  public product-card metadata, and negative findings into idempotent memory
+  events.
+- `MemoryDeriver`: runs narrow LLM-backed specialist jobs to extract explicit
+  observations, assistant commitments, candidate conclusions, contradictions,
+  candidate peer-card entries, and summary inputs.
+- `MemoryValidator`: requires source provenance, tenant/session ownership,
+  retention metadata, privacy class, and optional LLM semantic validation before
+  memory can become active.
+- `MemoryStore`: persists accepted observations, conclusions, commitments,
+  peer cards, summaries, context manifests, and safe memory reasoning attempts.
+- `ContextAssembler`: selects summaries, peer cards, current state,
+  commitments, relevant conclusions, contradictions, negative findings, recent
+  transcript, RAG/live facts, and workflow state within the phase token budget.
+- `MemoryGuard`: blocks unsupported topic drift and unsafe planner-only visible
+  responses before they reach the shopper.
+- `MemoryPruner`: removes expired events, rejected candidates, context
+  manifests, and short-retention reasoning attempts without deleting allowed
+  summaries or usage rollups.
+
+Planner outputs may contain non-persistent annotations such as current intent,
+follow-up references, evidence gaps, and tool objectives. They must not directly
+write durable facts, peer cards, summaries, commitments, conversation goals, or
+unresolved memory fields. Memory changes flow through `AgentMemory` events,
+reasoning attempts, validation, and accepted-memory persistence.
+
 Live routing is tenant-configured as an ordered list of explicit provider/model
 route ids such as `openrouter/openai/gpt-oss-120b` and
 `cerebras/gpt-oss-120b`. The first route is primary. Later routes are app-owned

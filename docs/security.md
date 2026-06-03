@@ -78,6 +78,35 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
   must preserve safe summaries, usage rollups, LLM attempt metadata, and audit
   records unless a later retention plan explicitly changes those policies.
 
+## AgentMemory Boundary
+
+- Phase 48 `AgentMemory` consumes only redacted chat messages and safe derived
+  events from completed turns. It must not consume raw browser message text,
+  raw prompts, provider request bodies, provider response bodies, hidden
+  reasoning, credentials, authorization headers, widget tokens, integration
+  tokens, admin tokens, session tokens, or raw e-commerce credentials.
+- Accepted memory remains app-owned and tenant-scoped in the Hub Postgres
+  database. Do not add Honcho or any other external memory service as a runtime
+  dependency for this phase.
+- Memory derivation, validation, summary, dream/consolidation, and context
+  assembly attempts may store safe metadata and sanitized structured outputs
+  only: tenant/session identifiers, source ranges, hashes, provider/model,
+  status, token estimates, schema hashes, output hashes, and safe error classes.
+- Planner attempts may emit non-persistent annotations, but they must not be
+  able to directly persist durable facts, peer cards, summaries, commitments,
+  conversation goals, or unresolved memory fields.
+- `AgentMemory` tables that contain redacted conversational evidence must carry
+  explicit retention metadata. Longer-lived memory products must be summaries,
+  validated conclusions, peer-card entries, usage metrics, or other safe
+  derived records with source provenance.
+- Context manifests may record which memory layers were injected and their token
+  estimates, but must not store raw prompts, raw transcripts, provider payloads,
+  credentials, or hidden reasoning.
+- Memory telemetry and admin/debug surfaces must be allowlisted and
+  tenant-aware. They may expose safe counts, statuses, source ranges, summaries,
+  and sanitized rejected-candidate reasons; they must not become raw transcript
+  or prompt viewers.
+
 ## LLM Boundary
 
 - Controllers, `Chat`, jobs, and future RAG modules must call hub-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
