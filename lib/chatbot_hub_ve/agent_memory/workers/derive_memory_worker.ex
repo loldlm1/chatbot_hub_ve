@@ -54,10 +54,26 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker do
 
   defp derive(scope, memory_session) do
     case Deriver.derive(scope, memory_session) do
-      {:ok, _attempt} ->
-        :ok
+      {:ok, derivation_attempt} ->
+        accept(scope, memory_session, derivation_attempt)
 
       {:skip, _reason} ->
+        :ok
+
+      {:error, %LLMError{retryable: true} = error} ->
+        {:error, error.message}
+
+      {:error, %LLMError{} = error} ->
+        {:cancel, error.message}
+
+      {:error, reason} ->
+        {:error, inspect(reason)}
+    end
+  end
+
+  defp accept(scope, memory_session, derivation_attempt) do
+    case AgentMemory.accept_derivation_attempt(scope, memory_session, derivation_attempt) do
+      {:ok, _result} ->
         :ok
 
       {:error, %LLMError{retryable: true} = error} ->

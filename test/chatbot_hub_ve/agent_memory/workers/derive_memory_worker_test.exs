@@ -60,7 +60,17 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorkerTest do
     assert observation["source_event_ids"] != []
     assert observation["source_message_ids"] != []
     assert commitment_content =~ "Assistant committed"
-    assert AgentMemory.list_observations(scope, memory_session) == []
+
+    assert [%ReasoningAttempt{} = validation_attempt] =
+             AgentMemory.list_reasoning_attempts(scope, memory_session,
+               attempt_type: "memory_validation"
+             )
+
+    assert validation_attempt.status == "succeeded"
+    assert validation_attempt.sanitized_output["accepted_count"] > 0
+
+    assert observations = AgentMemory.list_observations(scope, memory_session, status: "accepted")
+    assert Enum.any?(observations, &(&1.level == "explicit"))
 
     refute inspect(attempt) =~ "ana@example.com"
     refute inspect(attempt.metadata) =~ "provider_response"

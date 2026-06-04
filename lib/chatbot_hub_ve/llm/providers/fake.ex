@@ -68,6 +68,9 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
 
   defp grounded_content(%Request{} = request) do
     cond do
+      request.metadata["agent_memory_task"] == "memory_validation" ->
+        memory_validation_content(request)
+
       request.metadata["agent_memory_task"] == "memory_derivation" ->
         memory_derivation_content(request)
 
@@ -299,6 +302,63 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
   end
 
   defp safe_event_content(_event_ref), do: "redacted event"
+
+  defp memory_validation_content(%Request{} = request) do
+    candidates = request.metadata["memory_validation_candidates"] || []
+
+    Jason.encode!(%{
+      "decisions" => Enum.map(candidates, &memory_validation_decision/1)
+    })
+  end
+
+  defp memory_validation_decision(%{} = candidate) do
+    content = candidate["content"] |> to_string() |> normalize_text()
+    risk_category = validation_risk_category(candidate)
+    status = validation_status(content)
+
+    %{
+      "candidate_ref" => candidate["candidate_ref"],
+      "status" => status,
+      "risk_category" => risk_category,
+      "reason" => validation_reason(status),
+      "source_event_ids" => List.wrap(candidate["source_event_ids"]),
+      "source_message_ids" => List.wrap(candidate["source_message_ids"])
+    }
+  end
+
+  defp validation_status(content) do
+    cond do
+      Regex.match?(~r/\b(?:utiles escolares|escolar|cuaderno|lapiz|boligrafo|morral)\b/u, content) ->
+        "unsupported"
+
+      Regex.match?(~r/\b(?:ambiguous|ambiguo|ambigua|no claro)\b/u, content) ->
+        "ambiguous"
+
+      Regex.match?(~r/\b(?:contradice|contradiction|conflicto)\b/u, content) ->
+        "contradicted"
+
+      true ->
+        "supported"
+    end
+  end
+
+  defp validation_reason("unsupported"), do: "unsupported_topic_drift"
+  defp validation_reason("ambiguous"), do: "ambiguous_source_support"
+  defp validation_reason("contradicted"), do: "contradicted_by_source"
+  defp validation_reason("supported"), do: "supported_by_cited_events"
+
+  defp validation_risk_category(%{"risk_category" => risk_category})
+       when risk_category in [
+              "topic_change",
+              "durable_preference",
+              "contradiction",
+              "commitment",
+              "current_intent",
+              "negative_finding"
+            ],
+       do: risk_category
+
+  defp validation_risk_category(_candidate), do: "current_intent"
 
   defp latest_user_message(%Request{} = request) do
     request.messages

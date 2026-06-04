@@ -1,0 +1,472 @@
+defmodule ChatbotHubVe.AgentMemory.Acceptance do
+  @moduledoc """
+  Promotes validated AgentMemory candidates and quarantines rejected candidates.
+  """
+
+  import Ecto.Query
+
+  alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract
+  alias ChatbotHubVe.AgentMemory.Event
+  alias ChatbotHubVe.AgentMemory.PeerCard
+  alias ChatbotHubVe.AgentMemory.Prompts.MemoryValidator
+  alias ChatbotHubVe.AgentMemory.ReasoningAttempt
+  alias ChatbotHubVe.AgentMemory.ReasoningAttempts
+  alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
+  alias ChatbotHubVe.AgentMemory.Validator
+  alias ChatbotHubVe.LLM
+  alias ChatbotHubVe.LLM.Error, as: LLMError
+  alias ChatbotHubVe.LLM.Response
+  alias ChatbotHubVe.LLM.Usage
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants.Scope
+
+  @default_provider :fake
+  @default_model "fake:test"
+
+  def accept_derivation_attempt(
+        %Scope{} = scope,
+        %MemorySession{} = memory_session,
+        %ReasoningAttempt{} = derivation_attempt,
+        opts \\ []
+      ) do
+    with :ok <- ensure_derivation_attempt(scope, memory_session, derivation_attempt),
+         {:ok, deterministic} <-
+           Validator.validate_output(scope, memory_session, derivation_attempt.sanitized_output),
+         {:ok, validation_input} <-
+           build_validation_input(scope, memory_session, deterministic, opts),
+         {:ok, validation_attempt} <-
+           create_validation_attempt(scope, memory_session, derivation_attempt, validation_input),
+         {:ok, validation_output, response} <-
+           run_semantic_validation(scope, validation_attempt, validation_input, opts),
+         {:ok, result} <-
+           persist_outcome(
+             scope,
+             memory_session,
+             validation_attempt,
+             validation_input,
+             validation_output,
+             response
+           ) do
+      {:ok, result}
+    end
+  end
+
+  defp build_validation_input(
+         scope,
+         memory_session,
+         %{accepted: candidates, rejected: rejected},
+         opts
+       ) do
+    events = events_for_candidates(scope, memory_session, candidates)
+
+    with {:ok, request} <-
+           maybe_build_request(scope, memory_session, candidates, events, opts) do
+      {:ok,
+       %{
+         candidates: candidates,
+         deterministic_rejections: rejected,
+         events: events,
+         request: request
+       }}
+    end
+  end
+
+  defp maybe_build_request(_scope, _memory_session, [], _events, _opts), do: {:ok, nil}
+
+  defp maybe_build_request(scope, memory_session, candidates, events, opts) do
+    MemoryValidator.build_request(scope, memory_session, candidates, events, opts)
+  end
+
+  defp create_validation_attempt(scope, memory_session, derivation_attempt, validation_input) do
+    ReasoningAttempts.create_started(scope, memory_session, %{
+      attempt_type: "memory_validation",
+      schema_name: MemoryValidationContract.schema_name(),
+      schema_version: MemoryValidationContract.schema_version(),
+      schema_hash: MemoryValidationContract.schema_hash(),
+      input_hash: validation_input_hash(validation_input),
+      source_start_sequence: derivation_attempt.source_start_sequence,
+      source_end_sequence: derivation_attempt.source_end_sequence,
+      source_message_ids: derivation_attempt.source_message_ids,
+      source_event_ids: derivation_attempt.source_event_ids,
+      metadata: %{
+        "task" => "memory_validation",
+        "derivation_attempt_id" => derivation_attempt.id,
+        "candidate_count" => length(validation_input.candidates),
+        "deterministic_rejection_count" => length(validation_input.deterministic_rejections),
+        "input_token_estimate" => input_token_estimate(validation_input),
+        "schema_name" => MemoryValidationContract.schema_name(),
+        "schema_version" => MemoryValidationContract.schema_version()
+      }
+    })
+  end
+
+  defp run_semantic_validation(_scope, _validation_attempt, %{candidates: []}, _opts) do
+    output = %{
+      "schema_name" => MemoryValidationContract.schema_name(),
+      "schema_version" => MemoryValidationContract.schema_version(),
+      "decisions" => []
+    }
+
+    {:ok, response} =
+      Response.new(%{
+        content: Jason.encode!(output),
+        provider: "local",
+        model: "deterministic",
+        usage: %Usage{},
+        latency_ms: 0
+      })
+
+    {:ok, output, response}
+  end
+
+  defp run_semantic_validation(scope, validation_attempt, validation_input, opts) do
+    case LLM.complete(validation_input.request, llm_opts(opts)) do
+      {:ok, %Response{} = response} ->
+        candidate_refs = MemoryValidator.candidate_refs(validation_input.candidates)
+
+        case MemoryValidationContract.parse(response.content, candidate_refs) do
+          {:ok, output} ->
+            {:ok, output, response}
+
+          {:error, reason} ->
+            error =
+              LLMError.invalid_response("Memory validation output failed contract", %{
+                "contract_failure" => inspect(reason)
+              })
+
+            ReasoningAttempts.mark_failed(scope, validation_attempt, error)
+            {:error, error}
+        end
+
+      {:error, %LLMError{} = error} ->
+        ReasoningAttempts.mark_failed(scope, validation_attempt, error)
+        {:error, error}
+    end
+  end
+
+  defp persist_outcome(
+         scope,
+         memory_session,
+         validation_attempt,
+         validation_input,
+         validation_output,
+         response
+       ) do
+    decisions_by_ref = decisions_by_ref(validation_output)
+
+    {supported_candidates, semantic_rejections} =
+      validation_input.candidates
+      |> Enum.split_with(fn candidate ->
+        get_in(decisions_by_ref, [candidate["candidate_ref"], "status"]) == "supported"
+      end)
+      |> then(fn {supported, rejected_or_missing} ->
+        {supported, Enum.map(rejected_or_missing, &semantic_rejection(&1, decisions_by_ref))}
+      end)
+
+    rejected_candidates = validation_input.deterministic_rejections ++ semantic_rejections
+
+    sanitized_output =
+      validation_audit_output(validation_output, supported_candidates, rejected_candidates)
+
+    Repo.transaction(fn ->
+      with {:ok, promoted} <-
+             promote_candidates(scope, memory_session, validation_attempt, supported_candidates),
+           {:ok, updated_attempt} <-
+             ReasoningAttempts.mark_succeeded(
+               scope,
+               validation_attempt,
+               response,
+               sanitized_output,
+               metadata: %{
+                 "accepted_candidate_count" => length(supported_candidates),
+                 "quarantined_candidate_count" => length(rejected_candidates)
+               }
+             ) do
+        %{
+          validation_attempt: updated_attempt,
+          accepted: promoted,
+          rejected: rejected_candidates
+        }
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp promote_candidates(scope, memory_session, validation_attempt, candidates) do
+    with {:ok, peers} <- memory_peers(scope, memory_session) do
+      Enum.reduce_while(candidates, {:ok, []}, fn candidate, {:ok, promoted} ->
+        case promote_candidate(scope, memory_session, validation_attempt, peers, candidate) do
+          {:ok, promoted_item} -> {:cont, {:ok, [promoted_item | promoted]}}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      end)
+      |> case do
+        {:ok, promoted} -> {:ok, Enum.reverse(promoted)}
+        error -> error
+      end
+    end
+  end
+
+  defp promote_candidate(
+         scope,
+         memory_session,
+         validation_attempt,
+         peers,
+         %{
+           "product_type" => "observation"
+         } = candidate
+       ) do
+    attrs =
+      %{
+        observer_peer_id: peers.assistant.id,
+        observed_peer_id: peers.shopper.id,
+        source_event_id: candidate["source_event_id"],
+        level: candidate["level"],
+        status: "accepted",
+        content: candidate["content"],
+        confidence: candidate["confidence"],
+        source_start_sequence: candidate["source_start_sequence"],
+        source_end_sequence: candidate["source_end_sequence"],
+        source_message_ids: candidate["source_message_ids"],
+        source_event_ids: candidate["source_event_ids"],
+        privacy_class: candidate["privacy_class"],
+        retention_policy: candidate["retention_policy"],
+        expires_at: candidate["expires_at"],
+        metadata: product_metadata(validation_attempt, candidate)
+      }
+
+    case AgentMemory.create_observation(scope, memory_session, attrs) do
+      {:ok, observation} -> {:ok, %{type: :observation, item: observation}}
+      {:error, changeset} -> maybe_duplicate(:observation, changeset)
+    end
+  end
+
+  defp promote_candidate(
+         scope,
+         memory_session,
+         validation_attempt,
+         _peers,
+         %{
+           "product_type" => "conclusion"
+         } = candidate
+       ) do
+    attrs = %{
+      reasoning_attempt_id: validation_attempt.id,
+      conclusion_type: candidate["conclusion_type"],
+      status: "accepted",
+      content: candidate["content"],
+      confidence: candidate["confidence"],
+      source_start_sequence: candidate["source_start_sequence"],
+      source_end_sequence: candidate["source_end_sequence"],
+      source_message_ids: candidate["source_message_ids"],
+      source_event_ids: candidate["source_event_ids"],
+      source_observation_ids: [],
+      privacy_class: candidate["privacy_class"],
+      retention_policy: candidate["retention_policy"],
+      expires_at: candidate["expires_at"],
+      metadata: product_metadata(validation_attempt, candidate)
+    }
+
+    case AgentMemory.create_conclusion(scope, memory_session, attrs) do
+      {:ok, conclusion} -> {:ok, %{type: :conclusion, item: conclusion}}
+      {:error, changeset} -> maybe_duplicate(:conclusion, changeset)
+    end
+  end
+
+  defp promote_candidate(
+         scope,
+         memory_session,
+         validation_attempt,
+         peers,
+         %{
+           "product_type" => "peer_card"
+         } = candidate
+       ) do
+    attrs = %{
+      observer_peer_id: peers.assistant.id,
+      observed_peer_id: peers.shopper.id,
+      chat_session_id: memory_session.chat_session_id,
+      entry_type: candidate["entry_type"],
+      status: "active",
+      content: candidate["content"],
+      position: next_peer_card_position(scope, peers.shopper, candidate["entry_type"]),
+      source_start_sequence: candidate["source_start_sequence"],
+      source_end_sequence: candidate["source_end_sequence"],
+      source_message_ids: candidate["source_message_ids"],
+      source_observation_ids: [],
+      privacy_class: candidate["privacy_class"],
+      retention_policy: candidate["retention_policy"],
+      expires_at: candidate["expires_at"],
+      metadata: product_metadata(validation_attempt, candidate)
+    }
+
+    case AgentMemory.create_peer_card(scope, attrs) do
+      {:ok, peer_card} -> {:ok, %{type: :peer_card, item: peer_card}}
+      {:error, changeset} -> maybe_duplicate(:peer_card, changeset)
+    end
+  end
+
+  defp promote_candidate(_scope, _memory_session, _validation_attempt, _peers, candidate),
+    do: {:error, {:unsupported_candidate_type, candidate["product_type"]}}
+
+  defp memory_peers(scope, memory_session) do
+    with {:ok, assistant} <-
+           AgentMemory.upsert_peer(scope, %{
+             peer_key: "assistant:default",
+             peer_type: "assistant",
+             display_label: "Assistant"
+           }),
+         {:ok, shopper} <-
+           AgentMemory.upsert_peer(scope, %{
+             peer_key: "shopper:#{memory_session.session_key}",
+             peer_type: "shopper",
+             display_label: "Shopper"
+           }) do
+      {:ok, %{assistant: assistant, shopper: shopper}}
+    end
+  end
+
+  defp validation_audit_output(validation_output, supported_candidates, rejected_candidates) do
+    %{
+      "schema_name" => MemoryValidationContract.schema_name(),
+      "schema_version" => MemoryValidationContract.schema_version(),
+      "decisions" => validation_output["decisions"],
+      "accepted_candidate_refs" => Enum.map(supported_candidates, & &1["candidate_ref"]),
+      "rejected_candidates" => rejected_candidates,
+      "accepted_count" => length(supported_candidates),
+      "rejected_count" => length(rejected_candidates)
+    }
+  end
+
+  defp semantic_rejection(candidate, decisions_by_ref) do
+    decision = decisions_by_ref[candidate["candidate_ref"]]
+
+    candidate
+    |> Validator.safe_rejection("semantic_#{decision_status(decision)}")
+    |> Map.put("decision_status", decision_status(decision))
+    |> Map.put("semantic_reason", semantic_reason(decision))
+  end
+
+  defp decision_status(%{"status" => status}), do: status
+  defp decision_status(_decision), do: "ambiguous"
+
+  defp semantic_reason(%{"reason" => reason}), do: reason
+  defp semantic_reason(_decision), do: "missing_validation_decision"
+
+  defp decisions_by_ref(validation_output) do
+    validation_output
+    |> Map.get("decisions", [])
+    |> Map.new(fn decision -> {decision["candidate_ref"], decision} end)
+  end
+
+  defp product_metadata(validation_attempt, candidate) do
+    %{
+      "candidate_ref" => candidate["candidate_ref"],
+      "risk_category" => candidate["risk_category"],
+      "validation_attempt_id" => validation_attempt.id
+    }
+  end
+
+  defp next_peer_card_position(scope, shopper_peer, entry_type) do
+    scope
+    |> AgentMemory.list_peer_cards(shopper_peer,
+      entry_type: entry_type,
+      limit: PeerCard.max_items_per_type()
+    )
+    |> length()
+    |> Kernel.+(1)
+    |> min(PeerCard.max_items_per_type())
+  end
+
+  defp events_for_candidates(_scope, _memory_session, []), do: []
+
+  defp events_for_candidates(scope, memory_session, candidates) do
+    event_ids =
+      candidates
+      |> MemoryValidator.source_event_ids()
+
+    Event
+    |> where([event], event.tenant_id == ^scope.tenant_id)
+    |> where([event], event.agent_memory_session_id == ^memory_session.id)
+    |> where([event], event.id in ^event_ids)
+    |> order_by([event], asc: event.inserted_at, asc: event.id)
+    |> Repo.all()
+  end
+
+  defp validation_input_hash(%{
+         request: nil,
+         candidates: candidates,
+         deterministic_rejections: rejected
+       }) do
+    ReasoningAttempts.hash(%{
+      "candidate_refs" => MemoryValidator.candidate_refs(candidates),
+      "deterministic_rejections" => Enum.map(rejected, & &1["candidate_ref"])
+    })
+  end
+
+  defp validation_input_hash(%{request: _request, candidates: candidates, events: events}) do
+    MemoryValidator.input_hash(candidates, events)
+  end
+
+  defp input_token_estimate(%{request: nil}), do: 0
+  defp input_token_estimate(%{request: request}), do: request.metadata["input_token_estimate"]
+
+  defp maybe_duplicate(type, %Ecto.Changeset{} = changeset) do
+    if duplicate_changeset?(changeset) do
+      {:ok, %{type: type, item: :duplicate}}
+    else
+      {:error, changeset}
+    end
+  end
+
+  defp duplicate_changeset?(%Ecto.Changeset{errors: errors}) do
+    Enum.any?(errors, fn {_field, {_message, opts}} ->
+      Keyword.get(opts, :constraint) == :unique
+    end)
+  end
+
+  defp ensure_derivation_attempt(
+         %Scope{} = scope,
+         %MemorySession{} = memory_session,
+         %ReasoningAttempt{} = attempt
+       ) do
+    cond do
+      memory_session.tenant_id != scope.tenant_id ->
+        {:error, :not_found}
+
+      attempt.tenant_id != scope.tenant_id ->
+        {:error, :not_found}
+
+      attempt.agent_memory_session_id != memory_session.id ->
+        {:error, :not_found}
+
+      attempt.attempt_type != "memory_derivation" ->
+        {:error, :invalid_attempt_type}
+
+      attempt.status != "succeeded" ->
+        {:error, :attempt_not_succeeded}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp llm_opts(opts) do
+    [
+      provider: Keyword.get(opts, :provider, config_value(:provider, @default_provider)),
+      model: Keyword.get(opts, :model, config_value(:model, @default_model)),
+      skip_model_catalog_validation: true,
+      structured_outputs: true,
+      response_format: MemoryValidationContract.response_format()
+    ]
+  end
+
+  defp config_value(key, default) do
+    :chatbot_hub_ve
+    |> Application.get_env(:agent_memory, [])
+    |> Keyword.get(:validation, [])
+    |> Keyword.get(key, default)
+  end
+end

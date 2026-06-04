@@ -10,6 +10,9 @@ defmodule ChatbotHubVe.AgentMemory do
 
   alias ChatbotHubVe.AgentMemory.Store
 
+  defdelegate accept_derivation_attempt(scope, memory_session, derivation_attempt, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Acceptance
+
   defdelegate list_reasoning_attempts(scope, memory_session, opts \\ []),
     to: ChatbotHubVe.AgentMemory.ReasoningAttempts,
     as: :list_for_session

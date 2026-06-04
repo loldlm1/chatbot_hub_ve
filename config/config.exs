@@ -116,6 +116,13 @@ config :chatbot_hub_ve, :agent_memory,
     max_input_tokens: 1_800,
     max_output_tokens: 900,
     retention_days: 30
+  ],
+  validation: [
+    enabled: true,
+    provider: :fake,
+    model: "fake:test",
+    max_output_tokens: 900,
+    retention_days: 30
   ]
 
 config :chatbot_hub_ve, :openrouter_model_validation,
