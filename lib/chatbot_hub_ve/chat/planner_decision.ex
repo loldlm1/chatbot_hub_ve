@@ -16,6 +16,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   @query_revision_reasons ~w(none more_specific_user_intent remove_wrong_category add_missing_constraint use_product_synonym correct_surface_or_use_case)
   @tool_activity_text_chars 140
   @evidence_fit_reason_chars 240
+  @planner_annotation_chars 240
+  @context_layer_chars 80
 
   def answer_kinds, do: @answer_kinds
   def turn_actions, do: @turn_actions
@@ -49,6 +51,22 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "description" =>
                 "Consulta semantica breve en espanol para orientar continuidad o herramientas. Debe estar llena cuando turn_action sea tool_assessment; puede estar vacia en saludos y aclaraciones simples."
+            },
+            "current_intent" => %{
+              "type" => "string",
+              "description" =>
+                "Anotacion no persistente de la intencion actual del usuario, basada solo en el ultimo turno y el contexto read-only recibido. No escribas memoria durable, hechos del cliente ni preferencias permanentes."
+            },
+            "follow_up_reference" => %{
+              "type" => "string",
+              "description" =>
+                "Anotacion no persistente que identifica a que lista, compromiso o estado reciente se refiere el usuario cuando haya seguimiento o anafora. Usa cadena vacia si no hay referencia clara."
+            },
+            "context_layers_used" => %{
+              "type" => "array",
+              "description" =>
+                "Nombres de capas de contexto read-only que usaste para esta decision, por ejemplo current_state, commitments, peer_card o planner_recent_transcript. Usa lista vacia si no usaste contexto adicional.",
+              "items" => %{"type" => "string"}
             },
             "answer_text" => %{
               "type" => "string",
@@ -107,13 +125,15 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "description" =>
                 "Resumen breve y auditable de por que la evidencia coincide o no con la intencion del usuario. No incluyas razonamiento oculto ni texto final visible."
-            },
-            "memory_patch" => MemoryPatch.schema()
+            }
           },
           "required" => [
             "turn_action",
             "catalog_intent",
             "normalized_query",
+            "current_intent",
+            "follow_up_reference",
+            "context_layers_used",
             "answer_text",
             "tool_objective",
             "evidence_gap",
@@ -121,8 +141,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "tool_activity_text",
             "evidence_judgement",
             "query_revision",
-            "evidence_fit_reason",
-            "memory_patch"
+            "evidence_fit_reason"
           ]
         }
       }
@@ -151,6 +170,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "needs_tools" => Map.get(decision, :needs_tools),
       "needs_clarification" => Map.get(decision, :needs_clarification),
       "normalized_query" => Map.get(decision, :normalized_query),
+      "current_intent" => Map.get(decision, :current_intent),
+      "follow_up_reference" => Map.get(decision, :follow_up_reference),
+      "context_layers_used" => Map.get(decision, :context_layers_used),
       "tool_objective" => Map.get(decision, :tool_objective),
       "evidence_gap" => Map.get(decision, :evidence_gap),
       "planner_stage_echo" => Map.get(decision, :planner_stage_echo),
@@ -158,12 +180,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "evidence_judgement" => Map.get(decision, :evidence_judgement),
       "query_revision" => Map.get(decision, :query_revision),
       "evidence_fit_reason" => Map.get(decision, :evidence_fit_reason),
-      "memory_patch" =>
-        MemoryPatch.audit(%{
-          patch: Map.get(decision, :memory_patch),
-          status: Map.get(decision, :memory_patch_status, "absent"),
-          diagnostics: Map.get(decision, :memory_patch_diagnostics, [])
-        }),
+      "legacy_memory_patch" => legacy_memory_patch_audit(decision),
       "clarification_required" => Map.get(decision, :needs_clarification) == true,
       "simple_answer_available" => Map.get(decision, :completion_mode) == "answer_now"
     }
@@ -180,6 +197,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       needs_tools: true,
       needs_clarification: false,
       normalized_query: "",
+      current_intent: "",
+      follow_up_reference: "",
+      context_layers_used: [],
       tool_objective: "",
       evidence_gap: "catalog_needed",
       planner_stage_echo: nil,
@@ -190,6 +210,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       simple_answer_text: "",
       clarification_question: "",
       memory_patch: nil,
+      legacy_memory_patch: nil,
       memory_patch_status: "absent",
       memory_patch_diagnostics: []
     }
@@ -233,7 +254,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     with turn_action when turn_action in @turn_actions <- normalize_turn_action(raw_turn_action) do
       normalized_query = query_value(normalized_query) |> String.slice(0, 180)
 
-      memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
+      legacy_memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
 
       tool_objective =
         envelope
@@ -255,6 +276,15 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         needs_tools: turn_action == "tool_assessment",
         needs_clarification: turn_action == "needs_clarification",
         normalized_query: normalized_query,
+        current_intent:
+          envelope
+          |> Map.get("current_intent", normalized_query)
+          |> safe_text(@planner_annotation_chars),
+        follow_up_reference:
+          envelope
+          |> Map.get("follow_up_reference", "")
+          |> safe_text(@planner_annotation_chars),
+        context_layers_used: context_layers_used_value(Map.get(envelope, "context_layers_used")),
         tool_objective: tool_objective,
         evidence_gap: evidence_gap,
         planner_stage_echo: planner_stage_echo_value(Map.get(envelope, "planner_stage_echo")),
@@ -274,9 +304,10 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         simple_answer_text: visible_answer_text(turn_action, answer_text, "answer_now"),
         clarification_question:
           visible_answer_text(turn_action, answer_text, "needs_clarification"),
-        memory_patch: memory_patch.patch,
-        memory_patch_status: memory_patch.status,
-        memory_patch_diagnostics: memory_patch.diagnostics
+        memory_patch: nil,
+        legacy_memory_patch: Map.get(legacy_memory_patch, :legacy_patch),
+        memory_patch_status: legacy_memory_patch.status,
+        memory_patch_diagnostics: legacy_memory_patch.diagnostics
       }
       |> new_decision()
       |> validate_stage_contract(opts)
@@ -538,6 +569,37 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
     do: safe_text(value, @tool_activity_text_chars)
 
   defp tool_activity_text_value(_value), do: ""
+
+  defp context_layers_used_value(values) when is_list(values) do
+    values
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&safe_layer_name/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Enum.take(16)
+  end
+
+  defp context_layers_used_value(_values), do: []
+
+  defp legacy_memory_patch_audit(decision) when is_map(decision) do
+    audit =
+      MemoryPatch.audit(%{
+        patch: nil,
+        legacy_patch: Map.get(decision, :legacy_memory_patch),
+        status: Map.get(decision, :memory_patch_status, "absent"),
+        diagnostics: Map.get(decision, :memory_patch_diagnostics, [])
+      })
+
+    if audit["status"] in [nil, "absent"], do: nil, else: audit
+  end
+
+  defp safe_layer_name(value) when is_binary(value) do
+    value
+    |> String.trim()
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9_:-]+/, "_")
+    |> String.slice(0, @context_layer_chars)
+  end
 
   defp safe_text(value, max) when is_binary(value) do
     value

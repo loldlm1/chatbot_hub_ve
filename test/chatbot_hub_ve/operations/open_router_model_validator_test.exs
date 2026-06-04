@@ -451,6 +451,9 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       "turn_action" => "answer_now",
       "catalog_intent" => "none",
       "normalized_query" => "",
+      "current_intent" => "",
+      "follow_up_reference" => "",
+      "context_layers_used" => [],
       "answer_text" => "Hola, puedo ayudar.",
       "tool_objective" => "",
       "evidence_gap" => "none",
@@ -458,8 +461,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       "tool_activity_text" => "",
       "evidence_judgement" => "not_applicable",
       "query_revision" => %{"reason" => "none", "revised_query" => ""},
-      "evidence_fit_reason" => "",
-      "memory_patch" => %{}
+      "evidence_fit_reason" => ""
     })
   end
 
@@ -469,6 +471,9 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
       "turn_action" => turn_action,
       "catalog_intent" => "product_recommendation",
       "normalized_query" => "producto de validacion",
+      "current_intent" => "producto de validacion",
+      "follow_up_reference" => "",
+      "context_layers_used" => [],
       "answer_text" => "",
       "tool_objective" =>
         if(turn_action == "tool_assessment", do: "producto de validacion", else: ""),
@@ -483,8 +488,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
         if(planner_stage == "evidence_review",
           do: "La evidencia coincide con la validacion.",
           else: ""
-        ),
-      "memory_patch" => %{}
+        )
     })
   end
 

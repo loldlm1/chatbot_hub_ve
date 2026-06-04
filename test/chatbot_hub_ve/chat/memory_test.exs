@@ -8,7 +8,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
   alias ChatbotHubVe.RAG.Context, as: RAGContext
   alias ChatbotHubVe.Repo
 
-  test "moves old active intent into prior topics only from planner semantic memory" do
+  test "ignores planner semantic memory patch for active intent" do
     memory = %SessionMemory{
       active_intent: "necesito arreglar una poceta con fuga",
       normalized_intent: "necesito arreglar una poceta con fuga",
@@ -29,11 +29,9 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
         planner_memory_patch: %{"active_intent" => "piezas electricas"}
       )
 
-    assert attrs.active_intent == "piezas electricas"
-
-    assert [%{"intent" => "necesito arreglar una poceta con fuga", "relation" => "shifted"}] =
-             attrs.prior_topics
-
+    assert attrs.active_intent == "necesito arreglar una poceta con fuga"
+    assert attrs.normalized_intent == "necesito arreglar una poceta con fuga"
+    assert attrs.prior_topics == []
     assert attrs.known_constraints == [%{"value" => "poceta"}]
   end
 
@@ -71,7 +69,7 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
     assert memory.unresolved_question == text
   end
 
-  test "anchors only selected products with catalog identity and moves stale anchors to prior context" do
+  test "anchors selected products and ignores planner patch topic shifts" do
     now = ~U[2026-05-19 12:00:00Z]
     memory = %SessionMemory{active_intent: "necesito fijar un cuadro", metadata: %{}}
 
@@ -127,14 +125,14 @@ defmodule ChatbotHubVe.Chat.MemoryTest do
         planner_memory_patch: %{"active_intent" => "piezas electricas"}
       )
 
-    assert shifted_attrs.metadata["active_product_context"] == []
-
     assert [
              %{
                "title" => "Juego de dados 40 piezas",
                "external_id" => "prod_dados_40"
              }
-           ] = shifted_attrs.metadata["prior_product_context"]
+           ] = shifted_attrs.metadata["active_product_context"]
+
+    assert shifted_attrs.metadata["prior_product_context"] == []
   end
 
   test "omits prior topics from prompt text when recent transcript is present" do

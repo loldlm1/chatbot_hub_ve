@@ -13,6 +13,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "turn_action",
              "catalog_intent",
              "normalized_query",
+             "current_intent",
+             "follow_up_reference",
+             "context_layers_used",
              "answer_text",
              "tool_objective",
              "evidence_gap",
@@ -20,8 +23,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "tool_activity_text",
              "evidence_judgement",
              "query_revision",
-             "evidence_fit_reason",
-             "memory_patch"
+             "evidence_fit_reason"
            ]
 
     assert get_in(properties, ["turn_action", "description"]) =~ "unica fuente de verdad"
@@ -37,6 +39,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute get_in(properties, ["turn_action", "description"]) =~ "needs_final_answer"
     assert get_in(properties, ["catalog_intent", "description"]) =~ "No define filtros"
     assert get_in(properties, ["normalized_query", "description"]) =~ "tool_assessment"
+    assert get_in(properties, ["current_intent", "description"]) =~ "no persistente"
+    assert get_in(properties, ["follow_up_reference", "description"]) =~ "lista"
+    assert get_in(properties, ["context_layers_used", "description"]) =~ "read-only"
     assert get_in(properties, ["answer_text", "description"]) =~ "answer_now"
     assert get_in(properties, ["tool_objective", "description"]) =~ "nombres de herramientas"
 
@@ -80,6 +85,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute Map.has_key?(properties, "ranking_strategy")
     refute Map.has_key?(properties, "required_evidence")
     refute Map.has_key?(properties, "recommended_final_effort")
+    refute Map.has_key?(properties, "memory_patch")
   end
 
   test "accepts tool assessment and derives backend routing fields" do
@@ -105,6 +111,9 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute Map.has_key?(decision, :required_evidence)
     refute Map.has_key?(decision, :recommended_final_effort)
     assert decision.normalized_query == "regalo util para casa"
+    assert decision.current_intent == "regalo util para casa"
+    assert decision.follow_up_reference == ""
+    assert decision.context_layers_used == []
     assert decision.tool_objective == "buscar regalos utiles para casa"
     assert decision.evidence_gap == "catalog_needed"
     assert decision.evidence_judgement == "not_applicable"
@@ -439,7 +448,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
-  test "accepts planner-authored semantic memory patch" do
+  test "ignores legacy planner-authored semantic memory patch" do
     response =
       response(%{
         "turn_action" => "tool_assessment",
@@ -454,9 +463,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.memory_patch_status == "accepted"
-    assert decision.memory_patch["active_intent"] == "regalo util para casa"
-    assert "util" in decision.memory_patch["known_constraints"]
+    assert decision.memory_patch == nil
+    assert decision.memory_patch_status == "ignored_legacy"
+    assert "planner_memory_patch_deprecated" in decision.memory_patch_diagnostics
+
+    legacy_audit = PlannerDecision.safe_metadata(decision)["legacy_memory_patch"]
+
+    assert legacy_audit["status"] == "ignored_legacy"
+    assert legacy_audit["diagnostics"] == ["planner_memory_patch_deprecated"]
+
+    assert Enum.sort(legacy_audit["fields"]) == [
+             "active_intent",
+             "conversation_goal",
+             "known_constraints"
+           ]
   end
 
   test "requires a normalized query for tool assessment" do
@@ -523,6 +543,20 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
   end
 
   defp response(content) do
-    %Response{content: Jason.encode!(content), provider: "mock", model: "fake:test"}
+    defaults = %{
+      "follow_up_reference" => "",
+      "context_layers_used" => [],
+      "planner_stage_echo" => "",
+      "tool_activity_text" => "",
+      "evidence_judgement" => "not_applicable",
+      "query_revision" => %{"reason" => "none", "revised_query" => ""},
+      "evidence_fit_reason" => ""
+    }
+
+    %Response{
+      content: Jason.encode!(Map.merge(defaults, content)),
+      provider: "mock",
+      model: "fake:test"
+    }
   end
 end

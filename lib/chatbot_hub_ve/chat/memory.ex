@@ -467,33 +467,6 @@ defmodule ChatbotHubVe.Chat.Memory do
     |> dedupe_items("value")
   end
 
-  defp unresolved_questions(_existing, nil, _intent, _topic_changed?, _now), do: []
-
-  defp unresolved_questions(existing, question, intent, topic_changed?, now) do
-    base = if topic_changed?, do: [], else: existing || []
-
-    merge_items(
-      base,
-      [%{"question" => question, "intent" => intent, "at" => DateTime.to_iso8601(now)}],
-      "question"
-    )
-  end
-
-  defp semantic_unresolved_questions(
-         memory,
-         %{unresolved_questions: [_ | _] = questions},
-         intent,
-         topic_changed?,
-         now
-       ) do
-    existing = if topic_changed?, do: [], else: memory.unresolved_questions || []
-
-    questions
-    |> Enum.reduce(existing, fn %{"question" => question}, acc ->
-      unresolved_questions(acc, question, intent, false, now)
-    end)
-  end
-
   defp semantic_unresolved_questions(memory, _semantic_attrs, _intent, _topic_changed?, _now),
     do: memory.unresolved_questions || []
 

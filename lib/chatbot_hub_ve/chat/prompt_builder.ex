@@ -79,9 +79,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   </politica_de_evidencia>
 
   <politica_de_memoria_del_planificador>
-  Propone memoria semantica solo cuando ayude a continuidad futura.
-  Escribe memoria semantica solo en el campo estructurado correspondiente.
-  Si no hay memoria semantica util, deja esos campos vacios sin forzar contenido.
+  La memoria y AgentMemory son evidencia read-only para continuidad, compromisos y referencias de seguimiento.
+  No escribas, propongas ni modifiques memoria durable, peer cards, conversation_goal, preferencias permanentes ni preguntas no resueltas.
+  Usa solo anotaciones no persistentes como current_intent, follow_up_reference, tool_objective, evidence_gap y context_layers_used.
   </politica_de_memoria_del_planificador>
   """
 
@@ -317,6 +317,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     [
       "La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.",
       "Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.",
+      "Las capas AgentMemory y memoria de sesion son read-only: no intentes escribir memoria ni convertir anotaciones del planner en estado persistente.",
       stage_policy_rule(planner_stage),
       "No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente."
     ]
@@ -423,7 +424,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         transcript_messages: assembled_context.transcript_messages,
         metadata:
           Map.merge(
-            %{"prompt_kind" => "planner", "planner_stage" => planner_stage},
+            %{
+              "prompt_kind" => "planner",
+              "planner_stage" => planner_stage,
+              "agent_memory_context_read_only" => true,
+              "planner_memory_write_allowed" => false
+            },
             assembled_context.context_manifest_metadata
           )
       )
@@ -596,7 +602,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       "catalog_intent" => decision.catalog_intent,
       "needs_tools" => decision.needs_tools,
       "needs_clarification" => decision.needs_clarification,
-      "normalized_query" => decision.normalized_query
+      "normalized_query" => decision.normalized_query,
+      "current_intent" => Map.get(decision, :current_intent),
+      "follow_up_reference" => Map.get(decision, :follow_up_reference),
+      "context_layers_used" => Map.get(decision, :context_layers_used)
     }
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
@@ -622,7 +631,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         Map.get(decision, :needs_clarification, Map.get(decision, "needs_clarification", false)),
       normalized_query:
         Map.get(decision, :normalized_query, Map.get(decision, "normalized_query", "")),
-      memory_patch: Map.get(decision, :memory_patch, Map.get(decision, "memory_patch", nil))
+      current_intent: Map.get(decision, :current_intent, Map.get(decision, "current_intent")),
+      follow_up_reference:
+        Map.get(decision, :follow_up_reference, Map.get(decision, "follow_up_reference")),
+      context_layers_used:
+        Map.get(decision, :context_layers_used, Map.get(decision, "context_layers_used", []))
     }
   end
 

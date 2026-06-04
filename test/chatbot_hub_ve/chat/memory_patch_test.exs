@@ -3,7 +3,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatchTest do
 
   alias ChatbotHubVe.Chat.MemoryPatch
 
-  test "accepts allowlisted semantic fields and redacts sensitive text" do
+  test "normalizes legacy semantic fields for audit and redacts sensitive text" do
     report =
       MemoryPatch.normalize(%{
         "active_intent" => "regalo practico para casa",
@@ -12,11 +12,13 @@ defmodule ChatbotHubVe.Chat.MemoryPatchTest do
         "followup_reference" => "esas opciones de limpieza"
       })
 
-    assert report.status == "accepted"
-    assert report.patch["active_intent"] == "regalo practico para casa"
-    assert "economico" in report.patch["known_constraints"]
-    assert Enum.any?(report.patch["known_constraints"], &String.contains?(&1, "[EMAIL]"))
-    assert report.patch["followup_reference"] == "esas opciones de limpieza"
+    assert report.status == "ignored_legacy"
+    assert report.patch == nil
+    assert report.legacy_patch["active_intent"] == "regalo practico para casa"
+    assert "economico" in report.legacy_patch["known_constraints"]
+    assert Enum.any?(report.legacy_patch["known_constraints"], &String.contains?(&1, "[EMAIL]"))
+    assert report.legacy_patch["followup_reference"] == "esas opciones de limpieza"
+    assert "planner_memory_patch_deprecated" in report.diagnostics
   end
 
   test "rejects internal terms and evidence-owned fields" do
@@ -34,7 +36,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatchTest do
     assert "ignored_unknown_field:stock" in report.diagnostics
   end
 
-  test "converts accepted patch into bounded session memory attrs" do
+  test "does not convert legacy patch into session memory attrs" do
     now = ~U[2026-05-26 12:00:00Z]
 
     attrs =
@@ -46,13 +48,6 @@ defmodule ChatbotHubVe.Chat.MemoryPatchTest do
       }
       |> MemoryPatch.semantic_attrs(now)
 
-    assert attrs.active_intent == "regalo util para casa"
-    assert attrs.normalized_intent == "regalo util para casa"
-
-    assert [%{"value" => "disponible", "source" => "planner_memory_patch"}] =
-             attrs.known_constraints
-
-    assert [%{"question" => "confirmar presupuesto"}] = attrs.unresolved_questions
-    assert attrs.metadata["conversation_goal"] == "elegir una recomendacion"
+    assert attrs == %{}
   end
 end

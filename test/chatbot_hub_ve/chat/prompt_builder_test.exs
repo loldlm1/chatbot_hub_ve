@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
@@ -168,6 +169,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 0).content =~ "mejor valor"
     assert Enum.at(prompt.messages, 0).content =~ "esquema estructurado adjunto"
     assert Enum.at(prompt.messages, 0).content =~ "No escribas nombres de herramientas"
+    assert Enum.at(prompt.messages, 0).content =~ "AgentMemory son evidencia read-only"
+    assert Enum.at(prompt.messages, 0).content =~ "no intentes escribir memoria"
     refute Enum.at(prompt.messages, 0).content =~ "search_catalog"
     refute Enum.at(prompt.messages, 0).content =~ "get_live_facts"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
@@ -177,6 +180,71 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 2).content =~ "<language_guidance>"
     assert Enum.at(prompt.messages, 2).content =~ "<disambiguation_policy>"
     assert prompt.context_manifest["metadata"]["planner_stage"] == "initial_plan"
+    assert prompt.context_manifest["metadata"]["agent_memory_context_read_only"] == true
+    assert prompt.context_manifest["metadata"]["planner_memory_write_allowed"] == false
+  end
+
+  test "builds planner prompt with read-only AgentMemory commitments and current state" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: first_message}} =
+             Chat.append_user_message(scope, session, "Necesito reparar una fuga en la poceta")
+
+    assert {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(scope, memory_session, %{
+        summary_type: "current_state",
+        status: "current",
+        content_redacted: "El cliente sigue comparando opciones para reparar una fuga de poceta.",
+        summary_token_estimate: 20,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    {:ok, _observation} =
+      AgentMemory.create_observation(scope, memory_session, %{
+        level: "commitment",
+        status: "accepted",
+        content: "Assistant committed to compare the previously listed plumbing options.",
+        confidence: "high",
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d",
+        expires_at: DateTime.add(DateTime.utc_now(:second), 7, :day)
+      })
+
+    assert {:ok, _assistant_message} =
+             Chat.append_assistant_message(
+               scope,
+               session,
+               "Lista anterior: silicon sanitario y llave de paso."
+             )
+
+    assert {:ok, %{message: latest_message}} =
+             Chat.append_user_message(scope, session, "Cual de esas conviene mas?")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_planner(scope, session, latest_message,
+               recent_messages: Chat.list_recent_messages(scope, session)
+             )
+
+    layer_names = Enum.map(prompt.messages, & &1.metadata["context_layer"])
+
+    assert "current_state" in layer_names
+    assert "commitments" in layer_names
+    assert "planner_recent_transcript" in layer_names
+
+    assert prompt.context_manifest["metadata"]["agent_memory_context_read_only"] == true
+    assert prompt.context_manifest["metadata"]["planner_memory_write_allowed"] == false
+    assert prompt.context_manifest["source_tokens"]["current_state"] > 0
+    assert prompt.context_manifest["source_tokens"]["commitments"] > 0
   end
 
   test "exposes stable prompt layers for admin preview without dynamic transcript content" do

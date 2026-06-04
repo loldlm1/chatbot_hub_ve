@@ -4,7 +4,7 @@ defmodule ChatbotHubVe.Chat.MemoryCoordinatorTest do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.MemoryCoordinator
 
-  test "applies planner semantic memory patch without deterministic fallback" do
+  test "ignores planner semantic memory patch without deterministic fallback" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -32,13 +32,10 @@ defmodule ChatbotHubVe.Chat.MemoryCoordinatorTest do
              )
 
     memory = Chat.get_session_memory(scope, session)
-    assert memory.active_intent == "regalo util para casa"
-
-    assert [%{"value" => "util", "source" => "planner_memory_patch"}] =
-             memory.known_constraints
-
-    assert memory.metadata["semantic_memory"]["conversation_goal"] ==
-             "elegir una recomendacion practica"
+    assert memory.active_intent == nil
+    assert memory.normalized_intent == nil
+    assert memory.known_constraints == []
+    refute get_in(memory.metadata || %{}, ["semantic_memory", "conversation_goal"])
   end
 
   test "keeps semantic memory blank when no planner patch is supplied" do

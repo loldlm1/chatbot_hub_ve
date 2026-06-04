@@ -2,7 +2,6 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
   @moduledoc false
 
   alias ChatbotHubVe.Chat.Redactor
-  alias ChatbotHubVe.Chat.SessionMemory
 
   @text_fields ~w(active_intent unresolved_question followup_reference conversation_goal language_or_tone_hint)
   @list_fields ~w(known_constraints preference_hints)
@@ -17,7 +16,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
       "type" => "object",
       "additionalProperties" => false,
       "description" =>
-        "Memoria semantica opcional propuesta por el planificador; no debe contener productos, precios, stock ni hechos de catalogo.",
+        "Campo legado solo para auditoria historica. El planificador actual no debe emitirlo y el backend no lo persiste como memoria.",
       "properties" => %{
         "active_intent" =>
           text_schema("Intencion activa semanticamente resumida para continuidad conversacional."),
@@ -63,46 +62,38 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
 
     cond do
       map_size(values) > 0 ->
-        %{patch: values, status: "accepted", diagnostics: diagnostics}
+        %{
+          patch: nil,
+          legacy_patch: values,
+          status: "ignored_legacy",
+          diagnostics: ["planner_memory_patch_deprecated" | diagnostics]
+        }
 
       diagnostics == [] ->
-        %{patch: nil, status: "absent", diagnostics: []}
+        %{patch: nil, legacy_patch: nil, status: "absent", diagnostics: []}
 
       true ->
-        %{patch: nil, status: "rejected", diagnostics: diagnostics}
+        %{patch: nil, legacy_patch: nil, status: "rejected", diagnostics: diagnostics}
     end
   end
 
   def normalize(_value), do: %{patch: nil, status: "rejected", diagnostics: ["invalid_shape"]}
 
   def semantic_attrs(nil, _now), do: %{}
+  def semantic_attrs(%{}, _now), do: %{}
 
-  def semantic_attrs(%{} = patch, now) do
-    active_intent = Map.get(patch, "active_intent")
-    unresolved_question = Map.get(patch, "unresolved_question")
-
-    %{
-      active_intent: active_intent,
-      normalized_intent: active_intent,
-      known_constraints: constraint_items(Map.get(patch, "known_constraints", []), now),
-      unresolved_question: unresolved_question,
-      unresolved_questions: unresolved_question_items(unresolved_question, active_intent, now),
-      metadata: semantic_metadata(patch)
-    }
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
-    |> Map.new()
-  end
-
-  def audit(%{patch: patch, status: status, diagnostics: diagnostics}) do
+  def audit(%{patch: patch, status: status, diagnostics: diagnostics} = report) do
     %{
       "status" => status,
-      "fields" => if(is_map(patch), do: Map.keys(patch), else: []),
+      "fields" => audit_fields(patch, Map.get(report, :legacy_patch)),
       "diagnostics" => diagnostics
     }
     |> reject_empty()
   end
 
-  def audit(%{} = patch), do: audit(%{patch: patch, status: "accepted", diagnostics: []})
+  def audit(%{} = patch),
+    do: audit(%{patch: nil, legacy_patch: patch, status: "ignored_legacy", diagnostics: []})
+
   def audit(nil), do: %{"status" => "absent"}
 
   defp text_schema(description) do
@@ -133,7 +124,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
   defp put_list_field(acc, diagnostics, key, values) when is_list(values) do
     {items, item_diagnostics} =
       values
-      |> Enum.take(SessionMemory.max_items())
+      |> Enum.take(12)
       |> Enum.reduce({[], []}, fn value, {items, item_diagnostics} ->
         case safe_text_value(value) do
           {:ok, text} -> {items ++ [text], item_diagnostics}
@@ -159,7 +150,7 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
       |> String.trim()
       |> String.replace("\n", " ")
       |> String.replace("\r", " ")
-      |> String.slice(0, SessionMemory.max_short_text())
+      |> String.slice(0, 240)
 
     cond do
       value == "" -> {:skip, "blank"}
@@ -175,41 +166,12 @@ defmodule ChatbotHubVe.Chat.MemoryPatch do
     Enum.any?(@internal_terms, &String.contains?(value, &1))
   end
 
-  defp constraint_items(values, now) when is_list(values) do
-    values
-    |> Enum.map(fn value ->
-      %{
-        "value" => value,
-        "source" => "planner_memory_patch",
-        "at" => DateTime.to_iso8601(now)
-      }
-    end)
-  end
-
-  defp unresolved_question_items(nil, _active_intent, _now), do: []
-  defp unresolved_question_items("", _active_intent, _now), do: []
-
-  defp unresolved_question_items(question, active_intent, now) do
-    [
-      %{
-        "question" => question,
-        "intent" => active_intent || question,
-        "source" => "planner_memory_patch",
-        "at" => DateTime.to_iso8601(now)
-      }
-    ]
-  end
-
-  defp semantic_metadata(%{} = patch) do
-    patch
-    |> Map.take([
-      "preference_hints",
-      "followup_reference",
-      "conversation_goal",
-      "language_or_tone_hint"
-    ])
-    |> Map.put("source", "planner_memory_patch")
-    |> reject_empty()
+  defp audit_fields(patch, legacy_patch) do
+    cond do
+      is_map(patch) -> Map.keys(patch)
+      is_map(legacy_patch) -> Map.keys(legacy_patch)
+      true -> []
+    end
   end
 
   defp reject_empty(map) do

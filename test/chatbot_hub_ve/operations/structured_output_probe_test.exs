@@ -19,8 +19,17 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
               "turn_action" => "answer_now",
               "catalog_intent" => "none",
               "normalized_query" => "",
+              "current_intent" => "",
+              "follow_up_reference" => "",
+              "context_layers_used" => [],
               "answer_text" => "Hola, estoy para ayudarte.",
-              "memory_patch" => %{}
+              "tool_objective" => "",
+              "evidence_gap" => "none",
+              "planner_stage_echo" => "initial_plan",
+              "tool_activity_text" => "",
+              "evidence_judgement" => "not_applicable",
+              "query_revision" => %{"reason" => "none", "revised_query" => ""},
+              "evidence_fit_reason" => ""
             })
 
           "assistant_answer" ->

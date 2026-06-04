@@ -60,6 +60,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         "turn_action" => "final_answer",
         "catalog_intent" => "other",
         "normalized_query" => "saludo",
+        "current_intent" => "saludo",
+        "follow_up_reference" => "",
+        "context_layers_used" => [],
         "answer_text" => "",
         "tool_objective" => "",
         "evidence_gap" => "none",
@@ -67,8 +70,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         "tool_activity_text" => "",
         "evidence_judgement" => "not_applicable",
         "query_revision" => %{"reason" => "none", "revised_query" => ""},
-        "evidence_fit_reason" => "",
-        "memory_patch" => %{}
+        "evidence_fit_reason" => ""
       })
     end
 

@@ -97,8 +97,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "normalized_query" => "",
           "answer_text" => "Hola, dime que necesitas y te ayudo.",
           "tool_objective" => "",
-          "evidence_gap" => "none",
-          "memory_patch" => %{}
+          "evidence_gap" => "none"
         })
 
       ambiguous_price_without_currency?(normalized) ->
@@ -108,8 +107,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "normalized_query" => latest |> String.slice(0, 180),
           "answer_text" => "Cuando dices ese monto, te refieres a USD o a bolivares?",
           "tool_objective" => "",
-          "evidence_gap" => "price_or_stock_needed",
-          "memory_patch" => %{}
+          "evidence_gap" => "price_or_stock_needed"
         })
 
       product_intent?(normalized) ->
@@ -119,8 +117,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "normalized_query" => latest |> String.slice(0, 180),
           "answer_text" => "",
           "tool_objective" => latest |> String.slice(0, 240),
-          "evidence_gap" => "catalog_needed",
-          "memory_patch" => %{}
+          "evidence_gap" => "catalog_needed"
         })
 
       true ->
@@ -131,8 +128,7 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
           "answer_text" =>
             "No tengo suficiente informacion conectada para afirmar eso. Dame un dato concreto y sigo.",
           "tool_objective" => "",
-          "evidence_gap" => "none",
-          "memory_patch" => %{}
+          "evidence_gap" => "none"
         })
     end
   end
@@ -370,7 +366,17 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
   end
 
   defp planner_json(attrs) do
-    attrs
+    %{
+      "current_intent" => "",
+      "follow_up_reference" => "",
+      "context_layers_used" => [],
+      "planner_stage_echo" => "",
+      "tool_activity_text" => "",
+      "evidence_judgement" => "not_applicable",
+      "query_revision" => %{"reason" => "none", "revised_query" => ""},
+      "evidence_fit_reason" => ""
+    }
+    |> Map.merge(attrs)
     |> Enum.reject(fn {_key, value} -> value in [nil, %{}] end)
     |> Map.new()
     |> Jason.encode!()

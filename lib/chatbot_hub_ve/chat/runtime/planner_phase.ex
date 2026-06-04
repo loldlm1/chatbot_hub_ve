@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   later Phase 34 runtime slices extract those boundaries.
   """
 
+  alias ChatbotHubVe.AgentMemory.MemoryGuard
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry
@@ -103,6 +104,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
           "planner_stage" => planner_stage,
           "allowed_next_actions" => allowed_next_actions
         }
+        |> Map.merge(Map.get(result, :planner_context_metadata, %{}))
         |> Map.merge(PlannerDecision.safe_metadata(result.decision))
       )
 
@@ -153,6 +155,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     workflow_phase = Map.get(opts, :workflow_phase, "planner")
     planner_stage = Map.get(opts, :planner_stage)
     allowed_next_actions = Map.get(opts, :allowed_next_actions, [])
+    planner_context_metadata = planner_context_metadata(Map.fetch!(opts, :request))
 
     case PlannerDecision.from_response(response,
            planner_stage: planner_stage,
@@ -166,6 +169,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
             started_attempt,
             response,
             %{"workflow_phase" => workflow_phase, "planner_stage" => planner_stage}
+            |> Map.merge(planner_context_metadata)
             |> Map.merge(PlannerDecision.safe_metadata(decision))
           )
 
@@ -175,7 +179,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
          %{
            decision: decision,
            attempt: planner_attempt,
-           attempts: attempts ++ [planner_attempt]
+           attempts: attempts ++ [planner_attempt],
+           planner_context_metadata: planner_context_metadata
          }}
 
       {:error, %LLMError{} = error} ->
@@ -349,6 +354,48 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     end
   end
 
+  defp planner_context_metadata(request) do
+    context_manifest = request.metadata["context_manifest"] || %{}
+    layers = context_layer_names(context_manifest)
+    agent_memory_layers = Enum.filter(layers, &agent_memory_layer?/1)
+
+    %{
+      "planner_context_layers" => layers,
+      "planner_agent_memory_layers" => agent_memory_layers,
+      "planner_agent_memory_context_read_only" =>
+        get_in(context_manifest, ["metadata", "agent_memory_context_read_only"]) == true,
+      "planner_memory_write_allowed" =>
+        get_in(context_manifest, ["metadata", "planner_memory_write_allowed"]) == true
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  defp context_layer_names(%{} = context_manifest) do
+    context_manifest
+    |> Map.get("layers", [])
+    |> Enum.map(fn
+      %{"name" => name} when is_binary(name) -> name
+      _layer -> nil
+    end)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp context_layer_names(_context_manifest), do: []
+
+  defp agent_memory_layer?(name) do
+    name in [
+      "summary",
+      "current_state",
+      "peer_card",
+      "commitments",
+      "relevant_conclusions",
+      "contradictions",
+      "negative_findings"
+    ]
+  end
+
   def maybe_complete_fast_path(
         %{
           planner_state: %{decision: %{completion_mode: "answer_now"} = decision}
@@ -391,7 +438,16 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         "answer_source" => answer_source
       })
 
-    with :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
+    with :ok <-
+           MemoryGuard.validate_planner_answer(%{
+             scope: scope,
+             session: session,
+             user_message: user_message,
+             planner_state: planner_state,
+             answer_text: answer_text,
+             answer_source: answer_source
+           }),
+         :ok <- RecommendationPresentation.validate_planner_fast_path(answer_text, answer_source),
          planner_attempt <- planner_fast_path_attempt(planner_state.attempts),
          response <- planner_fast_path_response(answer_text, planner_attempt, answer_source),
          {:ok, %{session: session, message: assistant_message}} <-
@@ -414,7 +470,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
           session,
           user_message,
           assistant_message,
-          memory_update_context(nil, planner_state.decision)
+          nil
         )
 
       {:ok,
@@ -480,17 +536,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   end
 
   defp planner_fast_path_attempt(_attempts), do: nil
-
-  defp memory_update_context(grounding_context, decision) when is_map(decision) do
-    patch = Map.get(decision, :memory_patch)
-    status = Map.get(decision, :memory_patch_status)
-
-    if patch in [nil, %{}] and status in [nil, "absent"] do
-      grounding_context
-    else
-      {grounding_context, [planner_memory_patch: patch, planner_memory_patch_status: status]}
-    end
-  end
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end
