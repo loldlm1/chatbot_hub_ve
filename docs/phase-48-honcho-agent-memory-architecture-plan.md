@@ -845,6 +845,156 @@ services.
   - `mix precommit`
   - `rg` checks for removed module names and unsafe terms.
 
+## Sprint 13: Staging Deployment And AgentMemory Runtime QA
+
+**Goal**: Prove the completed Phase 48 AgentMemory architecture is deployed to
+staging, migrated, tenant-safe, and validated through the same durable
+widget-turn path used by the current staging tenant.
+
+**Complexity**: Critical/security-sensitive because it touches staging deploys,
+tenant data, live provider routing, external e-commerce context, provider quota,
+and admin/widget secrecy boundaries. Execute this Sprint as a single batch and
+stop after the handoff.
+
+**Demo/Validation**:
+
+- Staging is running the Phase 48 commit or newer.
+- Staging migrations include all `agent_memory_*` tables and old chat
+  memory/compaction table removals.
+- Current staging tenant `ten_g6PuNsp2Cjaz4cpT` and origin
+  `http://82.39.186.26:34159` pass readiness checks.
+- Dry-run evaluation reports a safe request ceiling before live provider spend.
+- A bounded live/manual QA pass validates AgentMemory continuity, context
+  assembly, read-only ecommerce behavior, and safe audit surfaces.
+- Any runtime failure is triaged as code defect, provider/runtime issue, tenant
+  configuration issue, or external quota/capacity issue before closure.
+
+### Task 13.1: Confirm Deploy Candidate And Staging Baseline
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - local git/Kamal staging commands
+- **Description**: Record the local Phase 48 commit intended for staging,
+  inspect staging health, and determine whether staging is already on that
+  commit or requires deployment.
+- **Dependencies**: Sprint 12
+- **Acceptance Criteria**:
+  - Local candidate commit is recorded in the Sprint handoff.
+  - Staging `/up` responds before any deploy attempt.
+  - `kamal details -d staging` or equivalent confirms the currently deployed
+    image/version without exposing secrets.
+  - If staging is already current, deployment is skipped and the reason is
+    recorded.
+- **Validation**:
+  - `git log -1 --oneline`
+  - `kamal details -d staging`
+  - `curl -fsS http://82.39.186.26:34160/up`
+
+### Task 13.2: Deploy And Migrate Phase 48 To Staging If Needed
+
+- **Location**:
+  - `config/deploy.staging.yml`
+  - staging release/migration commands
+- **Description**: Deploy the candidate commit to staging only when Task 13.1
+  proves staging is behind. Run migrations and verify AgentMemory schema state.
+- **Dependencies**: Task 13.1
+- **Acceptance Criteria**:
+  - Deploy command succeeds or is explicitly skipped because staging is current.
+  - `bin/migrate` succeeds on staging.
+  - AgentMemory tables exist in staging Postgres.
+  - Old chat memory/compaction tables are absent after the removal migration.
+  - No deploy output, logs, or handoff text includes provider keys, widget
+    tokens, integration tokens, admin tokens, raw prompts, or customer messages.
+- **Validation**:
+  - `kamal deploy -d staging`
+  - `kamal app exec -d staging -p --reuse "bin/migrate"`
+  - Staging one-off safe DB/schema checks for `agent_memory_sessions`,
+    `agent_memory_reasoning_attempts`, `agent_memory_context_manifests`, and
+    removed old memory tables.
+  - `curl -fsS http://82.39.186.26:34160/up`
+
+### Task 13.3: Verify Staging Tenant, RAG, AgentMemory, And Dry-Run Budget
+
+- **Location**:
+  - `docs/deployment/staging-runbook.md`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation.ex`
+  - `priv/assistant_evaluation/corpora/`
+- **Description**: Verify the current staging tenant and storefront origin,
+  semantic RAG readiness, AgentMemory worker/schema readiness, and corpus
+  request budget before any live LLM spend.
+- **Dependencies**: Task 13.2
+- **Acceptance Criteria**:
+  - Tenant `ten_g6PuNsp2Cjaz4cpT` resolves and owns origin
+    `http://82.39.186.26:34159`.
+  - RAG health is green enough for staging widget QA.
+  - AgentMemory queues and recent schema state are inspectable without raw
+    transcript/prompt/provider payload leakage.
+  - Corpus dry-run output includes expected runner, workflow contract, route
+    mode, request ceiling, token budget, and cases without executing provider
+    calls.
+- **Validation**:
+  - Safe `kamal app exec -d staging --reuse` tenant/origin/RAG health checks.
+  - Dry-run:
+    `ChatbotHubVe.Operations.AssistantEvaluation.dry_run("ten_g6PuNsp2Cjaz4cpT", "http://82.39.186.26:34159", corpus: ["general_store_baseline_v1", "general_store_long_chat_service_v1"], daily_attempt_limit: 30, prompt_budget_mode: "8k", rpm_limit: 5, token_budget: 180_000)`.
+
+### Task 13.4: Execute Bounded AgentMemory Live/Manual QA
+
+- **Location**:
+  - Hub admin staging tenant settings
+  - Spree staging widget at `http://82.39.186.26:34159`
+  - staging assistant evaluation report output
+- **Description**: With an explicit QA window and provider budget cap, run a
+  bounded staging QA pass through the durable widget-turn path and manually
+  exercise AgentMemory follow-up behavior.
+- **Dependencies**: Task 13.3
+- **Acceptance Criteria**:
+  - Live QA is intentionally enabled for the tenant and daily cap is set before
+    execution.
+  - The run stops on provider auth, quota, timeout, or configuration failure
+    instead of retrying blindly.
+  - Long-chat and follow-up cases preserve current intent, assistant
+    commitments, negative findings, contradictions, and stale-memory handling.
+  - Manual widget QA includes the historical plumbing/follow-up pattern, e.g.
+    "Todas esas/todas las que mencionaste", and verifies the assistant stays on
+    the current plumbing context instead of drifting.
+  - Responses remain read-only: no cart, checkout, order mutation, product
+    mutation, or support-handoff claims.
+  - Admin audit surfaces show safe prompt manifests/context layers and do not
+    render raw prompts, raw customer messages, provider payloads, tokens, or
+    credentials.
+- **Validation**:
+  - Execute only after Task 13.3 dry-run:
+    `ChatbotHubVe.Operations.AssistantEvaluation.run("ten_g6PuNsp2Cjaz4cpT", "http://82.39.186.26:34159", corpus: ["general_store_baseline_v1", "general_store_long_chat_service_v1"], daily_attempt_limit: 30, prompt_budget_mode: "8k", rpm_limit: 5, token_budget: 180_000)`.
+  - One manual storefront widget QA session against the staging tenant.
+  - Admin chat-session audit review for the generated session IDs.
+
+### Task 13.5: Triage, Fix, Re-Validate, And Record Closure
+
+- **Location**:
+  - failing runtime modules/tests, if any
+  - `docs/deployment/staging-runbook.md`
+  - `docs/llm-provider-evaluation.md`
+- **Description**: If staging QA finds defects, classify and fix code defects in
+  narrow patches, then redeploy/re-run the smallest failing check. If failures
+  are external provider capacity/quota or tenant configuration, record that
+  separately from answer-quality defects.
+- **Dependencies**: Task 13.4
+- **Acceptance Criteria**:
+  - All code defects found by Sprint 13 have focused tests and pass
+    `mix precommit`.
+  - Staging is revalidated after fixes or the external blocker is explicitly
+    documented.
+  - Report path(s), generated session IDs, deployed commit, route settings,
+    dry-run request ceiling, live attempt count, and failure labels are recorded
+    without raw prompts/answers/secrets.
+  - Tenant live QA mode is returned to the intended post-QA setting.
+- **Validation**:
+  - Focused tests for any code fixes.
+  - `mix precommit`
+  - `mix quality.agent` if code fixes touch AgentMemory, LLM, prompt assembly,
+    provider routing, telemetry, logging, or admin audit surfaces.
+  - Final staging `/up` check.
+
 ## Testing Strategy
 
 - Start with fixture-driven tests before runtime changes.
@@ -859,6 +1009,9 @@ services.
 - Add migration tests/reviews for indexes, defaults, rollback behavior, and
   destructive cleanup.
 - Add browser QA only if Sprint 11 adds or changes admin LiveView UI.
+- Sprint 13 adds staging-specific validation after local quality gates pass. Run
+  dry-runs before live provider execution and stop on the first provider auth,
+  quota, timeout, or configuration failure.
 
 ## Potential Risks & Gotchas
 
@@ -880,6 +1033,11 @@ services.
   Enforce redacted-only inputs and safe attempt audits from Sprint 3 onward.
 - **Testing drift**: Fake-provider tests can overfit schemas. Keep eval fixtures
   as behavioral cases, not only parser tests.
+- **Staging drift**: The current staging tenant, route order, provider quota, or
+  storefront origin may differ from docs. Sprint 13 must verify those values
+  before deployment or live QA.
+- **Provider spend**: Live QA can consume paid quota. Sprint 13 must dry-run the
+  request ceiling and set explicit daily/token/RPM caps before execution.
 
 ## Rollback Plan
 
@@ -892,6 +1050,10 @@ services.
 - Memory derivation, validation, summary, and dream workers should each have
   independent disable switches so failures degrade to recent transcript plus RAG
   rather than breaking chat turns.
+- Sprint 13 staging rollback uses `kamal rollback <version> -d staging` or
+  `kamal app stop -d staging && kamal deploy -d staging` back to the prior
+  known-good image. If widget behavior breaks the storefront, remove or disable
+  the staging widget snippet and return the tenant to demo mode.
 
 ## Execution Notes
 
@@ -902,3 +1064,6 @@ services.
   validation.
 - If local code reveals a safer smaller boundary, stop and revise this plan
   before continuing.
+- Sprint 13 is an operational staging Sprint. Do not spend live provider quota
+  or change tenant live routing until the dry-run budget and QA window are
+  explicitly confirmed.
