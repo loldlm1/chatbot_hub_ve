@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
   alias ChatbotHubVe.AgentMemory.Prompts.PeerCardDeriver
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
+  alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Repo
@@ -23,17 +24,23 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
   @default_max_observations 120
 
   def consolidate(%Scope{} = scope, %MemorySession{} = memory_session, opts \\ []) do
-    with :ok <- ensure_memory_session(scope, memory_session),
-         observations when observations != [] <-
-           accepted_observations(scope, memory_session, opts),
-         {:ok, attempt} <- create_attempt(scope, memory_session, observations),
-         {:ok, result} <- persist_consolidation(scope, memory_session, attempt, observations),
-         {:ok, attempt} <- mark_attempt_succeeded(scope, attempt, result) do
-      {:ok, Map.put(result, :attempt, attempt)}
-    else
-      [] -> {:skip, :no_accepted_observations}
-      {:error, reason} -> {:error, reason}
-    end
+    started_at = System.monotonic_time(:millisecond)
+
+    result =
+      with :ok <- ensure_memory_session(scope, memory_session),
+           observations when observations != [] <-
+             accepted_observations(scope, memory_session, opts),
+           {:ok, attempt} <- create_attempt(scope, memory_session, observations),
+           {:ok, result} <- persist_consolidation(scope, memory_session, attempt, observations),
+           {:ok, attempt} <- mark_attempt_succeeded(scope, attempt, result) do
+        {:ok, Map.put(result, :attempt, attempt)}
+      else
+        [] -> {:skip, :no_accepted_observations}
+        {:error, reason} -> {:error, reason}
+      end
+
+    emit_dream_result(scope, memory_session, result, started_at)
+    result
   end
 
   defp create_attempt(scope, memory_session, observations) do
@@ -288,4 +295,101 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
 
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
   defp positive_integer(_value, default), do: default
+
+  defp emit_dream_result(scope, memory_session, {:ok, result}, started_at) do
+    duration_ms = duration_ms(started_at)
+    attempt = result.attempt
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "dream",
+      memory_product: "consolidated_memory",
+      status: "succeeded",
+      provider: attempt.provider,
+      model: attempt.model,
+      schema_name: attempt.schema_name,
+      schema_version: attempt.schema_version,
+      source_start_sequence: attempt.source_start_sequence,
+      source_end_sequence: attempt.source_end_sequence,
+      source_message_count: length(attempt.source_message_ids || []),
+      source_event_count: length(attempt.source_event_ids || []),
+      source_observation_count: length(result.source_observation_ids || []),
+      conclusion_count: length(result.conclusions || []),
+      peer_card_count: length(result.peer_cards || []),
+      input_tokens: attempt.input_tokens || 0,
+      output_tokens: attempt.output_tokens || 0,
+      latency_ms: duration_ms
+    }
+
+    MemoryTelemetry.execute(
+      [:dream, :stop],
+      %{
+        source_observation_count: metadata.source_observation_count,
+        conclusion_count: metadata.conclusion_count,
+        peer_card_count: metadata.peer_card_count,
+        latency_ms: duration_ms
+      },
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:dream], metadata,
+      reference_type: "agent_memory_reasoning_attempt",
+      reference_id: attempt.id,
+      idempotency_key: "agent_memory_dream:#{attempt.id}:succeeded"
+    )
+  end
+
+  defp emit_dream_result(scope, memory_session, {:skip, :no_accepted_observations}, _started_at) do
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "dream",
+      status: "skipped",
+      reason: "no_accepted_observations",
+      source_observation_count: 0,
+      conclusion_count: 0,
+      peer_card_count: 0
+    }
+
+    MemoryTelemetry.execute(
+      [:dream, :skip],
+      %{source_observation_count: 0, conclusion_count: 0, peer_card_count: 0},
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:dream], metadata,
+      reference_id: memory_session.id,
+      idempotency_key: "agent_memory_dream:#{memory_session.id}:no_accepted_observations"
+    )
+  end
+
+  defp emit_dream_result(scope, memory_session, {:error, reason}, started_at) do
+    duration_ms = duration_ms(started_at)
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "dream",
+      status: "failed",
+      error_type: safe_error_type(reason),
+      latency_ms: duration_ms
+    }
+
+    MemoryTelemetry.execute([:dream, :exception], %{latency_ms: duration_ms}, metadata)
+
+    MemoryTelemetry.record_usage(scope, [:dream], metadata,
+      reference_id: memory_session.id,
+      idempotency_key: "agent_memory_dream:#{memory_session.id}:failed"
+    )
+  end
+
+  defp duration_ms(started_at), do: max(System.monotonic_time(:millisecond) - started_at, 0)
+
+  defp safe_error_type(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp safe_error_type(%{errors: _errors}), do: "changeset"
+  defp safe_error_type(_reason), do: "unknown"
 end

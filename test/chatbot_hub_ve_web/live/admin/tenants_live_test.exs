@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
   alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.Workers.PruneMemoryWorker
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.Tenants
@@ -481,6 +482,58 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert audit_html =~ "Hub runtime diagnostics"
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"
+  end
+
+  test "tenant activity renders AgentMemory aggregates without raw memory payloads", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "AgentMemory Activity Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    session = chat_session_fixture(scope)
+    message = chat_message_fixture(scope, session, "PRIVATE_ACTIVITY_PAGE_MEMORY")
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+
+    assert {:ok, _attempt} =
+             AgentMemory.create_reasoning_attempt(scope, memory_session, %{
+               attempt_type: "memory_validation",
+               status: "succeeded",
+               provider: "fake",
+               model: "fake:test",
+               schema_name: "agent_memory.validation",
+               schema_version: 1,
+               schema_hash: :crypto.hash(:sha256, "schema"),
+               input_hash: :crypto.hash(:sha256, "input"),
+               output_hash: :crypto.hash(:sha256, "output"),
+               sanitized_output: %{
+                 "rejected_candidates" => [%{"content" => "PRIVATE_ACTIVITY_PAGE_REJECTION"}]
+               },
+               source_start_sequence: message.sequence,
+               source_end_sequence: message.sequence,
+               source_message_ids: [message.id],
+               source_event_ids: [],
+               input_tokens: 10,
+               output_tokens: 3,
+               latency_ms: 5,
+               retention_policy: "audit_30d",
+               expires_at: DateTime.add(DateTime.utc_now(:second), 30, :day),
+               metadata: %{"accepted_candidate_count" => 1, "quarantined_candidate_count" => 2}
+             })
+
+    assert {:ok, _job} = PruneMemoryWorker.enqueue(%{"tenant_id" => scope.tenant_id})
+
+    {:ok, _activity_view, activity_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/activity")
+
+    assert activity_html =~ "AgentMemory"
+    assert activity_html =~ "Memory sessions"
+    assert activity_html =~ "Rejected candidates"
+    assert activity_html =~ "memory_validation"
+    assert activity_html =~ "fake/fake:test"
+    assert activity_html =~ "PruneMemoryWorker"
+
+    refute activity_html =~ "PRIVATE_ACTIVITY_PAGE_MEMORY"
+    refute activity_html =~ "PRIVATE_ACTIVITY_PAGE_REJECTION"
   end
 
   test "admin opens chat session audit with AgentMemory summary context", %{conn: conn} do

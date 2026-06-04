@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   alias ChatbotHubVe.AgentMemory.Peer
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.SessionSummary, as: MemorySummary
+  alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.PromptXml
@@ -47,6 +48,8 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
     selected_layers = selection.selected_layers
     messages = Enum.map(selected_layers, &ContextLayer.to_message/1)
     transcript_messages = selected_transcript_messages(chat_messages, selected_layers, opts)
+
+    emit_context_assembly(scope, session, memory_session, phase, selection, transcript_messages)
 
     {:ok,
      %{
@@ -462,6 +465,45 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   defp normalize_prompt_budget(%PromptBudget{} = budget), do: budget
   defp normalize_prompt_budget(opts) when is_list(opts), do: PromptBudget.new(opts)
   defp normalize_prompt_budget(_budget), do: PromptBudget.new()
+
+  defp emit_context_assembly(
+         scope,
+         session,
+         memory_session,
+         phase,
+         selection,
+         transcript_messages
+       ) do
+    budget = selection.budget || %{}
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: session.id,
+      agent_memory_session_id: memory_session_id(memory_session),
+      operation: "context_assembly",
+      status: "succeeded",
+      selected_layer_count: length(selection.selected_layers || []),
+      omitted_layer_count: length(selection.omitted_layers || []),
+      selected_message_count: length(transcript_messages || []),
+      used_tokens: selection.used_tokens,
+      hard_limit_tokens: budget["hard_cap_tokens"],
+      reason: Atom.to_string(phase)
+    }
+
+    MemoryTelemetry.execute(
+      [:context_assembly, :stop],
+      %{
+        selected_layer_count: metadata.selected_layer_count,
+        omitted_layer_count: metadata.omitted_layer_count,
+        selected_message_count: metadata.selected_message_count,
+        used_tokens: metadata.used_tokens || 0
+      },
+      metadata
+    )
+  end
+
+  defp memory_session_id(%MemorySession{id: id}), do: id
+  defp memory_session_id(_memory_session), do: nil
 
   defp layer!(attrs), do: ContextLayer.new!(attrs)
 end

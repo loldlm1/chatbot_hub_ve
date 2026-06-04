@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
   alias ChatbotHubVe.AgentMemory.ReasoningAttempt
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
+  alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.AgentMemory.Validator
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error, as: LLMError
@@ -135,12 +136,24 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
                 "contract_failure" => inspect(reason)
               })
 
-            ReasoningAttempts.mark_failed(scope, validation_attempt, error)
+            emit_failed_attempt(
+              scope,
+              ReasoningAttempts.mark_failed(scope, validation_attempt, error),
+              validation_attempt,
+              error
+            )
+
             {:error, error}
         end
 
       {:error, %LLMError{} = error} ->
-        ReasoningAttempts.mark_failed(scope, validation_attempt, error)
+        emit_failed_attempt(
+          scope,
+          ReasoningAttempts.mark_failed(scope, validation_attempt, error),
+          validation_attempt,
+          error
+        )
+
         {:error, error}
     end
   end
@@ -169,29 +182,33 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
     sanitized_output =
       validation_audit_output(validation_output, supported_candidates, rejected_candidates)
 
-    Repo.transaction(fn ->
-      with {:ok, promoted} <-
-             promote_candidates(scope, memory_session, validation_attempt, supported_candidates),
-           {:ok, updated_attempt} <-
-             ReasoningAttempts.mark_succeeded(
-               scope,
-               validation_attempt,
-               response,
-               sanitized_output,
-               metadata: %{
-                 "accepted_candidate_count" => length(supported_candidates),
-                 "quarantined_candidate_count" => length(rejected_candidates)
-               }
-             ) do
-        %{
-          validation_attempt: updated_attempt,
-          accepted: promoted,
-          rejected: rejected_candidates
-        }
-      else
-        {:error, reason} -> Repo.rollback(reason)
-      end
-    end)
+    result =
+      Repo.transaction(fn ->
+        with {:ok, promoted} <-
+               promote_candidates(scope, memory_session, validation_attempt, supported_candidates),
+             {:ok, updated_attempt} <-
+               ReasoningAttempts.mark_succeeded(
+                 scope,
+                 validation_attempt,
+                 response,
+                 sanitized_output,
+                 metadata: %{
+                   "accepted_candidate_count" => length(supported_candidates),
+                   "quarantined_candidate_count" => length(rejected_candidates)
+                 }
+               ) do
+          %{
+            validation_attempt: updated_attempt,
+            accepted: promoted,
+            rejected: rejected_candidates
+          }
+        else
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end)
+
+    emit_validation_outcome(scope, result, validation_input)
+    result
   end
 
   defp promote_candidates(scope, memory_session, validation_attempt, candidates) do
@@ -470,5 +487,103 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
     |> Application.get_env(:agent_memory, [])
     |> Keyword.get(:validation, [])
     |> Keyword.get(key, default)
+  end
+
+  defp emit_validation_outcome(scope, {:ok, result}, validation_input) do
+    attempt = result.validation_attempt
+
+    accepted_count = length(result.accepted)
+    rejected_count = length(result.rejected)
+
+    metadata =
+      attempt_metadata(scope, attempt)
+      |> Map.merge(%{
+        status: "succeeded",
+        candidate_count: length(validation_input.candidates),
+        accepted_count: accepted_count,
+        rejected_count: rejected_count,
+        quarantined_count: rejected_count
+      })
+      |> Map.merge(promoted_counts(result.accepted))
+
+    MemoryTelemetry.execute(
+      [:validation, :stop],
+      %{
+        candidate_count: metadata.candidate_count,
+        accepted_count: accepted_count,
+        rejected_count: rejected_count,
+        latency_ms: attempt.latency_ms || 0
+      },
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:validation], metadata,
+      reference_type: "agent_memory_reasoning_attempt",
+      reference_id: attempt.id,
+      idempotency_key: "agent_memory_validation:#{attempt.id}:succeeded"
+    )
+  end
+
+  defp emit_validation_outcome(_scope, _result, _validation_input), do: :ok
+
+  defp emit_failed_attempt(scope, {:ok, failed_attempt}, _attempt, %LLMError{} = error) do
+    metadata =
+      scope
+      |> attempt_metadata(failed_attempt)
+      |> Map.merge(%{
+        status: "failed",
+        error_type: Atom.to_string(error.type),
+        failure_category: LLMError.failure_category(error)
+      })
+
+    MemoryTelemetry.execute([:validation, :exception], %{latency_ms: 0}, metadata)
+
+    MemoryTelemetry.record_usage(scope, [:validation], metadata,
+      reference_type: "agent_memory_reasoning_attempt",
+      reference_id: failed_attempt.id,
+      idempotency_key: "agent_memory_validation:#{failed_attempt.id}:failed"
+    )
+  end
+
+  defp emit_failed_attempt(scope, _result, attempt, %LLMError{} = error) do
+    metadata =
+      scope
+      |> attempt_metadata(attempt)
+      |> Map.merge(%{
+        status: "failed",
+        error_type: Atom.to_string(error.type),
+        failure_category: LLMError.failure_category(error)
+      })
+
+    MemoryTelemetry.execute([:validation, :exception], %{latency_ms: 0}, metadata)
+  end
+
+  defp attempt_metadata(%Scope{} = scope, %ReasoningAttempt{} = attempt) do
+    %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: attempt.chat_session_id,
+      agent_memory_session_id: attempt.agent_memory_session_id,
+      operation: "validation",
+      memory_product: "candidate_memory",
+      provider: attempt.provider,
+      model: attempt.model,
+      schema_name: attempt.schema_name,
+      schema_version: attempt.schema_version,
+      source_start_sequence: attempt.source_start_sequence,
+      source_end_sequence: attempt.source_end_sequence,
+      source_event_count: length(attempt.source_event_ids || []),
+      source_message_count: length(attempt.source_message_ids || []),
+      input_tokens: attempt.input_tokens || 0,
+      output_tokens: attempt.output_tokens || 0,
+      latency_ms: attempt.latency_ms || 0
+    }
+  end
+
+  defp promoted_counts(promoted) do
+    %{
+      observation_count: Enum.count(promoted, &(&1.type == :observation)),
+      conclusion_count: Enum.count(promoted, &(&1.type == :conclusion)),
+      peer_card_count: Enum.count(promoted, &(&1.type == :peer_card))
+    }
   end
 end

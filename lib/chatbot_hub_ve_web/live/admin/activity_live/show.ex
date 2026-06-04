@@ -33,6 +33,8 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat label="Messages" value={@activity.messages} />
         <.stat label="Summaries" value={@activity.summaries} />
+        <.stat label="Memory sessions" value={count_total(@activity.agent_memory.sessions)} />
+        <.stat label="Memory expired records" value={@activity.agent_memory.expired_total} />
         <.stat label="Retrieval traces" value={@activity.retrieval_traces} />
         <.stat
           label="Historical estimated LLM cost"
@@ -58,6 +60,133 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Integration events</h2>
           <.count_table rows={@activity.integration_events} />
+        </section>
+        <section class="rounded-lg border border-base-300 bg-base-100 p-4 lg:col-span-2">
+          <div class="mb-3">
+            <h2 class="font-semibold">AgentMemory</h2>
+            <p class="text-xs text-base-content/60">
+              Aggregate memory products, pruning backlog, and queue health only.
+            </p>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-3">
+            <div>
+              <h3 class="text-xs font-semibold uppercase text-base-content/60">Products</h3>
+              <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                <dt class="text-base-content/60">Events</dt>
+                <dd class="text-right font-medium">{@activity.agent_memory.events}</dd>
+                <dt class="text-base-content/60">Observations</dt>
+                <dd class="text-right font-medium">
+                  {count_value(@activity.agent_memory.observations, "accepted")}
+                </dd>
+                <dt class="text-base-content/60">Conclusions</dt>
+                <dd class="text-right font-medium">
+                  {count_value(@activity.agent_memory.conclusions, "accepted")}
+                </dd>
+                <dt class="text-base-content/60">Peer cards</dt>
+                <dd class="text-right font-medium">
+                  {count_value(@activity.agent_memory.peer_cards, "active")}
+                </dd>
+                <dt class="text-base-content/60">Summaries</dt>
+                <dd class="text-right font-medium">
+                  {count_total(@activity.agent_memory.summaries)}
+                </dd>
+                <dt class="text-base-content/60">Rejected candidates</dt>
+                <dd class="text-right font-medium">
+                  {@activity.agent_memory.rejected_candidate_count}
+                </dd>
+              </dl>
+            </div>
+
+            <div>
+              <h3 class="text-xs font-semibold uppercase text-base-content/60">Attempts</h3>
+              <div class="mt-2">
+                <.count_table rows={@activity.agent_memory.reasoning_attempts_by_type} />
+              </div>
+            </div>
+
+            <div>
+              <h3 class="text-xs font-semibold uppercase text-base-content/60">Expired Records</h3>
+              <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                <dt class="text-base-content/60">Events</dt>
+                <dd class="text-right font-medium">
+                  {@activity.agent_memory.expired_records.events}
+                </dd>
+                <dt class="text-base-content/60">Products</dt>
+                <dd class="text-right font-medium">
+                  {expired_product_count(@activity.agent_memory.expired_records)}
+                </dd>
+                <dt class="text-base-content/60">Manifests</dt>
+                <dd class="text-right font-medium">
+                  {@activity.agent_memory.expired_records.context_manifests}
+                </dd>
+                <dt class="text-base-content/60">Attempts</dt>
+                <dd class="text-right font-medium">
+                  {@activity.agent_memory.expired_records.reasoning_attempts}
+                </dd>
+              </dl>
+            </div>
+          </div>
+
+          <div class="mt-4 overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Queue</th>
+                  <th>Worker</th>
+                  <th>State</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={job <- @activity.agent_memory.queue}>
+                  <td>{job.queue}</td>
+                  <td>{job.worker_name}</td>
+                  <td><.badge value={job.state} /></td>
+                  <td>{job.count}</td>
+                </tr>
+                <tr :if={@activity.agent_memory.queue == []}>
+                  <td colspan="4" class="text-base-content/60">No AgentMemory jobs queued.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-4 overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Attempt</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Provider</th>
+                  <th>Schema</th>
+                  <th>Range</th>
+                  <th>Events</th>
+                  <th>Accepted</th>
+                  <th>Rejected</th>
+                  <th>Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={attempt <- @activity.agent_memory.recent_reasoning_attempts}>
+                  <td>{attempt.id}</td>
+                  <td>{attempt.attempt_type}</td>
+                  <td><.badge value={attempt.status} /></td>
+                  <td>{provider_model(attempt)}</td>
+                  <td>{schema_label(attempt)}</td>
+                  <td>{sequence_range(attempt)}</td>
+                  <td>{attempt.source_event_count}</td>
+                  <td>{attempt.accepted_count}</td>
+                  <td>{attempt.rejected_count}</td>
+                  <td>{attempt.error_type || "-"}</td>
+                </tr>
+                <tr :if={@activity.agent_memory.recent_reasoning_attempts == []}>
+                  <td colspan="10" class="text-base-content/60">No memory attempts yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <div class="mb-3">
@@ -370,4 +499,36 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
     </Layouts.app>
     """
   end
+
+  defp count_total(counts) when is_map(counts), do: counts |> Map.values() |> Enum.sum()
+  defp count_total(_counts), do: 0
+
+  defp count_value(counts, key) when is_map(counts), do: Map.get(counts, key, 0)
+  defp count_value(_counts, _key), do: 0
+
+  defp expired_product_count(expired_records) do
+    [:observations, :conclusions, :peer_cards, :summaries]
+    |> Enum.map(&Map.get(expired_records, &1, 0))
+    |> Enum.sum()
+  end
+
+  defp provider_model(%{provider: provider, model: model})
+       when is_binary(provider) and is_binary(model),
+       do: "#{provider}/#{model}"
+
+  defp provider_model(%{provider: provider}) when is_binary(provider), do: provider
+  defp provider_model(_attempt), do: "-"
+
+  defp schema_label(%{schema_name: name, schema_version: version})
+       when is_binary(name) and is_integer(version),
+       do: "#{name} v#{version}"
+
+  defp schema_label(%{schema_name: name}) when is_binary(name), do: name
+  defp schema_label(_attempt), do: "-"
+
+  defp sequence_range(%{source_start_sequence: start_sequence, source_end_sequence: end_sequence})
+       when is_integer(start_sequence) and is_integer(end_sequence),
+       do: "#{start_sequence}-#{end_sequence}"
+
+  defp sequence_range(_attempt), do: "-"
 end

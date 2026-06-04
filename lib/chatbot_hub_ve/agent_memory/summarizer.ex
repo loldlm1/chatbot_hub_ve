@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Summarizer do
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.SessionSummary
+  alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Repo
@@ -36,13 +37,19 @@ defmodule ChatbotHubVe.AgentMemory.Summarizer do
   end
 
   def summarize(%Scope{} = scope, %MemorySession{} = memory_session, opts \\ []) do
-    with :ok <- ensure_memory_session(scope, memory_session),
-         {:ok, source} <- summary_source(scope, memory_session, opts),
-         {:ok, attempt} <- create_attempt(scope, memory_session, source),
-         {:ok, summaries} <- persist_summaries(scope, memory_session, attempt, source),
-         {:ok, attempt} <- mark_attempt_succeeded(scope, attempt, summaries, source) do
-      {:ok, %{attempt: attempt, summaries: summaries}}
-    end
+    started_at = System.monotonic_time(:millisecond)
+
+    result =
+      with :ok <- ensure_memory_session(scope, memory_session),
+           {:ok, source} <- summary_source(scope, memory_session, opts),
+           {:ok, attempt} <- create_attempt(scope, memory_session, source),
+           {:ok, summaries} <- persist_summaries(scope, memory_session, attempt, source),
+           {:ok, attempt} <- mark_attempt_succeeded(scope, attempt, summaries, source) do
+        {:ok, %{attempt: attempt, summaries: summaries}}
+      end
+
+    emit_summary_result(scope, memory_session, result, started_at)
+    result
   end
 
   def summarize_required(%Scope{} = scope, %MemorySession{} = memory_session, opts \\ []) do
@@ -308,4 +315,111 @@ defmodule ChatbotHubVe.AgentMemory.Summarizer do
 
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
   defp positive_integer(_value, default), do: default
+
+  defp emit_summary_result(
+         scope,
+         memory_session,
+         {:ok, %{attempt: attempt, summaries: summaries}},
+         started_at
+       ) do
+    duration_ms = duration_ms(started_at)
+
+    metadata =
+      attempt_metadata(scope, attempt, memory_session)
+      |> Map.merge(%{
+        status: "succeeded",
+        summary_count: length(summaries),
+        summary_token_estimate:
+          summaries |> Enum.map(&(&1.summary_token_estimate || 0)) |> Enum.sum(),
+        latency_ms: duration_ms
+      })
+
+    MemoryTelemetry.execute(
+      [:summary, :stop],
+      %{
+        summary_count: metadata.summary_count,
+        summary_token_estimate: metadata.summary_token_estimate,
+        latency_ms: duration_ms
+      },
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:summary], metadata,
+      reference_type: "agent_memory_reasoning_attempt",
+      reference_id: attempt.id,
+      idempotency_key: "agent_memory_summary:#{attempt.id}:succeeded"
+    )
+  end
+
+  defp emit_summary_result(scope, memory_session, {:error, :no_new_events}, _started_at) do
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "summary",
+      status: "skipped",
+      reason: "no_new_events",
+      source_event_count: 0,
+      summary_count: 0
+    }
+
+    MemoryTelemetry.execute(
+      [:summary, :skip],
+      %{source_event_count: 0, summary_count: 0},
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:summary], metadata,
+      reference_id: memory_session.id,
+      idempotency_key: "agent_memory_summary:#{memory_session.id}:no_new_events"
+    )
+  end
+
+  defp emit_summary_result(scope, memory_session, {:error, reason}, started_at) do
+    duration_ms = duration_ms(started_at)
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "summary",
+      status: "failed",
+      error_type: safe_error_type(reason),
+      latency_ms: duration_ms
+    }
+
+    MemoryTelemetry.execute([:summary, :exception], %{latency_ms: duration_ms}, metadata)
+
+    MemoryTelemetry.record_usage(scope, [:summary], metadata,
+      reference_id: memory_session.id,
+      idempotency_key: "agent_memory_summary:#{memory_session.id}:failed"
+    )
+  end
+
+  defp attempt_metadata(scope, attempt, memory_session) do
+    %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: memory_session.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "summary",
+      memory_product: "session_summary",
+      provider: attempt.provider,
+      model: attempt.model,
+      schema_name: attempt.schema_name,
+      schema_version: attempt.schema_version,
+      source_start_sequence: attempt.source_start_sequence,
+      source_end_sequence: attempt.source_end_sequence,
+      source_event_count: length(attempt.source_event_ids || []),
+      source_message_count: length(attempt.source_message_ids || []),
+      input_tokens: attempt.input_tokens || 0,
+      output_tokens: attempt.output_tokens || 0,
+      latency_ms: attempt.latency_ms || 0
+    }
+  end
+
+  defp duration_ms(started_at), do: max(System.monotonic_time(:millisecond) - started_at, 0)
+
+  defp safe_error_type(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp safe_error_type(%{errors: _errors}), do: "changeset"
+  defp safe_error_type(_reason), do: "unknown"
 end

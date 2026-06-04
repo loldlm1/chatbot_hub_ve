@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
 
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.EventBuilder
+  alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Turn
@@ -29,7 +30,8 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
       %Turn{status: "completed"} = turn ->
         ingest_completed_turn(scope, turn)
 
-      %Turn{} ->
+      %Turn{} = turn ->
+        emit_skip(scope, turn, "turn_not_completed")
         :ok
 
       nil ->
@@ -57,38 +59,51 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
   end
 
   defp ingest_completed_turn(%Scope{} = scope, %Turn{} = turn) do
-    with {:ok, memory_session} <- AgentMemory.upsert_session(scope, turn.session),
-         {:ok, shopper_peer} <-
-           AgentMemory.upsert_peer(scope, EventBuilder.shopper_peer_attrs(turn)),
-         {:ok, assistant_peer} <-
-           AgentMemory.upsert_peer(scope, EventBuilder.assistant_peer_attrs(turn)),
-         {:ok, event_attrs} <-
-           EventBuilder.build_turn_events(turn,
-             shopper_peer: shopper_peer,
-             assistant_peer: assistant_peer
-           ),
-         :ok <- append_events(scope, memory_session, event_attrs),
-         {:ok, _job_or_skip} <- enqueue_derivation(scope, memory_session) do
-      :ok
-    else
+    started_at = System.monotonic_time(:millisecond)
+
+    result =
+      with {:ok, memory_session} <- AgentMemory.upsert_session(scope, turn.session),
+           {:ok, shopper_peer} <-
+             AgentMemory.upsert_peer(scope, EventBuilder.shopper_peer_attrs(turn)),
+           {:ok, assistant_peer} <-
+             AgentMemory.upsert_peer(scope, EventBuilder.assistant_peer_attrs(turn)),
+           {:ok, event_attrs} <-
+             EventBuilder.build_turn_events(turn,
+               shopper_peer: shopper_peer,
+               assistant_peer: assistant_peer
+             ),
+           {:ok, event_count} <- append_events(scope, memory_session, event_attrs),
+           {:ok, _job_or_skip} <- enqueue_derivation(scope, memory_session) do
+        {:ok, memory_session, event_count}
+      end
+
+    case result do
+      {:ok, memory_session, event_count} ->
+        emit_stop(scope, turn, memory_session, event_count, started_at)
+        :ok
+
       {:error, {:unsafe_metadata, _path}} ->
+        emit_failure(scope, turn, "unsafe_metadata", started_at)
         {:cancel, "AgentMemory event builder rejected unsafe metadata"}
 
       {:error, :turn_not_completed} ->
+        emit_skip(scope, turn, "turn_not_completed")
         :ok
 
       {:error, :invalid_turn} ->
+        emit_failure(scope, turn, "invalid_turn", started_at)
         {:cancel, "AgentMemory event builder rejected invalid turn"}
 
       {:error, reason} ->
+        emit_failure(scope, turn, safe_error_type(reason), started_at)
         {:error, reason}
     end
   end
 
   defp append_events(%Scope{} = scope, memory_session, event_attrs) do
-    Enum.reduce_while(event_attrs, :ok, fn attrs, :ok ->
+    Enum.reduce_while(event_attrs, {:ok, 0}, fn attrs, {:ok, count} ->
       case AgentMemory.append_event(scope, memory_session, attrs) do
-        {:ok, _event} -> {:cont, :ok}
+        {:ok, _event} -> {:cont, {:ok, count + 1}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
@@ -101,4 +116,78 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
       {:ok, :disabled}
     end
   end
+
+  defp emit_stop(scope, turn, memory_session, event_count, started_at) do
+    duration_ms = duration_ms(started_at)
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: turn.chat_session_id,
+      agent_memory_session_id: memory_session.id,
+      operation: "ingest",
+      job_kind: @job_kind,
+      status: "succeeded",
+      event_count: event_count,
+      latency_ms: duration_ms
+    }
+
+    MemoryTelemetry.execute(
+      [:ingest, :stop],
+      %{duration_ms: duration_ms, event_count: event_count},
+      metadata
+    )
+
+    MemoryTelemetry.record_usage(scope, [:ingest], metadata,
+      reference_id: memory_session.id,
+      idempotency_key: "agent_memory_ingest:#{turn.id}:succeeded"
+    )
+  end
+
+  defp emit_skip(scope, turn, reason) do
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: turn.chat_session_id,
+      operation: "ingest",
+      job_kind: @job_kind,
+      status: "skipped",
+      reason: reason,
+      event_count: 0
+    }
+
+    MemoryTelemetry.execute([:ingest, :skip], %{event_count: 0}, metadata)
+
+    MemoryTelemetry.record_usage(scope, [:ingest], metadata,
+      reference_type: "chat_turn",
+      reference_id: turn.id,
+      idempotency_key: "agent_memory_ingest:#{turn.id}:skipped"
+    )
+  end
+
+  defp emit_failure(scope, turn, error_type, started_at) do
+    duration_ms = duration_ms(started_at)
+
+    metadata = %{
+      tenant_id: scope.tenant_id,
+      chat_session_id: turn.chat_session_id,
+      operation: "ingest",
+      job_kind: @job_kind,
+      status: "failed",
+      error_type: error_type,
+      latency_ms: duration_ms
+    }
+
+    MemoryTelemetry.execute([:ingest, :exception], %{duration_ms: duration_ms}, metadata)
+
+    MemoryTelemetry.record_usage(scope, [:ingest], metadata,
+      reference_type: "chat_turn",
+      reference_id: turn.id,
+      idempotency_key: "agent_memory_ingest:#{turn.id}:failed"
+    )
+  end
+
+  defp duration_ms(started_at), do: max(System.monotonic_time(:millisecond) - started_at, 0)
+
+  defp safe_error_type(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp safe_error_type(%{errors: _errors}), do: "changeset"
+  defp safe_error_type(_reason), do: "unknown"
 end

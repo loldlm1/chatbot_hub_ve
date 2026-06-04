@@ -4,7 +4,19 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.Conclusion, as: AgentMemoryConclusion
+  alias ChatbotHubVe.AgentMemory.ContextManifest, as: AgentMemoryContextManifest
+  alias ChatbotHubVe.AgentMemory.Event, as: AgentMemoryEvent
+  alias ChatbotHubVe.AgentMemory.Observation, as: AgentMemoryObservation
+  alias ChatbotHubVe.AgentMemory.PeerCard, as: AgentMemoryPeerCard
+  alias ChatbotHubVe.AgentMemory.ReasoningAttempt, as: AgentMemoryReasoningAttempt
+  alias ChatbotHubVe.AgentMemory.Session, as: AgentMemorySession
   alias ChatbotHubVe.AgentMemory.SessionSummary, as: AgentMemorySummary
+  alias ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker
+  alias ChatbotHubVe.AgentMemory.Workers.DreamWorker
+  alias ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker
+  alias ChatbotHubVe.AgentMemory.Workers.PruneMemoryWorker
+  alias ChatbotHubVe.AgentMemory.Workers.SummarizeSessionWorker
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
@@ -93,12 +105,36 @@ defmodule ChatbotHubVe.AdminOperations do
       recent_chat_turns: recent_chat_turns(scope),
       recent_llm_attempts: recent_llm_attempts(scope),
       recent_workflow_steps: recent_workflow_steps(scope),
+      agent_memory: agent_memory_summary(scope),
       integration_events: scoped_count_by(Event, scope, :status),
       recent_integration_events: recent_integration_events(scope),
       usage_rollups: Usage.list_daily_rollups(scope, limit: 14),
       usage_economics: Usage.message_economics(scope),
       retention_backlog: Retention.backlog(tenant_id: scope.tenant_id),
       estimated_cost_micros: estimated_cost_micros(scope)
+    }
+  end
+
+  def agent_memory_summary(%Scope{} = scope) do
+    now = DateTime.utc_now(:second)
+    expired_records = agent_memory_expired_counts(scope, now)
+
+    %{
+      sessions: scoped_count_by(AgentMemorySession, scope, :status),
+      events: scoped_count(AgentMemoryEvent, scope),
+      observations: scoped_count_by(AgentMemoryObservation, scope, :status),
+      conclusions: scoped_count_by(AgentMemoryConclusion, scope, :status),
+      peer_cards: scoped_count_by(AgentMemoryPeerCard, scope, :status),
+      summaries: scoped_count_by(AgentMemorySummary, scope, :status),
+      reasoning_attempts: scoped_count_by(AgentMemoryReasoningAttempt, scope, :status),
+      reasoning_attempts_by_type:
+        scoped_count_by(AgentMemoryReasoningAttempt, scope, :attempt_type),
+      context_manifests: scoped_count(AgentMemoryContextManifest, scope),
+      rejected_candidate_count: rejected_candidate_count(scope),
+      expired_records: expired_records,
+      expired_total: expired_records |> Map.values() |> Enum.sum(),
+      queue: agent_memory_queue_counts(scope),
+      recent_reasoning_attempts: recent_agent_memory_attempts(scope)
     }
   end
 
@@ -475,6 +511,103 @@ defmodule ChatbotHubVe.AdminOperations do
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
     |> select([attempt], coalesce(sum(attempt.estimated_cost_micros), 0))
     |> Repo.one()
+  end
+
+  defp agent_memory_expired_counts(%Scope{} = scope, now) do
+    %{
+      events: expired_count(AgentMemoryEvent, scope, now),
+      observations: expired_count(AgentMemoryObservation, scope, now),
+      conclusions: expired_count(AgentMemoryConclusion, scope, now),
+      peer_cards: expired_count(AgentMemoryPeerCard, scope, now),
+      summaries: expired_count(AgentMemorySummary, scope, now),
+      context_manifests: expired_count(AgentMemoryContextManifest, scope, now),
+      reasoning_attempts: expired_count(AgentMemoryReasoningAttempt, scope, now)
+    }
+  end
+
+  defp expired_count(schema, %Scope{} = scope, now) do
+    schema
+    |> where([record], record.tenant_id == ^scope.tenant_id)
+    |> where([record], not is_nil(record.expires_at))
+    |> where([record], record.expires_at <= ^now)
+    |> Repo.aggregate(:count, :id)
+  end
+
+  defp rejected_candidate_count(%Scope{} = scope) do
+    AgentMemoryReasoningAttempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.attempt_type == "memory_validation")
+    |> select(
+      [attempt],
+      fragment(
+        "coalesce(sum((?->>?)::integer), 0)",
+        attempt.metadata,
+        ^"quarantined_candidate_count"
+      )
+    )
+    |> Repo.one()
+  end
+
+  defp agent_memory_queue_counts(%Scope{} = scope) do
+    workers =
+      Enum.map(
+        [
+          IngestTurnWorker,
+          DeriveMemoryWorker,
+          SummarizeSessionWorker,
+          DreamWorker,
+          PruneMemoryWorker
+        ],
+        &inspect/1
+      )
+
+    Oban.Job
+    |> where([job], job.worker in ^workers)
+    |> where(
+      [job],
+      fragment("?->>?", job.args, ^"tenant_id") == ^Integer.to_string(scope.tenant_id)
+    )
+    |> group_by([job], [job.queue, job.worker, job.state])
+    |> select([job], %{
+      queue: job.queue,
+      worker: job.worker,
+      state: job.state,
+      count: count(job.id)
+    })
+    |> order_by([job], asc: job.queue, asc: job.worker, asc: job.state)
+    |> Repo.all()
+    |> Enum.map(fn row -> Map.put(row, :worker_name, worker_name(row.worker)) end)
+  end
+
+  defp recent_agent_memory_attempts(%Scope{} = scope, limit \\ @recent_limit) do
+    AgentMemoryReasoningAttempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> order_by([attempt], desc: attempt.inserted_at, desc: attempt.id)
+    |> limit(^limit)
+    |> select([attempt], %{
+      id: attempt.id,
+      attempt_type: attempt.attempt_type,
+      status: attempt.status,
+      provider: attempt.provider,
+      model: attempt.model,
+      schema_name: attempt.schema_name,
+      schema_version: attempt.schema_version,
+      source_start_sequence: attempt.source_start_sequence,
+      source_end_sequence: attempt.source_end_sequence,
+      source_event_count: fragment("coalesce(cardinality(?), 0)", attempt.source_event_ids),
+      error_type: attempt.error_type,
+      latency_ms: attempt.latency_ms,
+      accepted_count:
+        fragment("coalesce((?->>?)::integer, 0)", attempt.metadata, ^"accepted_candidate_count"),
+      rejected_count:
+        fragment(
+          "coalesce((?->>?)::integer, 0)",
+          attempt.metadata,
+          ^"quarantined_candidate_count"
+        ),
+      inserted_at: attempt.inserted_at
+    })
+    |> Repo.all()
   end
 
   defp messages_for_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
@@ -1318,6 +1451,14 @@ defmodule ChatbotHubVe.AdminOperations do
       errors: Enum.map(job.errors || [], &safe_job_error/1)
     }
   end
+
+  defp worker_name(worker) when is_binary(worker) do
+    worker
+    |> String.split(".")
+    |> List.last()
+  end
+
+  defp worker_name(_worker), do: "UnknownWorker"
 
   defp safe_job_error(error) when is_map(error) do
     %{

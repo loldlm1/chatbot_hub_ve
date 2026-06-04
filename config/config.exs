@@ -33,7 +33,8 @@ config :chatbot_hub_ve, Oban,
        {"20 2 * * *", ChatbotHubVe.Chat.Workers.RetentionWorker, queue: :usage},
        {"40 2 * * *", ChatbotHubVe.Usage.Workers.PruneWorker, queue: :usage},
        {"50 2 * * *", ChatbotHubVe.RAG.Workers.PruneTracesWorker, queue: :usage},
-       {"0 3 * * *", ChatbotHubVe.Integrations.Workers.PruneEventsWorker, queue: :usage}
+       {"0 3 * * *", ChatbotHubVe.Integrations.Workers.PruneEventsWorker, queue: :usage},
+       {"10 3 * * *", ChatbotHubVe.AgentMemory.Workers.PruneMemoryWorker, queue: :usage}
      ]}
   ]
 
