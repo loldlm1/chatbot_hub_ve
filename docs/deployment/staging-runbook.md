@@ -829,6 +829,47 @@ Latest Phase 31 staging notes from 2026-05-21:
   comparisons.
 - Staging tenant profile was restored to `Tienda general`.
 
+## Phase 48 AgentMemory Staging QA Notes
+
+Latest Phase 48 Sprint 13 staging notes from 2026-06-04:
+
+- Deployed staging commit:
+  `ccf7153551b67b931bea6350635e6d8eab1d4197`.
+- Tenant/origin: `ten_g6PuNsp2Cjaz4cpT`,
+  `http://82.39.186.26:34159`.
+- Schema state: AgentMemory tables are present; old chat memory tables are
+  absent after the removal migration.
+- Tenant readiness: tenant and storefront origin are active; assistant profile
+  is enabled; semantic RAG is ready with 0 active local-hash, failed, or pending
+  chunks.
+- Corpus under test:
+  `general_store_baseline_v1` plus `general_store_long_chat_service_v1`.
+- OpenRouter QA route order:
+  `openrouter/deepseek/deepseek-v4-flash`,
+  `openrouter/minimax/minimax-m2.7`,
+  `openrouter/openai/gpt-5.4-nano`,
+  `openrouter/google/gemini-3.1-flash-lite`.
+- Dry-run cap after deploy:
+  `daily_attempt_limit=220`, `rpm_limit=30`, `token_budget=420000`,
+  `prompt_budget_mode=8k`, `tenant_route_limit=4`,
+  `max_provider_requests=136`, `current_daily_openrouter_attempts=20`, and
+  `remaining_daily_attempts_after_max=64`.
+- Live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260604T192919Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Result: 5 completed cases, 0 runtime failed cases. Remaining quality labels:
+  `price_comparison_missing` in 3 cases. Identifier leakage passed in all
+  measured cases.
+- Runtime defect found and fixed during Sprint 13: phase-level OpenRouter
+  structured-output validation now falls through to the next ordered tenant route
+  after the primary route retry also fails. The pre-fix failure report was
+  `/tmp/assistant_evaluation/assistant-evaluation-20260604T190750Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Public storefront/widget checks passed:
+  `bin/chatbot-hub-widget-smoke` reported script/config `PASS`; a
+  widget-authenticated HTTP session `chat_sess_Jc8T17bJ7quR_CoYyT9JILu2`
+  returned 3/3 message posts with `201`, preserved the plumbing follow-up
+  context, and preserved the read-only contract. Do not record the widget token
+  or raw messages in handoffs.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

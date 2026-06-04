@@ -221,6 +221,38 @@ while planned workflow hit provider runtime/rate-limit failure during repeated
 Cerebras QA. Treat planned route reliability as route-selection input, not as an
 answer-quality failure.
 
+Phase 48 Sprint 13 staging completion baseline, captured on 2026-06-04:
+
+- Deployed staging commit:
+  `ccf7153551b67b931bea6350635e6d8eab1d4197`.
+- Tenant/origin: `ten_g6PuNsp2Cjaz4cpT`,
+  `http://82.39.186.26:34159`.
+- Runtime path: widget-authenticated `planned_tool_answer` with AgentMemory
+  context assembly and tenant OpenRouter routes.
+- Dry-run cap: top 4 tenant OpenRouter routes, `8k` prompt budget,
+  `daily_attempt_limit=220`, `rpm_limit=30`, `token_budget=420000`,
+  `max_provider_requests=136`, `current_daily_openrouter_attempts=20`, and
+  `remaining_daily_attempts_after_max=64`.
+- Route order under test:
+  `openrouter/deepseek/deepseek-v4-flash`,
+  `openrouter/minimax/minimax-m2.7`,
+  `openrouter/openai/gpt-5.4-nano`,
+  `openrouter/google/gemini-3.1-flash-lite`.
+- Live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260604T192919Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Result: 5 completed cases, 0 runtime failed cases. The long-chat AgentMemory
+  case completed through session `chat_sess_iZKl_qj3ClZFAV9lRsmmyOIA`.
+- Runtime fix validated: phase-level OpenRouter structured-output validation now
+  falls through to the next ordered tenant route after the primary route retry
+  fails. The pre-fix staging failure was captured in
+  `/tmp/assistant_evaluation/assistant-evaluation-20260604T190750Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Remaining answer-quality labels: `price_comparison_missing` in 3 cases.
+  Identifier leakage passed in all measured cases.
+- Public widget HTTP smoke passed through session
+  `chat_sess_Jc8T17bJ7quR_CoYyT9JILu2`: 3 message posts returned `201`, the
+  follow-up stayed in the plumbing context, and the read-only contract check
+  passed. The smoke did not print the widget token or raw messages.
+
 ## Phase 22 Workflow Contracts
 
 | Workflow | Planner | Final reasoning | Tools | Primary use |
