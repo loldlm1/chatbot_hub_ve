@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Conclusion
   alias ChatbotHubVe.AgentMemory.Observation
+  alias ChatbotHubVe.AgentMemory.Peer
   alias ChatbotHubVe.AgentMemory.PeerCard
   alias ChatbotHubVe.AgentMemory.Prompts.PeerCardDeriver
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
@@ -137,6 +138,8 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
     |> Enum.filter(&(&1.level in ["explicit", "commitment", "contradiction"]))
     |> Enum.map(fn observation ->
       %{
+        observer_peer_id: observation.observer_peer_id,
+        observed_peer_id: observation.observed_peer_id,
         source_observation_id: observation.id,
         source_observation_ids: [observation.id],
         conclusion_type: conclusion_type(observation),
@@ -201,13 +204,13 @@ defmodule ChatbotHubVe.AgentMemory.Dreamer do
   defp memory_peers(scope, memory_session) do
     with {:ok, assistant} <-
            AgentMemory.upsert_peer(scope, %{
-             peer_key: "assistant:default",
+             peer_key: Peer.assistant_key(),
              peer_type: "assistant",
              display_label: "Assistant"
            }),
          {:ok, shopper} <-
            AgentMemory.upsert_peer(scope, %{
-             peer_key: "shopper:#{memory_session.session_key}",
+             peer_key: Peer.shopper_key(memory_session.session_key),
              peer_type: "shopper",
              display_label: "Shopper"
            }) do

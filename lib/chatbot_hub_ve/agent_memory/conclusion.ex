@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.AgentMemory.Conclusion do
 
   alias ChatbotHubVe.AgentMemory.ChangesetHelpers
   alias ChatbotHubVe.AgentMemory.Observation
+  alias ChatbotHubVe.AgentMemory.Peer
   alias ChatbotHubVe.AgentMemory.ReasoningAttempt
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.Chat.Session, as: ChatSession
@@ -34,6 +35,8 @@ defmodule ChatbotHubVe.AgentMemory.Conclusion do
     belongs_to :tenant, Tenant
     belongs_to :memory_session, MemorySession, foreign_key: :agent_memory_session_id
     belongs_to :chat_session, ChatSession
+    belongs_to :observer_peer, Peer
+    belongs_to :observed_peer, Peer
     belongs_to :reasoning_attempt, ReasoningAttempt
     belongs_to :source_observation, Observation
 
@@ -50,6 +53,8 @@ defmodule ChatbotHubVe.AgentMemory.Conclusion do
       :tenant_id,
       :agent_memory_session_id,
       :chat_session_id,
+      :observer_peer_id,
+      :observed_peer_id,
       :reasoning_attempt_id,
       :source_observation_id,
       :conclusion_type,
@@ -97,6 +102,8 @@ defmodule ChatbotHubVe.AgentMemory.Conclusion do
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:agent_memory_session_id)
     |> foreign_key_constraint(:chat_session_id)
+    |> foreign_key_constraint(:observer_peer_id)
+    |> foreign_key_constraint(:observed_peer_id)
     |> foreign_key_constraint(:reasoning_attempt_id)
     |> foreign_key_constraint(:source_observation_id)
     |> unique_constraint(

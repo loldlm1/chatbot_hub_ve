@@ -25,6 +25,26 @@ defmodule ChatbotHubVe.AgentMemory do
     to: ChatbotHubVe.AgentMemory.Dreamer,
     as: :consolidate
 
+  defdelegate search_memory(scope, memory_session, opts_or_query \\ "", opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Search,
+    as: :search
+
+  defdelegate query_context(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Query,
+    as: :context
+
+  defdelegate query_representation(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Query,
+    as: :representation
+
+  defdelegate query_peer_cards(scope, observed_peer, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Query,
+    as: :peer_cards
+
+  defdelegate query_conclusions(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Query,
+    as: :conclusions
+
   defdelegate list_reasoning_attempts(scope, memory_session, opts \\ []),
     to: ChatbotHubVe.AgentMemory.ReasoningAttempts,
     as: :list_for_session

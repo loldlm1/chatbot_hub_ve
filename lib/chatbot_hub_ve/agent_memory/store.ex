@@ -140,6 +140,8 @@ defmodule ChatbotHubVe.AgentMemory.Store do
 
   def create_conclusion(%Scope{} = scope, %MemorySession{} = memory_session, attrs) do
     with :ok <- ensure_memory_session(scope, memory_session),
+         :ok <- ensure_optional_owned_id(scope, attrs, :observer_peer_id, Peer),
+         :ok <- ensure_optional_owned_id(scope, attrs, :observed_peer_id, Peer),
          :ok <- ensure_optional_owned_id(scope, attrs, :reasoning_attempt_id, ReasoningAttempt),
          :ok <- ensure_optional_owned_id(scope, attrs, :source_observation_id, Observation),
          :ok <-
@@ -149,6 +151,7 @@ defmodule ChatbotHubVe.AgentMemory.Store do
       attrs =
         Conclusion
         |> scoped_session_attrs(attrs, scope, memory_session)
+        |> put_conclusion_perspective(scope)
         |> Map.update(:metadata, %{}, &safe_map/1)
 
       %Conclusion{}
@@ -313,6 +316,38 @@ defmodule ChatbotHubVe.AgentMemory.Store do
       agent_memory_session_id: memory_session.id,
       chat_session_id: memory_session.chat_session_id
     })
+  end
+
+  defp put_conclusion_perspective(
+         %{source_observation_id: source_observation_id} = attrs,
+         %Scope{} = scope
+       )
+       when is_integer(source_observation_id) do
+    if missing_perspective?(attrs) do
+      case Repo.get_by(Observation, id: source_observation_id, tenant_id: scope.tenant_id) do
+        %Observation{} = observation ->
+          attrs
+          |> put_if_nil(:observer_peer_id, observation.observer_peer_id)
+          |> put_if_nil(:observed_peer_id, observation.observed_peer_id)
+
+        nil ->
+          attrs
+      end
+    else
+      attrs
+    end
+  end
+
+  defp put_conclusion_perspective(attrs, %Scope{}), do: attrs
+
+  defp missing_perspective?(attrs) do
+    is_nil(Map.get(attrs, :observer_peer_id)) or is_nil(Map.get(attrs, :observed_peer_id))
+  end
+
+  defp put_if_nil(attrs, _field, nil), do: attrs
+
+  defp put_if_nil(attrs, field, value) do
+    if is_nil(Map.get(attrs, field)), do: Map.put(attrs, field, value), else: attrs
   end
 
   defp scoped_attrs(schema, attrs, %Scope{} = scope) do

@@ -247,12 +247,14 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
          scope,
          memory_session,
          validation_attempt,
-         _peers,
+         peers,
          %{
            "product_type" => "conclusion"
          } = candidate
        ) do
     attrs = %{
+      observer_peer_id: peers.assistant.id,
+      observed_peer_id: peers.shopper.id,
       reasoning_attempt_id: validation_attempt.id,
       conclusion_type: candidate["conclusion_type"],
       status: "accepted",
@@ -314,13 +316,13 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
   defp memory_peers(scope, memory_session) do
     with {:ok, assistant} <-
            AgentMemory.upsert_peer(scope, %{
-             peer_key: "assistant:default",
+             peer_key: ChatbotHubVe.AgentMemory.Peer.assistant_key(),
              peer_type: "assistant",
              display_label: "Assistant"
            }),
          {:ok, shopper} <-
            AgentMemory.upsert_peer(scope, %{
-             peer_key: "shopper:#{memory_session.session_key}",
+             peer_key: ChatbotHubVe.AgentMemory.Peer.shopper_key(memory_session.session_key),
              peer_type: "shopper",
              display_label: "Shopper"
            }) do

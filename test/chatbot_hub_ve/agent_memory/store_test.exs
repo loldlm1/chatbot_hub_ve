@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.AgentMemory.StoreTest do
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Event
   alias ChatbotHubVe.AgentMemory.Observation
+  alias ChatbotHubVe.AgentMemory.Peer
 
   setup do
     scope = scope_fixture()
@@ -12,14 +13,14 @@ defmodule ChatbotHubVe.AgentMemory.StoreTest do
 
     {:ok, shopper} =
       AgentMemory.upsert_peer(scope, %{
-        peer_key: "shopper:#{chat_session.public_id}",
+        peer_key: Peer.shopper_key(chat_session.public_id),
         peer_type: "shopper",
         display_label: "Shopper"
       })
 
     {:ok, assistant} =
       AgentMemory.upsert_peer(scope, %{
-        peer_key: "assistant:default",
+        peer_key: Peer.assistant_key(),
         peer_type: "assistant",
         display_label: "Assistant"
       })
@@ -40,14 +41,14 @@ defmodule ChatbotHubVe.AgentMemory.StoreTest do
     test "upserts peers and sessions idempotently", %{scope: scope, chat_session: chat_session} do
       {:ok, first_peer} =
         AgentMemory.upsert_peer(scope, %{
-          peer_key: "shopper:#{chat_session.public_id}",
+          peer_key: Peer.shopper_key(chat_session.public_id),
           peer_type: "shopper",
           display_label: "First label"
         })
 
       {:ok, second_peer} =
         AgentMemory.upsert_peer(scope, %{
-          peer_key: "shopper:#{chat_session.public_id}",
+          peer_key: Peer.shopper_key(chat_session.public_id),
           peer_type: "shopper",
           display_label: "Updated label"
         })
@@ -156,6 +157,9 @@ defmodule ChatbotHubVe.AgentMemory.StoreTest do
                AgentMemory.list_conclusions(context.scope, context.memory_session,
                  status: "accepted"
                )
+
+      assert conclusion.observer_peer_id == context.assistant.id
+      assert conclusion.observed_peer_id == context.shopper.id
 
       {:ok, peer_card} =
         AgentMemory.create_peer_card(context.scope, %{

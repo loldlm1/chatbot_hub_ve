@@ -20,6 +20,10 @@ defmodule ChatbotHubVe.AgentMemory.Peer do
   end
 
   def peer_types, do: @peer_types
+  def assistant_key, do: "assistant:default"
+  def shopper_key(session_key), do: "shopper:#{session_key}"
+  def store_key, do: "store:default"
+  def system_key, do: "system:default"
 
   def changeset(peer, attrs) do
     peer

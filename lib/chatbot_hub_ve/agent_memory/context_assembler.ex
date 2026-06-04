@@ -464,7 +464,7 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   defp shopper_peer(scope, memory_session) do
     Repo.get_by(Peer,
       tenant_id: scope.tenant_id,
-      peer_key: "shopper:#{memory_session.session_key}"
+      peer_key: Peer.shopper_key(memory_session.session_key)
     )
   end
 
