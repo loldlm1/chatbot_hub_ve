@@ -9,7 +9,7 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempt do
   alias ChatbotHubVe.LLM.Attempt, as: LLMAttempt
   alias ChatbotHubVe.Tenants.Tenant
 
-  @attempt_types ~w(memory_derivation memory_validation summary context_assembly consolidation)
+  @attempt_types ~w(memory_derivation memory_validation summary context_assembly consolidation dream)
   @statuses ~w(started succeeded failed skipped)
 
   schema "agent_memory_reasoning_attempts" do

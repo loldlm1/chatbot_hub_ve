@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
 
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.EventBuilder
+  alias ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Tenants
@@ -66,7 +67,8 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
              shopper_peer: shopper_peer,
              assistant_peer: assistant_peer
            ),
-         :ok <- append_events(scope, memory_session, event_attrs) do
+         :ok <- append_events(scope, memory_session, event_attrs),
+         {:ok, _job_or_skip} <- enqueue_derivation(scope, memory_session) do
       :ok
     else
       {:error, {:unsafe_metadata, _path}} ->
@@ -90,5 +92,13 @@ defmodule ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker do
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
+  end
+
+  defp enqueue_derivation(%Scope{} = scope, memory_session) do
+    if ChatbotHubVe.AgentMemory.Deriver.enabled?() do
+      DeriveMemoryWorker.enqueue(scope.tenant_id, memory_session.id)
+    else
+      {:ok, :disabled}
+    end
   end
 end

@@ -10,6 +10,10 @@ defmodule ChatbotHubVe.AgentMemory do
 
   alias ChatbotHubVe.AgentMemory.Store
 
+  defdelegate list_reasoning_attempts(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.ReasoningAttempts,
+    as: :list_for_session
+
   defdelegate upsert_peer(scope, attrs), to: Store
   defdelegate upsert_session(scope, chat_session, attrs \\ %{}), to: Store
   defdelegate get_session(scope, id), to: Store

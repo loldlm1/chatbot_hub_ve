@@ -68,6 +68,9 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
 
   defp grounded_content(%Request{} = request) do
     cond do
+      request.metadata["agent_memory_task"] == "memory_derivation" ->
+        memory_derivation_content(request)
+
       request.metadata["task"] == "session_compaction" ->
         compacted_content(request)
 
@@ -165,6 +168,137 @@ defmodule ChatbotHubVe.LLM.Providers.Fake do
       "handoff_notes_for_next_turn" => ["Mantener continuidad sin inventar datos."]
     })
   end
+
+  defp memory_derivation_content(%Request{} = request) do
+    event_refs = request.metadata["memory_event_refs"] || []
+
+    user_event = Enum.find(event_refs, &match?(%{"event_type" => "user_message"}, &1))
+    assistant_event = Enum.find(event_refs, &match?(%{"event_type" => "assistant_message"}, &1))
+    negative_event = Enum.find(event_refs, &match?(%{"event_type" => "negative_finding"}, &1))
+
+    Jason.encode!(%{
+      "observations" => maybe_memory_item(user_event, "user_stated"),
+      "assistant_commitments" => maybe_memory_item(assistant_event, "assistant_commitment"),
+      "negative_findings" => maybe_memory_item(negative_event, "negative_finding"),
+      "candidate_conclusions" => conclusion_items(user_event, assistant_event),
+      "peer_card_entries" => peer_card_items(user_event),
+      "contradictions" => []
+    })
+  end
+
+  defp maybe_memory_item(nil, _kind), do: []
+
+  defp maybe_memory_item(%{} = event_ref, "user_stated") do
+    [
+      %{
+        "observation_type" => "user_stated",
+        "level" => "explicit",
+        "content" => "User stated: #{safe_event_content(event_ref)}",
+        "confidence" => "high"
+      }
+      |> put_source_refs(event_ref)
+    ]
+  end
+
+  defp maybe_memory_item(%{} = event_ref, "assistant_commitment") do
+    [
+      %{
+        "content" => "Assistant committed: #{safe_event_content(event_ref)}",
+        "confidence" => "high"
+      }
+      |> put_source_refs(event_ref)
+    ]
+  end
+
+  defp maybe_memory_item(%{} = event_ref, "negative_finding") do
+    [
+      %{
+        "finding_type" => "unavailable_or_unverified",
+        "content" => "Negative finding: #{safe_event_content(event_ref)}",
+        "confidence" => "medium"
+      }
+      |> put_source_refs(event_ref)
+    ]
+  end
+
+  defp conclusion_items(%{} = user_event, %{} = assistant_event) do
+    [
+      %{
+        "conclusion_type" => "current_state",
+        "content" =>
+          "Conversation has a user request and an assistant commitment to continue it.",
+        "confidence" => "medium",
+        "source_event_ids" => source_ids(user_event, assistant_event, "event_id"),
+        "source_message_ids" => source_ids(user_event, assistant_event, "source_message_ids"),
+        "source_start_sequence" => source_start_sequence(user_event, assistant_event),
+        "source_end_sequence" => source_end_sequence(user_event, assistant_event)
+      }
+    ]
+  end
+
+  defp conclusion_items(_user_event, _assistant_event), do: []
+
+  defp peer_card_items(%{} = user_event) do
+    [
+      %{
+        "entry_type" => "preference",
+        "content" =>
+          "Remember this redacted user request for continuity: #{safe_event_content(user_event)}",
+        "confidence" => "medium"
+      }
+      |> put_source_refs(user_event)
+    ]
+  end
+
+  defp peer_card_items(_user_event), do: []
+
+  defp put_source_refs(item, %{} = event_ref) do
+    item
+    |> Map.put("source_event_ids", List.wrap(event_ref["event_id"]))
+    |> Map.put("source_message_ids", List.wrap(event_ref["source_message_ids"]) |> List.flatten())
+    |> maybe_put_source_sequence("source_start_sequence", event_ref)
+    |> maybe_put_source_sequence("source_end_sequence", event_ref)
+  end
+
+  defp maybe_put_source_sequence(item, key, event_ref) do
+    case event_ref[key] do
+      value when is_integer(value) and value > 0 -> Map.put(item, key, value)
+      _value -> item
+    end
+  end
+
+  defp source_ids(first, second, "event_id") do
+    [first["event_id"], second["event_id"]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp source_ids(first, second, "source_message_ids") do
+    [first["source_message_ids"], second["source_message_ids"]]
+    |> List.flatten()
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp source_start_sequence(first, second) do
+    [first["source_start_sequence"], second["source_start_sequence"]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.min(fn -> nil end)
+  end
+
+  defp source_end_sequence(first, second) do
+    [first["source_end_sequence"], second["source_end_sequence"]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max(fn -> nil end)
+  end
+
+  defp safe_event_content(%{"content_redacted" => content}) when is_binary(content) do
+    content
+    |> String.trim()
+    |> String.slice(0, 260)
+  end
+
+  defp safe_event_content(_event_ref), do: "redacted event"
 
   defp latest_user_message(%Request{} = request) do
     request.messages

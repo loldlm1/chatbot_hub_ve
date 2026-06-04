@@ -107,6 +107,17 @@ config :chatbot_hub_ve, :llm,
     }
   ]
 
+config :chatbot_hub_ve, :agent_memory,
+  derivation: [
+    enabled: true,
+    provider: :fake,
+    model: "fake:test",
+    max_events: 24,
+    max_input_tokens: 1_800,
+    max_output_tokens: 900,
+    retention_days: 30
+  ]
+
 config :chatbot_hub_ve, :openrouter_model_validation,
   tenant_public_id: nil,
   max_live_attempts: 5,
