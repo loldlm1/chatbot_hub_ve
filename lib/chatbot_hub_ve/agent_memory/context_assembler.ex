@@ -474,7 +474,7 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
          selection,
          transcript_messages
        ) do
-    budget = selection.budget || %{}
+    budget = selection.budget
 
     metadata = %{
       tenant_id: scope.tenant_id,
@@ -482,9 +482,9 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
       agent_memory_session_id: memory_session_id(memory_session),
       operation: "context_assembly",
       status: "succeeded",
-      selected_layer_count: length(selection.selected_layers || []),
-      omitted_layer_count: length(selection.omitted_layers || []),
-      selected_message_count: length(transcript_messages || []),
+      selected_layer_count: length(selection.selected_layers),
+      omitted_layer_count: length(selection.omitted_layers),
+      selected_message_count: length(transcript_messages),
       used_tokens: selection.used_tokens,
       hard_limit_tokens: budget["hard_cap_tokens"],
       reason: Atom.to_string(phase)

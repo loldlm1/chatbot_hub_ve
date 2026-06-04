@@ -181,7 +181,6 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.UsageNormalizer do
   defp generation_data(%{"data" => data}) when is_map(data), do: data
   defp generation_data(%{} = payload), do: payload
 
-  defp invalid_generation_data?(data) when not is_map(data), do: true
   defp invalid_generation_data?(data) when data == %{}, do: true
 
   defp invalid_generation_data?(data) do

@@ -4,9 +4,12 @@ defmodule ChatbotHubVe.AgentMemory.Evals.Fixture do
   @required_case_keys ~w(id title category messages expectations)
   @required_message_keys ~w(sequence role content_redacted)
   @required_expectation_keys ~w(context_layers current_intent)
+  @fixture_root Path.expand("test/support/fixtures/agent_memory")
 
+  # sobelow_skip ["Traversal.FileModule"]
   def load_file!(path) when is_binary(path) do
     path
+    |> fixture_path!()
     |> File.read!()
     |> Jason.decode!()
     |> validate!()
@@ -75,6 +78,16 @@ defmodule ChatbotHubVe.AgentMemory.Evals.Fixture do
 
     if missing != [] do
       raise ArgumentError, "#{label} missing required keys: #{Enum.join(missing, ", ")}"
+    end
+  end
+
+  defp fixture_path!(path) do
+    expanded = Path.expand(path)
+
+    if Path.dirname(expanded) == @fixture_root do
+      expanded
+    else
+      raise ArgumentError, "agent memory fixture path is outside the fixture directory"
     end
   end
 end

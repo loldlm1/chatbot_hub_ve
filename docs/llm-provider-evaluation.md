@@ -2,7 +2,7 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
-Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added durable session compaction and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context.
+Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added the first durable redacted summary policy and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context. Phase 48 supersedes standalone compaction with the Elixir-native AgentMemory boundary and `ContextAssembler`.
 
 Phase 19 added tenant-aware answer quality architecture on top of that boundary:
 structured assistant expertise profiles and a bounded read-only tool loop.
@@ -35,9 +35,9 @@ cards the hub may safely expose.
   - normal cap: `8,192` tokens
   - soft overflow: `10,240` tokens
   - hard cap: `12,288` tokens
-  - session compaction trigger: around `12,000` accumulated redacted recent-message tokens
-  - forced compaction guard: around `16,000` accumulated redacted recent-message tokens
-  - compacted summary target: around `2,000` tokens, with a future maximum around `5,000` for unusually complex sessions
+  - AgentMemory summary trigger: around `12,000` accumulated redacted recent-message tokens
+  - ContextAssembler hard-pressure guard: around `16,000` accumulated redacted recent-message tokens
+  - durable summary target: around `2,000` tokens, with a future maximum around `5,000` for unusually complex sessions
 - Routing policy:
   - exact model allowlist
   - provider `data_collection: "deny"`
@@ -45,18 +45,29 @@ cards the hub may safely expose.
   - provider `max_price` guard
   - app-side per-message and per-tenant budget checks
 
-## Phase 9 Context Compaction Defaults
+## Phase 48 AgentMemory Context Defaults
 
-- Durable summaries live in tenant-scoped `chat_session_summaries`.
-- Summaries are generated from redacted recent messages only.
-- Trigger compaction around `12,000` accumulated redacted recent-message tokens.
-- Force existing-summary use or deterministic emergency trimming around `16,000` accumulated redacted recent-message tokens.
-- Target summaries around `2,000` tokens, with policy room up to `5,000` tokens for unusually complex sessions.
-- Preserve the latest redacted turns outside the summary.
-- Use medium reasoning for LLM-backed compaction.
-- Use low reasoning for simple high-confidence product Q&A.
-- Use high reasoning only for explicit repair or high-risk sessions.
-- Never store provider reasoning text, raw prompts, raw provider payloads, tokens, or credentials.
+- Accepted memory lives in tenant-scoped AgentMemory tables in the app Postgres
+  database. Honcho is an architecture reference only, not a runtime dependency.
+- Summaries, observations, commitments, conclusions, negative findings,
+  contradictions, peer cards, and stale-memory markers are generated from
+  redacted recent messages, safe tool outcomes, and public product-card
+  metadata only.
+- Trigger long-session summarization around `12,000` accumulated redacted
+  recent-message tokens.
+- Force existing-summary use or deterministic emergency trimming through
+  `ContextAssembler` around `16,000` accumulated redacted recent-message tokens.
+- Target summaries around `2,000` tokens, with policy room up to `5,000` tokens
+  for unusually complex sessions.
+- Preserve the latest redacted turns outside summaries and assemble them with
+  phase-specific memory layers under the attempt token budget.
+- Use narrow fake-provider-backed evals by default. Live provider QA remains
+  opt-in and capped.
+- LLM-backed derivation, validation, summary, and dream attempts should use the
+  lowest reasoning level that satisfies the contract. Use high reasoning only
+  for explicit repair or high-risk sessions.
+- Never store provider reasoning text, raw prompts, raw provider payloads,
+  tokens, credentials, or permanent full transcripts.
 
 ## Evaluation Dimensions
 
@@ -165,9 +176,10 @@ Phase 30 completion baseline, captured from staging on 2026-05-21:
 - No prompt-context review flags were emitted.
 
 Phase 31 should evaluate long-chat behavior with realistic e-commerce service
-dialogue instead of repetitive synthetic filler. The important compact-context
-checks are product memory continuity, summary accuracy, and whether the assistant
-can still answer the shopper's current price/ranking criterion after compaction.
+dialogue instead of repetitive synthetic filler. The important AgentMemory
+checks are product continuity, summary accuracy, stale-memory handling,
+negative-finding retention, and whether ContextAssembler still provides the
+shopper's current price/ranking criterion under token-budget pressure.
 
 The active staging Spree storefront is a general store, so Phase 31 should run
 both a real general-store baseline and a temporary hardware/tools niche-stress
@@ -198,14 +210,16 @@ answer text before customer display and records the cleanup as a presentation
 issue for audit.
 
 Phase 31 completion on 2026-05-21 added local fallback for invalid required LLM
-compaction summaries. Failed provider compaction attempts remain auditable, but
-the customer turn can continue with a deterministic redacted summary. The latest
-staging long-chat report is
+summary output. That report predates Phase 48 and is historical context for the
+new AgentMemory summary and context-assembly quality gate. Failed provider
+summary attempts remain auditable, but the customer turn can continue with a
+deterministic redacted summary when the current contract allows it. The latest
+Phase 31 staging long-chat report is
 `/tmp/assistant_evaluation/assistant-evaluation-20260521T124525Z-ten_g6PuNsp2Cjaz4cpT.json`:
-direct workflow completed with compaction continuity and no identifier leakage,
+direct workflow completed with summary continuity and no identifier leakage,
 while planned workflow hit provider runtime/rate-limit failure during repeated
-Cerebras QA. Treat planned route reliability as the next route-selection input,
-not as an answer-quality failure.
+Cerebras QA. Treat planned route reliability as route-selection input, not as an
+answer-quality failure.
 
 ## Phase 22 Workflow Contracts
 

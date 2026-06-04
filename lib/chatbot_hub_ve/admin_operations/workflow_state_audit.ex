@@ -249,8 +249,6 @@ defmodule ChatbotHubVe.AdminOperations.WorkflowStateAudit do
     end
   end
 
-  defp query_revision(_planner), do: nil
-
   defp take_present(map, keys) when is_map(map) do
     keys
     |> Map.new(fn key -> {key, value(map, key)} end)

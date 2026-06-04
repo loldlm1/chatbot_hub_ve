@@ -13,7 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
 
   @event_prefix [:chatbot_hub_ve, :agent_memory]
 
-  @metadata_keys MapSet.new(~w(
+  @metadata_keys ~w(
       accepted_count
       agent_memory_session_id
       candidate_count
@@ -56,9 +56,9 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
       summary_token_estimate
       tenant_id
       used_tokens
-    ))
+    )
 
-  @usage_metadata_keys MapSet.new(~w(
+  @usage_metadata_keys ~w(
       accepted_count
       candidate_count
       conclusion_count
@@ -89,7 +89,7 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
       source_start_sequence
       status
       summary_count
-    ))
+    )
 
   @usage_statuses ~w(succeeded failed rate_limited blocked skipped)
 
@@ -109,7 +109,7 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
     Enum.reduce(metadata, %{}, fn {key, value}, acc ->
       normalized = key |> to_string() |> String.slice(0, 80)
 
-      if MapSet.member?(@metadata_keys, normalized) do
+      if normalized in @metadata_keys do
         Map.put(acc, String.to_existing_atom(normalized), safe_value(value))
       else
         acc
@@ -221,7 +221,7 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
     |> Enum.reduce(%{}, fn {key, value}, acc ->
       normalized = Atom.to_string(key)
 
-      if MapSet.member?(@usage_metadata_keys, normalized) do
+      if normalized in @usage_metadata_keys do
         Map.put(acc, normalized, usage_value(value))
       else
         acc

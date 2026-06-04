@@ -12,12 +12,12 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
   @max_queries 6
   @max_limitations 6
   @max_required_evidence 6
-  @stop_words MapSet.new(~w(
+  @stop_words ~w(
     a al algo algun alguna algunas algunos ante bajo cabe con contra cual cuales cuando de del
     desde donde dos el ella ellas ellos en entre era es esta estan estar este esto estos hacia
     hasta hay la las lo los mas mi mis mucha muchas mucho muchos necesito para por que quiero se
     sea ser si sin sobre su sus un una unas unos y ya
-  ))
+  )
 
   def build(opts) when is_map(opts) do
     context = Map.get(opts, :grounding_context) || Map.get(opts, "grounding_context")
@@ -236,7 +236,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ToolChainSummary do
     query
     |> normalize_query()
     |> String.split(" ", trim: true)
-    |> Enum.reject(&MapSet.member?(@stop_words, &1))
+    |> Enum.reject(&(&1 in @stop_words))
     |> Enum.reject(&(String.length(&1) < 3))
     |> MapSet.new()
   end

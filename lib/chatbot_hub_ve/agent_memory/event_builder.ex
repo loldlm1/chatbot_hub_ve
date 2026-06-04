@@ -14,7 +14,7 @@ defmodule ChatbotHubVe.AgentMemory.EventBuilder do
 
   @assistant_peer_key "assistant:default"
   @retention_policy "recent_7d"
-  @unsafe_keys MapSet.new(~w(
+  @unsafe_keys ~w(
     access_token
     api-key
     api_key
@@ -39,7 +39,7 @@ defmodule ChatbotHubVe.AgentMemory.EventBuilder do
     secret
     set-cookie
     token
-  ))
+  )
 
   @grounding_fields ~w(
     retrieval_mode
@@ -364,7 +364,7 @@ defmodule ChatbotHubVe.AgentMemory.EventBuilder do
   defp reject_unsafe_map(_value, _path), do: :ok
 
   defp unsafe_key?(key) do
-    MapSet.member?(@unsafe_keys, String.downcase(key))
+    String.downcase(key) in @unsafe_keys
   end
 
   defp event_expires_at(messages) do

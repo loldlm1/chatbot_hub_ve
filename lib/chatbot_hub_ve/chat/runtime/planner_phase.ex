@@ -95,17 +95,20 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              allow_initial_final_answer?: Map.get(opts, :allow_initial_final_answer?, false),
              ops: ops
            }) do
-      call!(ops, :complete_workflow_step).(
-        scope,
-        step,
-        "succeeded",
-        result.attempt,
+      workflow_step_metadata =
         %{
           "planner_stage" => planner_stage,
           "allowed_next_actions" => allowed_next_actions
         }
         |> Map.merge(Map.get(result, :planner_context_metadata, %{}))
         |> Map.merge(PlannerDecision.safe_metadata(result.decision))
+
+      call!(ops, :complete_workflow_step).(
+        scope,
+        step,
+        "succeeded",
+        result.attempt,
+        workflow_step_metadata
       )
 
       {:ok,

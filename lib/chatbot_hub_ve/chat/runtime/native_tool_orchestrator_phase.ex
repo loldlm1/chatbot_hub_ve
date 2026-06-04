@@ -464,10 +464,10 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhase do
        do: "tool_failure"
 
   defp native_server_retrieval_status(%RAGContext{} = context, _tool_result) do
-    if length(context.citations || []) > 0 do
-      "candidates_found"
-    else
+    if Enum.empty?(context.citations || []) do
       "no_candidates"
+    else
+      "candidates_found"
     end
   end
 

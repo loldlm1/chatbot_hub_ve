@@ -19,7 +19,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract do
     contradictions
   )
 
-  @planner_keys MapSet.new(~w(
+  @planner_keys ~w(
     answer_text
     catalog_intent
     evidence_gap
@@ -34,7 +34,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract do
     turn_action
     workflow_action
     workflow_phase
-  ))
+  )
 
   @confidence_values ~w(low medium high certain)
   @conclusion_types ~w(deductive inductive abductive contradiction current_state)
@@ -240,18 +240,19 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract do
   end
 
   defp validate_root_keys(decoded) do
-    keys = decoded |> Map.keys() |> MapSet.new()
-    expected_keys = MapSet.new(@root_keys)
+    keys = Map.keys(decoded)
+    missing_keys = @root_keys -- keys
+    unknown_keys = keys -- @root_keys
 
     cond do
-      not MapSet.subset?(expected_keys, keys) ->
-        {:error, {:missing_root_keys, MapSet.difference(expected_keys, keys) |> MapSet.to_list()}}
+      missing_keys != [] ->
+        {:error, {:missing_root_keys, missing_keys}}
 
-      MapSet.equal?(keys, expected_keys) ->
+      unknown_keys == [] ->
         :ok
 
       true ->
-        {:error, {:unknown_root_keys, MapSet.difference(keys, expected_keys) |> MapSet.to_list()}}
+        {:error, {:unknown_root_keys, unknown_keys}}
     end
   end
 
@@ -272,19 +273,19 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract do
   defp validate_items(_items, _validator), do: {:error, {:invalid_items, @schema_name}}
 
   defp validate_allowed_item_keys(item, allowed_keys) do
-    allowed = MapSet.new(allowed_keys)
-    keys = item |> Map.keys() |> MapSet.new()
+    keys = Map.keys(item)
+    planner_keys = Enum.filter(keys, &(&1 in @planner_keys))
+    unknown_keys = keys -- allowed_keys
 
     cond do
-      not MapSet.disjoint?(keys, @planner_keys) ->
-        {:error,
-         {:planner_fields_forbidden, MapSet.intersection(keys, @planner_keys) |> MapSet.to_list()}}
+      planner_keys != [] ->
+        {:error, {:planner_fields_forbidden, planner_keys}}
 
-      MapSet.subset?(keys, allowed) ->
+      unknown_keys == [] ->
         :ok
 
       true ->
-        {:error, {:unknown_item_keys, MapSet.difference(keys, allowed) |> MapSet.to_list()}}
+        {:error, {:unknown_item_keys, unknown_keys}}
     end
   end
 
@@ -294,7 +295,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract do
     Enum.reduce_while(value, :ok, fn {key, nested}, :ok ->
       key = to_string(key)
 
-      if MapSet.member?(@planner_keys, key) do
+      if key in @planner_keys do
         {:halt, {:error, {:planner_fields_forbidden, Enum.reverse([key | path])}}}
       else
         case reject_forbidden_keys(nested, [key | path]) do

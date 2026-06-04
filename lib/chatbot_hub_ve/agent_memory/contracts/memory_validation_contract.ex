@@ -19,7 +19,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
     negative_finding
   )
 
-  @forbidden_content_keys MapSet.new(~w(
+  @forbidden_content_keys ~w(
     accepted_content
     candidate_content
     content
@@ -29,7 +29,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
     new_memory
     rewritten_content
     summary
-  ))
+  )
 
   def schema_name, do: @schema_name
   def schema_version, do: @schema_version
@@ -120,7 +120,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
   defp validate_decisions(decisions, candidate_refs) when is_list(decisions) do
     allowed_refs =
       case candidate_refs do
-        refs when is_list(refs) -> MapSet.new(refs)
+        refs when is_list(refs) -> refs
         _refs -> nil
       end
 
@@ -169,20 +169,19 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
     do: {:error, {:invalid_decision, @schema_name}}
 
   defp validate_allowed_keys(map, allowed_keys) do
-    keys = map |> Map.keys() |> MapSet.new()
-    allowed = MapSet.new(allowed_keys)
+    keys = Map.keys(map)
+    forbidden_keys = Enum.filter(keys, &(&1 in @forbidden_content_keys))
+    unknown_keys = keys -- allowed_keys
 
     cond do
-      not MapSet.disjoint?(keys, @forbidden_content_keys) ->
-        {:error,
-         {:memory_content_forbidden,
-          keys |> MapSet.intersection(@forbidden_content_keys) |> MapSet.to_list()}}
+      forbidden_keys != [] ->
+        {:error, {:memory_content_forbidden, forbidden_keys}}
 
-      MapSet.subset?(keys, allowed) ->
+      unknown_keys == [] ->
         :ok
 
       true ->
-        {:error, {:unknown_decision_keys, keys |> MapSet.difference(allowed) |> MapSet.to_list()}}
+        {:error, {:unknown_decision_keys, unknown_keys}}
     end
   end
 
@@ -192,7 +191,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
     Enum.reduce_while(value, :ok, fn {key, nested}, :ok ->
       key = to_string(key)
 
-      if MapSet.member?(@forbidden_content_keys, key) do
+      if key in @forbidden_content_keys do
         {:halt, {:error, {:memory_content_forbidden, Enum.reverse([key | path])}}}
       else
         case reject_forbidden_content_keys(nested, [key | path]) do
@@ -219,7 +218,7 @@ defmodule ChatbotHubVe.AgentMemory.Contracts.MemoryValidationContract do
   defp validate_candidate_ref(_candidate_ref, nil), do: :ok
 
   defp validate_candidate_ref(candidate_ref, allowed_refs) do
-    if MapSet.member?(allowed_refs, candidate_ref) do
+    if candidate_ref in allowed_refs do
       :ok
     else
       {:error, {:unknown_candidate_ref, candidate_ref}}

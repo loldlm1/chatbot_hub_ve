@@ -151,11 +151,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     print_route_ids(Map.get(summary, :route_ids, []))
     print_tenant_route_limit(Map.get(summary, :tenant_route_limit))
 
-    if Map.has_key?(summary, :provider_request_route_multiplier) do
-      Mix.shell().info(
-        "provider_request_route_multiplier=#{summary.provider_request_route_multiplier}"
-      )
-    end
+    Mix.shell().info(
+      "provider_request_route_multiplier=#{summary.provider_request_route_multiplier}"
+    )
 
     Mix.shell().info("behavior_modes=#{Enum.join(summary.behavior_modes, ",")}")
 

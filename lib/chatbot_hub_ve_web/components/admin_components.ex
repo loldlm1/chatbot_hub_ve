@@ -524,8 +524,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     end
   end
 
-  defp prompt_content_format(_content), do: "text"
-
   defp prompt_display_content(content, "json") when is_binary(content) do
     case Jason.decode(content) do
       {:ok, decoded} -> safe_json(decoded)

@@ -150,7 +150,7 @@ become prompt stuffing:
 | Planner contract | Tool planning, query normalization, when catalog discovery is required, planner JSON output. | Product facts or final answer prose. |
 | Tenant expertise | Store domain, customer segments, jobs to be done, customer language, selection dimensions, disambiguation policy, niche boundaries. | Generic safety, provider behavior, credentials, exact products, SKUs, stock, prices, or policy facts. |
 | RAG/live facts | Tenant-scoped product names, SKUs, descriptions, categories, prices, stock, reference rates, compatibility facts present in data. | Store-wide behavior guidance. |
-| Memory/summary/recall | Redacted session continuity, active intent, known constraints, unresolved questions, products discussed, stale context. | Permanent full transcripts or tenant-wide expertise. |
+| AgentMemory context | Redacted session continuity, active intent, known constraints, unresolved questions, commitments, conclusions, negative findings, summaries, and stale-context markers. | Permanent full transcripts, planner-owned memory mutation, raw prompts, or tenant-wide expertise. |
 
 Server-to-server identity uses:
 
@@ -207,22 +207,25 @@ treated only as legacy audit/configuration input normalized to
 `planned_tool_answer`.
 Multiple provider calls do not share hidden memory; each phase rebuilds its
 request from app-owned state such as the stored sanitized user message, bounded
-recent history, structured topic-aware memory, current summary, optional
-bounded older-context recall, RAG context, structured planner output,
-server-owned workflow state, and native tool loop results when present. Durable
+recent history, the `AgentMemory.ContextAssembler` manifest, RAG context,
+structured planner output, server-owned workflow state, and native tool loop
+results when present. ContextAssembler selects only the phase-appropriate
+memory layers such as current state, session summaries, peer cards, assistant
+commitments, relevant conclusions, contradictions, negative findings, stale
+memory markers, and recent transcript within the token budget. Durable
 `chat_turn_workflow_steps` store only safe structured step metadata, never
 another raw copy of the shopper question. LangChain-compatible provider work
 remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and
 future RAG modules must not depend on provider SDK structs.
 
-Conversation continuity is application-owned. Phase 25 splits memory into
-bounded explicit layers such as active intent, prior topics, durable facts,
-negative findings, and unresolved questions. Planner attempts receive the same
-structured state plus a smaller recent-turn window so follow-up turns and topic
-changes can be understood without copying the entire final-answer prompt.
-Bounded older-context recall exists as a tenant-scoped sanitized layer with a
-strict token cap and remains disabled by default outside QA until later quality
-evaluation proves its benefit.
+Conversation continuity is application-owned. Phase 48 moves continuity out of
+planner patches and old standalone compaction into explicit AgentMemory layers.
+Planner attempts receive the assembled current-state context and may emit
+non-persistent annotations such as intent, follow-up references, and evidence
+gaps. They do not write memory fields. Follow-up turns, topic changes, stale
+memory, negative findings, and long-session summaries are handled through
+AgentMemory events, reasoning attempts, validation, and accepted Postgres
+memory products.
 
 Phase 48 replaces planner-owned memory mutation and standalone context
 compaction with an Elixir-native `AgentMemory` boundary inspired by Honcho's
@@ -232,27 +235,29 @@ or provider abstraction. Accepted memory is stored only in the Hub Postgres
 database under tenant-scoped contexts.
 
 `AgentMemory` owns memory products derived from completed safe turns, not the
-planner. The intended module responsibilities are:
+planner. The implemented module responsibilities are:
 
-- `MemoryIngestor`: converts completed redacted turns, safe tool outcomes,
-  public product-card metadata, and negative findings into idempotent memory
-  events.
-- `MemoryDeriver`: runs narrow LLM-backed specialist jobs to extract explicit
-  observations, assistant commitments, candidate conclusions, contradictions,
-  candidate peer-card entries, and summary inputs.
-- `MemoryValidator`: requires source provenance, tenant/session ownership,
-  retention metadata, privacy class, and optional LLM semantic validation before
-  memory can become active.
-- `MemoryStore`: persists accepted observations, conclusions, commitments,
-  peer cards, summaries, context manifests, and safe memory reasoning attempts.
-- `ContextAssembler`: selects summaries, peer cards, current state,
-  commitments, relevant conclusions, contradictions, negative findings, recent
-  transcript, RAG/live facts, and workflow state within the phase token budget.
+- `EventBuilder` and `workers/IngestTurnWorker`: convert completed redacted
+  turns, safe tool outcomes, public product-card metadata, and negative findings
+  into idempotent memory events.
+- `Deriver`, `Validator`, `Summarizer`, and `Dreamer`: run narrow specialist LLM
+  attempts for memory derivation, semantic validation, long-session summaries,
+  and background conclusion consolidation.
+- `Acceptance`: enforces source provenance, tenant/session ownership, retention
+  metadata, privacy class, confidence, and validation status before memory can
+  become active.
+- `Store`, `ReasoningAttempts`, and the AgentMemory schemas: persist accepted
+  observations, conclusions, commitments, peer cards, summaries, context
+  manifests, and safe memory reasoning-attempt metadata.
+- `ContextAssembler`, `ContextBudget`, and `ContextLayer`: select summaries,
+  peer cards, current state, commitments, relevant conclusions, contradictions,
+  negative findings, recent transcript, RAG/live facts, and workflow state within
+  the phase token budget.
 - `MemoryGuard`: blocks unsupported topic drift and unsafe planner-only visible
   responses before they reach the shopper.
-- `MemoryPruner`: removes expired events, rejected candidates, context
-  manifests, and short-retention reasoning attempts without deleting allowed
-  summaries or usage rollups.
+- `workers/PruneMemoryWorker`: removes expired events, rejected candidates,
+  context manifests, and short-retention reasoning attempts without deleting
+  allowed summaries or usage rollups.
 
 Planner outputs may contain non-persistent annotations such as current intent,
 follow-up references, evidence gaps, and tool objectives. They must not directly

@@ -511,8 +511,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       present_string?(Map.get(tool_state, :tool_loop_conclusion))
   end
 
-  defp tool_state_present?(_tool_state), do: false
-
   defp positive?(value) when is_integer(value), do: value > 0
   defp positive?(_value), do: false
 
@@ -1012,8 +1010,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       text -> Keyword.put(llm_opts, :tool_activity_text, text)
     end
   end
-
-  defp tool_round_llm_opts(llm_opts, _planner_state), do: llm_opts
 
   defp simple_native_answer?(decision) when is_map(decision) do
     catalog_intent =

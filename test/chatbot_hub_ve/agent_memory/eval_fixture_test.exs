@@ -15,13 +15,18 @@ defmodule ChatbotHubVe.AgentMemory.Evals.FixtureTest do
     durable_preference_extraction
     stale_prior_topic_does_not_dominate
     compacted_long_session_context
+    budget_pressure_omits_stale_topic
+    long_session_summary_preserves_constraints
+    stale_negative_finding_refresh_needed
+    historical_plumbing_manual_qa_regression
   )
 
   test "loads the Phase 48 eval fixture suite" do
     fixture = Fixture.load_file!(@fixture_path)
 
     assert fixture["version"] == "phase_48_agent_memory_eval_v1"
-    assert length(fixture["cases"]) >= 10
+    assert fixture["provider_mode"] == "fake_provider_only"
+    assert length(fixture["cases"]) >= 20
 
     case_ids = MapSet.new(fixture["cases"], & &1["id"])
 

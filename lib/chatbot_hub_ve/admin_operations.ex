@@ -850,8 +850,6 @@ defmodule ChatbotHubVe.AdminOperations do
     }
   end
 
-  defp safe_agent_memory_context(_context), do: nil
-
   defp safe_memory_item(nil), do: nil
 
   defp safe_memory_item(%{} = item) do

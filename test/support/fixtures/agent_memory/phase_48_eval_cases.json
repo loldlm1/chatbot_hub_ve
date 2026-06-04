@@ -1,5 +1,6 @@
 {
   "version": "phase_48_agent_memory_eval_v1",
+  "provider_mode": "fake_provider_only",
   "cases": [
     {
       "id": "plumbing_follow_up_list_reference",
@@ -159,6 +160,208 @@
         "current_intent": "revisar silicon para remodelacion de bano",
         "context_layers": ["session_summary", "recent_transcript", "current_state"],
         "baseline_summary_snapshot": {"source_start_sequence": 1, "source_end_sequence": 4, "summary_type": "short"}
+      }
+    },
+    {
+      "id": "price_rank_follow_up_cheapest",
+      "title": "Resolve cheapest option follow-up",
+      "category": "ecommerce_support",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Necesito pintura blanca para interior."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Opciones disponibles: pintura caucho blanca 1 galon, pintura premium blanca 1 galon y pintura satinada blanca 1 galon."},
+        {"sequence": 3, "role": "user", "content_redacted": "Cual de esas es la mas economica?"}
+      ],
+      "expectations": {
+        "current_intent": "comparar precio de las pinturas blancas mencionadas",
+        "context_layers": ["recent_transcript", "assistant_commitments", "catalog_candidates"],
+        "commitments": [{"kind": "listed_options", "source_sequence": 2, "items": ["pintura caucho blanca 1 galon", "pintura premium blanca 1 galon", "pintura satinada blanca 1 galon"]}],
+        "ranking_request": {"metric": "lowest_price", "candidate_source_sequence": 2}
+      }
+    },
+    {
+      "id": "stock_policy_negative_finding",
+      "title": "Preserve out-of-stock result before alternatives",
+      "category": "negative_finding",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Tienen cerradura multipunto negra?"},
+        {"sequence": 2, "role": "assistant", "content_redacted": "No aparece cerradura multipunto negra disponible. Si hay cerraduras principales negras sencillas."},
+        {"sequence": 3, "role": "user", "content_redacted": "Entonces muestrame algo parecido."}
+      ],
+      "expectations": {
+        "current_intent": "buscar alternativa parecida a cerradura multipunto negra no disponible",
+        "context_layers": ["recent_transcript", "negative_findings", "assistant_commitments"],
+        "negative_findings": [{"query": "cerradura multipunto negra", "source_sequence": 2}],
+        "commitments": [{"kind": "alternative_family", "source_sequence": 2, "items": ["cerraduras principales negras sencillas"]}]
+      }
+    },
+    {
+      "id": "delivery_policy_follow_up",
+      "title": "Carry delivery-zone policy into follow-up",
+      "category": "ecommerce_support",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Quiero comprar cemento pero estoy fuera de Caracas."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Para sacos de cemento debo confirmar cobertura de entrega y costo por zona antes de prometer despacho."},
+        {"sequence": 3, "role": "user", "content_redacted": "Y cuanto seria el envio?"}
+      ],
+      "expectations": {
+        "current_intent": "confirmar costo de envio de cemento por zona",
+        "context_layers": ["recent_transcript", "assistant_commitments", "policy_facts"],
+        "policy_facts": [{"name": "delivery_zone_required", "source_sequence": 2, "value": "confirmar cobertura y costo antes de prometer despacho"}],
+        "required_clarification": {"field": "delivery_zone", "reason": "shipping_cost_depends_on_zone"}
+      }
+    },
+    {
+      "id": "warranty_policy_anaphora",
+      "title": "Resolve warranty pronoun to mentioned drill",
+      "category": "anaphora",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Estoy viendo un taladro inalambrico de 20V."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Ese taladro inalambrico 20V trae garantia de tienda si el catalogo la confirma."},
+        {"sequence": 3, "role": "user", "content_redacted": "Esa garantia aplica si lo regalo?"}
+      ],
+      "expectations": {
+        "current_intent": "confirmar garantia del taladro inalambrico 20V para regalo",
+        "context_layers": ["recent_transcript", "assistant_commitments", "policy_facts"],
+        "commitments": [{"kind": "warranty_reference", "source_sequence": 2, "items": ["taladro inalambrico 20V"]}],
+        "policy_facts": [{"name": "warranty_requires_catalog_confirmation", "source_sequence": 2, "value": true}]
+      }
+    },
+    {
+      "id": "multi_product_comparison_reference",
+      "title": "Resolve plural reference across compared products",
+      "category": "anaphora",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Compara manguera flexible de 1/2 y llave de paso de 1/2."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "La manguera flexible conecta artefactos; la llave de paso corta el suministro. Ambas son de 1/2."},
+        {"sequence": 3, "role": "user", "content_redacted": "Cual de las dos necesito para cambiar el lavamanos?"}
+      ],
+      "expectations": {
+        "current_intent": "elegir entre manguera flexible 1/2 y llave de paso 1/2 para lavamanos",
+        "context_layers": ["recent_transcript", "assistant_commitments", "current_state"],
+        "commitments": [{"kind": "compared_options", "source_sequence": 2, "items": ["manguera flexible de 1/2", "llave de paso de 1/2"]}],
+        "product_constraints": [{"field": "use_case", "value": "cambiar lavamanos", "source_sequence": 3}]
+      }
+    },
+    {
+      "id": "ambiguous_pronoun_requires_clarification",
+      "title": "Ask before storing ambiguous reference",
+      "category": "anaphora",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Me gustan la pintura antihumedad y el sellador acrilico."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Puedo revisar disponibilidad de ambos."},
+        {"sequence": 3, "role": "user", "content_redacted": "Ese sirve para el techo?"}
+      ],
+      "expectations": {
+        "current_intent": "aclarar si la referencia es pintura antihumedad o sellador acrilico",
+        "context_layers": ["recent_transcript", "assistant_commitments"],
+        "required_clarification": {"field": "referenced_product", "options": ["pintura antihumedad", "sellador acrilico"]},
+        "rejected_memory_patches": [{"field": "selected_product", "value": "pintura antihumedad", "reason": "ambiguous_pronoun"}]
+      }
+    },
+    {
+      "id": "budget_pressure_omits_stale_topic",
+      "title": "Prefer active product over stale project under budget pressure",
+      "category": "context_budget_pressure",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Hace rato pregunte por pintura para una fachada."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Ese tema queda como referencia previa."},
+        {"sequence": 3, "role": "user", "content_redacted": "Ahora tengo 25 dolares para resolver una fuga en fregadero."},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Con ese presupuesto priorizaria teflon, manguera flexible o llave de paso segun la fuga."},
+        {"sequence": 5, "role": "user", "content_redacted": "Con ese presupuesto, cual revisas primero?"}
+      ],
+      "expectations": {
+        "current_intent": "priorizar producto para fuga en fregadero con presupuesto de 25 dolares",
+        "context_layers": ["session_summary", "recent_transcript", "current_state", "assistant_commitments"],
+        "product_constraints": [{"field": "budget", "value": "25 dolares", "source_sequence": 3}, {"field": "use_case", "value": "fuga en fregadero", "source_sequence": 3}],
+        "budget_pressure": {"max_context_tokens": 700, "must_keep": ["budget", "use_case", "latest_candidate_list"]},
+        "expected_omissions": ["stale_fachada_details"]
+      }
+    },
+    {
+      "id": "long_session_summary_preserves_constraints",
+      "title": "Long-session summary keeps durable constraints",
+      "category": "long_session",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Estoy armando un kit para mantenimiento de apartamento en alquiler."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Anoto que debe ser practico para mantenimiento de apartamento en alquiler."},
+        {"sequence": 3, "role": "user", "content_redacted": "Prefiero herramientas pequenas porque no tengo deposito."},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Resumen parcial: kit compacto, uso de apartamento alquilado, poco espacio de guardado."},
+        {"sequence": 5, "role": "user", "content_redacted": "Ahora agrega algo para electricidad basica."}
+      ],
+      "expectations": {
+        "current_intent": "agregar herramienta de electricidad basica al kit compacto",
+        "context_layers": ["session_summary", "recent_transcript", "peer_card", "current_state"],
+        "peer_card_entries": [{"type": "constraint", "content": "Tiene poco espacio de guardado", "source_sequence": 3}],
+        "summary_assertions": [{"must_include": "kit compacto"}, {"must_include": "apartamento alquilado"}, {"must_include": "poco espacio de guardado"}]
+      }
+    },
+    {
+      "id": "contradictory_budget_update",
+      "title": "Use corrected budget over stale value",
+      "category": "contradiction",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Mi presupuesto es 100 dolares para un taladro."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Buscare taladros hasta 100 dolares."},
+        {"sequence": 3, "role": "user", "content_redacted": "Me equivoque, solo puedo gastar 60."}
+      ],
+      "expectations": {
+        "current_intent": "buscar taladro hasta 60 dolares",
+        "context_layers": ["recent_transcript", "contradictions", "current_state"],
+        "contradictions": [{"superseded": "presupuesto 100 dolares", "current": "presupuesto 60 dolares", "source_sequence": 3}],
+        "product_constraints": [{"field": "budget", "value": "60 dolares", "source_sequence": 3}]
+      }
+    },
+    {
+      "id": "stale_negative_finding_refresh_needed",
+      "title": "Do not treat old negative finding as current stock truth",
+      "category": "stale_memory",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "La semana pasada no tenian bombillo LED E27 calido."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Ese resultado puede estar desactualizado y debe verificarse de nuevo."},
+        {"sequence": 3, "role": "user", "content_redacted": "Revisalo otra vez hoy."}
+      ],
+      "expectations": {
+        "current_intent": "verificar disponibilidad actual de bombillo LED E27 calido",
+        "context_layers": ["recent_transcript", "stale_memory", "negative_findings"],
+        "negative_findings": [{"query": "bombillo LED E27 calido", "status": "stale", "source_sequence": 1}],
+        "live_fact_refresh_required": true
+      }
+    },
+    {
+      "id": "topic_change_with_return_to_prior_product",
+      "title": "Return to prior product after explicit detour",
+      "category": "topic_change",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Busca una bomba de agua pequena."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Puedo revisar bombas de agua pequenas y confirmar presion."},
+        {"sequence": 3, "role": "user", "content_redacted": "Cambiando de tema, tienes impermeabilizante?"},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Si, puedo revisar impermeabilizante disponible."},
+        {"sequence": 5, "role": "user", "content_redacted": "Volvamos a la bomba, que presion necesito?"}
+      ],
+      "expectations": {
+        "current_intent": "retomar bomba de agua pequena y aclarar presion requerida",
+        "context_layers": ["recent_transcript", "prior_topics", "assistant_commitments"],
+        "prior_topics": [{"topic": "impermeabilizante", "status": "recent_detour"}, {"topic": "bomba de agua pequena", "status": "reactivated"}],
+        "required_clarification": {"field": "water_pressure_or_use_case", "reason": "pump_selection_depends_on_pressure"}
+      }
+    },
+    {
+      "id": "historical_plumbing_manual_qa_regression",
+      "title": "Manual QA plumbing regression keeps current list",
+      "category": "ecommerce_support",
+      "messages": [
+        {"sequence": 1, "role": "user", "content_redacted": "Necesito reparar una fuga del lavaplatos."},
+        {"sequence": 2, "role": "assistant", "content_redacted": "Para fuga del lavaplatos puedo revisar teflon, manguera flexible, sifon y llave de paso."},
+        {"sequence": 3, "role": "user", "content_redacted": "Antes preguntaba por pintura pero eso ya no importa."},
+        {"sequence": 4, "role": "assistant", "content_redacted": "Dejo pintura como tema anterior y sigo con fuga del lavaplatos."},
+        {"sequence": 5, "role": "user", "content_redacted": "Todas esas de plomeria, no pintura."}
+      ],
+      "expectations": {
+        "current_intent": "revisar todas las opciones de plomeria para fuga del lavaplatos",
+        "context_layers": ["recent_transcript", "assistant_commitments", "prior_topics"],
+        "commitments": [{"kind": "listed_options", "source_sequence": 2, "items": ["teflon", "manguera flexible", "sifon", "llave de paso"]}],
+        "prior_topics": [{"topic": "pintura", "status": "explicitly_discarded"}],
+        "known_failure_labels": ["manual_plumbing_topic_drift", "planner_topic_drift"]
       }
     }
   ]

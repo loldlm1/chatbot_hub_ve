@@ -126,12 +126,21 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Assistant responses must not invent live stock, prices, delivery times, refunds, guarantees, or store policy facts that are not present in grounded context.
 - Widget API errors for LLM failures must use safe public codes such as `assistant_unavailable` without provider details.
 - Streaming widget responses must expose only safe SSE events: start, deltas, tool-call progress, completion, and public errors. Mid-stream provider errors must not expose provider internals, raw prompts, raw provider payloads, or keys.
-- Prompt compaction works only on redacted recent messages and compact summaries. It must not persist raw prompts or raw transcripts.
-- Required prompt compaction runs inside the live chat turn when threshold is
-  crossed. A failed compaction returns a retryable public-safe failure; normal
-  runtime does not rely on background pre-warming jobs for correctness.
-- Durable session summaries are tenant-scoped records. They may store compact redacted context, source counts, token estimates, provider/model metadata, and safe status metadata only.
-- LLM-backed compaction should default to medium reasoning for summary quality, escalate to high only for rare repair or high-risk sessions, and never persist provider reasoning content.
+- AgentMemory context assembly works only on redacted recent messages, accepted
+  memory products, safe tool outcomes, and compact tenant-scoped summaries. It
+  must not persist raw prompts or raw transcripts.
+- Required long-session summarization and context assembly are part of the live
+  turn correctness path when token thresholds are crossed. A failed required
+  AgentMemory reasoning attempt returns a retryable public-safe failure or uses
+  deterministic safe trimming when the contract allows it; normal runtime does
+  not rely on background pre-warming jobs for correctness.
+- Durable AgentMemory summaries are tenant-scoped records. They may store
+  compact redacted context, source ranges/counts, token estimates,
+  provider/model metadata, and safe status metadata only.
+- LLM-backed AgentMemory summary, derivation, validation, and dream attempts
+  should default to the lowest reasoning level that satisfies the contract,
+  escalate only for rare repair or high-risk sessions, and never persist
+  provider reasoning content.
 - Reasoning content must not be returned to clients or persisted. OpenRouter reasoning is configured with excluded reasoning content by default.
 - Staging live LLM QA must remain opt-in and capped. Fake/demo responses remain
   the default staging smoke path, and live QA must stop on the first provider

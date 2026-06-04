@@ -34,7 +34,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     final_answer: 1_800
   }
 
-  @forbidden_payload_keys MapSet.new(~w(
+  @forbidden_payload_keys ~w(
     arguments
     authorization
     content
@@ -71,7 +71,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     transcripts
     user_content
     user_message
-  ))
+  )
 
   defstruct state_version: @state_version,
             workflow_contract: @workflow_contract,

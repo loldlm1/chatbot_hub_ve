@@ -20,13 +20,13 @@ defmodule ChatbotHubVe.AgentMemory.Search do
   @default_limit 20
   @max_limit 100
   @fallback_scan_limit 200
-  @safe_metadata_keys MapSet.new(~w(
+  @safe_metadata_keys ~w(
     candidate_ref
     risk_category
     source
     source_observation_level
     validation_attempt_id
-  ))
+  )
 
   def search(scope, memory_session, opts_or_query \\ "", opts \\ [])
 
@@ -99,7 +99,7 @@ defmodule ChatbotHubVe.AgentMemory.Search do
   end
 
   defp fetch_observations(scope, memory_session, query_text, filters, full_text?, limit) do
-    if MapSet.member?(filters.types, :observation) do
+    if :observation in filters.types do
       Observation
       |> where([observation], observation.tenant_id == ^scope.tenant_id)
       |> where([observation], observation.agent_memory_session_id == ^memory_session.id)
@@ -119,7 +119,7 @@ defmodule ChatbotHubVe.AgentMemory.Search do
   end
 
   defp fetch_conclusions(scope, memory_session, query_text, filters, full_text?, limit) do
-    if MapSet.member?(filters.types, :conclusion) do
+    if :conclusion in filters.types do
       Conclusion
       |> where([conclusion], conclusion.tenant_id == ^scope.tenant_id)
       |> where([conclusion], conclusion.agent_memory_session_id == ^memory_session.id)
@@ -335,8 +335,8 @@ defmodule ChatbotHubVe.AgentMemory.Search do
     |> Enum.map(&normalize_type/1)
     |> Enum.reject(&is_nil/1)
     |> case do
-      [] -> MapSet.new([:observation, :conclusion])
-      values -> MapSet.new(values)
+      [] -> [:observation, :conclusion]
+      values -> Enum.uniq(values)
     end
   end
 
@@ -449,7 +449,7 @@ defmodule ChatbotHubVe.AgentMemory.Search do
     |> Enum.reduce(%{}, fn {key, value}, acc ->
       key = to_string(key)
 
-      if MapSet.member?(@safe_metadata_keys, key) do
+      if key in @safe_metadata_keys do
         Map.put(acc, key, value)
       else
         acc

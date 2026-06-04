@@ -22,7 +22,7 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
     segundo segunda tercera tercero aquellos aquellas mencionada mencionadas mencionado mencionados
   )
 
-  @stopwords MapSet.new(~w(
+  @stopwords ~w(
     ahora algo algun alguna algunos algunas ante antes aqui ayuda ayudar ayudarte bajo bien cada
     caso como con cual cuales cuando dame dato datos debe deben del desde dime donde dos el ella
     ellas ellos en entonces entre era eran eres esa esas ese esos esta estas este estos esto
@@ -33,7 +33,7 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
     aclaracion aclarar cliente clientes confirmar confirmame continuar continua continuemos
     escoger elegir general interno lista mencionada mencionadas mencionado mencionados primero
     pregunta preguntas producto productos recomendar respuesta responde seguir tienda turno
-  ))
+  )
 
   @agent_memory_layers ~w(summary current_state peer_card commitments relevant_conclusions contradictions negative_findings)
 
@@ -62,7 +62,7 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
     context = load_context(scope, session, user_message)
 
     cond do
-      context.context_terms == MapSet.new() ->
+      context.context_terms == [] ->
         :ok
 
       not context.memory_session? and context.recent_message_count <= 1 ->
@@ -77,8 +77,8 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
            "contract_failure" => "planner_memory_guard_topic_drift",
            "failure_category" => "planner_memory_guard",
            "planner_answer_source" => safe_answer_source(attrs),
-           "context_term_count" => MapSet.size(context.context_terms),
-           "answer_term_count" => answer_text |> terms() |> MapSet.size(),
+           "context_term_count" => length(context.context_terms),
+           "answer_term_count" => answer_text |> terms() |> length(),
            "matched_context_terms" => matched_terms(answer_text, context.context_terms)
          })}
 
@@ -155,11 +155,11 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
   defp unsupported_topic_drift?(answer_text, user_message, context) do
     answer_terms = terms(answer_text)
     user_terms = terms(user_message.content_redacted || "")
-    overlap = MapSet.intersection(answer_terms, context.context_terms)
+    overlap = matching_terms(answer_terms, context.context_terms)
 
-    answer_terms != MapSet.new() and
-      overlap == MapSet.new() and
-      MapSet.difference(answer_terms, user_terms) != MapSet.new()
+    answer_terms != [] and
+      overlap == [] and
+      answer_terms -- user_terms != []
   end
 
   defp follow_up_turn?(%Message{content_redacted: content}, decision) do
@@ -183,12 +183,12 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
     |> normalize()
     |> String.split(~r/[^a-z0-9]+/u, trim: true)
     |> Enum.reject(&(String.length(&1) < 4))
-    |> Enum.reject(&MapSet.member?(@stopwords, &1))
+    |> Enum.reject(&(&1 in @stopwords))
     |> Enum.reject(&internal_token?/1)
-    |> MapSet.new()
+    |> Enum.uniq()
   end
 
-  defp terms(_text), do: MapSet.new()
+  defp terms(_text), do: []
 
   defp normalize(text) do
     text
@@ -200,9 +200,12 @@ defmodule ChatbotHubVe.AgentMemory.MemoryGuard do
   defp matched_terms(answer_text, context_terms) do
     answer_text
     |> terms()
-    |> MapSet.intersection(context_terms)
-    |> MapSet.to_list()
+    |> matching_terms(context_terms)
     |> Enum.take(8)
+  end
+
+  defp matching_terms(candidate_terms, context_terms) do
+    Enum.filter(candidate_terms, &(&1 in context_terms))
   end
 
   defp internal_token?(term),
