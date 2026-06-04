@@ -222,6 +222,95 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
              "openrouter_primary_model_contract_retry"
   end
 
+  test "planned answers advance to next tenant route after planner primary retry fails" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    route_ids = ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"]
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == "openai/gpt-oss-120b"
+      assert Keyword.get(opts, :route_ids) == route_ids
+      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+
+      {:ok,
+       %Response{
+         content: "not valid json",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == "openai/gpt-oss-120b"
+      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "plans" => [
+               %{
+                 "step_type" => "search",
+                 "index_name" => "catalog",
+                 "query" => "ropa formal",
+                 "limit" => 5
+               }
+             ]
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.model == "openai/gpt-oss-20b"
+      assert Keyword.get(opts, :route_ids) == ["openrouter/openai/gpt-oss-20b"]
+      assert Keyword.get(opts, :retry_policy) == "ordered_route_fallback"
+      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+
+      {:ok,
+       %Response{
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Hola",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :openrouter,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 route_ids: route_ids,
+                 model: "openai/gpt-oss-120b",
+                 models: ["openai/gpt-oss-120b"],
+                 skip_budget: true,
+                 provider_pacing: false,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.assistant_message.content_redacted == "Hola, claro. Estoy aqui para ayudarte."
+    assert Enum.map(result.attempts, & &1.status) == ["failed", "failed", "succeeded"]
+    assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "invalid_json"
+
+    assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
+             "openrouter_primary_model_contract_retry"
+
+    assert Enum.at(result.attempts, 2).model == "openai/gpt-oss-20b"
+    assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "ordered_route_fallback"
+    assert Enum.at(result.attempts, 2).metadata["route_id"] == "openrouter/openai/gpt-oss-20b"
+  end
+
   test "planned answers retry OpenRouter planner query-required contract failures once" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

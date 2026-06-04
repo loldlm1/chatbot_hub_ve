@@ -208,10 +208,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   end
 
   defp maybe_retry_openrouter_primary_model_contract(%{} = opts, failure, %LLMError{} = error) do
-    if OpenRouterModelFallbackRetry.eligible?(opts, error) do
-      retry_openrouter_primary_model_contract(opts, failure)
-    else
-      {:error, failure}
+    cond do
+      OpenRouterModelFallbackRetry.eligible?(opts, error) ->
+        retry_openrouter_primary_model_contract(opts, failure)
+
+      OpenRouterModelFallbackRetry.ordered_route_fallback_eligible?(
+        opts,
+        error,
+        failure.attempts
+      ) ->
+        retry_openrouter_ordered_route_fallback(opts, failure, error)
+
+      true ->
+        {:error, failure}
     end
   end
 
@@ -251,7 +260,51 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         |> Map.put(:started_attempt, started_attempt)
         |> Map.put(:attempts, attempts ++ retry_failed_attempts)
         |> Map.put(:response, response)
-        |> handle_successful_response()
+        |> handle_successful_response_with_retry()
+
+      {:error, %{attempts: retry_attempts} = retry_failure} ->
+        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
+    end
+  end
+
+  defp retry_openrouter_ordered_route_fallback(
+         %{
+           scope: scope,
+           session: session,
+           user_message: user_message,
+           request: request,
+           llm_opts: llm_opts,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
+           ops: ops
+         } = opts,
+         %{attempts: attempts},
+         %LLMError{} = error
+       ) do
+    retry_opts =
+      opts
+      |> OpenRouterModelFallbackRetry.ordered_route_fallback_opts(llm_opts, attempts, error)
+      |> Keyword.put(:phase_retry_index, retry_index(llm_opts))
+
+    next_attempt_number = length(attempts) + 1
+
+    case call!(ops, :complete_phase).(%{
+           scope: scope,
+           session: session,
+           user_message: user_message,
+           request: request,
+           llm_opts: retry_opts,
+           grounding_context: grounding_context,
+           retrieval_trace: retrieval_trace,
+           attempt_number: next_attempt_number
+         }) do
+      {:ok, response, started_attempt, retry_failed_attempts} ->
+        opts
+        |> Map.put(:llm_opts, retry_opts)
+        |> Map.put(:started_attempt, started_attempt)
+        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
+        |> Map.put(:response, response)
+        |> handle_successful_response_with_retry()
 
       {:error, %{attempts: retry_attempts} = retry_failure} ->
         {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
