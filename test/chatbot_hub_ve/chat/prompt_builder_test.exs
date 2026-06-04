@@ -206,6 +206,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert Enum.map(preview.dynamic_layers, & &1.name) == [
              "summary",
+             "current_state",
+             "peer_card",
+             "commitments",
+             "relevant_conclusions",
+             "contradictions",
+             "negative_findings",
              "memory",
              "older_context_recall",
              "grounding_context",
@@ -275,6 +281,16 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 2).content =~ "<mensaje_reciente_del_historial>"
     assert List.last(prompt.messages).content == user_message.content_redacted
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
+
+    assert prompt.context_manifest["metadata"]["context_assembler_version"] ==
+             "agent_memory_context_assembler_v1"
+
+    assert get_in(prompt.context_manifest, [
+             "metadata",
+             "context_assembler",
+             "omissions",
+             "omitted_count"
+           ]) == 0
 
     assert get_in(prompt.context_manifest, [
              "metadata",

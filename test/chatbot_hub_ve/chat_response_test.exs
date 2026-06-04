@@ -178,7 +178,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
   end
 
-  test "prompt budget mode controls required LLM compaction before provider calls" do
+  test "prompt budget mode uses context assembler without provider compaction" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -191,45 +191,13 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["task"] == "session_compaction"
-      assert request.metadata["workflow_phase"] == "compaction"
-      assert request.metadata["prompt_budget_mode"] == "8k"
-      assert is_map(request.metadata["response_format"])
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "summary_text" => "El cliente trae una conversacion larga y quiere continuidad.",
-             "stable_customer_intent" =>
-               "Recibir una recomendacion considerando contexto previo.",
-             "known_constraints" => ["Conservar contexto anterior redactado."],
-             "products_discussed" => [],
-             "negative_catalog_findings" => [],
-             "unresolved_questions" => [],
-             "safe_alternatives" => [],
-             "decisions_already_made" => [],
-             "stale_or_dropped_context" => [],
-             "handoff_notes_for_next_turn" => ["No inventar datos de catalogo."]
-           }),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 180, output_tokens: 40})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert Enum.any?(
-               request.messages,
-               &(String.contains?(&1.content, "Intencion estable") and &1.role == "system")
-             )
-
       assert request.metadata["prompt_budget_mode"] == "8k"
       assert request.metadata["workflow_phase"] == "answer"
+      refute Enum.any?(request.messages, &(&1.metadata["context_layer"] == "summary"))
 
       {:ok,
        %Response{
-         content: "Conservo el contexto anterior y puedo seguir ayudando.",
+         content: "Continuo con el contexto disponible y puedo seguir ayudando.",
          provider: "mock",
          model: request.model,
          usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
@@ -245,21 +213,13 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
              )
 
-    assert summary = Chat.get_current_summary(scope, result.session)
-    assert summary.reason == "forced"
-    assert summary.metadata["prompt_budget_mode"] == "8k"
-    assert summary.metadata["summary_contract_version"] == "structured_compaction_v1"
-
-    assert get_in(summary.metadata, ["structured_summary", "stable_customer_intent"]) =~
-             "recomendacion"
-
-    assert summary.source_message_count > 0
+    assert Chat.get_current_summary(scope, result.session) == nil
 
     attempts = Attempts.list_for_session(scope, result.session)
-    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["compaction", "answer"]
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
   end
 
-  test "live threshold compaction ignores fresh fake summaries" do
+  test "threshold context assembly avoids provider compaction and preserves existing summary" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
     [evaluation_case] = AssistantEvaluation.compaction_cases(prompt_budget_modes: ["8k"])
@@ -299,30 +259,6 @@ defmodule ChatbotHubVe.ChatResponseTest do
              |> Repo.insert()
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "compaction"
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "summary_text" => "Resumen real compatible con el proveedor live.",
-             "stable_customer_intent" => "Continuar una conversacion larga.",
-             "known_constraints" => ["No reutilizar resumen fake para modo live."],
-             "products_discussed" => [],
-             "negative_catalog_findings" => [],
-             "unresolved_questions" => [],
-             "safe_alternatives" => [],
-             "decisions_already_made" => [],
-             "stale_or_dropped_context" => [],
-             "handoff_notes_for_next_turn" => ["Usar el resumen live validado."]
-           }),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 180, output_tokens: 40})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "answer"
 
       {:ok,
@@ -345,11 +281,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert summary = Chat.get_current_summary(scope, result.session)
     assert summary.reason == "scheduled"
-    assert summary.provider == "mock"
-    assert summary.summary_text_redacted =~ "proveedor live"
+    assert summary.provider == "fake"
+    assert summary.summary_text_redacted =~ "fake fresco"
 
     attempts = Attempts.list_for_session(scope, result.session)
-    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["compaction", "answer"]
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
   end
 
   test "post-summary active context avoids repeated threshold compaction" do
@@ -427,7 +363,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
   end
 
-  test "required compaction failure falls back locally and continues the turn" do
+  test "required budget overflow degrades to latest context and continues the turn" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -444,19 +380,8 @@ defmodule ChatbotHubVe.ChatResponseTest do
     end
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "compaction"
-
-      {:ok,
-       %Response{
-         content: Jason.encode!(%{"summary_text" => "sin contrato completo"}),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 180, output_tokens: 12})
-       }}
-    end)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "answer"
+      refute Enum.any?(request.messages, &(&1.metadata["context_layer"] == "summary"))
 
       {:ok,
        %Response{
@@ -478,17 +403,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert result.assistant_message.content_redacted =~ "contexto compactado"
 
-    assert %SessionSummary{} = summary = Chat.get_current_summary(scope, session)
-    assert summary.provider == "local"
-    assert summary.metadata["local_fallback"] == true
+    assert Chat.get_current_summary(scope, session) == nil
 
-    assert [
-             %{metadata: %{"workflow_phase" => "compaction"}} = compaction_attempt,
-             %{metadata: %{"workflow_phase" => "answer"}} = answer_attempt
-           ] = Attempts.list_for_session(scope, session)
+    assert [%{metadata: %{"workflow_phase" => "answer"}} = answer_attempt] =
+             Attempts.list_for_session(scope, session)
 
-    assert compaction_attempt.status == "failed"
-    assert compaction_attempt.error_type == "invalid_response"
     assert answer_attempt.status == "succeeded"
   end
 

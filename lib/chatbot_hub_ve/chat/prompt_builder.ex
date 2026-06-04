@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
+  alias ChatbotHubVe.AgentMemory.ContextAssembler
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.EvidenceContract
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
@@ -6,7 +7,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.AssistantVoice
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.PromptXml
-  alias ChatbotHubVe.Chat.PromptWindowPolicy
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionSummary
@@ -122,38 +122,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Keyword.get(:assistant_profile)
       |> build_expertise_messages()
 
-    summary_messages =
-      opts
-      |> Keyword.get(:current_summary)
-      |> build_summary_messages(session, summary_character_budget(budget))
-
-    memory_messages =
-      opts
-      |> Keyword.get(:memory)
-      |> build_memory_messages(memory_character_budget(budget),
-        include_prior_topics: chat_messages == []
-      )
-
-    recall_messages =
-      opts
-      |> Keyword.get(:recall_context)
-      |> build_recall_messages()
-
     voice_messages = build_final_voice_messages()
-
-    workflow_state_messages =
-      workflow_state_messages(Keyword.get(opts, :workflow_state), :final_answer)
-
-    chat_messages = PromptWindowPolicy.select(:final_answer, chat_messages)
 
     fixed_messages = [
       system_message
-      | voice_messages ++
-          expertise_messages ++
-          summary_messages ++
-          memory_messages ++
-          recall_messages ++
-          workflow_state_messages
+      | voice_messages ++ expertise_messages
     ]
 
     fixed_characters = fixed_character_count(fixed_messages)
@@ -161,33 +134,31 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     grounding_messages = build_final_grounding_context_messages(opts, remaining_after_fixed)
 
-    grounding_characters =
-      grounding_messages
-      |> Enum.map(&String.length(&1.content))
-      |> Enum.sum()
+    legacy_context_messages =
+      build_summary_messages(
+        Keyword.get(opts, :current_summary),
+        session,
+        summary_character_budget(budget)
+      ) ++
+        build_memory_messages(Keyword.get(opts, :memory), memory_character_budget(budget),
+          include_prior_topics: chat_messages == []
+        ) ++
+        build_recall_messages(Keyword.get(opts, :recall_context)) ++
+        workflow_state_messages(Keyword.get(opts, :workflow_state), :final_answer) ++
+        grounding_messages
 
-    context_messages =
-      build_context_messages(
-        chat_messages,
-        max(
-          max_characters -
-            fixed_characters -
-            grounding_characters,
-          0
-        )
+    {:ok, assembled_context} =
+      ContextAssembler.assemble(scope, session, chat_messages,
+        phase: :final_answer,
+        prompt_budget: budget,
+        max_context_tokens: character_budget_to_tokens(remaining_after_fixed),
+        extra_messages: legacy_context_messages
       )
 
     messages =
       [
         system_message
-        | voice_messages ++
-            expertise_messages ++
-            summary_messages ++
-            memory_messages ++
-            recall_messages ++
-            workflow_state_messages ++
-            grounding_messages ++
-            context_messages
+        | voice_messages ++ expertise_messages ++ assembled_context.messages
       ]
 
     messages = trim_to_hard_cap(messages, budget)
@@ -196,12 +167,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
         current_summary: Keyword.get(opts, :current_summary),
-        transcript_messages: chat_messages,
+        transcript_messages: assembled_context.transcript_messages,
         recall_context: Keyword.get(opts, :recall_context),
         metadata:
           Map.merge(
             %{"prompt_kind" => "final_answer"},
-            PromptWindowPolicy.manifest_metadata(:final_answer, chat_messages)
+            assembled_context.context_manifest_metadata
           )
       )
 
@@ -257,6 +228,31 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %{
           name: "summary",
           description: "Resumen compacto redactado de la conversacion anterior."
+        },
+        %{
+          name: "current_state",
+          description: "Estado actual derivado de AgentMemory para continuidad inmediata."
+        },
+        %{
+          name: "peer_card",
+          description:
+            "Tarjetas durables del shopper con preferencias, identidad e instrucciones."
+        },
+        %{
+          name: "commitments",
+          description: "Compromisos recientes aceptados que deben resolver seguimientos."
+        },
+        %{
+          name: "relevant_conclusions",
+          description: "Conclusiones aceptadas relevantes para el turno actual."
+        },
+        %{
+          name: "contradictions",
+          description: "Contradicciones aceptadas que previenen continuidad falsa."
+        },
+        %{
+          name: "negative_findings",
+          description: "Hallazgos negativos aceptados sobre busquedas o evidencia previa."
         },
         %{name: "memory", description: "Memoria deterministica y acotada de la sesion."},
         %{
@@ -373,11 +369,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     planner_stage = planner_stage(opts, WorkflowState.initial_planner_stage())
     allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
 
-    recent_messages =
-      :planner
-      |> PromptWindowPolicy.select(Keyword.get(opts, :recent_messages, []), user_message)
+    recent_messages = Keyword.get(opts, :recent_messages, [])
 
-    messages =
+    fixed_messages =
       [
         tagged_message(
           :system,
@@ -389,34 +383,48 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         )
       ] ++
         build_planner_voice_messages() ++
-        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
-        build_summary_messages(
-          Keyword.get(opts, :current_summary),
-          session,
-          summary_character_budget(planner_prompt_budget(Keyword.get(opts, :prompt_budget)))
-        ) ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile))
+
+    latest_user_message =
+      tagged_message(:user, user_message.content_redacted, "latest_user_message")
+
+    legacy_context_messages =
+      build_summary_messages(
+        Keyword.get(opts, :current_summary),
+        session,
+        summary_character_budget(planner_prompt_budget(Keyword.get(opts, :prompt_budget)))
+      ) ++
         planner_memory_messages(
           Keyword.get(opts, :memory),
           Keyword.get(opts, :prompt_budget),
           include_prior_topics: recent_messages == []
         ) ++
-        planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
-        planner_recent_messages(
-          recent_messages,
-          user_message,
-          Keyword.get(opts, :prompt_budget)
-        ) ++
-        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
+        planner_grounding_messages(Keyword.get(opts, :grounding_context))
+
+    {:ok, assembled_context} =
+      ContextAssembler.assemble(scope, session, recent_messages,
+        phase: :planner,
+        prompt_budget: Keyword.get(opts, :prompt_budget),
+        max_context_tokens:
+          context_token_budget(
+            Keyword.get(opts, :prompt_budget),
+            fixed_messages ++ [latest_user_message]
+          ),
+        latest_message: user_message,
+        extra_messages: legacy_context_messages
+      )
+
+    messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
     context_manifest =
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
         current_summary: Keyword.get(opts, :current_summary),
-        transcript_messages: recent_messages,
+        transcript_messages: assembled_context.transcript_messages,
         metadata:
           Map.merge(
             %{"prompt_kind" => "planner", "planner_stage" => planner_stage},
-            PromptWindowPolicy.manifest_metadata(:planner, recent_messages)
+            assembled_context.context_manifest_metadata
           )
       )
 
@@ -437,32 +445,46 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         opts \\ []
       ) do
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
-    transcript_messages = PromptWindowPolicy.select(:tool_orchestrator, [], user_message)
 
-    messages =
+    fixed_messages =
       [
         tagged_message(:system, @tool_orchestrator_prompt, "tool_orchestrator_contract", %{
           tenant_public_id: scope.tenant_public_id
         })
       ] ++
-        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
-        planner_memory_messages(
-          Keyword.get(opts, :memory),
-          budget,
-          include_prior_topics: false
-        ) ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile))
+
+    latest_user_message =
+      tagged_message(:user, user_message.content_redacted, "latest_user_message")
+
+    legacy_context_messages =
+      planner_memory_messages(
+        Keyword.get(opts, :memory),
+        budget,
+        include_prior_topics: false
+      ) ++
         planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
-        tool_handoff_messages(opts, :tool_orchestrator, "tool_orchestrator_tool_state") ++
-        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
+        tool_handoff_messages(opts, :tool_orchestrator, "tool_orchestrator_tool_state")
+
+    {:ok, assembled_context} =
+      ContextAssembler.assemble(scope, session, [],
+        phase: :tool_orchestrator,
+        prompt_budget: budget,
+        max_context_tokens: context_token_budget(budget, fixed_messages ++ [latest_user_message]),
+        latest_message: user_message,
+        extra_messages: legacy_context_messages
+      )
+
+    messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
     context_manifest =
       PromptManifest.build(messages,
         memory: Keyword.get(opts, :memory),
-        transcript_messages: transcript_messages,
+        transcript_messages: assembled_context.transcript_messages,
         metadata:
           Map.merge(
             %{"prompt_kind" => "tool_orchestrator"},
-            PromptWindowPolicy.manifest_metadata(:tool_orchestrator, transcript_messages)
+            assembled_context.context_manifest_metadata
           )
       )
 
@@ -485,7 +507,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     planner_stage = planner_stage(opts, WorkflowState.evidence_review_stage())
     allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
 
-    messages =
+    fixed_messages =
       [
         tagged_message(
           :system,
@@ -493,21 +515,40 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           "planner_contract",
           %{tenant_public_id: scope.tenant_public_id}
         )
-      ] ++
-        planner_review_context_messages(opts, planner_stage) ++
-        [tagged_message(:user, user_message.content_redacted, "latest_user_message")]
+      ]
+
+    latest_user_message =
+      tagged_message(:user, user_message.content_redacted, "latest_user_message")
+
+    legacy_context_messages = planner_review_context_messages(opts, planner_stage)
+
+    {:ok, assembled_context} =
+      ContextAssembler.assemble(scope, session, [],
+        phase: :planner,
+        prompt_budget: Keyword.get(opts, :prompt_budget),
+        max_context_tokens:
+          context_token_budget(
+            Keyword.get(opts, :prompt_budget),
+            fixed_messages ++ [latest_user_message]
+          ),
+        latest_message: user_message,
+        extra_messages: legacy_context_messages
+      )
+
+    messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
     context_manifest =
       PromptManifest.build(messages,
-        transcript_messages: [],
+        transcript_messages: assembled_context.transcript_messages,
         metadata:
-          %{
+          assembled_context.context_manifest_metadata
+          |> Map.merge(%{
             "prompt_kind" => "planner",
             "prompt_variant" => planner_review_prompt_variant(planner_stage),
             "planner_stage" => planner_stage,
             "evidence_review_view" => "compact_v2",
             "terminal_decision_view" => terminal_decision_view(planner_stage)
-          }
+          })
           |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
           |> Map.new()
       )
@@ -1133,58 +1174,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     build_memory_messages(memory, 1_200, opts)
   end
 
-  defp planner_recent_messages(messages, user_message, %PromptBudget{} = budget) do
-    messages
-    |> Enum.reject(&(&1.id == user_message.id))
-    |> build_context_messages(
-      planner_recent_character_budget(budget),
-      "planner_recent_transcript"
-    )
-  end
-
-  defp planner_recent_messages(messages, user_message, _budget) do
-    messages
-    |> Enum.reject(&(&1.id == user_message.id))
-    |> build_context_messages(2_400, "planner_recent_transcript")
-  end
-
-  defp build_context_messages(chat_messages, character_budget),
-    do: build_context_messages(chat_messages, character_budget, "recent_transcript")
-
-  defp build_context_messages(chat_messages, character_budget, layer) do
-    chat_messages
-    |> Enum.reverse()
-    |> Enum.reduce({[], character_budget}, fn
-      %ChatMessage{role: role, content_redacted: content, sequence: sequence},
-      {messages, remaining}
-      when role in ["user", "assistant"] and is_binary(content) ->
-        content = String.slice(content, 0, max(remaining, 0))
-
-        cond do
-          remaining <= 0 ->
-            {messages, remaining}
-
-          String.trim(content) == "" ->
-            {messages, remaining}
-
-          true ->
-            message =
-              tagged_message(
-                role,
-                transcript_message_content(role, content, sequence, layer),
-                layer,
-                %{sequence: sequence}
-              )
-
-            {[message | messages], remaining - String.length(content)}
-        end
-
-      _message, acc ->
-        acc
-    end)
-    |> elem(0)
-  end
-
   defp trim_to_hard_cap(messages, budget) do
     hard_cap = PromptBudget.token_to_character_budget(budget.hard_input_cap_tokens)
 
@@ -1234,11 +1223,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp memory_character_budget(_budget), do: PromptBudget.token_to_character_budget(800)
 
-  defp planner_recent_character_budget(%PromptBudget{target_input_tokens: target})
-       when target <= 8_192,
-       do: PromptBudget.token_to_character_budget(400)
+  defp context_token_budget(prompt_budget, reserved_messages) do
+    budget = planner_prompt_budget(prompt_budget)
 
-  defp planner_recent_character_budget(_budget), do: PromptBudget.token_to_character_budget(700)
+    max(budget.target_input_tokens - PromptBudget.messages_tokens(reserved_messages), 0)
+  end
+
+  defp character_budget_to_tokens(characters) when is_integer(characters) and characters > 0 do
+    div(characters + 3, 4)
+  end
+
+  defp character_budget_to_tokens(_characters), do: 0
 
   defp planner_prompt_budget(%PromptBudget{} = budget), do: budget
   defp planner_prompt_budget(opts) when is_list(opts), do: PromptBudget.new(opts)
@@ -1251,15 +1246,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       |> Map.put(:context_layer, layer)
 
     LLMMessage.new!(role, content, metadata)
-  end
-
-  defp transcript_message_content(role, content, sequence, _layer) do
-    tag = "mensaje_reciente_del_historial"
-
-    """
-    #{PromptXml.render(tag, %{"role" => role, "sequence" => sequence, "content" => content})}
-    """
-    |> String.trim()
   end
 
   defp input_hash(messages) do

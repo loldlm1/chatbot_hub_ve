@@ -1,0 +1,196 @@
+defmodule ChatbotHubVe.AgentMemory.ContextAssemblerTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.ContextAssembler
+  alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.LLM.PromptBudget
+
+  setup do
+    scope = scope_fixture()
+    chat_session = chat_session_fixture(scope)
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, chat_session)
+    {:ok, shopper} = shopper_peer(scope, memory_session)
+    {:ok, assistant} = assistant_peer(scope)
+
+    %{
+      scope: scope,
+      chat_session: chat_session,
+      memory_session: memory_session,
+      shopper: shopper,
+      assistant: assistant
+    }
+  end
+
+  test "assembles AgentMemory products before recent transcript under budget", context do
+    %{event: event, message: first_message} =
+      append_event(context, "Necesito opciones para reparar una fuga")
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(context.scope, context.memory_session, %{
+        summary_type: "short",
+        status: "current",
+        content_redacted:
+          "El cliente esta comparando opciones mencionadas para reparar una fuga.",
+        summary_token_estimate: 18,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    {:ok, observation} =
+      AgentMemory.create_observation(context.scope, context.memory_session, %{
+        observer_peer_id: context.assistant.id,
+        observed_peer_id: context.shopper.id,
+        source_event_id: event.id,
+        level: "commitment",
+        status: "accepted",
+        content: "Assistant committed to compare the previously listed options.",
+        confidence: "high",
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "durable_memory",
+        expires_at: future()
+      })
+
+    {:ok, _peer_card} =
+      AgentMemory.create_peer_card(context.scope, %{
+        observer_peer_id: context.assistant.id,
+        observed_peer_id: context.shopper.id,
+        chat_session_id: context.chat_session.id,
+        source_observation_id: observation.id,
+        entry_type: "preference",
+        status: "active",
+        content: "Prefiere comparar opciones economicas siempre.",
+        position: 1,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_observation_ids: [observation.id],
+        privacy_class: "derived",
+        retention_policy: "durable_memory"
+      })
+
+    {:ok, _assistant_message} =
+      Chat.append_assistant_message(
+        context.scope,
+        context.chat_session,
+        "Lista anterior: opcion A economica y opcion B premium."
+      )
+
+    {:ok, %{message: latest_message}} =
+      Chat.append_user_message(context.scope, context.chat_session, "Cual de esas es mas barata?")
+
+    assert {:ok, result} =
+             ContextAssembler.assemble(
+               context.scope,
+               context.chat_session,
+               Chat.list_recent_messages(context.scope, context.chat_session),
+               phase: :planner,
+               prompt_budget: PromptBudget.new(target_input_tokens: 500),
+               max_context_tokens: 600,
+               latest_message: latest_message
+             )
+
+    layer_names = Enum.map(result.messages, & &1.metadata["context_layer"])
+
+    assert "summary" in layer_names
+    assert "peer_card" in layer_names
+    assert "commitments" in layer_names
+    assert "planner_recent_transcript" in layer_names
+
+    assert Enum.find(result.messages, &(&1.metadata["context_layer"] == "commitments")).content =~
+             "previously listed options"
+
+    assert Enum.any?(result.messages, &String.contains?(&1.content, "opcion A economica"))
+    assert result.context_manifest_metadata["context_assembler"]["version"]
+    assert result.context_manifest_metadata["transcript_window"]["selected_message_count"] >= 2
+    assert result.source_token_counts["summary"] > 0
+  end
+
+  test "records deterministic omissions and keeps secrets out of layers", context do
+    %{event: event, message: message} =
+      append_event(context, "Mi correo ana@example.com busca una bomba token chv_wgt_SECRET123")
+
+    {:ok, _assistant_message} =
+      Chat.append_assistant_message(
+        context.scope,
+        context.chat_session,
+        String.duplicate("Contexto largo redactado para forzar omision. ", 25)
+      )
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(context.scope, context.memory_session, %{
+        summary_type: "short",
+        status: "current",
+        content_redacted: "Resumen con correo ana@example.com y token chv_wgt_SECRET123.",
+        summary_token_estimate: 20,
+        source_start_sequence: message.sequence,
+        source_end_sequence: message.sequence,
+        source_message_ids: [message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    {:ok, result} =
+      ContextAssembler.assemble(
+        context.scope,
+        context.chat_session,
+        Chat.list_recent_messages(context.scope, context.chat_session),
+        phase: :final_answer,
+        prompt_budget: PromptBudget.new(target_input_tokens: 80),
+        max_context_tokens: 90
+      )
+
+    assert result.omissions["omitted_count"] > 0
+    assert inspect(result.messages) =~ "[EMAIL]"
+    assert inspect(result.messages) =~ "[TOKEN]"
+    refute inspect(result.messages) =~ "ana@example.com"
+    refute inspect(result.messages) =~ "chv_wgt_SECRET123"
+  end
+
+  defp append_event(context, content) do
+    message = chat_message_fixture(context.scope, context.chat_session, content)
+
+    {:ok, event} =
+      AgentMemory.append_event(context.scope, context.memory_session, %{
+        event_key: "context:#{message.id}",
+        event_type: "user_message",
+        role: "user",
+        content_redacted: message.content_redacted,
+        source_start_sequence: message.sequence,
+        source_end_sequence: message.sequence,
+        source_message_ids: [message.id],
+        privacy_class: "redacted_message",
+        retention_policy: "recent_7d",
+        expires_at: future()
+      })
+
+    %{event: event, message: message}
+  end
+
+  defp shopper_peer(scope, memory_session) do
+    AgentMemory.upsert_peer(scope, %{
+      peer_key: "shopper:#{memory_session.session_key}",
+      peer_type: "shopper",
+      display_label: "Shopper"
+    })
+  end
+
+  defp assistant_peer(scope) do
+    AgentMemory.upsert_peer(scope, %{
+      peer_key: "assistant:default",
+      peer_type: "assistant",
+      display_label: "Assistant"
+    })
+  end
+
+  defp future, do: DateTime.add(DateTime.utc_now(:second), 7, :day)
+end

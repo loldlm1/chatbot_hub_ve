@@ -9,14 +9,13 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.SessionSummary, as: AgentMemorySummary
   alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.LocalCompactor
-  alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.MessageStore
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Runtime.AttemptRunner
-  alias ChatbotHubVe.Chat.Runtime.FailureMetadata
-  alias ChatbotHubVe.Chat.Runtime.WorkflowStepRecorder
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.SessionStore
   alias ChatbotHubVe.Chat.SessionSummary
@@ -28,7 +27,6 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Request, as: LLMRequest
-  alias ChatbotHubVe.LLM.RouteCatalog
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -103,42 +101,24 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
 
   def prepare_context(%Scope{} = scope, %Session{} = session, messages, attrs, user_message) do
     budget = prompt_budget(attrs)
-    budget_mode = prompt_budget_mode(budget, attrs)
     policy = CompactionPolicy.new(prompt_budget: budget)
-    current_summary = get_current_summary(scope, session)
-    decision = compaction_decision(messages, current_summary, policy, attrs)
+    legacy_summary = get_current_summary(scope, session)
+    agent_summary = get_agent_memory_summary(scope, session)
+    active_summary = agent_summary || legacy_summary
+    decision = CompactionPolicy.active_decision(messages, active_summary, policy: policy)
 
     case decision do
       :not_needed ->
-        {:ok, session, messages_for_prompt(messages, current_summary, policy), current_summary}
+        {:ok, session, active_messages(messages, active_summary, policy), legacy_summary}
 
       :schedule ->
-        case valid_compaction_summary(current_summary, messages, policy, attrs) ||
-               threshold_llm_summary(scope, session, messages, policy, attrs, user_message,
-                 prompt_budget_mode: budget_mode
-               ) do
-          %SessionSummary{} = summary ->
-            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
-
-          nil ->
-            prompt_messages = messages_for_prompt(messages, current_summary, policy)
-            {:ok, session, prompt_messages, current_summary}
-
-          {:error, %LLMError{} = error} ->
-            {:error, error}
-        end
+        {:ok, session, active_messages(messages, active_summary, policy), legacy_summary}
 
       :required_before_provider_call ->
-        case valid_compaction_summary(current_summary, messages, policy, attrs) ||
-               required_llm_summary(scope, session, messages, policy, attrs, user_message,
-                 prompt_budget_mode: budget_mode
-               ) do
-          %SessionSummary{} = summary ->
-            {:ok, session, CompactionPolicy.latest_messages(messages, policy: policy), summary}
+        summary =
+          ensure_emergency_agent_memory_summary(scope, session, user_message) || active_summary
 
-          {:error, %LLMError{} = error} ->
-            {:error, error}
-        end
+        {:ok, session, emergency_messages(messages, summary, policy), legacy_summary}
     end
   end
 
@@ -203,139 +183,51 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
     end
   end
 
-  defp compaction_decision(messages, %SessionSummary{} = current_summary, policy, attrs) do
-    if summary_provider_compatible?(current_summary, attrs) do
-      CompactionPolicy.active_decision(messages, current_summary, policy: policy)
-    else
-      CompactionPolicy.decision(messages, policy: policy)
-    end
-  end
+  defp active_messages(messages, nil, _policy), do: messages
 
-  defp compaction_decision(messages, _summary, policy, _attrs) do
-    CompactionPolicy.decision(messages, policy: policy)
-  end
-
-  defp messages_for_prompt(messages, %SessionSummary{} = summary, policy) do
+  defp active_messages(messages, summary, policy) do
     CompactionPolicy.active_messages(messages, summary, policy: policy)
   end
 
-  defp messages_for_prompt(messages, _summary, _policy), do: messages
+  defp emergency_messages(messages, nil, policy),
+    do: CompactionPolicy.latest_messages(messages, policy: policy)
 
-  defp valid_compaction_summary(%SessionSummary{} = summary, messages, policy, attrs) do
-    source_messages = CompactionPolicy.compactable_messages(messages, policy: policy)
-    required_end_sequence = source_sequence(source_messages, :last)
+  defp emergency_messages(messages, summary, policy),
+    do: CompactionPolicy.active_messages(messages, summary, policy: policy)
 
-    if is_integer(summary.source_end_sequence) and
-         (is_nil(required_end_sequence) or summary.source_end_sequence >= required_end_sequence) and
-         summary_provider_compatible?(summary, attrs) do
-      summary
-    end
-  end
-
-  defp valid_compaction_summary(_summary, _messages, _policy, _attrs), do: nil
-
-  defp summary_provider_compatible?(%SessionSummary{} = summary, attrs) do
-    expected_providers =
-      attrs
-      |> fetch_attr(:llm_opts, [])
-      |> expected_llm_providers()
-
-    expected_providers == [] or summary.provider in expected_providers
-  end
-
-  defp expected_llm_providers(llm_opts) when is_list(llm_opts) do
-    route_providers =
-      llm_opts
-      |> Keyword.get(:route_ids, [])
-      |> Enum.flat_map(fn route_id ->
-        case RouteCatalog.fetch(route_id) do
-          {:ok, %{provider: provider}} -> [to_string(provider)]
-          {:error, _error} -> []
-        end
-      end)
-
-    provider =
-      case Keyword.get(llm_opts, :provider) do
-        provider when provider in [nil, :fake, "fake"] -> []
-        provider -> [to_string(provider)]
-      end
-
-    (route_providers ++ provider)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
-  end
-
-  defp expected_llm_providers(_llm_opts), do: []
-
-  defp threshold_llm_summary(
-         %Scope{} = scope,
-         %Session{} = session,
-         messages,
-         policy,
-         attrs,
-         user_message,
-         opts
-       ) do
-    if expected_llm_providers(fetch_attr(attrs, :llm_opts, [])) == [] do
-      nil
-    else
-      required_llm_summary(scope, session, messages, policy, attrs, user_message,
-        prompt_budget_mode: Keyword.get(opts, :prompt_budget_mode),
-        compaction_step_reason: "threshold_before_provider_call",
-        summary_reason: "scheduled"
+  defp get_agent_memory_summary(%Scope{} = scope, %Session{} = session) do
+    with memory_session when not is_nil(memory_session) <-
+           AgentMemory.get_session_by_chat_session(scope, session) do
+      scope
+      |> AgentMemory.list_session_summaries(memory_session,
+        status: "current",
+        summary_type: "short",
+        limit: 1
       )
+      |> List.first()
     end
   end
 
-  defp required_llm_summary(
+  defp ensure_emergency_agent_memory_summary(
          %Scope{} = scope,
          %Session{} = session,
-         _messages,
-         policy,
-         attrs,
-         user_message,
-         opts
+         _user_message
        ) do
-    budget_mode = Keyword.get(opts, :prompt_budget_mode)
-    workflow_contract = fetch_attr(attrs, :workflow_contract)
-    step_reason = Keyword.get(opts, :compaction_step_reason, "required_before_provider_call")
-    summary_reason = Keyword.get(opts, :summary_reason, "forced")
+    with memory_session when not is_nil(memory_session) <-
+           AgentMemory.get_session_by_chat_session(scope, session) do
+      case AgentMemory.summarize_session_required(scope, memory_session,
+             reason: :emergency_token_budget
+           ) do
+        {:ok, %{summaries: summaries}} ->
+          Enum.find(summaries, &match?(%AgentMemorySummary{summary_type: "short"}, &1)) ||
+            List.first(summaries)
 
-    step =
-      WorkflowStepRecorder.start(scope, attrs, "compaction", %{
-        "workflow_contract" => workflow_contract,
-        "reason" => step_reason,
-        "prompt_budget_mode" => budget_mode
-      })
+        {:error, :no_new_events} ->
+          get_agent_memory_summary(scope, session)
 
-    case compact_session(scope, session,
-           reason: summary_reason,
-           mode: :llm,
-           policy: policy,
-           prompt_budget_mode: budget_mode,
-           llm_opts: fetch_attr(attrs, :llm_opts, []),
-           user_message: user_message,
-           workflow_contract: workflow_contract,
-           allow_local_fallback: true
-         ) do
-      {:ok, %SessionSummary{} = summary} ->
-        WorkflowStepRecorder.complete(scope, step, "succeeded", nil, %{
-          "summary_id" => summary.id,
-          "source_start_sequence" => summary.source_start_sequence,
-          "source_end_sequence" => summary.source_end_sequence,
-          "source_token_estimate" => summary.source_token_estimate,
-          "summary_token_estimate" => summary.summary_token_estimate,
-          "provider" => summary.provider,
-          "model" => summary.model,
-          "prompt_budget_mode" => budget_mode
-        })
-
-        summary
-
-      {:error, reason} ->
-        public_error = FailureMetadata.context_compaction_failed(reason)
-        WorkflowStepRecorder.fail(scope, step, public_error, nil)
-        {:error, public_error}
+        {:error, _reason} ->
+          get_agent_memory_summary(scope, session)
+      end
     end
   end
 
@@ -672,12 +564,6 @@ defmodule ChatbotHubVe.Chat.CompactionCoordinator do
   defp maybe_put_summary_metadata(metadata, _key, nil), do: metadata
   defp maybe_put_summary_metadata(metadata, _key, ""), do: metadata
   defp maybe_put_summary_metadata(metadata, key, value), do: Map.put(metadata, key, value)
-
-  defp source_sequence([], _position), do: nil
-  defp source_sequence(messages, :last), do: messages |> List.last() |> message_sequence()
-
-  defp message_sequence(%Message{sequence: sequence}), do: sequence
-  defp message_sequence(_message), do: nil
 
   defp fetch_attr(attrs, key, default \\ nil) do
     attrs = Map.new(attrs)
