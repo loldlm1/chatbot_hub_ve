@@ -41,6 +41,57 @@ defmodule ChatbotHubVe.AgentMemory.PeerCard do
   def entry_types, do: @entry_types
   def statuses, do: @statuses
   def max_items_per_type, do: @max_items_per_type
+  def durable_entry_types, do: @entry_types
+
+  def durable_content?(content) when is_binary(content) do
+    normalized = normalize_content(content)
+
+    durable_marker?(normalized) and not transient_topic?(normalized)
+  end
+
+  def durable_content?(_content), do: false
+
+  def transient_topic?(content) when is_binary(content) do
+    normalized = normalize_content(content)
+
+    Regex.match?(
+      ~r/\b(?:ahora|current intent|estado actual|busco|buscar|necesito|quiere|wants|revisar|comparar)\b/u,
+      normalized
+    ) and not durable_marker?(normalized)
+  end
+
+  def transient_topic?(_content), do: false
+
+  def entry_type_for(content) when is_binary(content) do
+    normalized = normalize_content(content)
+
+    cond do
+      Regex.match?(~r/\b(?:instruccion|instruction|siempre responde|debes)\b/u, normalized) ->
+        "instruction"
+
+      Regex.match?(~r/\b(?:soy|i am|mi nombre|me llamo)\b/u, normalized) ->
+        "identity"
+
+      Regex.match?(
+        ~r/\b(?:prefiere|prefiero|prefers|preference|siempre busco|always look)\b/u,
+        normalized
+      ) ->
+        "preference"
+
+      true ->
+        "trait"
+    end
+  end
+
+  def entry_type_for(_content), do: "trait"
+
+  def merge_source_ids(existing_ids, candidate_ids) do
+    existing_ids
+    |> List.wrap()
+    |> Kernel.++(List.wrap(candidate_ids))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
 
   def changeset(peer_card, attrs) do
     peer_card
@@ -101,5 +152,19 @@ defmodule ChatbotHubVe.AgentMemory.PeerCard do
     |> check_constraint(:position, name: :agent_memory_peer_cards_position_check)
     |> check_constraint(:privacy_class, name: :am_peer_cards_privacy_class_check)
     |> check_constraint(:source_start_sequence, name: :am_peer_cards_source_range_check)
+  end
+
+  defp durable_marker?(normalized) do
+    Regex.match?(
+      ~r/\b(?:prefiere|prefiero|prefers|preference|siempre|always|durable|instruccion|instruction|soy|i am|mi nombre|me llamo|rasgo|trait)\b/u,
+      normalized
+    )
+  end
+
+  defp normalize_content(content) do
+    content
+    |> String.normalize(:nfd)
+    |> String.replace(~r/[\p{Mn}]/u, "")
+    |> String.downcase()
   end
 end

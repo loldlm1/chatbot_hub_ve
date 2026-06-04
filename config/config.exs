@@ -123,6 +123,16 @@ config :chatbot_hub_ve, :agent_memory,
     model: "fake:test",
     max_output_tokens: 900,
     retention_days: 30
+  ],
+  summary: [
+    enabled: true,
+    async_min_events: 2,
+    max_events: 80
+  ],
+  dream: [
+    enabled: true,
+    delay_seconds: 60,
+    max_observations: 120
   ]
 
 config :chatbot_hub_ve, :openrouter_model_validation,

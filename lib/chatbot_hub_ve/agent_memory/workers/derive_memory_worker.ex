@@ -13,6 +13,8 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker do
 
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Deriver
+  alias ChatbotHubVe.AgentMemory.Summarizer
+  alias ChatbotHubVe.AgentMemory.Workers.DreamWorker
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Tenants
 
@@ -74,7 +76,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker do
   defp accept(scope, memory_session, derivation_attempt) do
     case AgentMemory.accept_derivation_attempt(scope, memory_session, derivation_attempt) do
       {:ok, _result} ->
-        :ok
+        enqueue_followup_jobs(scope, memory_session)
 
       {:error, %LLMError{retryable: true} = error} ->
         {:error, error.message}
@@ -86,4 +88,18 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorker do
         {:error, inspect(reason)}
     end
   end
+
+  defp enqueue_followup_jobs(scope, memory_session) do
+    with {:ok, _summary_job_or_skip} <-
+           normalize_enqueue(Summarizer.maybe_enqueue(scope, memory_session)),
+         {:ok, _dream_job_or_skip} <- DreamWorker.enqueue(scope.tenant_id, memory_session.id) do
+      :ok
+    else
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  end
+
+  defp normalize_enqueue({:skip, reason}), do: {:ok, reason}
+  defp normalize_enqueue({:ok, _job_or_value} = result), do: result
+  defp normalize_enqueue({:error, reason}), do: {:error, reason}
 end

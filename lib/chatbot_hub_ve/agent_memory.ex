@@ -13,6 +13,18 @@ defmodule ChatbotHubVe.AgentMemory do
   defdelegate accept_derivation_attempt(scope, memory_session, derivation_attempt, opts \\ []),
     to: ChatbotHubVe.AgentMemory.Acceptance
 
+  defdelegate summarize_session(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Summarizer,
+    as: :summarize
+
+  defdelegate summarize_session_required(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Summarizer,
+    as: :summarize_required
+
+  defdelegate dream_consolidate(scope, memory_session, opts \\ []),
+    to: ChatbotHubVe.AgentMemory.Dreamer,
+    as: :consolidate
+
   defdelegate list_reasoning_attempts(scope, memory_session, opts \\ []),
     to: ChatbotHubVe.AgentMemory.ReasoningAttempts,
     as: :list_for_session
