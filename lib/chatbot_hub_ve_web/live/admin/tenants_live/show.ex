@@ -1303,8 +1303,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
         <div class="mt-4 divide-y divide-base-300 overflow-hidden rounded-lg border border-base-300">
           <details open class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">Compaction contract</summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.compaction_contract}</pre>
+            <summary class="cursor-pointer text-sm font-semibold">Context assembler contract</summary>
+            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.context_assembler_contract}</pre>
           </details>
 
           <details open class="bg-base-100 p-3">

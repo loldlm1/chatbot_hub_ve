@@ -1,19 +1,10 @@
 defmodule ChatbotHubVe.ChatTest do
   use ChatbotHubVe.DataCase, async: true
 
-  import Mox
-
   alias ChatbotHubVe.Chat
-  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionSummary
-  alias ChatbotHubVe.LLM.Attempts
-  alias ChatbotHubVe.LLM.Response
-  alias ChatbotHubVe.LLM.Usage
-
-  setup :verify_on_exit!
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -218,106 +209,6 @@ defmodule ChatbotHubVe.ChatTest do
       assert "is invalid" in errors_on(changeset).role
       assert "must be greater than 0" in errors_on(changeset).sequence
       assert "can't be blank" in errors_on(changeset).retention_until
-    end
-  end
-
-  describe "session summaries" do
-    test "compact_session/3 persists only tenant-scoped redacted current summaries" do
-      scope = scope_fixture()
-      other_scope = scope_fixture()
-      session = chat_session_fixture(scope)
-
-      assert {:ok, _result} =
-               Chat.append_user_message(
-                 scope,
-                 session,
-                 "Email ana@example.com busca zapatos rojos"
-               )
-
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Prefiere talla 38")
-
-      policy = CompactionPolicy.new(preserve_latest_messages: 1, summary_target_tokens: 100)
-
-      assert {:ok, %SessionSummary{} = summary} =
-               Chat.compact_session(scope, session,
-                 mode: :local,
-                 reason: "forced",
-                 policy: policy
-               )
-
-      assert summary.status == "current"
-      assert summary.reason == "forced"
-      assert summary.provider == "local"
-      assert summary.summary_text_redacted =~ "[EMAIL]"
-      refute summary.summary_text_redacted =~ "ana@example.com"
-      assert summary.source_message_count == 1
-      assert summary.source_start_sequence == 1
-      assert summary.source_end_sequence == 1
-
-      assert Chat.get_current_summary(scope, session).id == summary.id
-      assert {:error, :not_found} = Chat.get_current_summary(other_scope, session)
-      assert {:error, :not_found} = Chat.list_session_summaries(other_scope, session)
-    end
-
-    test "new current summary supersedes the previous current summary" do
-      scope = scope_fixture()
-      session = chat_session_fixture(scope)
-      policy = CompactionPolicy.new(preserve_latest_messages: 1)
-
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Primera duda")
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Segunda duda")
-      assert {:ok, first} = Chat.compact_session(scope, session, mode: :local, policy: policy)
-
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Tercera duda")
-      assert {:ok, second} = Chat.compact_session(scope, session, mode: :local, policy: policy)
-
-      assert first.id != second.id
-      assert Chat.get_current_summary(scope, session).id == second.id
-
-      statuses =
-        scope
-        |> Chat.list_session_summaries(session)
-        |> Map.new(fn summary -> {summary.id, summary.status} end)
-
-      assert statuses[first.id] == "superseded"
-      assert statuses[second.id] == "current"
-    end
-
-    test "compact_session/3 falls back locally when the LLM summary violates the contract" do
-      scope = scope_fixture()
-      session = chat_session_fixture(scope)
-
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Compra familiar")
-      assert {:ok, _result} = Chat.append_user_message(scope, session, "Comparar por valor")
-
-      expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-        assert request.metadata["task"] == "session_compaction"
-
-        {:ok,
-         %Response{
-           content: "Resumen sin estructura contractual.",
-           provider: "mock",
-           model: request.model,
-           usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
-         }}
-      end)
-
-      policy = CompactionPolicy.new(preserve_latest_messages: 0, summary_target_tokens: 100)
-
-      assert {:ok, %SessionSummary{} = summary} =
-               Chat.compact_session(scope, session,
-                 reason: "forced",
-                 policy: policy,
-                 llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
-               )
-
-      assert summary.provider == "local"
-      assert summary.metadata["local_fallback"] == true
-      assert summary.metadata["fallback_reason"] =~ "invalid_response"
-
-      assert [attempt] = Attempts.list_for_session(scope, session)
-      assert attempt.status == "failed"
-      assert attempt.error_type == "invalid_response"
     end
   end
 end

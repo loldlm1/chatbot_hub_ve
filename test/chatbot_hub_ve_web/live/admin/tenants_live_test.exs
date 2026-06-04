@@ -1,6 +1,7 @@
 defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
+  alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.Tenants
@@ -98,7 +99,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute html =~ "Native tool rounds"
     assert html =~ "Assistant expertise"
     assert html =~ "Effective prompt preview"
-    assert html =~ "Compaction contract"
+    assert html =~ "Context assembler contract"
     assert html =~ "Planner contract"
     assert html =~ "Final-answer contract"
     assert html =~ "Usage observations"
@@ -482,9 +483,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute audit_html =~ "ana@example.com"
   end
 
-  test "admin opens chat session audit with compaction summary context", %{conn: conn} do
+  test "admin opens chat session audit with AgentMemory summary context", %{conn: conn} do
     operator = operator_fixture()
-    tenant = tenant_fixture(name: "Compaction Audit Store")
+    tenant = tenant_fixture(name: "AgentMemory Audit Store")
     scope = Tenants.scope_for_tenant(tenant)
     session = chat_session_fixture(scope)
 
@@ -498,12 +499,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
 
     assert {:ok, _turn} = ChatbotHubVe.Chat.run_widget_turn(scope, turn)
 
+    messages = ChatbotHubVe.Chat.list_recent_messages(scope, session)
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+
     assert {:ok, _summary} =
-             ChatbotHubVe.Chat.compact_session(scope, session,
-               reason: "manual",
-               prompt_budget_mode: "8k",
-               preserve_latest_messages: 0
-             )
+             AgentMemory.create_session_summary(scope, memory_session, %{
+               summary_type: "current_state",
+               status: "current",
+               content_redacted: "Resumen [EMAIL] de la consulta sobre limpieza de pocesa.",
+               summary_token_estimate: 14,
+               source_start_sequence: 1,
+               source_end_sequence: 2,
+               source_message_ids: Enum.map(messages, & &1.id),
+               privacy_class: "derived",
+               retention_policy: "rolling_30d",
+               metadata: %{"schema_name" => "agent_memory_summary", "schema_version" => "v1"}
+             })
 
     {:ok, _session_view, session_html} =
       conn
@@ -513,16 +524,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert session_html =~ "Chat session audit"
     assert session_html =~ "Context budget"
     assert session_html =~ "Retained transcript"
-    assert session_html =~ "Active transcript"
-    assert session_html =~ "Compaction decision"
-    assert session_html =~ "Conversation memory"
+    assert session_html =~ "AgentMemory context"
     assert session_html =~ "Hub runtime diagnostics"
     assert session_html =~ "Structured output JSON"
-    assert session_html =~ "Compacts at"
-    assert session_html =~ "Compact summary window"
+    assert session_html =~ "Context policy"
+    assert session_html =~ "AgentMemory summaries"
     assert session_html =~ "Source range"
-    assert session_html =~ "structured_compaction_v1"
-    assert session_html =~ "Intent"
+    assert session_html =~ "agent_memory_context_assembler_v1"
+    assert session_html =~ "current_state"
     assert session_html =~ "8k"
     assert session_html =~ "[EMAIL]"
     refute session_html =~ "ana@example.com"

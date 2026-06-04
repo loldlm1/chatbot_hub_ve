@@ -555,7 +555,6 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "needs_clarification" => boolean_or_nil(value(decision, :needs_clarification)),
       "tool_objective" => safe_string(value(decision, :tool_objective), 240),
       "evidence_gap" => safe_string(value(decision, :evidence_gap), 80),
-      "memory_patch_status" => safe_string(value(decision, :memory_patch_status), 80),
       "planner_stage_echo" => safe_string(value(decision, :planner_stage_echo), 80),
       "tool_activity_text" => safe_string(value(decision, :tool_activity_text), 140),
       "evidence_judgement" => safe_string(value(decision, :evidence_judgement), 80),

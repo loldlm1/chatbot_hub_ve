@@ -1,7 +1,5 @@
 defmodule ChatbotHubVe.Chat do
-  alias ChatbotHubVe.Chat.CompactionCoordinator
   alias ChatbotHubVe.Chat.ContextRecall
-  alias ChatbotHubVe.Chat.MemoryCoordinator
   alias ChatbotHubVe.Chat.MessageStore
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.RecommendationPresentation
@@ -256,42 +254,6 @@ defmodule ChatbotHubVe.Chat do
     MessageStore.list_recent(scope, session, opts)
   end
 
-  def get_current_summary(%Scope{} = scope, %Session{} = session) do
-    CompactionCoordinator.get_current_summary(scope, session)
-  end
-
-  def list_session_summaries(%Scope{} = scope, %Session{} = session) do
-    CompactionCoordinator.list_session_summaries(scope, session)
-  end
-
-  def get_session_memory(%Scope{} = scope, %Session{} = session) do
-    MemoryCoordinator.get(scope, session)
-  end
-
-  def get_or_create_session_memory(%Scope{} = scope, %Session{} = session) do
-    MemoryCoordinator.get_or_create(scope, session)
-  end
-
-  def update_session_memory(
-        %Scope{} = scope,
-        %Session{} = session,
-        %Message{} = user_message,
-        %Message{} = assistant_message,
-        opts \\ []
-      ) do
-    MemoryCoordinator.update(scope, session, user_message, assistant_message, opts)
-  end
-
-  def repair_session_memory(%Scope{} = scope, %Session{} = session) do
-    with messages when is_list(messages) <- list_recent_messages(scope, session) do
-      MemoryCoordinator.repair(scope, session, messages)
-    end
-  end
-
-  def compact_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
-    CompactionCoordinator.compact_session(scope, session, opts)
-  end
-
   defp publish_turn_started(%Scope{} = scope, %Turn{} = turn) do
     turn =
       case TurnLifecycle.update_public_status(scope, turn, "thinking") do
@@ -381,40 +343,28 @@ defmodule ChatbotHubVe.Chat do
        ) do
     case list_recent_messages(scope, session) do
       messages when is_list(messages) ->
-        with {:ok, session, prompt_messages, current_summary} <-
-               CompactionCoordinator.prepare_context(
-                 scope,
-                 session,
-                 messages,
-                 attrs,
-                 user_message
-               ) do
-          prompt_budget = prompt_budget(attrs)
-          memory = get_session_memory(scope, session)
+        prompt_budget = prompt_budget(attrs)
 
-          recall_context =
-            ContextRecall.select(messages, user_message,
-              recent_messages: prompt_messages,
-              enabled: context_recall_enabled?(attrs),
-              top_k: context_recall_top_k(attrs),
-              token_cap: context_recall_token_cap(attrs),
-              threshold: context_recall_threshold(attrs)
-            )
-
-          PromptBuilder.build(scope, session, prompt_messages,
-            grounding_context: grounding_context,
-            tools_evidence: fetch_attr(attrs, :tools_evidence),
-            tool_chain_summary: fetch_attr(attrs, :tool_chain_summary),
-            tool_loop_conclusion: fetch_attr(attrs, :tool_loop_conclusion),
-            tool_loop_assessment: fetch_attr(attrs, :tool_loop_assessment),
-            workflow_state: fetch_attr(attrs, :workflow_state),
-            prompt_budget: prompt_budget,
-            current_summary: current_summary,
-            assistant_profile: assistant_profile(scope, attrs),
-            memory: memory,
-            recall_context: recall_context
+        recall_context =
+          ContextRecall.select(messages, user_message,
+            recent_messages: messages,
+            enabled: context_recall_enabled?(attrs),
+            top_k: context_recall_top_k(attrs),
+            token_cap: context_recall_token_cap(attrs),
+            threshold: context_recall_threshold(attrs)
           )
-        end
+
+        PromptBuilder.build(scope, session, messages,
+          grounding_context: grounding_context,
+          tools_evidence: fetch_attr(attrs, :tools_evidence),
+          tool_chain_summary: fetch_attr(attrs, :tool_chain_summary),
+          tool_loop_conclusion: fetch_attr(attrs, :tool_loop_conclusion),
+          tool_loop_assessment: fetch_attr(attrs, :tool_loop_assessment),
+          workflow_state: fetch_attr(attrs, :workflow_state),
+          prompt_budget: prompt_budget,
+          assistant_profile: assistant_profile(scope, attrs),
+          recall_context: recall_context
+        )
 
       {:error, reason} ->
         {:error, reason}
@@ -568,12 +518,9 @@ defmodule ChatbotHubVe.Chat do
       complete_phase_with_fallback: &AttemptRunner.complete_phase_with_fallback/8,
       complete_workflow_step: &WorkflowStepRecorder.complete/5,
       fail_workflow_step: &WorkflowStepRecorder.fail/4,
-      get_session_memory: &get_session_memory/2,
       list_recent_messages: &list_recent_messages/2,
       maybe_mark_trace_completed: &maybe_mark_trace_completed/4,
       maybe_notify_tool_progress: &maybe_notify_tool_progress/1,
-      maybe_update_session_memory: &MemoryCoordinator.maybe_update/5,
-      prepare_compaction_context: &CompactionCoordinator.prepare_context/5,
       prompt_budget: &prompt_budget/1,
       start_workflow_step: &WorkflowStepRecorder.start/4,
       tool_execution_opts: &tool_execution_opts/3
@@ -796,11 +743,21 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp prompt_budget(attrs) do
-    CompactionCoordinator.prompt_budget(attrs)
+    case fetch_attr(attrs, :prompt_budget) do
+      %PromptBudget{} = budget ->
+        budget
+
+      opts when is_list(opts) ->
+        PromptBudget.new(opts)
+
+      _other ->
+        PromptBudget.new(mode: fetch_attr(attrs, :prompt_budget_mode, "8k") || "8k")
+    end
   end
 
   defp prompt_budget_mode(%PromptBudget{} = budget, attrs) do
-    CompactionCoordinator.prompt_budget_mode(budget, attrs)
+    budget.metadata[:budget_mode] || budget.metadata["budget_mode"] ||
+      fetch_attr(attrs, :prompt_budget_mode) || "8k"
   end
 
   defp chat_reasoning_policy(%RAGContext{citations: citations}) when length(citations) > 1 do

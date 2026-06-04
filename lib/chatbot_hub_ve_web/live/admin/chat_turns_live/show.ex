@@ -357,24 +357,24 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
 
       <div class="grid gap-4 lg:grid-cols-2">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-          <h2 class="font-semibold">Compact summary</h2>
+          <h2 class="font-semibold">AgentMemory summary</h2>
           <div :if={@audit.current_summary} class="mt-3 text-sm">
             <dl class="mb-3 grid grid-cols-2 gap-2">
-              <dt class="text-base-content/60">Source</dt>
-              <dd>{@audit.current_summary.provider}/{@audit.current_summary.model}</dd>
-              <dt class="text-base-content/60">Reason</dt>
-              <dd>{@audit.current_summary.reason}</dd>
+              <dt class="text-base-content/60">Type</dt>
+              <dd>{@audit.current_summary.summary_type}</dd>
+              <dt class="text-base-content/60">Privacy</dt>
+              <dd>{@audit.current_summary.privacy_class}</dd>
               <dt class="text-base-content/60">Source messages</dt>
               <dd>{@audit.current_summary.source_message_count}</dd>
               <dt class="text-base-content/60">Summary tokens</dt>
               <dd>{@audit.current_summary.summary_token_estimate}</dd>
             </dl>
             <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3">
-              {@audit.current_summary.summary_text_redacted}
+              {@audit.current_summary.content_redacted}
             </p>
           </div>
           <p :if={!@audit.current_summary} class="mt-3 text-sm text-base-content/60">
-            No compact summary was active for this session.
+            No AgentMemory summary was active for this session.
           </p>
         </section>
 

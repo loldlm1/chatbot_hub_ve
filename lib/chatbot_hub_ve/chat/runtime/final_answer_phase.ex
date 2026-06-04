@@ -3,8 +3,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   Final answer phase execution for planned answers.
 
   The module owns final prompt decoration, structured answer normalization,
-  assistant message persistence, trace completion, memory update triggering, and
-  workflow-step status for the planned final-answer provider call.
+  assistant message persistence, trace completion, and workflow-step status for
+  the planned final-answer provider call.
   """
 
   alias ChatbotHubVe.Chat.PromptBuilder
@@ -194,15 +194,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
         attempt
       )
 
-      runtime_warnings =
-        call!(ops, :maybe_update_session_memory).(
-          scope,
-          session,
-          user_message,
-          assistant_message,
-          grounding_context
-        )
-
       {:ok,
        %{
          session: session,
@@ -212,7 +203,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
          retrieval_trace: retrieval_trace,
          attempt: attempt,
          attempts: attempts ++ [attempt],
-         runtime_warnings: runtime_warnings
+         runtime_warnings: []
        }}
     else
       {:error, %LLMError{} = error} ->

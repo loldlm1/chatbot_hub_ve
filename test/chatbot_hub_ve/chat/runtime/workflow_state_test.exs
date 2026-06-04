@@ -324,8 +324,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
               "reason" =>
                 if(is_binary(revised_query), do: "more_specific_user_intent", else: "none"),
               "revised_query" => revised_query || ""
-            },
-            "memory_patch" => %{}
+            }
           }),
         provider: "mock",
         model: "fake:test"

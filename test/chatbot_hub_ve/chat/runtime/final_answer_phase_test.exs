@@ -185,8 +185,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
       "turn_action" => turn_action,
       "catalog_intent" => catalog_intent,
       "normalized_query" => normalized_query,
-      "answer_text" => "",
-      "memory_patch" => %{}
+      "answer_text" => ""
     })
   end
 end

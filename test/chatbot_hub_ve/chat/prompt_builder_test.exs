@@ -3,10 +3,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Chat
-  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
-  alias ChatbotHubVe.Chat.SessionMemory
   alias ChatbotHubVe.Tenants
 
   test "builds a Spanish Venezuela e-commerce prompt from redacted recent messages" do
@@ -84,32 +82,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              )
 
     assert Enum.map(prompt.messages, & &1.role) == ["system", "system"]
-  end
-
-  test "includes current durable summary before latest redacted turns" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-
-    assert {:ok, _result} = Chat.append_user_message(scope, session, "Busca zapatos rojos")
-    assert {:ok, _result} = Chat.append_user_message(scope, session, "Quiere talla 38")
-
-    policy = CompactionPolicy.new(preserve_latest_messages: 1)
-
-    assert {:ok, summary} =
-             Chat.compact_session(scope, session, mode: :local, reason: "forced", policy: policy)
-
-    latest_messages =
-      scope
-      |> Chat.list_recent_messages(session)
-      |> CompactionPolicy.latest_messages(policy: policy)
-
-    assert {:ok, prompt} =
-             PromptBuilder.build(scope, session, latest_messages, current_summary: summary)
-
-    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
-    assert Enum.at(prompt.messages, 2).content =~ "<resumen_de_conversacion>"
-    assert Enum.at(prompt.messages, 2).content =~ "<summary_text>"
-    assert List.last(prompt.messages).content =~ "Quiere talla 38"
   end
 
   test "inserts bounded tenant expertise between the global contract and later context" do
@@ -260,8 +232,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     preview = PromptBuilder.effective_prompt_preview(profile)
 
-    assert preview.compaction_contract =~ "<rol_de_compactacion>"
-    assert preview.compaction_contract =~ "<contrato_de_salida>"
+    assert preview.context_assembler_contract =~ "AgentMemory.ContextAssembler"
+    assert preview.context_assembler_contract =~ "token budget"
     assert preview.planner_contract =~ "<politica_de_planificacion_herramientas>"
     assert preview.planner_contract =~ "<planner_stage>initial_plan</planner_stage>"
     refute preview.final_answer_contract =~ "<voz_del_asistente>"
@@ -280,7 +252,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "relevant_conclusions",
              "contradictions",
              "negative_findings",
-             "memory",
              "older_context_recall",
              "grounding_context",
              "workflow_state",
@@ -365,39 +336,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "transcript_window",
              "selected_message_count"
            ]) == 3
-  end
-
-  test "omits memory prior topics when recent transcript is present" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-
-    memory = %SessionMemory{
-      active_intent: "busco un regalo",
-      prior_topics: [%{"intent" => "quiero una camisa formal", "relation" => "shifted"}],
-      metadata: %{}
-    }
-
-    assert {:ok, _message} = Chat.append_user_message(scope, session, "Busco un regalo")
-
-    assert {:ok, prompt} =
-             PromptBuilder.build(scope, session, Chat.list_recent_messages(scope, session),
-               memory: memory
-             )
-
-    memory_message = Enum.find(prompt.messages, &(&1.metadata["context_layer"] == "memory"))
-
-    assert memory_message.content =~ "busco un regalo"
-    refute memory_message.content =~ "<prior_topics>"
-    refute memory_message.content =~ "quiero una camisa formal"
-
-    assert {:ok, prompt_without_transcript} =
-             PromptBuilder.build(scope, session, [], memory: memory)
-
-    memory_message =
-      Enum.find(prompt_without_transcript.messages, &(&1.metadata["context_layer"] == "memory"))
-
-    assert memory_message.content =~ "<prior_topics>"
-    assert memory_message.content =~ "quiero una camisa formal"
   end
 
   test "appends planner state as deterministic non-fenced sections" do

@@ -673,8 +673,7 @@ defmodule ChatbotHubVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
       "evidence_judgement" => Keyword.get(opts, :evidence_judgement, "not_applicable"),
       "query_revision" =>
         Keyword.get(opts, :query_revision, %{"reason" => "none", "revised_query" => ""}),
-      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, ""),
-      "memory_patch" => %{}
+      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, "")
     })
   end
 

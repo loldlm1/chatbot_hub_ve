@@ -3,16 +3,17 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
+  alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
-  alias ChatbotHubVe.Chat.CompactionPolicy
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Chat.WorkflowStepStore
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.OpenRouterModel
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.RAG
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Workers.OpenRouterRouteCleanupWorker
@@ -253,13 +254,22 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert {:ok, completed_turn} = Chat.run_widget_turn(scope, turn)
 
+    messages = Chat.list_recent_messages(scope, session)
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+
     assert {:ok, _summary} =
-             Chat.compact_session(scope, session,
-               reason: "manual",
-               mode: :local,
-               prompt_budget_mode: "8k",
-               preserve_latest_messages: 0
-             )
+             AgentMemory.create_session_summary(scope, memory_session, %{
+               summary_type: "current_state",
+               status: "current",
+               content_redacted: "Resumen [EMAIL] de la consulta sobre pocesa negra.",
+               summary_token_estimate: 14,
+               source_start_sequence: 1,
+               source_end_sequence: 2,
+               source_message_ids: Enum.map(messages, & &1.id),
+               privacy_class: "derived",
+               retention_policy: "rolling_30d",
+               metadata: %{"schema_name" => "agent_memory_summary", "schema_version" => "v1"}
+             })
 
     assert {:ok, audit} = AdminOperations.chat_session_audit(scope, session.public_id)
 
@@ -267,19 +277,14 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.analytics.total_turns == 1
     assert audit.analytics.total_messages == 2
     assert audit.analytics.provider_requests == 1
-    assert audit.context_budget.sources["recent_transcript"] == 0
-    assert audit.compaction_audit.retained_message_count == 2
-    assert audit.compaction_audit.active_message_count == 0
-
-    assert audit.compaction_audit.retained_transcript_tokens >=
-             audit.compaction_audit.active_transcript_tokens
-
-    assert audit.compaction_audit.decision == :not_needed
+    assert audit.context_budget.sources["recent_transcript"] > 0
+    assert audit.context_budget.sources["agent_memory_summary"] == 14
+    assert audit.context_audit.retained_message_count == 2
+    assert audit.context_audit.has_current_summary == true
+    assert audit.context_audit.prompt_context_policy == "agent_memory_context_assembler_v1"
     assert audit.context_budget.budget_mode == "8k"
-    assert audit.context_budget.session_compaction_min_tokens == 8192
-    assert audit.context_budget.sources["summary"] > 0
-    assert [%{status: "current", metadata: %{"prompt_budget_mode" => "8k"}}] = audit.summaries
-    assert audit.current_summary.metadata["prompt_budget_mode"] == "8k"
+    assert [%{status: "current", summary_type: "current_state"}] = audit.summaries
+    assert audit.current_summary.summary_type == "current_state"
     assert [%{id: turn_id}] = audit.turns
     assert turn_id == completed_turn.public_id
 
@@ -290,14 +295,13 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     refute inspect(audit) =~ "ana@example.com"
 
     public_id = session.public_id
-    assert audit.memory.normalized_intent == nil
-    assert audit.memory.active_intent == nil
+    assert audit.memory.counts.summaries == 1
 
     assert [%{session: %{id: ^public_id}, analytics: %{total_turns: 1}}] =
              AdminOperations.recent_chat_sessions(scope)
   end
 
-  test "chat session audit estimates the full active transcript before compaction" do
+  test "chat session audit estimates the retained transcript for context assembly" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -309,11 +313,10 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     messages = Chat.list_recent_messages(scope, session)
 
     assert {:ok, audit} = AdminOperations.chat_session_audit(scope, session.public_id)
-    assert audit.compaction_audit.retained_message_count == 14
-    assert audit.compaction_audit.active_message_count == 14
+    assert audit.context_audit.retained_message_count == 14
 
-    assert audit.compaction_audit.active_transcript_tokens ==
-             CompactionPolicy.token_count(messages)
+    assert audit.context_audit.retained_transcript_tokens ==
+             PromptBudget.messages_tokens(messages)
   end
 
   test "turn audit exposes exact safe prompt manifests captured per attempt" do

@@ -11,7 +11,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
@@ -188,52 +187,6 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
       failed_attempt
     else
       _error -> nil
-    end
-  end
-
-  def create_compaction_started(
-        %Scope{} = scope,
-        %Session{} = session,
-        user_message,
-        route,
-        attempt_number,
-        policy,
-        compact_request
-      ) do
-    request = route.request
-
-    with {:ok, attempt} <-
-           Attempts.create_started(scope, %{
-             chat_session_id: session.id,
-             user_message_id: user_message && user_message.id,
-             provider: route.provider_name,
-             model: route.model,
-             attempt_number: attempt_number,
-             input_hash: request.metadata["input_hash"],
-             input_message_count: request.metadata["input_message_count"],
-             metadata: %{
-               "session_public_id" => session.public_id,
-               "workflow_phase" => "compaction",
-               "workflow_contract" => request.metadata["workflow_contract"],
-               "context_budget_mode" => request.metadata["prompt_budget_mode"],
-               "route_id" => request.metadata["route_id"],
-               "summary_contract_version" => SessionSummaryContract.version(),
-               "summary_target_tokens" => policy.summary_target_tokens,
-               "summary_max_tokens" => policy.summary_max_tokens,
-               "source_message_count" => compact_request.source_message_count,
-               "source_token_estimate" => compact_request.source_token_estimate,
-               "source_start_sequence" => compact_request.source_start_sequence,
-               "source_end_sequence" => compact_request.source_end_sequence
-             }
-           }) do
-      _ignored =
-        ContextManifests.create_for_attempt(
-          scope,
-          attempt,
-          route.request.metadata["context_manifest"]
-        )
-
-      {:ok, attempt}
     end
   end
 

@@ -720,8 +720,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       "tool_activity_text" => Keyword.get(opts, :tool_activity_text, ""),
       "evidence_judgement" => Keyword.get(opts, :evidence_judgement, "not_applicable"),
       "query_revision" => query_revision,
-      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, ""),
-      "memory_patch" => %{}
+      "evidence_fit_reason" => Keyword.get(opts, :evidence_fit_reason, "")
     })
   end
 

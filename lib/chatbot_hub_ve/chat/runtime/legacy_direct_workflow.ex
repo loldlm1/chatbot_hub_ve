@@ -346,15 +346,6 @@ defmodule ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow do
         attempt
       )
 
-      _runtime_warnings =
-        call!(ops, :maybe_update_session_memory).(
-          scope,
-          session,
-          user_message,
-          assistant_message,
-          grounding_context
-        )
-
       StreamEvent.completed(response, %{
         "session" => session,
         "user_message" => user_message,

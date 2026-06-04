@@ -30,14 +30,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
         send(test_pid, {:unexpected_failure, error})
         :ok
       end,
-      maybe_update_session_memory: fn :scope,
-                                      :updated_session,
-                                      :user_message,
-                                      assistant_message,
-                                      nil ->
-        send(test_pid, {:memory_update, assistant_message})
-        []
-      end,
       start_workflow_step: fn :scope, %{locale: "es"}, "answer", metadata ->
         send(test_pid, {:start_step, metadata})
         :answer_step
@@ -78,7 +70,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     assert_received {:assistant_metadata, "mock", "fake:test"}
     assert_received {:append_assistant, ^answer_text, [metadata: %{"provider" => "mock"}]}
-    assert_received {:memory_update, %{role: "assistant", content: ^answer_text}}
 
     assert_received {:complete_step,
                      %{
@@ -353,8 +344,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       "answer_text" => answer_text,
       "tool_objective" =>
         Keyword.get(opts, :tool_objective, default_tool_objective(turn_action, opts)),
-      "evidence_gap" => Keyword.get(opts, :evidence_gap, default_evidence_gap(turn_action)),
-      "memory_patch" => %{}
+      "evidence_gap" => Keyword.get(opts, :evidence_gap, default_evidence_gap(turn_action))
     })
   end
 

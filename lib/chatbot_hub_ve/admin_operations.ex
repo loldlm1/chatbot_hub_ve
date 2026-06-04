@@ -3,17 +3,15 @@ defmodule ChatbotHubVe.AdminOperations do
 
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
+  alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.AgentMemory.SessionSummary, as: AgentMemorySummary
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
-  alias ChatbotHubVe.Chat.CompactionPolicy
-  alias ChatbotHubVe.Chat.ContextEstimator
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionMemory
-  alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
@@ -87,7 +85,7 @@ defmodule ChatbotHubVe.AdminOperations do
     %{
       sessions: scoped_count_by(Session, scope, :status),
       messages: scoped_count(Message, scope),
-      summaries: scoped_count(SessionSummary, scope),
+      summaries: scoped_count(AgentMemorySummary, scope),
       turns: scoped_count_by(Turn, scope, :status),
       retrieval_traces: scoped_count(RetrievalTrace, scope),
       llm_attempts: scoped_count_by(Attempt, scope, :status),
@@ -389,7 +387,7 @@ defmodule ChatbotHubVe.AdminOperations do
       %{
         session: safe_session(session),
         analytics: session_analytics(scope, session),
-        memory: safe_memory(get_session_memory(scope, session))
+        memory: agent_memory_context(scope, session)
       }
     end)
   end
@@ -404,7 +402,7 @@ defmodule ChatbotHubVe.AdminOperations do
     case session do
       %Session{} = session ->
         messages = messages_for_session(scope, session, limit: 80)
-        memory = get_session_memory(scope, session)
+        memory = agent_memory_context(scope, session)
         current_summary = current_session_summary(scope, session)
         turns = turns_for_session(scope, session)
         attempts = attempts_for_session(scope, session)
@@ -413,10 +411,6 @@ defmodule ChatbotHubVe.AdminOperations do
         workflow_steps = workflow_steps_for_session(scope, session)
         runtime_diagnostics = runtime_diagnostics_for_session(scope, session)
         prompt_budget = prompt_budget_for_session(session, attempts)
-        compaction_policy = CompactionPolicy.new(prompt_budget: prompt_budget)
-
-        active_context_messages =
-          active_context_messages(messages, current_summary, compaction_policy)
 
         {:ok,
          %{
@@ -426,26 +420,10 @@ defmodule ChatbotHubVe.AdminOperations do
              messages
              |> Enum.take(-10)
              |> Enum.map(&safe_message/1),
-           memory: safe_memory(memory),
+           memory: memory,
            context_budget:
-             ContextEstimator.estimate(
-               %{
-                 system_prompt: ChatbotHubVe.Chat.PromptBuilder.system_prompt(),
-                 assistant_profile: ChatbotHubVe.Tenants.get_assistant_profile(scope),
-                 current_summary: summary_struct(current_summary),
-                 memory: memory,
-                 messages: active_context_messages,
-                 grounding_context: nil
-               },
-               prompt_budget: prompt_budget
-             ),
-           compaction_audit:
-             compaction_audit(
-               messages,
-               active_context_messages,
-               current_summary,
-               compaction_policy
-             ),
+             context_budget_estimate(messages, current_summary, memory, prompt_budget),
+           context_audit: context_audit(messages, current_summary),
            current_summary: current_summary,
            summaries: summaries_for_session(scope, session),
            turns: turns,
@@ -468,23 +446,6 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   def chat_session_audit(%Scope{}, _session_public_id), do: {:error, :not_found}
-
-  defp active_context_messages(messages, summary, %CompactionPolicy{} = policy)
-       when is_map(summary),
-       do: CompactionPolicy.active_messages(messages, summary, policy: policy)
-
-  defp active_context_messages(messages, _summary, _policy), do: messages
-
-  defp compaction_audit(messages, active_messages, current_summary, policy) do
-    %{
-      retained_message_count: length(messages),
-      retained_transcript_tokens: CompactionPolicy.token_count(messages),
-      active_message_count: length(active_messages),
-      active_transcript_tokens: CompactionPolicy.token_count(active_messages),
-      decision: CompactionPolicy.active_decision(messages, current_summary, policy: policy),
-      has_current_summary: is_map(current_summary)
-    }
-  end
 
   defp count_by(schema, field) do
     schema
@@ -514,10 +475,6 @@ defmodule ChatbotHubVe.AdminOperations do
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
     |> select([attempt], coalesce(sum(attempt.estimated_cost_micros), 0))
     |> Repo.one()
-  end
-
-  defp get_session_memory(%Scope{} = scope, %Session{} = session) do
-    Repo.get_by(SessionMemory, tenant_id: scope.tenant_id, chat_session_id: session.id)
   end
 
   defp messages_for_session(%Scope{} = scope, %Session{} = session, opts \\ []) do
@@ -719,37 +676,141 @@ defmodule ChatbotHubVe.AdminOperations do
 
   defp message_preview(_message), do: nil
 
-  defp safe_memory(nil), do: nil
+  defp agent_memory_context(%Scope{} = scope, %Session{} = session) do
+    case AgentMemory.get_session_by_chat_session(scope, session) do
+      nil ->
+        nil
 
-  defp safe_memory(%SessionMemory{} = memory) do
+      memory_session ->
+        case AgentMemory.query_context(scope, memory_session,
+               query: "",
+               summary_limit: 4,
+               peer_card_limit: 8,
+               memory_limit: 12
+             ) do
+          {:ok, context} -> safe_agent_memory_context(context)
+          {:error, _reason} -> nil
+        end
+    end
+  end
+
+  defp safe_agent_memory_context(context) when is_map(context) do
+    summaries = context |> Map.get(:summaries, []) |> Enum.map(&safe_memory_item/1)
+    peer_cards = context |> Map.get(:peer_cards, []) |> Enum.map(&safe_memory_item/1)
+    observations = context |> Map.get(:observations, []) |> Enum.map(&safe_memory_item/1)
+    conclusions = context |> Map.get(:conclusions, []) |> Enum.map(&safe_memory_item/1)
+
     %{
-      normalized_intent: memory.normalized_intent,
-      active_intent: memory.active_intent || memory.normalized_intent,
-      known_constraints: memory.known_constraints || [],
-      prior_topics: memory.prior_topics || [],
-      durable_facts: memory.durable_facts || [],
-      active_product_context: product_memory(memory, "active_product_context"),
-      prior_product_context: product_memory(memory, "prior_product_context"),
-      products_discussed: memory.products_discussed || [],
-      negative_catalog_findings: memory.negative_catalog_findings || [],
-      unresolved_question: memory.unresolved_question,
-      unresolved_questions: memory.unresolved_questions || [],
-      clarification_count: memory.clarification_count || 0,
-      last_recommendation_summary: memory.last_recommendation_summary,
-      last_calculated_at: memory.last_calculated_at,
-      metadata: memory.metadata || %{}
+      observed_peer: safe_memory_item(Map.get(context, :observed_peer)),
+      summaries: summaries,
+      peer_cards: peer_cards,
+      observations: observations,
+      conclusions: conclusions,
+      memory: context |> Map.get(:memory, []) |> Enum.map(&safe_memory_item/1),
+      counts: %{
+        summaries: length(summaries),
+        peer_cards: length(peer_cards),
+        observations: length(observations),
+        conclusions: length(conclusions)
+      },
+      metadata: safe_agent_memory_metadata(Map.get(context, :metadata))
     }
   end
 
-  defp product_memory(%SessionMemory{metadata: metadata}, key) when is_map(metadata) do
-    metadata
-    |> Map.get(key, [])
-    |> List.wrap()
-    |> Enum.filter(&is_map/1)
-    |> Enum.take(6)
+  defp safe_agent_memory_context(_context), do: nil
+
+  defp safe_memory_item(nil), do: nil
+
+  defp safe_memory_item(%{} = item) do
+    item
+    |> Map.take([
+      :id,
+      :type,
+      :summary_type,
+      :entry_type,
+      :status,
+      :level,
+      :conclusion_type,
+      :confidence,
+      :content,
+      :privacy_class,
+      :source,
+      :perspective,
+      :score,
+      :peer_key,
+      :peer_type,
+      :display_label
+    ])
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
   end
 
-  defp product_memory(_memory, _key), do: []
+  defp safe_memory_item(_item), do: nil
+
+  defp safe_agent_memory_metadata(metadata) when is_map(metadata) do
+    Map.take(metadata, [
+      :surface,
+      :raw_transcript_included,
+      :provider_payload_included,
+      :result_count,
+      :retrieval_mode,
+      :embedding_status,
+      :deterministic_fallback,
+      :fallback_used
+    ])
+  end
+
+  defp safe_agent_memory_metadata(_metadata), do: %{}
+
+  defp context_budget_estimate(messages, current_summary, memory, %PromptBudget{} = prompt_budget) do
+    sources = %{
+      "system" => PromptBudget.estimate_tokens(ChatbotHubVe.Chat.PromptBuilder.system_prompt()),
+      "agent_memory_summary" => summary_tokens(current_summary),
+      "agent_memory_peer_cards" => memory_items_tokens(memory, :peer_cards),
+      "agent_memory_items" =>
+        memory_items_tokens(memory, :observations) + memory_items_tokens(memory, :conclusions),
+      "recent_transcript" => PromptBudget.messages_tokens(messages)
+    }
+
+    %{
+      total_input_tokens_estimate: sources |> Map.values() |> Enum.sum(),
+      target_input_tokens: prompt_budget.target_input_tokens,
+      normal_input_cap_tokens: prompt_budget.normal_input_cap_tokens,
+      soft_overflow_tokens: prompt_budget.soft_overflow_tokens,
+      hard_input_cap_tokens: prompt_budget.hard_input_cap_tokens,
+      budget_mode: prompt_budget.metadata[:budget_mode] || "custom",
+      sources: sources
+    }
+  end
+
+  defp context_audit(messages, current_summary) do
+    %{
+      retained_message_count: length(messages),
+      retained_transcript_tokens: PromptBudget.messages_tokens(messages),
+      prompt_context_policy: "agent_memory_context_assembler_v1",
+      has_current_summary: is_map(current_summary),
+      current_summary_type: current_summary && current_summary.summary_type,
+      current_summary_tokens: summary_tokens(current_summary)
+    }
+  end
+
+  defp summary_tokens(%{summary_token_estimate: tokens}) when is_integer(tokens), do: tokens
+  defp summary_tokens(_summary), do: 0
+
+  defp memory_items_tokens(memory, key) when is_map(memory) do
+    memory
+    |> Map.get(key, [])
+    |> List.wrap()
+    |> Enum.reduce(0, fn item, total ->
+      total + PromptBudget.estimate_tokens(item_content(item))
+    end)
+  end
+
+  defp memory_items_tokens(_memory, _key), do: 0
+
+  defp item_content(%{content: content}) when is_binary(content), do: content
+  defp item_content(%{"content" => content}) when is_binary(content), do: content
+  defp item_content(_item), do: ""
 
   defp safe_context_manifest(manifest) do
     %{
@@ -839,12 +900,6 @@ defmodule ChatbotHubVe.AdminOperations do
       values -> div(Enum.sum(values), length(values))
     end
   end
-
-  defp summary_struct(%{summary_text_redacted: text}) when is_binary(text) do
-    %SessionSummary{summary_text_redacted: text}
-  end
-
-  defp summary_struct(_summary), do: nil
 
   defp prompt_budget_for_session(%Session{metadata: metadata}, attempts) do
     mode =
@@ -1022,57 +1077,57 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   defp current_session_summary(%Scope{} = scope, %Session{} = session) do
-    SessionSummary
-    |> where([summary], summary.tenant_id == ^scope.tenant_id)
-    |> where([summary], summary.chat_session_id == ^session.id)
-    |> where([summary], summary.status == "current")
-    |> order_by([summary], desc: summary.inserted_at)
-    |> limit(1)
-    |> Repo.one()
-    |> safe_summary()
+    with memory_session when not is_nil(memory_session) <-
+           AgentMemory.get_session_by_chat_session(scope, session),
+         [summary | _rest] <-
+           AgentMemory.list_session_summaries(scope, memory_session, status: "current", limit: 1) do
+      safe_summary(summary)
+    else
+      _other -> nil
+    end
   end
 
   defp safe_summary(nil), do: nil
 
-  defp safe_summary(%SessionSummary{} = summary) do
+  defp safe_summary(%AgentMemorySummary{} = summary) do
     %{
       id: summary.id,
-      reason: summary.reason,
+      summary_type: summary.summary_type,
       status: summary.status,
-      provider: summary.provider,
-      model: summary.model,
-      source_message_count: summary.source_message_count,
-      source_token_estimate: summary.source_token_estimate,
+      content_redacted: summary.content_redacted,
+      source_message_count: length(summary.source_message_ids || []),
+      source_event_count: length(summary.source_event_ids || []),
       summary_token_estimate: summary.summary_token_estimate,
       source_start_sequence: summary.source_start_sequence,
       source_end_sequence: summary.source_end_sequence,
-      source_started_at: summary.source_started_at,
-      source_ended_at: summary.source_ended_at,
-      summary_text_redacted: summary.summary_text_redacted,
+      source_message_ids: summary.source_message_ids || [],
+      source_event_ids: summary.source_event_ids || [],
+      privacy_class: summary.privacy_class,
+      retention_policy: summary.retention_policy,
       metadata:
         Map.take(summary.metadata || %{}, [
-          "prompt_budget_mode",
-          "reasoning_effort",
-          "summary_contract_version",
-          "summary_quality",
-          "structured_summary",
-          "local_fallback",
-          "fallback_reason",
-          "attempt_id",
-          "failed_attempt_count"
+          "schema_name",
+          "schema_version",
+          "input_token_estimate",
+          "source_event_count",
+          "source_observation_count",
+          "source_conclusion_count",
+          "source_reasoning_attempt_id"
         ]),
       inserted_at: summary.inserted_at
     }
   end
 
   defp summaries_for_session(%Scope{} = scope, %Session{} = session) do
-    SessionSummary
-    |> where([summary], summary.tenant_id == ^scope.tenant_id)
-    |> where([summary], summary.chat_session_id == ^session.id)
-    |> order_by([summary], desc: summary.inserted_at, desc: summary.id)
-    |> limit(10)
-    |> Repo.all()
-    |> Enum.map(&safe_summary/1)
+    case AgentMemory.get_session_by_chat_session(scope, session) do
+      nil ->
+        []
+
+      memory_session ->
+        scope
+        |> AgentMemory.list_session_summaries(memory_session, limit: 10)
+        |> Enum.map(&safe_summary/1)
+    end
   end
 
   defp workflow_steps_for_turn(%Scope{} = scope, %Turn{} = turn) do

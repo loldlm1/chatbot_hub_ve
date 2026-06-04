@@ -3,15 +3,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.EvidenceContract
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
-  alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.AssistantVoice
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionSummary
-  alias ChatbotHubVe.Chat.SessionSummaryContract
-  alias ChatbotHubVe.Chat.SummaryPromptBuilder
   alias ChatbotHubVe.Chat.TenantExpertise
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
@@ -134,16 +130,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     grounding_messages = build_final_grounding_context_messages(opts, remaining_after_fixed)
 
-    legacy_context_messages =
-      build_summary_messages(
-        Keyword.get(opts, :current_summary),
-        session,
-        summary_character_budget(budget)
-      ) ++
-        build_memory_messages(Keyword.get(opts, :memory), memory_character_budget(budget),
-          include_prior_topics: chat_messages == []
-        ) ++
-        build_recall_messages(Keyword.get(opts, :recall_context)) ++
+    extra_context_messages =
+      build_recall_messages(Keyword.get(opts, :recall_context)) ++
         workflow_state_messages(Keyword.get(opts, :workflow_state), :final_answer) ++
         grounding_messages
 
@@ -152,7 +140,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         phase: :final_answer,
         prompt_budget: budget,
         max_context_tokens: character_budget_to_tokens(remaining_after_fixed),
-        extra_messages: legacy_context_messages
+        extra_messages: extra_context_messages
       )
 
     messages =
@@ -165,8 +153,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     context_manifest =
       PromptManifest.build(messages,
-        memory: Keyword.get(opts, :memory),
-        current_summary: Keyword.get(opts, :current_summary),
         transcript_messages: assembled_context.transcript_messages,
         recall_context: Keyword.get(opts, :recall_context),
         metadata:
@@ -215,7 +201,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     final_answer_expertise = TenantExpertise.preview(profile)
 
     %{
-      compaction_contract: SummaryPromptBuilder.system_prompt(),
+      context_assembler_contract:
+        "AgentMemory.ContextAssembler selects summaries, peer cards, conclusions, observations, recall, grounding, workflow state, and recent transcript within the prompt token budget.",
       planner_contract: planner_prompt(),
       planner_tenant_context: planner_expertise.content,
       planner_tenant_context_size: prompt_preview_size(planner_expertise),
@@ -254,7 +241,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           name: "negative_findings",
           description: "Hallazgos negativos aceptados sobre busquedas o evidencia previa."
         },
-        %{name: "memory", description: "Memoria deterministica y acotada de la sesion."},
         %{
           name: "older_context_recall",
           description: "Recuerdo anterior acotado cuando QA lo habilita y resulta relevante."
@@ -389,18 +375,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     latest_user_message =
       tagged_message(:user, user_message.content_redacted, "latest_user_message")
 
-    legacy_context_messages =
-      build_summary_messages(
-        Keyword.get(opts, :current_summary),
-        session,
-        summary_character_budget(planner_prompt_budget(Keyword.get(opts, :prompt_budget)))
-      ) ++
-        planner_memory_messages(
-          Keyword.get(opts, :memory),
-          Keyword.get(opts, :prompt_budget),
-          include_prior_topics: recent_messages == []
-        ) ++
-        planner_grounding_messages(Keyword.get(opts, :grounding_context))
+    extra_context_messages = planner_grounding_messages(Keyword.get(opts, :grounding_context))
 
     {:ok, assembled_context} =
       ContextAssembler.assemble(scope, session, recent_messages,
@@ -412,15 +387,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             fixed_messages ++ [latest_user_message]
           ),
         latest_message: user_message,
-        extra_messages: legacy_context_messages
+        extra_messages: extra_context_messages
       )
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
     context_manifest =
       PromptManifest.build(messages,
-        memory: Keyword.get(opts, :memory),
-        current_summary: Keyword.get(opts, :current_summary),
         transcript_messages: assembled_context.transcript_messages,
         metadata:
           Map.merge(
@@ -463,13 +436,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     latest_user_message =
       tagged_message(:user, user_message.content_redacted, "latest_user_message")
 
-    legacy_context_messages =
-      planner_memory_messages(
-        Keyword.get(opts, :memory),
-        budget,
-        include_prior_topics: false
-      ) ++
-        planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
+    extra_context_messages =
+      planner_grounding_messages(Keyword.get(opts, :grounding_context)) ++
         tool_handoff_messages(opts, :tool_orchestrator, "tool_orchestrator_tool_state")
 
     {:ok, assembled_context} =
@@ -478,14 +446,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         prompt_budget: budget,
         max_context_tokens: context_token_budget(budget, fixed_messages ++ [latest_user_message]),
         latest_message: user_message,
-        extra_messages: legacy_context_messages
+        extra_messages: extra_context_messages
       )
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
     context_manifest =
       PromptManifest.build(messages,
-        memory: Keyword.get(opts, :memory),
         transcript_messages: assembled_context.transcript_messages,
         metadata:
           Map.merge(
@@ -665,78 +632,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp build_final_voice_messages do
     [tagged_message(:system, AssistantVoice.final_answer(), "assistant_voice")]
-  end
-
-  defp build_summary_messages(
-         %SessionSummary{metadata: %{"structured_summary" => structured}},
-         _session,
-         character_budget
-       )
-       when is_map(structured) and character_budget > 0 do
-    structured
-    |> SessionSummaryContract.prompt_text(character_budget)
-    |> compact_summary_message(character_budget)
-  end
-
-  defp build_summary_messages(
-         %SessionSummary{summary_text_redacted: summary},
-         _session,
-         character_budget
-       )
-       when is_binary(summary) and character_budget > 0 do
-    compact_summary_message(summary, character_budget)
-  end
-
-  defp build_summary_messages(nil, %Session{metadata: metadata}, character_budget)
-       when is_map(metadata) and character_budget > 0 do
-    summary =
-      metadata
-      |> Map.get("compact_summary")
-      |> to_string()
-      |> String.trim()
-      |> String.slice(0, character_budget)
-
-    compact_summary_message(summary, character_budget)
-  end
-
-  defp build_summary_messages(_summary, _session, _character_budget), do: []
-
-  defp build_memory_messages(memory, character_budget, opts) when character_budget > 0 do
-    memory_opts =
-      opts
-      |> Keyword.take([:include_prior_topics])
-      |> Keyword.put(:character_budget, character_budget)
-
-    case Memory.prompt_text(memory, memory_opts) do
-      text when is_binary(text) and text != "" -> [tagged_message(:system, text, "memory")]
-      _other -> []
-    end
-  end
-
-  defp build_memory_messages(_memory, _character_budget, _opts), do: []
-
-  defp compact_summary_message(summary, character_budget) do
-    summary =
-      summary
-      |> to_string()
-      |> String.trim()
-      |> String.slice(0, character_budget)
-
-    if summary == "" do
-      []
-    else
-      [
-        tagged_message(
-          :system,
-          """
-          #{PromptXml.render("resumen_de_conversacion", %{"summary_text" => summary})}
-          #{PromptXml.rules("politica_de_uso_del_resumen", ["Usa este resumen solo para continuidad conversacional.", "No lo muestres como memoria interna."])}
-          """
-          |> String.trim(),
-          "summary"
-        )
-      ]
-    end
   end
 
   defp build_final_grounding_context_messages(_opts, character_budget)
@@ -1179,14 +1074,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
   defp planner_grounding_messages(_grounding_context), do: []
 
-  defp planner_memory_messages(memory, %PromptBudget{} = budget, opts) do
-    build_memory_messages(memory, memory_character_budget(budget), opts)
-  end
-
-  defp planner_memory_messages(memory, _budget, opts) do
-    build_memory_messages(memory, 1_200, opts)
-  end
-
   defp trim_to_hard_cap(messages, budget) do
     hard_cap = PromptBudget.token_to_character_budget(budget.hard_input_cap_tokens)
 
@@ -1224,17 +1111,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     |> Map.fetch!(:target_input_tokens)
     |> PromptBudget.token_to_character_budget()
   end
-
-  defp summary_character_budget(budget) do
-    budget
-    |> Map.fetch!(:summary_target_tokens)
-    |> PromptBudget.token_to_character_budget()
-  end
-
-  defp memory_character_budget(%PromptBudget{target_input_tokens: target}) when target <= 8_192,
-    do: PromptBudget.token_to_character_budget(400)
-
-  defp memory_character_budget(_budget), do: PromptBudget.token_to_character_budget(800)
 
   defp context_token_budget(prompt_budget, reserved_messages) do
     budget = planner_prompt_budget(prompt_budget)

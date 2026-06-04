@@ -96,8 +96,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "normalized_query" => "regalo util para casa",
         "answer_text" => "",
         "tool_objective" => "buscar regalos utiles para casa",
-        "evidence_gap" => "catalog_needed",
-        "memory_patch" => %{}
+        "evidence_gap" => "catalog_needed"
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -138,8 +137,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
           "reason" => "more_specific_user_intent",
           "revised_query" => "limpiador sanitario para poceta"
         },
-        "evidence_fit_reason" => "La evidencia anterior era demasiado amplia.",
-        "memory_patch" => %{}
+        "evidence_fit_reason" => "La evidencia anterior era demasiado amplia."
       })
 
     assert {:ok, decision} =
@@ -166,8 +164,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "turn_action" => "tool_assessment",
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "regalo util para casa",
-        "answer_text" => "",
-        "memory_patch" => %{}
+        "answer_text" => ""
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -183,8 +180,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "normalized_query" => "regalo util",
         "answer_text" => "",
         "tool_objective" => "",
-        "evidence_gap" => "catalog_needed",
-        "memory_patch" => %{}
+        "evidence_gap" => "catalog_needed"
       })
 
     assert {:error, %Error{type: :invalid_response} = error} =
@@ -203,8 +199,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "tool_objective" =>
           "buscar regalo para ana@example.com con token chv_wgt_abc123XYZ " <>
             String.duplicate("muy util ", 80),
-        "evidence_gap" => "catalog_needed",
-        "memory_patch" => %{}
+        "evidence_gap" => "catalog_needed"
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -223,8 +218,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "normalized_query" => "martillo reforzado",
         "answer_text" => "",
         "tool_objective" => "",
-        "evidence_gap" => "invent_new_policy",
-        "memory_patch" => %{}
+        "evidence_gap" => "invent_new_policy"
       })
 
     assert {:error, %Error{type: :invalid_response} = error} =
@@ -242,8 +236,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "answer_text" => "",
         "tool_objective" => "",
         "evidence_gap" => "none",
-        "planner_stage_echo" => "invented",
-        "memory_patch" => %{}
+        "planner_stage_echo" => "invented"
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "invalid_planner_stage_echo"}}} =
@@ -257,8 +250,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "answer_text" => "",
         "tool_objective" => "",
         "evidence_gap" => "none",
-        "evidence_judgement" => "invented",
-        "memory_patch" => %{}
+        "evidence_judgement" => "invented"
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "invalid_evidence_judgement"}}} =
@@ -272,8 +264,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "answer_text" => "",
         "tool_objective" => "",
         "evidence_gap" => "none",
-        "query_revision" => %{"reason" => "invented", "revised_query" => ""},
-        "memory_patch" => %{}
+        "query_revision" => %{"reason" => "invented", "revised_query" => ""}
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "invalid_query_revision"}}} =
@@ -289,8 +280,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "answer_text" => "Hola.",
         "tool_objective" => "",
         "evidence_gap" => "none",
-        "planner_stage_echo" => "evidence_review",
-        "memory_patch" => %{}
+        "planner_stage_echo" => "evidence_review"
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_echo_mismatch"}}} =
@@ -303,8 +293,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "normalized_query" => "martillo reforzado",
         "answer_text" => "",
         "tool_objective" => "buscar martillo reforzado",
-        "evidence_gap" => "catalog_needed",
-        "memory_patch" => %{}
+        "evidence_gap" => "catalog_needed"
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
@@ -317,8 +306,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "normalized_query" => "martillo reforzado",
         "answer_text" => "",
         "tool_objective" => "",
-        "evidence_gap" => "none",
-        "memory_patch" => %{}
+        "evidence_gap" => "none"
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
@@ -345,8 +333,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "evidence_gap" => "catalog_needed",
         "planner_stage_echo" => "initial_plan",
         "evidence_judgement" => "needs_refinement",
-        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""},
-        "memory_patch" => %{}
+        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""}
       })
 
     assert {:ok, decision} =
@@ -374,8 +361,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "tool_objective" => "",
         "evidence_gap" => "weak_evidence",
         "evidence_judgement" => "needs_refinement",
-        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""},
-        "memory_patch" => %{}
+        "query_revision" => %{"reason" => "more_specific_user_intent", "revised_query" => ""}
       })
 
     assert {:error, %Error{metadata: %{"contract_failure" => "query_revision_required"}}} =
@@ -388,8 +374,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "turn_action" => "answer_now",
         "catalog_intent" => "none",
         "normalized_query" => "",
-        "answer_text" => "Hola, claro. Estoy aqui para ayudarte.",
-        "memory_patch" => %{}
+        "answer_text" => "Hola, claro. Estoy aqui para ayudarte."
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -405,8 +390,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "turn_action" => "final_answer",
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "martillo reforzado",
-        "answer_text" => "",
-        "memory_patch" => %{}
+        "answer_text" => ""
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -422,8 +406,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "turn_action" => "needs_final_answer",
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "martillo reforzado",
-        "answer_text" => "",
-        "memory_patch" => %{}
+        "answer_text" => ""
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -437,8 +420,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
         "turn_action" => "needs_clarification",
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "",
-        "answer_text" => "Confirmame si el monto esta en USD o bolivares.",
-        "memory_patch" => %{}
+        "answer_text" => "Confirmame si el monto esta en USD o bolivares."
       })
 
     assert {:ok, decision} = PlannerDecision.from_response(response)
@@ -448,45 +430,13 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_tools
   end
 
-  test "ignores legacy planner-authored semantic memory patch" do
-    response =
-      response(%{
-        "turn_action" => "tool_assessment",
-        "catalog_intent" => "product_recommendation",
-        "normalized_query" => "regalo util para casa",
-        "answer_text" => "",
-        "memory_patch" => %{
-          "active_intent" => "regalo util para casa",
-          "known_constraints" => ["util", "para casa"],
-          "conversation_goal" => "elegir una recomendacion practica"
-        }
-      })
-
-    assert {:ok, decision} = PlannerDecision.from_response(response)
-    assert decision.memory_patch == nil
-    assert decision.memory_patch_status == "ignored_legacy"
-    assert "planner_memory_patch_deprecated" in decision.memory_patch_diagnostics
-
-    legacy_audit = PlannerDecision.safe_metadata(decision)["legacy_memory_patch"]
-
-    assert legacy_audit["status"] == "ignored_legacy"
-    assert legacy_audit["diagnostics"] == ["planner_memory_patch_deprecated"]
-
-    assert Enum.sort(legacy_audit["fields"]) == [
-             "active_intent",
-             "conversation_goal",
-             "known_constraints"
-           ]
-  end
-
   test "requires a normalized query for tool assessment" do
     response =
       response(%{
         "turn_action" => "tool_assessment",
         "catalog_intent" => "product_recommendation",
         "normalized_query" => "",
-        "answer_text" => "",
-        "memory_patch" => %{}
+        "answer_text" => ""
       })
 
     assert {:error, %Error{type: :invalid_response} = error} =
@@ -502,8 +452,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
           "turn_action" => turn_action,
           "catalog_intent" => "none",
           "normalized_query" => "",
-          "answer_text" => "",
-          "memory_patch" => %{}
+          "answer_text" => ""
         })
 
       assert {:error, %Error{type: :invalid_response} = error} =

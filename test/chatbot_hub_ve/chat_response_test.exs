@@ -4,15 +4,14 @@ defmodule ChatbotHubVe.ChatResponseTest do
   import Mox
   import ChatbotHubVe.EcommerceFixtures
 
+  alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Chat
-  alias ChatbotHubVe.Chat.SessionSummary
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Operations.AssistantEvaluation
-  alias ChatbotHubVe.Repo
 
   setup :verify_on_exit!
 
@@ -132,52 +131,6 @@ defmodule ChatbotHubVe.ChatResponseTest do
              "Ademas del nivel, te sera util contar con:"
   end
 
-  test "completed answers keep semantic memory blank without planner patch and feed evidence memory to the next prompt" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn _request, _opts ->
-      {:ok,
-       %Response{
-         content: "No tenemos ese producto exacto en catalogo ahora.",
-         provider: "mock",
-         model: "fake:test",
-         usage: Usage.new(%{input_tokens: 20, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, _result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Tengo una pocesa negra",
-               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
-             )
-
-    assert {:ok, memory} = Chat.get_or_create_session_memory(scope, session)
-    assert memory.normalized_intent == nil
-    assert memory.active_intent == nil
-    assert [%{"query" => query}] = memory.negative_catalog_findings
-    assert query =~ "pocesa negra"
-
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      system_text = Enum.map_join(request.messages, "\n", & &1.content)
-      assert system_text =~ "<memoria_de_la_conversacion>"
-      assert system_text =~ "<evidence_memory>"
-      assert system_text =~ "pocesa negra"
-
-      {:ok,
-       %Response{
-         content: "Ya revisamos eso; no tenemos el producto exacto.",
-         provider: "mock",
-         model: "fake:test",
-         usage: Usage.new(%{input_tokens: 24, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, _result} =
-             Chat.respond_to_user_message(scope, session.public_id, "Y alguna alternativa?",
-               llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
-             )
-  end
-
   test "prompt budget mode uses context assembler without provider compaction" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -213,8 +166,6 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
              )
 
-    assert Chat.get_current_summary(scope, result.session) == nil
-
     attempts = Attempts.list_for_session(scope, result.session)
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
   end
@@ -234,32 +185,21 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert {:ok, _result} = result
     end
 
-    now = DateTime.utc_now(:second)
     source_end_sequence = length(evaluation_case.seed_messages)
 
     assert {:ok, _summary} =
-             %SessionSummary{}
-             |> SessionSummary.create_changeset(%{
-               tenant_id: scope.tenant_id,
-               chat_session_id: session.id,
-               status: "current",
-               reason: "scheduled",
-               summary_text_redacted: "Resumen fake fresco que no debe usarse para modo live.",
-               source_message_count: 20,
-               source_token_estimate: 9000,
-               summary_token_estimate: 20,
-               source_start_sequence: 1,
-               source_end_sequence: source_end_sequence,
-               source_started_at: now,
-               source_ended_at: now,
-               provider: "fake",
-               model: "fake:test",
-               metadata: %{"summary_contract_version" => "structured_compaction_v1"}
-             })
-             |> Repo.insert()
+             create_agent_memory_summary(
+               scope,
+               session,
+               "Resumen fake fresco que debe seguir disponible para contexto live.",
+               source_end_sequence,
+               20
+             )
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "answer"
+      system_text = Enum.map_join(request.messages, "\n", & &1.content)
+      assert system_text =~ "Resumen fake fresco"
 
       {:ok,
        %Response{
@@ -279,10 +219,9 @@ defmodule ChatbotHubVe.ChatResponseTest do
                llm_opts: [provider: :mock, provider_module: ChatbotHubVe.LLM.MockProvider]
              )
 
-    assert summary = Chat.get_current_summary(scope, result.session)
-    assert summary.reason == "scheduled"
-    assert summary.provider == "fake"
-    assert summary.summary_text_redacted =~ "fake fresco"
+    memory_session = AgentMemory.get_session_by_chat_session(scope, result.session)
+    assert summary = current_agent_memory_summary(scope, memory_session)
+    assert summary.content_redacted =~ "fake fresco"
 
     attempts = Attempts.list_for_session(scope, result.session)
     assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["answer"]
@@ -303,29 +242,14 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert {:ok, _result} = result
     end
 
-    now = DateTime.utc_now(:second)
-
     assert {:ok, _summary} =
-             %SessionSummary{}
-             |> SessionSummary.create_changeset(%{
-               tenant_id: scope.tenant_id,
-               chat_session_id: session.id,
-               status: "current",
-               reason: "scheduled",
-               summary_text_redacted:
-                 "Resumen compatible del contexto antiguo de reparacion del hogar.",
-               source_message_count: 25,
-               source_token_estimate: 8200,
-               summary_token_estimate: 32,
-               source_start_sequence: 1,
-               source_end_sequence: 25,
-               source_started_at: now,
-               source_ended_at: now,
-               provider: "mock",
-               model: "fake:test",
-               metadata: %{"summary_contract_version" => "structured_compaction_v1"}
-             })
-             |> Repo.insert()
+             create_agent_memory_summary(
+               scope,
+               session,
+               "Resumen compatible del contexto antiguo de reparacion del hogar.",
+               25,
+               32
+             )
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "answer"
@@ -337,8 +261,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
       assert Enum.any?(
                request.messages,
-               &(String.contains?(&1.content, "Contexto de proyecto 13") and
-                   &1.role in ["user", "assistant"])
+               &(String.contains?(&1.content, "Volviendo a la poceta") and &1.role == "user")
              )
 
       {:ok,
@@ -402,8 +325,6 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     assert result.assistant_message.content_redacted =~ "contexto compactado"
-
-    assert Chat.get_current_summary(scope, session) == nil
 
     assert [%{metadata: %{"workflow_phase" => "answer"}} = answer_attempt] =
              Attempts.list_for_session(scope, session)
@@ -1268,8 +1189,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
            Jason.encode!(%{
              "turn_action" => "tool_assessment",
              "catalog_intent" => "product_recommendation",
-             "answer_text" => "",
-             "memory_patch" => %{}
+             "answer_text" => ""
            }),
          provider: "mock",
          model: request.model,
@@ -1486,9 +1406,38 @@ defmodule ChatbotHubVe.ChatResponseTest do
       "normalized_query" => normalized_query,
       "answer_text" => answer_text,
       "tool_objective" => default_tool_objective(turn_action, normalized_query),
-      "evidence_gap" => default_evidence_gap(turn_action),
-      "memory_patch" => %{}
+      "evidence_gap" => default_evidence_gap(turn_action)
     })
+  end
+
+  defp create_agent_memory_summary(
+         scope,
+         session,
+         content,
+         source_end_sequence,
+         token_estimate
+       ) do
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+    source_messages = Chat.list_recent_messages(scope, session)
+
+    AgentMemory.create_session_summary(scope, memory_session, %{
+      summary_type: "current_state",
+      status: "current",
+      content_redacted: content,
+      summary_token_estimate: token_estimate,
+      source_start_sequence: 1,
+      source_end_sequence: source_end_sequence,
+      source_message_ids: Enum.map(source_messages, & &1.id),
+      privacy_class: "derived",
+      retention_policy: "rolling_30d",
+      metadata: %{"schema_name" => "agent_memory_summary", "schema_version" => "v1"}
+    })
+  end
+
+  defp current_agent_memory_summary(scope, memory_session) do
+    scope
+    |> AgentMemory.list_session_summaries(memory_session, status: "current", limit: 1)
+    |> List.first()
   end
 
   defp default_tool_objective("tool_assessment", normalized_query), do: normalized_query

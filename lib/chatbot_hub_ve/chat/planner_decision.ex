@@ -1,7 +1,6 @@
 defmodule ChatbotHubVe.Chat.PlannerDecision do
   @moduledoc false
 
-  alias ChatbotHubVe.Chat.MemoryPatch
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
@@ -180,7 +179,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "evidence_judgement" => Map.get(decision, :evidence_judgement),
       "query_revision" => Map.get(decision, :query_revision),
       "evidence_fit_reason" => Map.get(decision, :evidence_fit_reason),
-      "legacy_memory_patch" => legacy_memory_patch_audit(decision),
       "clarification_required" => Map.get(decision, :needs_clarification) == true,
       "simple_answer_available" => Map.get(decision, :completion_mode) == "answer_now"
     }
@@ -209,10 +207,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       evidence_fit_reason: "",
       simple_answer_text: "",
       clarification_question: "",
-      memory_patch: nil,
-      legacy_memory_patch: nil,
-      memory_patch_status: "absent",
-      memory_patch_diagnostics: []
+      memory_patch: nil
     }
   end
 
@@ -253,8 +248,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               is_binary(normalized_query) and is_binary(answer_text) do
     with turn_action when turn_action in @turn_actions <- normalize_turn_action(raw_turn_action) do
       normalized_query = query_value(normalized_query) |> String.slice(0, 180)
-
-      legacy_memory_patch = MemoryPatch.normalize(Map.get(envelope, "memory_patch"))
 
       tool_objective =
         envelope
@@ -304,10 +297,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         simple_answer_text: visible_answer_text(turn_action, answer_text, "answer_now"),
         clarification_question:
           visible_answer_text(turn_action, answer_text, "needs_clarification"),
-        memory_patch: nil,
-        legacy_memory_patch: Map.get(legacy_memory_patch, :legacy_patch),
-        memory_patch_status: legacy_memory_patch.status,
-        memory_patch_diagnostics: legacy_memory_patch.diagnostics
+        memory_patch: nil
       }
       |> new_decision()
       |> validate_stage_contract(opts)
@@ -580,18 +570,6 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   end
 
   defp context_layers_used_value(_values), do: []
-
-  defp legacy_memory_patch_audit(decision) when is_map(decision) do
-    audit =
-      MemoryPatch.audit(%{
-        patch: nil,
-        legacy_patch: Map.get(decision, :legacy_memory_patch),
-        status: Map.get(decision, :memory_patch_status, "absent"),
-        diagnostics: Map.get(decision, :memory_patch_diagnostics, [])
-      })
-
-    if audit["status"] in [nil, "absent"], do: nil, else: audit
-  end
 
   defp safe_layer_name(value) when is_binary(value) do
     value

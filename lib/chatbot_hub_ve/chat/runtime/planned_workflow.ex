@@ -23,7 +23,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     grounding_context = Map.fetch!(opts, :grounding_context)
     retrieval_trace = Map.fetch!(opts, :retrieval_trace)
 
-    with {:ok, session, planner_messages, current_summary} <-
+    with {:ok, session, planner_messages} <-
            prepare_planner_context(opts) do
       opts = %{
         opts
@@ -34,7 +34,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       case maybe_resume_retried_final_answer(opts) do
         {:resume, result} -> result
-        :full_run -> run_planned_tool_answer_workflow(opts, planner_messages, current_summary)
+        :full_run -> run_planned_tool_answer_workflow(opts, planner_messages)
       end
     else
       {:error, %{session: _session, user_message: _message} = error} ->
@@ -48,7 +48,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     end
   end
 
-  defp run_planned_tool_answer_workflow(%{} = opts, planner_messages, current_summary) do
+  defp run_planned_tool_answer_workflow(%{} = opts, planner_messages) do
     scope = Map.fetch!(opts, :scope)
     session = Map.fetch!(opts, :session)
     user_message = Map.fetch!(opts, :user_message)
@@ -67,9 +67,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     with {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
-             memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
-             current_summary: current_summary,
              recent_messages: planner_messages,
              workflow_state: workflow_state,
              planner_stage: planner_stage,
@@ -97,7 +95,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         opts,
         planner_state,
         planner_messages,
-        current_summary,
         workflow_state
       )
     end
@@ -195,7 +192,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          %{} = opts,
          %{decision: decision} = planner_state,
          planner_messages,
-         current_summary,
          workflow_state
        ) do
     case PlannerDecision.turn_action(decision) do
@@ -219,7 +215,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
             opts,
             planner_state,
             planner_messages,
-            current_summary,
             1,
             workflow_state
           )
@@ -284,7 +279,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          %{} = opts,
          planner_state,
          planner_messages,
-         current_summary,
          round,
          workflow_state
        ) do
@@ -301,7 +295,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     with {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
-             memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
              grounding_context: grounding_context,
              planner_state: planner_state,
@@ -341,9 +334,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       with {:ok, after_prompt} <-
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
                assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
-               memory: call!(ops, :get_session_memory).(scope, session),
                prompt_budget: call!(ops, :prompt_budget).(attrs),
-               current_summary: current_summary,
                recent_messages: planner_messages,
                grounding_context: tool_state.grounding_context || grounding_context,
                planner_state: planner_state,
@@ -383,7 +374,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                   %{opts | grounding_context: tool_state.grounding_context || grounding_context},
                   after_planner_state,
                   planner_messages,
-                  current_summary,
                   round + 1,
                   workflow_state
                 )
@@ -396,7 +386,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                   after_planner_state,
                   tool_state,
                   planner_messages,
-                  current_summary,
                   workflow_state
                 )
             end
@@ -413,7 +402,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
             planner_state,
             tool_state,
             planner_messages,
-            current_summary,
             workflow_state,
             planner_stage,
             failure
@@ -433,7 +421,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          planner_state,
          tool_state,
          planner_messages,
-         current_summary,
          %WorkflowState{} = workflow_state,
          planner_stage,
          %{attempts: attempts, reason: %LLMError{} = error} = failure
@@ -466,7 +453,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
         planner_state,
         tool_state,
         planner_messages,
-        current_summary,
         workflow_state
       )
     else
@@ -479,7 +465,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          _planner_state,
          _tool_state,
          _planner_messages,
-         _current_summary,
          _workflow_state,
          _planner_stage,
          failure
@@ -555,7 +540,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          planner_state,
          tool_state,
          planner_messages,
-         current_summary,
          workflow_state
        ) do
     scope = Map.fetch!(opts, :scope)
@@ -575,9 +559,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     with {:ok, terminal_prompt} <-
            PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
-             memory: call!(ops, :get_session_memory).(scope, session),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
-             current_summary: current_summary,
              recent_messages: planner_messages,
              grounding_context: tool_state.grounding_context || grounding_context,
              planner_state: planner_state,
@@ -961,13 +943,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   defp prepare_planner_context(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
     session = Map.fetch!(opts, :session)
-    attrs = Map.fetch!(opts, :attrs)
-    user_message = Map.fetch!(opts, :user_message)
     ops = Map.fetch!(opts, :ops)
 
     case call!(ops, :list_recent_messages).(scope, session) do
       messages when is_list(messages) ->
-        call!(ops, :prepare_compaction_context).(scope, session, messages, attrs, user_message)
+        {:ok, session, messages}
 
       {:error, reason} ->
         {:error, reason}

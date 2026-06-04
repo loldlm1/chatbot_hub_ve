@@ -17,7 +17,8 @@ test("admin chat audit renders sanitized transcript and exact manifests", async 
     waitUntil: "domcontentloaded"
   });
   await expect(page.getByRole("heading", { name: "Stored sanitized transcript" })).toBeVisible();
-  await expect(page.getByText("Active intent")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AgentMemory context" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AgentMemory summaries" })).toBeVisible();
 
   await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/chat-turns/${TURN_ID}`, {
     waitUntil: "domcontentloaded"

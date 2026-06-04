@@ -103,27 +103,23 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <dd>{@audit.context_budget.total_input_tokens_estimate} tokens</dd>
             <dt class="text-base-content/60">Retained transcript</dt>
             <dd>
-              {@audit.compaction_audit.retained_message_count} messages · {@audit.compaction_audit.retained_transcript_tokens} tokens
+              {@audit.context_audit.retained_message_count} messages · {@audit.context_audit.retained_transcript_tokens} tokens
             </dd>
-            <dt class="text-base-content/60">Active transcript</dt>
-            <dd>
-              {@audit.compaction_audit.active_message_count} messages · {@audit.compaction_audit.active_transcript_tokens} tokens
-            </dd>
-            <dt class="text-base-content/60">Compaction decision</dt>
-            <dd>{compaction_decision_label(@audit.compaction_audit.decision)}</dd>
+            <dt class="text-base-content/60">AgentMemory summary</dt>
+            <dd>{@audit.context_audit.current_summary_tokens} tokens</dd>
+            <dt class="text-base-content/60">Context policy</dt>
+            <dd>{@audit.context_audit.prompt_context_policy}</dd>
             <dt class="text-base-content/60">Target</dt>
             <dd>{@audit.context_budget.target_input_tokens}</dd>
-            <dt class="text-base-content/60">Compacts at</dt>
-            <dd>{@audit.context_budget.session_compaction_min_tokens}</dd>
-            <dt class="text-base-content/60">Forces at</dt>
-            <dd>{@audit.context_budget.session_compaction_max_tokens}</dd>
+            <dt class="text-base-content/60">Soft overflow</dt>
+            <dd>{@audit.context_budget.soft_overflow_tokens}</dd>
             <dt class="text-base-content/60">Hard cap</dt>
             <dd>{@audit.context_budget.hard_input_cap_tokens}</dd>
           </dl>
           <p class="mt-4 border-t border-base-300 pt-3 text-xs text-base-content/60">
-            Retained transcript is the sanitized chat message window. Conversation memory is a
-            separate bounded state source. Active prompt estimate is the next-request total across
-            system, expertise, summary, memory, active transcript, and any other listed sources.
+            Retained transcript is the sanitized chat message window. AgentMemory context is a
+            bounded state source assembled from safe summaries, peer cards, observations, and
+            conclusions.
           </p>
           <div class="mt-4 space-y-2 border-t border-base-300 pt-3 text-xs">
             <div
@@ -139,119 +135,60 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
-          <h2 class="font-semibold">Conversation memory</h2>
+          <h2 class="font-semibold">AgentMemory context</h2>
           <p class="text-xs text-base-content/60">
-            Deterministic, bounded state rebuilt from redacted messages and validated metadata.
+            Safe prompt-ready state from summaries, peer cards, accepted observations, and
+            conclusions.
           </p>
         </div>
         <div :if={@audit.memory} class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.memory_field label="Active intent" value={@audit.memory.active_intent} />
-          <.memory_field label="Last normalized" value={@audit.memory.normalized_intent} />
-          <.memory_field
-            label="Clarifications"
-            value={to_string(@audit.memory.clarification_count)}
-          />
-          <.memory_list
-            label="Active constraints"
-            items={@audit.memory.known_constraints}
-            field="value"
-          />
-          <.memory_list label="Prior topics" items={@audit.memory.prior_topics} field="intent" />
-          <.memory_list label="Durable facts" items={@audit.memory.durable_facts} field="value" />
-          <.memory_list
-            label="Unresolved questions"
-            items={@audit.memory.unresolved_questions}
-            field="question"
-          />
-          <.memory_list
-            label="Active product context"
-            items={@audit.memory.active_product_context}
-            field="title"
-          />
-          <.memory_list
-            label="Prior product context"
-            items={@audit.memory.prior_product_context}
-            field="title"
-          />
-          <.memory_list label="Products" items={@audit.memory.products_discussed} field="title" />
-          <.memory_list
-            label="Negative findings"
-            items={@audit.memory.negative_catalog_findings}
-            field="query"
-          />
+          <.memory_field label="Observed peer" value={peer_label(@audit.memory.observed_peer)} />
+          <.memory_field label="Summaries" value={to_string(@audit.memory.counts.summaries)} />
+          <.memory_field label="Peer cards" value={to_string(@audit.memory.counts.peer_cards)} />
+          <.memory_field label="Observations" value={to_string(@audit.memory.counts.observations)} />
+          <.memory_field label="Conclusions" value={to_string(@audit.memory.counts.conclusions)} />
+          <.memory_list label="Summary context" items={@audit.memory.summaries} />
+          <.memory_list label="Peer cards" items={@audit.memory.peer_cards} />
+          <.memory_list label="Observations" items={@audit.memory.observations} />
+          <.memory_list label="Conclusions" items={@audit.memory.conclusions} />
         </div>
         <p :if={!@audit.memory} class="text-sm text-base-content/60">
-          No memory row has been created for this chat yet.
+          No AgentMemory session has been created for this chat yet.
         </p>
       </section>
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3">
-          <h2 class="font-semibold">Compact summary window</h2>
+          <h2 class="font-semibold">AgentMemory summaries</h2>
           <p class="text-xs text-base-content/60">
-            Current redacted summary plus the source message window it replaced in active context.
+            Current redacted summaries selected for token-budget context assembly.
           </p>
         </div>
         <div :if={@audit.current_summary} class="grid gap-4 lg:grid-cols-3">
           <dl class="grid grid-cols-2 gap-2 text-sm lg:col-span-1">
             <dt class="text-base-content/60">Status</dt>
             <dd><.badge value={@audit.current_summary.status} /></dd>
-            <dt class="text-base-content/60">Budget</dt>
-            <dd>{@audit.current_summary.metadata["prompt_budget_mode"] || "-"}</dd>
-            <dt class="text-base-content/60">Contract</dt>
-            <dd>{@audit.current_summary.metadata["summary_contract_version"] || "legacy"}</dd>
-            <dt class="text-base-content/60">Degraded</dt>
-            <dd>{if @audit.current_summary.metadata["local_fallback"], do: "yes", else: "no"}</dd>
-            <dt class="text-base-content/60">Reason</dt>
-            <dd>{@audit.current_summary.reason}</dd>
+            <dt class="text-base-content/60">Type</dt>
+            <dd>{@audit.current_summary.summary_type}</dd>
+            <dt class="text-base-content/60">Privacy</dt>
+            <dd>{@audit.current_summary.privacy_class}</dd>
             <dt class="text-base-content/60">Source range</dt>
             <dd>{summary_range(@audit.current_summary)}</dd>
             <dt class="text-base-content/60">Source messages</dt>
             <dd>{@audit.current_summary.source_message_count}</dd>
-            <dt class="text-base-content/60">Source tokens</dt>
-            <dd>{@audit.current_summary.source_token_estimate}</dd>
+            <dt class="text-base-content/60">Source events</dt>
+            <dd>{@audit.current_summary.source_event_count}</dd>
             <dt class="text-base-content/60">Summary tokens</dt>
             <dd>{@audit.current_summary.summary_token_estimate}</dd>
-            <dt class="text-base-content/60">Compression</dt>
-            <dd>{compression_ratio(@audit.current_summary)}</dd>
-            <dt class="text-base-content/60">Source</dt>
-            <dd class="break-all">
-              {@audit.current_summary.provider}/{@audit.current_summary.model}
-            </dd>
           </dl>
           <div class="space-y-3 lg:col-span-2">
             <p class="whitespace-pre-wrap rounded-md bg-base-200/40 p-3 text-sm">
-              {@audit.current_summary.summary_text_redacted}
+              {@audit.current_summary.content_redacted}
             </p>
-            <div
-              :if={structured_summary_sections(@audit.current_summary) != []}
-              class="grid gap-2 md:grid-cols-2"
-            >
-              <div
-                :for={section <- structured_summary_sections(@audit.current_summary)}
-                class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
-              >
-                <p class="text-xs font-semibold uppercase text-base-content/60">
-                  {section.label}
-                </p>
-                <p :if={is_binary(section.value)} class="mt-1 whitespace-pre-wrap">
-                  {section.value}
-                </p>
-                <div :if={is_list(section.value)} class="mt-2 flex flex-wrap gap-1">
-                  <span
-                    :for={item <- section.value}
-                    class="rounded-full bg-base-100 px-2 py-1 text-xs text-base-content/80"
-                  >
-                    {item}
-                  </span>
-                  <span :if={section.value == []} class="text-base-content/60">-</span>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
         <p :if={!@audit.current_summary} class="text-sm text-base-content/60">
-          No compact summary is active for this chat yet.
+          No AgentMemory summary is active for this chat yet.
         </p>
 
         <div class="mt-4 overflow-x-auto">
@@ -259,11 +196,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <thead>
               <tr>
                 <th>Status</th>
-                <th>Reason</th>
-                <th>Contract</th>
-                <th>Budget</th>
+                <th>Type</th>
+                <th>Privacy</th>
                 <th>Range</th>
-                <th>Source</th>
+                <th>Messages</th>
+                <th>Events</th>
                 <th>Summary</th>
                 <th>Created</th>
               </tr>
@@ -271,17 +208,17 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
             <tbody>
               <tr :for={summary <- @audit.summaries}>
                 <td><.badge value={summary.status} /></td>
-                <td>{summary.reason}</td>
-                <td>{summary.metadata["summary_contract_version"] || "legacy"}</td>
-                <td>{summary.metadata["prompt_budget_mode"] || "-"}</td>
+                <td>{summary.summary_type}</td>
+                <td>{summary.privacy_class}</td>
                 <td>{summary_range(summary)}</td>
-                <td>{summary.source_token_estimate} tokens</td>
+                <td>{summary.source_message_count}</td>
+                <td>{summary.source_event_count}</td>
                 <td>{summary.summary_token_estimate} tokens</td>
                 <td>{format_datetime(summary.inserted_at)}</td>
               </tr>
               <tr :if={@audit.summaries == []}>
                 <td colspan="8" class="text-base-content/60">
-                  No compaction history for this chat.
+                  No AgentMemory summaries for this chat.
                 </td>
               </tr>
             </tbody>
@@ -661,7 +598,6 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
   attr :label, :string, required: true
   attr :items, :list, default: []
-  attr :field, :string, required: true
 
   defp memory_list(assigns) do
     ~H"""
@@ -672,7 +608,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
           :for={item <- @items}
           class="rounded-full bg-base-100 px-2 py-1 text-xs text-base-content/80"
         >
-          {Map.get(item, @field)}
+          {memory_item_text(item)}
         </span>
         <span :if={@items == []} class="text-base-content/60">-</span>
       </div>
@@ -683,9 +619,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   defp context_sources(sources) when is_map(sources) do
     order = [
       "system",
-      "expertise",
-      "summary",
-      "memory",
+      "agent_memory_summary",
+      "agent_memory_peer_cards",
+      "agent_memory_items",
       "recent_transcript",
       "rag_context",
       "planner_state",
@@ -704,14 +640,33 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
 
   defp context_source_label("system"), do: "System"
   defp context_source_label("expertise"), do: "Expertise"
-  defp context_source_label("summary"), do: "Compact summary"
-  defp context_source_label("memory"), do: "Conversation memory"
-  defp context_source_label("recent_transcript"), do: "Active transcript"
+  defp context_source_label("agent_memory_summary"), do: "AgentMemory summary"
+  defp context_source_label("agent_memory_peer_cards"), do: "AgentMemory peer cards"
+  defp context_source_label("agent_memory_items"), do: "AgentMemory items"
+  defp context_source_label("recent_transcript"), do: "Recent transcript"
   defp context_source_label("rag_context"), do: "RAG context"
   defp context_source_label("planner_state"), do: "Planner state"
   defp context_source_label("tool_results"), do: "Tool results"
   defp context_source_label("final_answer_contract"), do: "Final contract"
   defp context_source_label(key), do: key
+
+  defp peer_label(%{display_label: label}) when is_binary(label) and label != "", do: label
+  defp peer_label(%{peer_key: key}) when is_binary(key) and key != "", do: key
+  defp peer_label(_peer), do: "-"
+
+  defp memory_item_text(%{content: content}) when is_binary(content) and content != "",
+    do: content
+
+  defp memory_item_text(%{display_label: label}) when is_binary(label) and label != "",
+    do: label
+
+  defp memory_item_text(%{summary_type: summary_type}) when is_binary(summary_type),
+    do: summary_type
+
+  defp memory_item_text(%{entry_type: entry_type}) when is_binary(entry_type),
+    do: entry_type
+
+  defp memory_item_text(_item), do: "-"
 
   defp attempt_error_label(attempt) do
     first_present([
@@ -1122,45 +1077,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   defp workflow_attempt_phase(phase) when is_binary(phase), do: phase
   defp workflow_attempt_phase(_phase), do: nil
 
-  defp compaction_decision_label(:not_needed), do: "Not needed"
-  defp compaction_decision_label(:schedule), do: "Threshold reached"
-  defp compaction_decision_label(:required_before_provider_call), do: "Required before answer"
-  defp compaction_decision_label(decision), do: to_string(decision)
-
   defp summary_range(%{source_start_sequence: start_sequence, source_end_sequence: end_sequence})
        when is_integer(start_sequence) and is_integer(end_sequence) do
     "#{start_sequence}-#{end_sequence}"
   end
 
   defp summary_range(_summary), do: "-"
-
-  defp structured_summary_sections(%{metadata: %{"structured_summary" => structured}})
-       when is_map(structured) do
-    [
-      {"Intent", structured["stable_customer_intent"]},
-      {"Constraints", structured["known_constraints"]},
-      {"Products", structured["products_discussed"]},
-      {"Negative findings", structured["negative_catalog_findings"]},
-      {"Open questions", structured["unresolved_questions"]},
-      {"Safe alternatives", structured["safe_alternatives"]},
-      {"Decisions", structured["decisions_already_made"]},
-      {"Dropped context", structured["stale_or_dropped_context"]},
-      {"Next-turn notes", structured["handoff_notes_for_next_turn"]}
-    ]
-    |> Enum.map(fn {label, value} -> %{label: label, value: value} end)
-    |> Enum.reject(fn
-      %{value: value} when value in [nil, "", []] -> true
-      _section -> false
-    end)
-  end
-
-  defp structured_summary_sections(_summary), do: []
-
-  defp compression_ratio(%{source_token_estimate: source, summary_token_estimate: summary})
-       when is_integer(source) and is_integer(summary) and summary > 0 do
-    ratio = Float.round(source / summary, 1)
-    "#{ratio}:1"
-  end
-
-  defp compression_ratio(_summary), do: "-"
 end

@@ -282,7 +282,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       compaction["required"] != true ->
         "manual_review"
 
-      get_in(audit, [:compaction_audit, :has_current_summary]) == true ->
+      get_in(audit, [:context_audit, :has_current_summary]) == true ->
         "pass"
 
       true ->
@@ -290,14 +290,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     end
   end
 
-  defp compaction_evidence(%{compaction_audit: compaction_audit, current_summary: summary}) do
+  defp compaction_evidence(%{context_audit: context_audit, current_summary: summary}) do
     %{
-      has_current_summary: Map.get(compaction_audit || %{}, :has_current_summary, false),
-      retained_transcript_tokens: Map.get(compaction_audit || %{}, :retained_transcript_tokens),
-      active_transcript_tokens: Map.get(compaction_audit || %{}, :active_transcript_tokens),
+      has_current_summary: Map.get(context_audit || %{}, :has_current_summary, false),
+      retained_transcript_tokens: Map.get(context_audit || %{}, :retained_transcript_tokens),
+      active_transcript_tokens: Map.get(context_audit || %{}, :retained_transcript_tokens),
       summary_id: summary && summary.id,
-      summary_provider: summary && summary.provider,
-      summary_model: summary && summary.model
+      summary_type: summary && summary.summary_type,
+      summary_tokens: summary && summary.summary_token_estimate
     }
   end
 

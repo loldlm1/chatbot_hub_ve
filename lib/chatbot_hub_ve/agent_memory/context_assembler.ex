@@ -11,13 +11,9 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.SessionSummary, as: MemorySummary
   alias ChatbotHubVe.Chat.ContextRecall
-  alias ChatbotHubVe.Chat.Memory
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Session
-  alias ChatbotHubVe.Chat.SessionMemory
-  alias ChatbotHubVe.Chat.SessionSummary, as: LegacySummary
-  alias ChatbotHubVe.Chat.SessionSummaryContract
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Repo
@@ -43,8 +39,6 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
     layers =
       []
       |> Kernel.++(agent_memory_layers(scope, session, memory_session, phase))
-      |> Kernel.++(legacy_summary_layers(Keyword.get(opts, :current_summary), memory_session))
-      |> Kernel.++(legacy_memory_layers(Keyword.get(opts, :memory), prompt_budget, opts))
       |> Kernel.++(recall_layers(Keyword.get(opts, :recall_context)))
       |> Kernel.++(extra_message_layers(Keyword.get(opts, :extra_messages, [])))
       |> Kernel.++(recent_transcript_layers(chat_messages, phase, opts))
@@ -250,68 +244,6 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
     ]
   end
 
-  defp legacy_summary_layers(%LegacySummary{} = summary, nil) do
-    summary
-    |> legacy_summary_text()
-    |> case do
-      "" ->
-        []
-
-      text ->
-        [
-          layer!(
-            name: "summary",
-            content:
-              """
-              #{PromptXml.render("resumen_de_conversacion", %{"summary_text" => text})}
-              #{PromptXml.rules("politica_de_uso_del_resumen", ["Usa este resumen solo para continuidad conversacional.", "No lo muestres como memoria interna."])}
-              """
-              |> String.trim(),
-            priority: 12,
-            position: 110,
-            source_metadata: %{
-              "source" => "legacy_session_summary",
-              "summary_id" => summary.id,
-              "source_start_sequence" => summary.source_start_sequence,
-              "source_end_sequence" => summary.source_end_sequence
-            }
-          )
-        ]
-    end
-  end
-
-  defp legacy_summary_layers(_summary, _memory_session), do: []
-
-  defp legacy_memory_layers(%SessionMemory{} = memory, prompt_budget, opts) do
-    character_budget =
-      prompt_budget
-      |> memory_budget_tokens()
-      |> PromptBudget.token_to_character_budget()
-
-    memory_opts =
-      opts
-      |> Keyword.take([:include_prior_topics])
-      |> Keyword.put(:character_budget, character_budget)
-
-    case Memory.prompt_text(memory, memory_opts) do
-      text when is_binary(text) and text != "" ->
-        [
-          layer!(
-            name: "memory",
-            content: text,
-            priority: 50,
-            position: 190,
-            source_metadata: %{"source" => "legacy_session_memory"}
-          )
-        ]
-
-      _empty ->
-        []
-    end
-  end
-
-  defp legacy_memory_layers(_memory, _prompt_budget, _opts), do: []
-
   defp recall_layers(recall_context) do
     case ContextRecall.prompt_text(recall_context) do
       text when is_binary(text) and text != "" ->
@@ -468,16 +400,6 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
     )
   end
 
-  defp legacy_summary_text(%LegacySummary{metadata: %{"structured_summary" => structured}})
-       when is_map(structured) do
-    SessionSummaryContract.prompt_text(structured, 4_000)
-  end
-
-  defp legacy_summary_text(%LegacySummary{summary_text_redacted: text}) when is_binary(text),
-    do: String.trim(text)
-
-  defp legacy_summary_text(_summary), do: ""
-
   defp summary_sort(%MemorySummary{summary_type: "short"}), do: {0, 0}
   defp summary_sort(%MemorySummary{summary_type: "current_state"}), do: {1, 0}
   defp summary_sort(%MemorySummary{summary_type: type}), do: {2, type}
@@ -536,11 +458,6 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   end
 
   defp follow_up_turn?(_message), do: false
-
-  defp memory_budget_tokens(%PromptBudget{target_input_tokens: target}) when target <= 8_192,
-    do: 400
-
-  defp memory_budget_tokens(_budget), do: 800
 
   defp normalize_prompt_budget(%PromptBudget{} = budget), do: budget
   defp normalize_prompt_budget(opts) when is_list(opts), do: PromptBudget.new(opts)

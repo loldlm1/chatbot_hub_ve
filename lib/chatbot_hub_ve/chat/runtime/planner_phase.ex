@@ -3,8 +3,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   Planned-answer planner phase execution and planner-only answer completion.
 
   `ChatbotHubVe.Chat` remains the public context facade. Shared provider,
-  attempt, workflow-step, message, and memory operations are injected until the
-  later Phase 34 runtime slices extract those boundaries.
+  attempt, workflow-step, and message operations are injected until the later
+  runtime slices extract those boundaries.
   """
 
   alias ChatbotHubVe.AgentMemory.MemoryGuard
@@ -464,15 +464,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
         "reason" => "planner_only"
       })
 
-      runtime_warnings =
-        call!(ops, :maybe_update_session_memory).(
-          scope,
-          session,
-          user_message,
-          assistant_message,
-          nil
-        )
-
       {:ok,
        %{
          session: session,
@@ -482,7 +473,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
          retrieval_trace: nil,
          attempt: planner_attempt,
          attempts: planner_state.attempts,
-         runtime_warnings: runtime_warnings
+         runtime_warnings: []
        }}
     else
       {:error, %LLMError{} = error} ->
