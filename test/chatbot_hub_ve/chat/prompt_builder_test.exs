@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
+  alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants
 
   test "builds a Spanish Venezuela e-commerce prompt from redacted recent messages" do
@@ -744,8 +745,154 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt.context_manifest["metadata"]["prompt_kind"] == "tool_orchestrator"
   end
 
+  test "phase 50 prompt snapshots record layer metadata and hashes without raw content" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Necesito un taladro compacto")
+
+    planner_decision = phase_50_planner_decision()
+    tool_state = phase_50_tool_state()
+
+    workflow_before_tools =
+      WorkflowState.new(max_native_tool_rounds: 2)
+      |> WorkflowState.record_planner(planner_decision, %{attempt_id: 1})
+
+    workflow_after_tools =
+      WorkflowState.record_tool_round(workflow_before_tools, tool_state, %{
+        attempt_id: 2,
+        native_tool_round: 1
+      })
+
+    workflow_for_final =
+      WorkflowState.record_planner(
+        workflow_after_tools,
+        Map.merge(planner_decision, %{
+          turn_action: "final_answer",
+          needs_tools: false,
+          evidence_gap: "none"
+        }),
+        %{attempt_id: 3}
+      )
+
+    assert {:ok, planner_prompt} = PromptBuilder.build_planner(scope, session, user_message)
+
+    assert {:ok, tool_prompt} =
+             PromptBuilder.build_tool_orchestrator(scope, session, user_message,
+               workflow_state: workflow_before_tools
+             )
+
+    assert {:ok, after_tools_prompt} =
+             PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
+               tool_state: tool_state,
+               workflow_state: workflow_after_tools
+             )
+
+    assert {:ok, final_prompt} =
+             PromptBuilder.build(scope, session, [],
+               tools_evidence: tool_state.tools_evidence,
+               tool_chain_summary: tool_state.tool_chain_summary,
+               tool_loop_conclusion: tool_state.tool_loop_conclusion,
+               workflow_state: workflow_for_final
+             )
+
+    snapshots = %{
+      "planner" => prompt_snapshot(planner_prompt),
+      "tool_orchestrator" => prompt_snapshot(tool_prompt),
+      "planner_after_tools" => prompt_snapshot(after_tools_prompt),
+      "final_answer" => prompt_snapshot(final_prompt)
+    }
+
+    assert snapshots == phase_50_prompt_snapshots()
+    refute inspect(snapshots) =~ "Necesito un taladro compacto"
+    refute inspect(snapshots) =~ "Taladro compacto para concreto"
+    refute inspect(snapshots) =~ "prod_phase_50_drill"
+  end
+
   defp assert_no_markdown_policy_bullets(content) do
     refute content =~ ~r/^\s*-\s/m
+  end
+
+  defp phase_50_prompt_snapshots do
+    "test/support/fixtures/prompt_layers/phase_50_prompt_snapshots.json"
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  defp prompt_snapshot(prompt) do
+    %{
+      "input_hash" => encode_hash(prompt.input_hash),
+      "input_message_count" => prompt.input_message_count,
+      "layers" =>
+        Enum.map(prompt.messages, fn message ->
+          %{
+            "layer" => message.metadata["context_layer"],
+            "role" => message.role,
+            "token_estimate" => PromptBudget.messages_tokens([message]),
+            "content_sha256" => sha256(message.content)
+          }
+        end)
+    }
+  end
+
+  defp sha256(content) do
+    content
+    |> then(&:crypto.hash(:sha256, &1))
+    |> encode_hash()
+  end
+
+  defp encode_hash(hash), do: Base.encode16(hash, case: :lower)
+
+  defp phase_50_planner_decision do
+    %{
+      turn_action: "tool_assessment",
+      completion_mode: "needs_evidence",
+      catalog_intent: "product_recommendation",
+      normalized_query: "taladro compacto",
+      tool_objective: "buscar taladros compactos recuperables",
+      evidence_gap: "catalog_needed"
+    }
+  end
+
+  defp phase_50_tool_state do
+    %{
+      tool_chain_summary: %{
+        "rounds" => 1,
+        "tools_called" => ["search_catalog"],
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "candidate_count" => 1,
+        "queries" => ["taladro compacto"],
+        "query_history" => [
+          %{"query" => "taladro compacto", "normalized_query" => "taladro compacto"}
+        ],
+        "latest_query_change" => %{
+          "status" => "material",
+          "normalized_query" => "taladro compacto"
+        }
+      },
+      tools_evidence: %{
+        "evidence_status" => "sufficient",
+        "server_retrieval_status" => "candidates_found",
+        "tool_names" => ["search_catalog"],
+        "candidate_count" => 1,
+        "products" => [
+          %{
+            "title" => "Taladro compacto",
+            "description_excerpt" => "Taladro compacto para concreto y madera.",
+            "external_id" => "prod_phase_50_drill",
+            "sku" => "SKU-PHASE-50-DRILL",
+            "currency" => "USD",
+            "price" => "39.00",
+            "price_usd" => "USD 39.00"
+          }
+        ]
+      },
+      tool_loop_conclusion: "La evidencia recuperada sostiene recomendar el taladro.",
+      tool_rounds: 1,
+      tool_round_limit_reached: false
+    }
   end
 
   defp prompt_budget_products(scores, description_repetitions \\ 24) do

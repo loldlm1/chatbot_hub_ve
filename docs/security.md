@@ -182,6 +182,33 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
   internals must not be returned to widget clients, rendered in admin pages, or
   written to logs, telemetry, or audit metadata.
 
+### Phase 50 Prompt Manifest Safety
+
+Phase 50 makes prompt-layer persistence explicit. The app may classify prompt
+inputs as `stable`, `context`, or `volatile`, but those classifications do not
+permit raw prompt persistence. Prompt manifests, context manifests,
+reasoning-attempt rows, audit metadata, usage events, telemetry, admin views,
+and evaluation reports may store only safe metadata: layer ID, owner, phase,
+role, format, tier, version, token estimate, content hash, input hash, source
+reference, selected/omitted reason, model route, retry label, and safe status
+counts.
+
+The following remain forbidden in persisted prompt or attempt metadata:
+
+- Raw prompt content.
+- Raw customer messages or permanent full transcripts.
+- Raw provider request bodies, response bodies, envelopes, or hidden reasoning.
+- Raw tool arguments, raw tool results, or unredacted e-commerce payloads.
+- Widget, integration, admin, provider, session, bearer, or authorization
+  tokens.
+- Tenant credentials, token digests, secrets, headers, cookies, or raw errors.
+
+Deterministic prompt layers are server-owned contracts and context. They must
+not be exposed to browser widget config, LiveView assigns, rendered HTML,
+JavaScript payloads, logs, telemetry, or public API errors. Non-deterministic
+model outputs must be validated, redacted, bounded, and stored only through
+allowlisted structured-output retention policies.
+
 ## RAG Boundary
 
 - RAG retrieval must require a trusted tenant scope and filter by tenant at the context/query layer.

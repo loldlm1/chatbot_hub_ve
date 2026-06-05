@@ -152,6 +152,44 @@ become prompt stuffing:
 | RAG/live facts | Tenant-scoped product names, SKUs, descriptions, categories, prices, stock, reference rates, compatibility facts present in data. | Store-wide behavior guidance. |
 | AgentMemory context | Redacted session continuity, active intent, known constraints, unresolved questions, commitments, conclusions, negative findings, summaries, and stale-context markers. | Permanent full transcripts, planner-owned memory mutation, raw prompts, or tenant-wide expertise. |
 
+## Phase 50 Prompt Ownership Contract
+
+Phase 50 treats prompts as layered runtime inputs, not as one editable text blob.
+The owner of each layer must stay explicit before prompt wording, caching, or
+retry behavior changes:
+
+- `stable` layers are deterministic contracts that rarely change during a turn:
+  planner contract, tool-orchestrator contract, final-answer contract, schema
+  references, read-only e-commerce policy, product-card policy, and global
+  assistant voice. They are candidates for future provider prompt-cache hints,
+  but the app must still build them through hub-owned modules.
+- `context` layers are deterministic tenant/session inputs selected for the
+  current turn: tenant expertise, AgentMemory summaries and observations,
+  older-context recall, RAG citations, live facts, and safe tool evidence. They
+  may change as tenant settings, memory, retrieval, or tool results change.
+- `volatile` layers are deterministic but turn-specific runtime state: latest
+  redacted user message, bounded recent transcript, planner stage, workflow
+  state, evidence-review state, terminal-decision state, retry metadata, and
+  tool-loop summaries.
+- Model outputs are non-deterministic responses constrained by strict schemas,
+  tool-call contracts, post-response validation, grounding checks, and retry
+  policy. They are not prompt layers and must never become persisted prompt
+  content.
+
+Internal prompt contracts may use English when it improves schema names,
+debuggability, provider routing, or implementation precision. Shopper-visible
+assistant text remains Spanish unless a future tenant-language plan explicitly
+allows another visible language. Tenant expertise can guide domain vocabulary
+and customer phrasing, but it must not override global truthfulness, read-only
+e-commerce, grounding, token, credential, or prompt-storage rules.
+
+Prompt manifests are operational metadata only. They may store layer IDs,
+versions, roles, phases, owners, token estimates, hashes, source references,
+selected/omitted reasons, and safe counts. They must not store raw prompt
+content, raw customer messages, raw provider request or response bodies, hidden
+reasoning, credentials, tokens, authorization headers, or unredacted tool
+payloads.
+
 Server-to-server identity uses:
 
 - integration/admin token in `Authorization: Bearer <token>`

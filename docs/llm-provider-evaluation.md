@@ -92,6 +92,47 @@ cards the hub may safely expose.
   contract-failure labels. Reports must not contain raw prompts, raw messages,
   raw provider bodies, credentials, tokens, or hidden reasoning.
 
+## Phase 50 Prompt Layer And Language Policy
+
+Phase 50 uses Honcho and Hermes-Agent as architecture references only. The app
+keeps the Elixir/Phoenix runtime and classifies current prompt inputs so cost,
+retry, and manifest decisions can be tested before refactoring prompt wording.
+
+Prompt inputs use three deterministic tiers:
+
+- `stable`: reusable contracts such as planner, tool orchestrator, final answer,
+  read-only e-commerce policy, response-format/schema references, and assistant
+  voice. These are the future prompt-cache candidates.
+- `context`: tenant/session evidence such as tenant expertise, AgentMemory
+  summaries, peer cards, conclusions, recall, RAG evidence, live facts, and
+  tool evidence.
+- `volatile`: current-turn state such as latest message, bounded recent
+  transcript, workflow state, planner stage, evidence-review/terminal-decision
+  context, retry metadata, and tool-loop summaries.
+
+Model outputs are non-deterministic and are evaluated separately from prompt
+inputs. Planner and final-answer outputs should stay strict JSON/schema-bound;
+tool-orchestrator outputs should stay in the explicit tool-call execution mode;
+all of them must pass app-owned validators before becoming workflow state,
+customer-visible answer text, or safe audit metadata.
+
+Language policy:
+
+- Internal contracts may use English for schema/debug precision when it reduces
+  ambiguity or token cost.
+- Spanish remains the shopper-visible answer language for the current product
+  contract.
+- Tenant expertise may guide Spanish vocabulary and niche terminology, but it
+  must not become an unrestricted prompt editor.
+- Future multilingual widget output requires explicit tenant settings,
+  evaluation coverage, and a new plan.
+
+Prompt and context manifests should be hash-first. They may record route,
+phase, layer IDs, token estimates, input hashes, schema hashes, selected/omitted
+reasons, and safe retry labels. They must not contain raw prompts, raw
+transcripts, provider payloads, hidden reasoning, credentials, tokens, or raw
+tool/e-commerce payloads.
+
 ## Evaluation Dimensions
 
 - Median and p95 latency.
