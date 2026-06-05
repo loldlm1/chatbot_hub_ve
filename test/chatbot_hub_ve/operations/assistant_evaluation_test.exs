@@ -728,6 +728,42 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
       attempt_ids: [10, 11],
       duration_ms: 15,
       usage: %{input_tokens: 10, output_tokens: 4},
+      route_diagnostics: %{
+        routes: [
+          %{
+            route_index: 1,
+            route_count: 2,
+            route_id: "openrouter/deepseek/deepseek-v4-flash",
+            attempts: 1,
+            succeeded: 0,
+            failed: 1,
+            timeout_count: 0,
+            invalid_response_count: 1,
+            fallback_count: 0,
+            structured_retry_count: 1,
+            input_tokens: 10,
+            output_tokens: 0,
+            estimated_cost_micros: 0,
+            provider_actual_cost_micros: 0,
+            failure_types: ["invalid_response"],
+            fallback_reasons: []
+          }
+        ],
+        totals: %{
+          route_count: 1,
+          attempts: 1,
+          succeeded: 0,
+          failed: 1,
+          timeout_count: 0,
+          invalid_response_count: 1,
+          fallback_count: 0,
+          structured_retry_count: 1,
+          input_tokens: 10,
+          output_tokens: 0,
+          estimated_cost_micros: 0,
+          provider_actual_cost_micros: 0
+        }
+      },
       attempt_runtime_diagnostics: diagnostics,
       failure_labels: [],
       scoring: %{dimensions: %{}, evidence: %{}}
@@ -748,6 +784,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert [case_result] = report.cases
     assert case_result.attempt_runtime_diagnostics.totals.agent_memory_attempts == 1
+    assert case_result.route_diagnostics.totals.structured_retry_count == 1
+
+    assert [%{route_id: "openrouter/deepseek/deepseek-v4-flash"}] =
+             case_result.route_diagnostics.routes
+
     refute inspect(report) =~ "must not leak"
     refute inspect(report) =~ "provider_response_body"
   end

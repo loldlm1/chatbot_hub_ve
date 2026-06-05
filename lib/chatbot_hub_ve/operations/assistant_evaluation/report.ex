@@ -106,6 +106,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       attempt_ids: result.attempt_ids,
       duration_ms: result.duration_ms,
       usage: result.usage,
+      route_diagnostics: safe_route_diagnostics(result),
       attempt_runtime_diagnostics: safe_attempt_runtime_diagnostics(result),
       failure_labels: Map.get(result, :failure_labels, []),
       dimensions: get_in(result, [:scoring, :dimensions]) || %{},
@@ -125,6 +126,35 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       :workflow_state,
       :prompt_context
     ])
+  end
+
+  defp safe_route_diagnostics(result) do
+    case Map.get(result, :route_diagnostics) do
+      %{routes: routes, totals: totals} when is_list(routes) and is_map(totals) ->
+        %{routes: routes, totals: totals}
+
+      %{"routes" => routes, "totals" => totals} when is_list(routes) and is_map(totals) ->
+        %{routes: routes, totals: totals}
+
+      _diagnostics ->
+        %{
+          routes: [],
+          totals: %{
+            route_count: 0,
+            attempts: 0,
+            succeeded: 0,
+            failed: 0,
+            timeout_count: 0,
+            invalid_response_count: 0,
+            fallback_count: 0,
+            structured_retry_count: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            estimated_cost_micros: 0,
+            provider_actual_cost_micros: 0
+          }
+        }
+    end
   end
 
   defp attempt_runtime_review(results) do
