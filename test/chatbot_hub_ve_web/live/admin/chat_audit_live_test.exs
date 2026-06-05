@@ -410,6 +410,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                provider_http_status: 200
              )
 
+    policy_content =
+      "<evidence_review_policy>\n<regla>Verifica la consulta normalizada contra la evidencia.</regla>\n</evidence_review_policy>"
+
+    workflow_content =
+      Jason.encode!(%{
+        "phase" => "planner_after_tools",
+        "evidence_status" => "sufficient"
+      })
+
+    policy_hash_prefix = prompt_content_hash_prefix(policy_content)
+    workflow_hash_prefix = prompt_content_hash_prefix(workflow_content)
+
     assert {:ok, _manifest} =
              ContextManifests.create_for_attempt(scope, attempt, %{
                "input_token_estimate" => 89,
@@ -429,8 +441,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                    "messages" => [
                      %{
                        "role" => "system",
-                       "content" =>
-                         "<evidence_review_policy>\n<regla>Verifica la consulta normalizada contra la evidencia.</regla>\n</evidence_review_policy>"
+                       "content" => policy_content
                      }
                    ]
                  },
@@ -440,11 +451,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                    "messages" => [
                      %{
                        "role" => "system",
-                       "content" =>
-                         Jason.encode!(%{
-                           "phase" => "planner_after_tools",
-                           "evidence_status" => "sufficient"
-                         })
+                       "content" => workflow_content
                      }
                    ]
                  }
@@ -555,8 +562,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "XML"
     assert html =~ "JSON"
     assert html =~ "Copy"
-    assert html =~ "&lt;evidence_review_policy&gt;"
-    assert html =~ "&quot;phase&quot;: &quot;planner_after_tools&quot;"
+    assert html =~ "sha=#{policy_hash_prefix}"
+    assert html =~ "sha=#{workflow_hash_prefix}"
+    assert html =~ "&quot;content_sha256&quot;"
+    assert html =~ "&quot;format&quot;: &quot;json&quot;"
     assert html =~ "Manifest metadata JSON"
     assert html =~ "Workflow state"
     assert html =~ "Tool orchestrator"
@@ -565,6 +574,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "insufficient"
     assert html =~ "2 candidates"
     assert html =~ "no live inventory"
+    refute html =~ "&lt;evidence_review_policy&gt;"
+    refute html =~ "Verifica la consulta normalizada"
+    refute html =~ "&quot;phase&quot;: &quot;planner_after_tools&quot;"
     refute html =~ "private tool payload"
     refute html =~ "secret prompt"
     refute html =~ "secret-token"
@@ -651,5 +663,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
     assert html =~ "planner_only"
     assert html =~ "skipped"
+  end
+
+  defp prompt_content_hash_prefix(content) do
+    content
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
+    |> String.slice(0, 12)
   end
 end

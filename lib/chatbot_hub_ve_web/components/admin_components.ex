@@ -248,8 +248,8 @@ defmodule ChatbotHubVeWeb.AdminComponents do
               class="rounded-md bg-base-200/40"
               open
             >
-              <% content = prompt_message_content(message) %>
-              <% format = prompt_content_format(content) %>
+              <% format = prompt_message_format(message, layer) %>
+              <% message_payload = prompt_message_payload(message) %>
               <% copy_id = prompt_message_copy_id(@id_prefix, @manifest, layer_index, message_index) %>
               <summary class="cursor-pointer px-3 py-2 text-xs">
                 <span class="inline-flex min-w-0 flex-wrap items-center gap-2 align-middle">
@@ -260,7 +260,13 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                     {String.upcase(format)}
                   </span>
                   <span class="font-mono text-base-content/50">
-                    {String.length(content)} chars
+                    {prompt_message_tokens(message)} tokens
+                  </span>
+                  <span
+                    :if={prompt_message_hash(message) != "-"}
+                    class="font-mono text-base-content/50"
+                  >
+                    sha={prompt_message_hash(message)}
                   </span>
                 </span>
               </summary>
@@ -269,7 +275,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                   <button
                     type="button"
                     class="btn btn-ghost btn-xs"
-                    aria-label={"Copy #{prompt_message_role(message)} prompt content"}
+                    aria-label={"Copy #{prompt_message_role(message)} prompt metadata"}
                     phx-click={Phoenix.LiveView.JS.dispatch("chv:copy", detail: %{target: copy_id})}
                   >
                     Copy
@@ -278,7 +284,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                 <pre
                   id={copy_id}
                   class="max-h-[28rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs leading-relaxed"
-                >{prompt_display_content(content, format)}</pre>
+                >{safe_json(message_payload)}</pre>
               </div>
             </details>
             <p :if={prompt_layer_messages(layer) == []} class="text-xs text-base-content/60">
@@ -397,8 +403,8 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     formats =
       manifest
       |> prompt_manifest_layers()
-      |> Enum.flat_map(&prompt_layer_messages/1)
-      |> Enum.map(&(&1 |> prompt_message_content() |> prompt_content_format()))
+      |> Enum.map(&prompt_layer_format_label/1)
+      |> Enum.map(&String.downcase/1)
       |> Enum.reject(&(&1 in ["", "empty"]))
       |> Enum.uniq()
 
@@ -413,16 +419,20 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp prompt_layer_format_label(layer) do
     formats =
-      layer
-      |> prompt_layer_messages()
-      |> Enum.map(&(&1 |> prompt_message_content() |> prompt_content_format()))
-      |> Enum.reject(&(&1 in ["", "empty"]))
+      [
+        prompt_layer_value(layer, "format", nil)
+        | layer
+          |> prompt_layer_messages()
+          |> Enum.map(&prompt_message_format(&1, layer))
+      ]
+      |> Enum.reject(&(&1 in [nil, "", "empty"]))
       |> Enum.uniq()
 
     case formats do
       [] -> "EMPTY"
       ["xml"] -> "XML"
       ["json"] -> "JSON"
+      ["json_schema"] -> "JSON"
       ["text"] -> "TEXT"
       _formats -> "MIXED"
     end
@@ -497,13 +507,38 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp prompt_message_role(_message), do: "message"
 
-  defp prompt_message_content(message) when is_map(message) do
-    case map_value(message, "content", "") do
-      content when is_binary(content) -> content
-      content -> safe_json(content)
+  defp prompt_message_format(message, layer) do
+    case map_value(message, "format", prompt_layer_value(layer, "format", "")) do
+      format when is_binary(format) and format != "" -> format
+      _other -> message |> prompt_message_content() |> prompt_content_format()
     end
   end
 
+  defp prompt_message_tokens(message) when is_map(message),
+    do: map_value(message, "token_estimate", 0)
+
+  defp prompt_message_tokens(_message), do: 0
+
+  defp prompt_message_hash(message) when is_map(message) do
+    message
+    |> map_value("content_sha256", "-")
+    |> case do
+      hash when is_binary(hash) -> String.slice(hash, 0, 12)
+      _other -> "-"
+    end
+  end
+
+  defp prompt_message_hash(_message), do: "-"
+
+  defp prompt_message_payload(message) when is_map(message) do
+    message
+    |> Map.drop(["content", :content])
+    |> Map.drop(["prompt", :prompt, "raw_content", :raw_content, "raw_prompt", :raw_prompt])
+  end
+
+  defp prompt_message_payload(_message), do: %{}
+
+  defp prompt_message_content(message) when is_map(message), do: map_value(message, "content", "")
   defp prompt_message_content(_message), do: ""
 
   defp prompt_content_format(content) when is_binary(content) do
@@ -524,17 +559,9 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     end
   end
 
-  defp prompt_display_content(content, "json") when is_binary(content) do
-    case Jason.decode(content) do
-      {:ok, decoded} -> safe_json(decoded)
-      {:error, _reason} -> content
-    end
-  end
-
-  defp prompt_display_content(content, _format), do: content
-
   defp prompt_format_badge_class("xml"), do: "badge-info"
   defp prompt_format_badge_class("json"), do: "badge-success"
+  defp prompt_format_badge_class("json_schema"), do: "badge-success"
   defp prompt_format_badge_class("empty"), do: "badge-ghost"
   defp prompt_format_badge_class(_format), do: "badge-neutral"
 

@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.AttemptContextManifest do
 
   import Ecto.Changeset
 
+  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.Tenants.Tenant
@@ -64,6 +65,7 @@ defmodule ChatbotHubVe.Chat.AttemptContextManifest do
     |> validate_map(:transcript_range)
     |> validate_map(:recall)
     |> validate_map(:metadata)
+    |> scrub_manifest_fields()
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:chat_session_id)
     |> foreign_key_constraint(:llm_attempt_id)
@@ -92,5 +94,29 @@ defmodule ChatbotHubVe.Chat.AttemptContextManifest do
         true -> []
       end
     end)
+  end
+
+  defp scrub_manifest_fields(changeset) do
+    manifest =
+      PromptManifest.scrub(%{
+        "layers" => get_field(changeset, :layers, []),
+        "source_tokens" => get_field(changeset, :source_tokens, %{}),
+        "input_token_estimate" => get_field(changeset, :input_token_estimate, 0),
+        "memory_snapshot" => get_field(changeset, :memory_snapshot, %{}),
+        "summary_snapshot" => get_field(changeset, :summary_snapshot, %{}),
+        "transcript_range" => get_field(changeset, :transcript_range, %{}),
+        "recall" => get_field(changeset, :recall, %{}),
+        "metadata" => get_field(changeset, :metadata, %{})
+      })
+
+    changeset
+    |> put_change(:layers, manifest["layers"])
+    |> put_change(:source_tokens, manifest["source_tokens"])
+    |> put_change(:input_token_estimate, manifest["input_token_estimate"])
+    |> put_change(:memory_snapshot, manifest["memory_snapshot"])
+    |> put_change(:summary_snapshot, manifest["summary_snapshot"])
+    |> put_change(:transcript_range, manifest["transcript_range"])
+    |> put_change(:recall, manifest["recall"])
+    |> put_change(:metadata, manifest["metadata"])
   end
 end

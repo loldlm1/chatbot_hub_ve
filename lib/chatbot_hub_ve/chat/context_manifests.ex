@@ -2,12 +2,15 @@ defmodule ChatbotHubVe.Chat.ContextManifests do
   import Ecto.Query
 
   alias ChatbotHubVe.Chat.AttemptContextManifest
+  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
   def create_for_attempt(%Scope{} = scope, %Attempt{} = attempt, manifest)
       when is_map(manifest) do
+    manifest = PromptManifest.scrub(manifest)
+
     attrs = %{
       tenant_id: scope.tenant_id,
       chat_session_id: attempt.chat_session_id,

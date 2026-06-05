@@ -13,7 +13,7 @@ const EXPECTED_TEXTS = (
   .filter(Boolean);
 const EXPECTED_PROMPT_LAYER_TEXTS = (
   process.env.ATTEMPT_AUDIT_EXPECTED_PROMPT_LAYER_TEXTS ||
-  "planner_review_policy,<evidence_review_policy>"
+  "planner_review_policy,content_sha256,sha="
 )
   .split(",")
   .map((text) => text.trim())
@@ -46,6 +46,6 @@ test("admin attempt audit renders sanitized provider I/O", async ({ page }) => {
   await expect(page.getByText("XML").first()).toBeVisible();
   await expect(page.getByText("JSON").first()).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Copy system prompt content/i }).first()
+    page.getByRole("button", { name: /Copy system prompt metadata/i }).first()
   ).toBeVisible();
 });

@@ -486,8 +486,23 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     assert manifest = Enum.find(audit.context_manifests, &(&1.workflow_phase == "final_answer"))
     assert manifest.input_token_estimate > 0
-    assert [%{"name" => "final_answer_contract"} | _layers] = manifest.layers
+
+    assert [
+             %{
+               "name" => "final_answer_contract",
+               "format" => "xml",
+               "messages" => [%{"content_sha256" => hash, "tier" => "stable"} | _messages]
+             }
+             | _layers
+           ] = manifest.layers
+
+    assert byte_size(hash) == 64
     assert manifest.metadata["prompt_kind"] == "final_answer"
+
+    safe_dump = inspect(manifest)
+    refute safe_dump =~ "Necesito un martillo"
+    refute safe_dump =~ "<rol_asistente>"
+    refute safe_dump =~ "\"content\""
   end
 
   test "turn and attempt audits expose compact workflow-state snapshots safely" do

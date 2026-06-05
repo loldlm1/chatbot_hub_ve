@@ -468,13 +468,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "tool_orchestrator_tool_state"
            )
 
-    workflow_state_layer =
-      Enum.find(
-        tool_prompt.context_manifest["layers"],
-        &(&1["name"] == "workflow_state")
-      )
+    workflow_state_layer = prompt_manifest_layer(tool_prompt, "workflow_state")
+    assert [%{"content_sha256" => workflow_hash}] = workflow_state_layer["messages"]
+    assert byte_size(workflow_hash) == 64
 
-    workflow_state_content = workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
+    workflow_state_content = prompt_layer_content(tool_prompt, "workflow_state")
 
     assert workflow_state_content =~ "<phase>tool_orchestrator</phase>"
     assert workflow_state_content =~ "<normalized_query>taladro compacto</normalized_query>"
@@ -512,11 +510,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     refute Map.has_key?(after_tools_prompt.context_manifest["source_tokens"], "planner_grounding")
 
-    after_tools_state_layer =
-      Enum.find(after_tools_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
-
-    after_tools_state_content =
-      after_tools_state_layer["messages"] |> hd() |> Map.fetch!("content")
+    after_tools_state_content = prompt_layer_content(after_tools_prompt, "workflow_state")
 
     assert after_tools_state_content =~ "<phase>planner_after_tools</phase>"
     assert after_tools_state_content =~ "<planner_stage>evidence_review</planner_stage>"
@@ -528,14 +522,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute after_tools_state_content =~ "prod_native_drill"
     refute after_tools_state_content =~ "SKU-NATIVE-DRILL"
 
-    evidence_review_layer =
-      Enum.find(
-        after_tools_prompt.context_manifest["layers"],
-        &(&1["name"] == "evidence_review_context")
-      )
-
-    evidence_review_content =
-      evidence_review_layer["messages"] |> hd() |> Map.fetch!("content")
+    evidence_review_content = prompt_layer_content(after_tools_prompt, "evidence_review_context")
 
     assert evidence_review_content =~ "<evidence_review_context>"
     assert evidence_review_content =~ "<evidence_review_policy>"
@@ -588,25 +575,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert terminal_contract =~ "<rule>En terminal_decision"
     assert_no_markdown_policy_bullets(terminal_contract)
 
-    terminal_state_layer =
-      Enum.find(terminal_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
-
-    terminal_state_content =
-      terminal_state_layer["messages"] |> hd() |> Map.fetch!("content")
+    terminal_state_content = prompt_layer_content(terminal_prompt, "workflow_state")
 
     assert terminal_state_content =~ "<phase>terminal_decision</phase>"
 
     assert terminal_state_content =~
              "<terminal_decision_reason>revised_query_not_material</terminal_decision_reason>"
 
-    terminal_context_layer =
-      Enum.find(
-        terminal_prompt.context_manifest["layers"],
-        &(&1["name"] == "terminal_decision_context")
-      )
-
     terminal_context_content =
-      terminal_context_layer["messages"] |> hd() |> Map.fetch!("content")
+      prompt_layer_content(terminal_prompt, "terminal_decision_context")
 
     assert terminal_context_content =~ "<terminal_decision_context>"
     assert terminal_context_content =~ "<terminal_decision_policy>"
@@ -634,21 +611,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert final_prompt.context_manifest["source_tokens"]["workflow_state"] > 0
     refute Map.has_key?(final_prompt.context_manifest["source_tokens"], "tool_chain_summary")
 
-    final_workflow_state_layer =
-      Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "workflow_state"))
-
-    final_workflow_state_content =
-      final_workflow_state_layer["messages"] |> hd() |> Map.fetch!("content")
+    final_workflow_state_content = prompt_layer_content(final_prompt, "workflow_state")
 
     assert final_workflow_state_content =~ "<phase>final_answer</phase>"
     refute final_workflow_state_content =~ "<tool_objective>"
     refute final_workflow_state_content =~ "<evidence_gap>"
 
-    grounding_context_layer =
-      Enum.find(final_prompt.context_manifest["layers"], &(&1["name"] == "grounding_context"))
-
-    grounding_context_content =
-      grounding_context_layer["messages"] |> hd() |> Map.fetch!("content")
+    grounding_context_content = prompt_layer_content(final_prompt, "grounding_context")
 
     assert grounding_context_content =~ "<resumen_de_herramientas>"
     assert grounding_context_content =~ "<tools_called>"
@@ -681,12 +650,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
                tool_state: default_tool_state
              )
 
-    content =
-      prompt.context_manifest["layers"]
-      |> Enum.find(&(&1["name"] == "evidence_review_context"))
-      |> Map.fetch!("messages")
-      |> hd()
-      |> Map.fetch!("content")
+    content = prompt_layer_content(prompt, "evidence_review_context")
 
     assert String.length(content) <= 3_600
     assert content =~ "<title>Producto 1</title>"
@@ -709,12 +673,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
                tool_state: comparison_tool_state
              )
 
-    comparison_content =
-      comparison_prompt.context_manifest["layers"]
-      |> Enum.find(&(&1["name"] == "evidence_review_context"))
-      |> Map.fetch!("messages")
-      |> hd()
-      |> Map.fetch!("content")
+    comparison_content = prompt_layer_content(comparison_prompt, "evidence_review_context")
 
     assert comparison_content =~ "<title>Producto 5</title>"
   end
@@ -812,6 +771,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
   defp assert_no_markdown_policy_bullets(content) do
     refute content =~ ~r/^\s*-\s/m
+  end
+
+  defp prompt_layer_content(prompt, layer) do
+    prompt.messages
+    |> Enum.find(&(&1.metadata["context_layer"] == layer))
+    |> Map.fetch!(:content)
+  end
+
+  defp prompt_manifest_layer(prompt, layer) do
+    prompt.context_manifest["layers"]
+    |> Enum.find(&(&1["name"] == layer))
   end
 
   defp phase_50_prompt_snapshots do

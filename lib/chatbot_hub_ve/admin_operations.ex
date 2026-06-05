@@ -22,6 +22,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.Catalog.Workers.ProductSyncWorker
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.Turn
@@ -944,19 +945,31 @@ defmodule ChatbotHubVe.AdminOperations do
   defp item_content(_item), do: ""
 
   defp safe_context_manifest(manifest) do
+    safe_manifest =
+      PromptManifest.scrub(%{
+        "layers" => manifest.layers || [],
+        "source_tokens" => manifest.source_tokens || %{},
+        "input_token_estimate" => manifest.input_token_estimate || 0,
+        "memory_snapshot" => manifest.memory_snapshot || %{},
+        "summary_snapshot" => manifest.summary_snapshot || %{},
+        "transcript_range" => manifest.transcript_range || %{},
+        "recall" => manifest.recall || %{},
+        "metadata" => manifest.metadata || %{}
+      })
+
     %{
       id: manifest.id,
       llm_attempt_id: manifest.llm_attempt_id,
       workflow_phase: manifest.workflow_phase,
       input_message_count: manifest.input_message_count,
-      input_token_estimate: manifest.input_token_estimate,
-      layers: manifest.layers || [],
-      source_tokens: manifest.source_tokens || %{},
-      memory_snapshot: manifest.memory_snapshot || %{},
-      summary_snapshot: manifest.summary_snapshot || %{},
-      transcript_range: manifest.transcript_range || %{},
-      recall: manifest.recall || %{},
-      metadata: manifest.metadata || %{},
+      input_token_estimate: safe_manifest["input_token_estimate"],
+      layers: safe_manifest["layers"],
+      source_tokens: safe_manifest["source_tokens"],
+      memory_snapshot: safe_manifest["memory_snapshot"],
+      summary_snapshot: safe_manifest["summary_snapshot"],
+      transcript_range: safe_manifest["transcript_range"],
+      recall: safe_manifest["recall"],
+      metadata: safe_manifest["metadata"],
       inserted_at: manifest.inserted_at
     }
   end
