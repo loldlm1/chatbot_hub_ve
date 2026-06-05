@@ -2,7 +2,7 @@
 
 The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
-Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added the first durable redacted summary policy and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context. Phase 48 supersedes standalone compaction with the Elixir-native AgentMemory boundary and `ContextAssembler`.
+Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added the first durable redacted summary policy and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context. Phase 48 supersedes standalone compaction with the Elixir-native AgentMemory boundary and `ContextAssembler`. Phase 49 centralizes strict structured-output retry/fallback in a shared attempt runtime used by chat phases and AgentMemory specialist calls.
 
 Phase 19 added tenant-aware answer quality architecture on top of that boundary:
 structured assistant expertise profiles and a bounded read-only tool loop.
@@ -68,6 +68,29 @@ cards the hub may safely expose.
   for explicit repair or high-risk sessions.
 - Never store provider reasoning text, raw prompts, raw provider payloads,
   tokens, credentials, or permanent full transcripts.
+
+## Phase 49 Unified Attempt Runtime
+
+- OpenRouter remains the active production provider path. Honcho remains an
+  architecture reference only; the app does not add Honcho, an external memory
+  service, or a new provider abstraction.
+- `LLM.AttemptPlan` records the safe route/model/execution plan for one
+  provider call. `LLM.AttemptRuntime` executes the plan, invokes optional
+  caller-owned validators, and returns normalized results. `LLM.AttemptRetryPolicy`
+  owns bounded same-route retry and ordered-route fallback decisions.
+- Strict planner, final-answer, memory-derivation, and memory-validation calls
+  use `response_format`, `structured_outputs`, and post-response contract
+  validation. Retryable contract failures such as `invalid_json`,
+  `invalid_shape`, and `missing_required_fields` can retry once locally and then
+  move to the next ordered route when one is available.
+- Tool-call attempts remain a separate mode. They may send provider tools and
+  tool choice, but they do not use strict `response_format` validation in the
+  same request.
+- Assistant evaluation reports include `attempt_runtime_review` and per-case
+  `attempt_runtime_diagnostics` with source, workflow phase, attempt type,
+  execution mode, route id, retry policy, fallback decision counts, and
+  contract-failure labels. Reports must not contain raw prompts, raw messages,
+  raw provider bodies, credentials, tokens, or hidden reasoning.
 
 ## Evaluation Dimensions
 
@@ -746,6 +769,10 @@ estimates. Sprint 15 route diagnostics aggregate safe route index/count, route
 id or model, success/failure counts, timeout/fallback counts, token totals, and
 provider actual cost micros so route health and cost can be audited without
 raw prompts, provider payloads, credentials, or customer messages.
+Phase 49 adds `attempt_runtime_review` to the same report family so retry
+policy, same-route retry decisions, ordered-route fallback decisions, strict
+response-format attempts, tool-call attempts, and AgentMemory reasoning attempts
+can be audited together without exposing prompt or provider payload data.
 
 ## Phase 6 Boundary Rules
 

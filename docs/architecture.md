@@ -205,6 +205,15 @@ stay on the same coordinator but degrade to planner-to-final without the
 removed structured server-tools branch. Historical `planned_answer` values are
 treated only as legacy audit/configuration input normalized to
 `planned_tool_answer`.
+Phase 49 centralizes provider execution, strict structured-output validation,
+bounded same-route retry, and ordered-route fallback in `LLM.AttemptPlan`,
+`LLM.AttemptRuntime`, and `LLM.AttemptRetryPolicy`. Chat phases and
+AgentMemory specialist calls now share the same contract-failure taxonomy:
+retryable failures such as `invalid_json`, `invalid_shape`, and
+`missing_required_fields` can consume a small route-local response retry budget
+before falling through to the next ordered route. Tool-call attempts remain a
+separate execution mode: they may send provider tools/tool choice, but they do
+not use strict `response_format` validation in the same request.
 Multiple provider calls do not share hidden memory; each phase rebuilds its
 request from app-owned state such as the stored sanitized user message, bounded
 recent history, the `AgentMemory.ContextAssembler` manifest, RAG context,
@@ -240,9 +249,12 @@ planner. The implemented module responsibilities are:
 - `EventBuilder` and `workers/IngestTurnWorker`: convert completed redacted
   turns, safe tool outcomes, public product-card metadata, and negative findings
   into idempotent memory events.
-- `Deriver`, `Validator`, `Summarizer`, and `Dreamer`: run narrow specialist LLM
-  attempts for memory derivation, semantic validation, long-session summaries,
-  and background conclusion consolidation.
+- `Deriver` and semantic validation in `Acceptance`: run narrow specialist LLM
+  attempts for memory derivation and candidate validation through the shared
+  `LLM.AttemptRuntime`.
+- `Summarizer` and `Dreamer`: remain local deterministic reasoning attempts for
+  now. If they become LLM-backed later, they should use the same attempt
+  runtime and safe reasoning-attempt audit boundary.
 - `Acceptance`: enforces source provenance, tenant/session ownership, retention
   metadata, privacy class, confidence, and validation status before memory can
   become active.
@@ -267,10 +279,11 @@ reasoning attempts, validation, and accepted-memory persistence.
 
 Live routing is tenant-configured as an ordered list of explicit provider/model
 route ids such as `openrouter/openai/gpt-oss-120b` and
-`cerebras/gpt-oss-120b`. The first route is primary. Later routes are app-owned
-fallbacks only for typed runtime/provider failures such as timeouts, rate
-limits, capacity limits, or provider unavailability, not for ordinary answer
-quality concerns.
+`openrouter/deepseek/deepseek-v4-flash`. OpenRouter is the active production
+provider path. The first route is primary. Later routes are app-owned fallbacks
+only for typed runtime/provider failures and retryable strict contract failures
+such as timeouts, rate limits, capacity limits, `invalid_json`, invalid shape,
+or provider unavailability, not for ordinary answer quality concerns.
 
 For paid OpenRouter production routing, the tenant can also configure an ordered
 OpenRouter fallback model list. That list is serialized as one OpenRouter
@@ -294,6 +307,13 @@ message, assistant message, provider, model, status, latency, token estimates,
 attempt-time cost snapshots, error type, and sanitized error text. They do not
 store raw prompts, raw provider requests, raw provider responses, provider keys,
 or raw customer text.
+The safe metadata projection may include attempt-plan fields such as workflow
+phase, execution mode, selected route/model, retry policy, retry indexes,
+fallback reason, strict response-format proof, tool-call proof, and broad
+contract-failure labels. Assistant evaluation reports aggregate those fields in
+`attempt_runtime_review` and per-case `attempt_runtime_diagnostics`; they never
+include raw prompts, raw messages, provider bodies, credentials, tokens, or
+hidden reasoning.
 
 Planner and final-answer attempts also persist an exact safe prompt manifest at
 request-build time. The manifest stores ordered sanitized context layers,

@@ -109,6 +109,66 @@ actual cost micros, and failure categories. Do not paste raw prompts, customer
 messages, provider payloads, headers, credentials, widget tokens, or hidden
 reasoning into handoffs.
 
+## Phase 49 Unified Attempt Runtime QA
+
+Phase 49 moves strict structured-output retry/fallback ownership into
+`LLM.AttemptRuntime` and `LLM.AttemptRetryPolicy`. Staging QA should prove that
+manual retry is no longer required for normal retryable contract failures in
+live chat phases or AgentMemory specialist attempts.
+
+Before spending provider requests, dry-run with the active staging tenant,
+OpenRouter tenant routes, and a bounded route limit:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --corpus general_store_baseline_v1,general_store_long_chat_service_v1 \
+  --tenant-routes \
+  --tenant-route-limit 2 \
+  --daily-attempt-limit 120 \
+  --rpm-limit 30
+```
+
+Then execute the same bounded run only when the dry-run budget fits the tenant
+daily OpenRouter cap:
+
+```bash
+mix assistant.evaluate \
+  --tenant-public-id ten_... \
+  --origin http://82.39.186.26:34159 \
+  --corpus general_store_baseline_v1,general_store_long_chat_service_v1 \
+  --tenant-routes \
+  --tenant-route-limit 2 \
+  --daily-attempt-limit 120 \
+  --rpm-limit 30 \
+  --execute
+```
+
+Review only safe report fields under `/tmp/assistant_evaluation/`:
+
+- `attempt_runtime_review.totals.same_route_retry_attempts`
+- `attempt_runtime_review.totals.same_route_retry_decisions`
+- `attempt_runtime_review.totals.ordered_route_fallback_attempts`
+- `attempt_runtime_review.totals.ordered_route_fallback_decisions`
+- `attempt_runtime_review.totals.strict_response_format_attempts`
+- `attempt_runtime_review.totals.tool_call_attempts`
+- `attempt_runtime_review.totals.agent_memory_attempts`
+- per-case `attempt_runtime_diagnostics.rows[*].execution_mode`
+- `staging_baseline.latest_sessions[*].agent_memory_attempt_runtime`
+
+The expected distinction is strict planner/final/memory attempts with
+`execution_mode="strict_response_format"` and native tool attempts with
+`execution_mode="tool_call"`. Tool attempts must not be counted as strict
+response-format attempts. If retry/fallback is forced or simulated, the failed
+decision row should expose only normalized labels such as `invalid_json`,
+`invalid_shape`, `timeout`, or `missing_required_fields`, and the fallback route
+row should expose `retry_policy="ordered_route_fallback"`.
+
+The QA report and handoff must not include raw prompts, raw customer messages,
+raw provider request/response bodies, authorization headers, provider keys,
+widget tokens, integration/admin tokens, session tokens, or hidden reasoning.
+
 Phase 47 staging checklist:
 
 - Happy path: a clear product-discovery prompt completes through

@@ -92,6 +92,11 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
   assembly attempts may store safe metadata and sanitized structured outputs
   only: tenant/session identifiers, source ranges, hashes, provider/model,
   status, token estimates, schema hashes, output hashes, and safe error classes.
+- LLM-backed memory derivation and semantic validation use the shared
+  `LLM.AttemptRuntime`, so contract-failure retry/fallback metadata may be
+  stored only through the `ReasoningAttempts` safe-metadata allowlist. Summary
+  and dream attempts remain local deterministic for now and must not introduce
+  provider cost or provider payload storage.
 - Planner attempts may emit non-persistent annotations, but they must not be
   able to directly persist durable facts, peer cards, summaries, commitments,
   conversation goals, or unresolved memory fields.
@@ -113,6 +118,18 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
+- `LLM.AttemptPlan` and `LLM.AttemptRuntime` own shared retry/fallback
+  decisions for strict structured-output phases and AgentMemory specialist LLM
+  calls. Stored metadata may include execution mode, route id, selected
+  provider/model, retry policy, route retry index, fallback reason, strict
+  response-format proof, tool-call proof, and normalized contract-failure
+  labels. It must not include prompts, raw messages, request bodies, response
+  bodies, headers, credentials, tokens, provider reasoning, or provider payloads.
+- Strict response-format attempts and tool-call attempts are distinct audit
+  modes. A strict planner/final/memory attempt may use `response_format` and
+  post-response contract validation. A tool-call attempt may use provider tools
+  and tool choice, but must not be treated as a strict response-format attempt
+  unless a future plan explicitly designs that contract.
 - Sanitized structured-output audit rows may store validated/redacted planner
   and final-answer JSON for seven days only. They must be tenant-scoped,
   size-bounded, and pruned completely; raw provider envelopes, prompts,
@@ -145,6 +162,12 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Staging live LLM QA must remain opt-in and capped. Fake/demo responses remain
   the default staging smoke path, and live QA must stop on the first provider
   auth, quota, timeout, or configuration failure.
+- Assistant evaluation and staging reports may expose `attempt_runtime_review`,
+  per-case `attempt_runtime_diagnostics`, `route_diagnostics`, and latest
+  AgentMemory reasoning-attempt diagnostics. These reports must remain
+  allowlisted operational summaries and must not print raw prompts, raw
+  transcripts, provider bodies, authorization headers, widget tokens,
+  integration/admin tokens, provider keys, or hidden reasoning.
 - Tenant assistant expertise is bounded structured operator input. It must not
   become an unrestricted prompt editor or a bypass for the global system
   contract, tenant scoping, grounding, or read-only policy.

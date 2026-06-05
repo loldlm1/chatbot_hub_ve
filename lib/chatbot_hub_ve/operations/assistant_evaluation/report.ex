@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
   @moduledoc false
 
+  alias ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics
+
   @spec build(map(), [map()], keyword()) :: map()
   def build(prepared, results, opts \\ []) when is_map(prepared) and is_list(results) do
     %{
@@ -20,6 +22,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       usage: aggregate_usage(results),
       failures_by_label: failures_by_label(results),
       prompt_context_review: prompt_context_review(results),
+      attempt_runtime_review: attempt_runtime_review(results),
       cases: Enum.map(results, &safe_case_result/1),
       metadata: %{
         report_version: 1,
@@ -103,6 +106,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       attempt_ids: result.attempt_ids,
       duration_ms: result.duration_ms,
       usage: result.usage,
+      attempt_runtime_diagnostics: safe_attempt_runtime_diagnostics(result),
       failure_labels: Map.get(result, :failure_labels, []),
       dimensions: get_in(result, [:scoring, :dimensions]) || %{},
       evidence: safe_evidence(get_in(result, [:scoring, :evidence]) || %{}),
@@ -121,6 +125,25 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       :workflow_state,
       :prompt_context
     ])
+  end
+
+  defp attempt_runtime_review(results) do
+    results
+    |> Enum.map(&Map.get(&1, :attempt_runtime_diagnostics))
+    |> AttemptRuntimeDiagnostics.aggregate()
+  end
+
+  defp safe_attempt_runtime_diagnostics(result) do
+    case Map.get(result, :attempt_runtime_diagnostics) do
+      %{rows: rows, totals: totals} when is_list(rows) and is_map(totals) ->
+        %{rows: rows, totals: totals}
+
+      %{"rows" => rows, "totals" => totals} when is_list(rows) and is_map(totals) ->
+        %{rows: rows, totals: totals}
+
+      _diagnostics ->
+        %{rows: [], totals: AttemptRuntimeDiagnostics.build([]).totals}
+    end
   end
 
   defp aggregate_workflow_state_review(results) do

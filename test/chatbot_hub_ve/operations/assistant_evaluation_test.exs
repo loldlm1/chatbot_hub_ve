@@ -4,10 +4,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
   import Ecto.Query
 
   alias ChatbotHubVe.Chat.Turn
+  alias ChatbotHubVe.AgentMemory.ReasoningAttempt
   alias ChatbotHubVe.LLM.Error
+  alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
   alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics
   alias ChatbotHubVe.Operations.AssistantEvaluation.Corpus
   alias ChatbotHubVe.Operations.AssistantEvaluation.Report
   alias ChatbotHubVe.Operations.AssistantEvaluation.Scoring
@@ -298,6 +301,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert result.route_diagnostics.totals.timeout_count == 2
     assert result.route_diagnostics.totals.fallback_count == 2
     assert result.route_diagnostics.totals.provider_actual_cost_micros == 6
+
+    assert result.attempt_runtime_diagnostics.totals.attempts == 4
+    assert result.attempt_runtime_diagnostics.totals.ordered_route_fallback_attempts == 2
+    assert result.attempt_runtime_diagnostics.totals.ordered_route_fallback_decisions == 2
+    assert result.attempt_runtime_diagnostics.totals.strict_response_format_attempts == 4
   after
     Process.delete(:assistant_evaluation_test_pid)
     Process.delete(:assistant_evaluation_timeout_first_route?)
@@ -573,6 +581,175 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert score.dimensions["price_comparison_correctness"] == "fail_missing"
     assert "identifier_leakage" in score.failure_labels
     assert "price_comparison_missing" in score.failure_labels
+  end
+
+  test "attempt runtime diagnostics group strict, tool, retry, fallback, and memory attempts safely" do
+    diagnostics =
+      AttemptRuntimeDiagnostics.build([
+        %Attempt{
+          id: 1,
+          status: "failed",
+          provider: "openrouter",
+          model: "deepseek/deepseek-v4-flash",
+          metadata: %{
+            "workflow_phase" => "planner",
+            "response_format_sent" => true,
+            "structured_output_strict" => true,
+            "retry_policy" => "structured_contract_retry",
+            "contract_failure" => "invalid_json",
+            "failure_category" => "invalid_structured_output",
+            "raw_provider_response" => "must not leak"
+          }
+        },
+        %Attempt{
+          id: 2,
+          status: "succeeded",
+          provider: "openrouter",
+          model: "openai/gpt-oss-120b",
+          metadata: %{
+            "workflow_phase" => "final_answer",
+            "route_id" => "openrouter/openai/gpt-oss-120b",
+            "response_format_sent" => true,
+            "structured_output_strict" => true,
+            "retry_policy" => "ordered_route_fallback"
+          }
+        },
+        %Attempt{
+          id: 3,
+          status: "succeeded",
+          provider: "openrouter",
+          model: "minimax/minimax-m2.7",
+          metadata: %{
+            "workflow_phase" => "tool_orchestrator",
+            "tools_sent" => true,
+            "tools_enabled" => true,
+            "prompt" => "must not leak"
+          }
+        },
+        %ReasoningAttempt{
+          id: 4,
+          attempt_type: "memory_validation",
+          status: "failed",
+          provider: "openrouter",
+          model: "openai/gpt-oss-120b",
+          metadata: %{
+            "response_format_sent" => true,
+            "structured_output_strict" => true,
+            "retry_policy" => "structured_contract_retry",
+            "response_retry_decision" => "route_retry",
+            "contract_failure" => "invalid_shape",
+            "raw_response" => "must not leak"
+          }
+        }
+      ])
+
+    assert diagnostics.totals.attempts == 4
+    assert diagnostics.totals.chat_attempts == 3
+    assert diagnostics.totals.agent_memory_attempts == 1
+    assert diagnostics.totals.strict_response_format_attempts == 3
+    assert diagnostics.totals.tool_call_attempts == 1
+    assert diagnostics.totals.same_route_retry_attempts == 2
+    assert diagnostics.totals.same_route_retry_decisions == 1
+    assert diagnostics.totals.ordered_route_fallback_attempts == 1
+    assert diagnostics.totals.ordered_route_fallback_decisions == 0
+    assert diagnostics.totals.contract_failure_attempts == 2
+
+    assert %{
+             source: "agent_memory",
+             attempt_type: "memory_validation",
+             execution_mode: "strict_response_format",
+             response_retry_decision: "route_retry"
+           } = Enum.find(diagnostics.rows, &(&1.source == "agent_memory"))
+
+    assert %{
+             source: "chat",
+             workflow_phase: "tool_orchestrator",
+             execution_mode: "tool_call"
+           } = Enum.find(diagnostics.rows, &(&1.workflow_phase == "tool_orchestrator"))
+
+    refute inspect(diagnostics) =~ "must not leak"
+    refute inspect(diagnostics) =~ "raw_response"
+    refute inspect(diagnostics) =~ "prompt"
+  end
+
+  test "reports aggregate safe attempt runtime diagnostics" do
+    diagnostics =
+      AttemptRuntimeDiagnostics.build([
+        %Attempt{
+          id: 10,
+          status: "failed",
+          provider: "openrouter",
+          model: "deepseek/deepseek-v4-flash",
+          metadata: %{
+            "workflow_phase" => "planner",
+            "response_format_sent" => true,
+            "retry_policy" => "structured_contract_retry",
+            "contract_failure" => "invalid_json",
+            "provider_response_body" => "must not leak"
+          }
+        },
+        %ReasoningAttempt{
+          id: 11,
+          attempt_type: "memory_derivation",
+          status: "succeeded",
+          provider: "openrouter",
+          model: "openai/gpt-oss-120b",
+          metadata: %{
+            "response_format_sent" => true,
+            "retry_policy" => "ordered_route_fallback",
+            "route_id" => "openrouter/openai/gpt-oss-120b"
+          }
+        }
+      ])
+
+    prepared = %{
+      evaluation_kind: "corpus",
+      tenant_public_id: "tenant_public_test",
+      origin: "https://store.example.com",
+      corpora: [],
+      cases: [%{id: "case-1"}],
+      max_provider_requests: 2,
+      rpm_limit: 30
+    }
+
+    result = %{
+      case_id: "case-1",
+      corpus_id: "corpus-1",
+      corpus_track: "general_store_baseline",
+      scenario_id: "scenario-1",
+      labels: [],
+      status: "succeeded",
+      session_id: "chat_sess_test",
+      turn_ids: ["chat_turn_test"],
+      workflow_contract: "planned_tool_answer",
+      expertise_mode: "general_store",
+      model: "openrouter/test",
+      provider_requests: 2,
+      attempt_ids: [10, 11],
+      duration_ms: 15,
+      usage: %{input_tokens: 10, output_tokens: 4},
+      attempt_runtime_diagnostics: diagnostics,
+      failure_labels: [],
+      scoring: %{dimensions: %{}, evidence: %{}}
+    }
+
+    report = Report.build(prepared, [result])
+
+    assert report.attempt_runtime_review.totals.attempts == 2
+    assert report.attempt_runtime_review.totals.chat_attempts == 1
+    assert report.attempt_runtime_review.totals.agent_memory_attempts == 1
+    assert report.attempt_runtime_review.totals.same_route_retry_attempts == 1
+    assert report.attempt_runtime_review.totals.ordered_route_fallback_attempts == 1
+    assert report.attempt_runtime_review.totals.same_route_retry_decisions == 0
+    assert report.attempt_runtime_review.totals.ordered_route_fallback_decisions == 0
+    assert report.attempt_runtime_review.retry_policies["structured_contract_retry"] == 1
+    assert report.attempt_runtime_review.retry_policies["ordered_route_fallback"] == 1
+    assert report.attempt_runtime_review.contract_failures["invalid_json"] == 1
+
+    assert [case_result] = report.cases
+    assert case_result.attempt_runtime_diagnostics.totals.agent_memory_attempts == 1
+    refute inspect(report) =~ "must not leak"
+    refute inspect(report) =~ "provider_response_body"
   end
 
   test "scoring accepts explicit insufficient-evidence price limitations" do

@@ -4,9 +4,12 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit do
   import Ecto.Query
 
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.AgentMemory.ReasoningAttempt
+  alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Tenants.AssistantProfile
@@ -150,6 +153,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit do
       assistant_evaluation: get_in(session.metadata || %{}, ["assistant_evaluation"]) == true,
       turn_count: count_turns(scope, session),
       provider_request_count: count_attempts(scope, session),
+      agent_memory_reasoning_attempt_count: count_memory_reasoning_attempts(scope, session),
+      agent_memory_attempt_runtime:
+        session
+        |> latest_memory_reasoning_attempts(scope)
+        |> AttemptRuntimeDiagnostics.build(),
       last_seen_at: session.last_seen_at,
       inserted_at: session.inserted_at
     }
@@ -167,6 +175,27 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit do
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
     |> where([attempt], attempt.chat_session_id == ^session.id)
     |> Repo.aggregate(:count, :id)
+  end
+
+  defp count_memory_reasoning_attempts(%Scope{} = scope, %Session{} = session) do
+    ReasoningAttempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt], attempt.chat_session_id == ^session.id)
+    |> Repo.aggregate(:count, :id)
+  end
+
+  defp latest_memory_reasoning_attempts(%Session{} = session, %Scope{} = scope) do
+    ReasoningAttempt
+    |> join(:inner, [attempt], memory_session in MemorySession,
+      on: memory_session.id == attempt.agent_memory_session_id
+    )
+    |> where([attempt, memory_session], attempt.tenant_id == ^scope.tenant_id)
+    |> where([attempt, memory_session], memory_session.tenant_id == ^scope.tenant_id)
+    |> where([attempt, memory_session], memory_session.chat_session_id == ^session.id)
+    |> order_by([attempt], desc: attempt.inserted_at, desc: attempt.id)
+    |> limit(10)
+    |> Repo.all()
+    |> Enum.reverse()
   end
 
   defp present?(value), do: is_binary(value) and String.trim(value) != ""
