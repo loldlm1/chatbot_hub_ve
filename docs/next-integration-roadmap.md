@@ -156,6 +156,15 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   with strict structured outputs and zero hidden fallback candidates.
   Detailed implementation plan archived at
   `docs/archive/phase-46-openrouter-dynamic-model-catalog-provider-ranking-plan.md`.
+- Phase 47 Planned Tool Answer Evidence Review And XML Audit:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-47-planned-tool-answer-evidence-review-and-xml-audit-plan.md`.
+- Phase 48 Honcho-Inspired AgentMemory Architecture:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-48-honcho-agent-memory-architecture-plan.md`.
+- Phase 49 Unified LLM Attempt Runtime:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
 
 ## Planning Principles
 
@@ -2054,6 +2063,100 @@ route-order staging diagnostics.
   clean sampled log scan: `errors=0`, `secret_like=0`.
 - Remaining route tuning is operational and observable through `route_diag`;
   it is not a Phase 47 implementation blocker.
+
+## Phase 48: Honcho-Inspired AgentMemory Architecture
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-48-honcho-agent-memory-architecture-plan.md`.
+
+**Goal:** Replace planner-owned memory mutation and standalone context
+compaction with an Elixir-native `AgentMemory` architecture inspired by Honcho:
+safe event ingestion, background reasoning, derived memory, and token-budgeted
+context assembly from Postgres-owned state.
+
+**Scope:**
+
+- Introduce AgentMemory sessions, events, reasoning attempts, derived memory,
+  context manifests, retrieval/query services, and Oban-backed background
+  reasoning.
+- Replace old Memory, ChatTranscript, ChatSequence, and ContextCompaction
+  runtime services with the new AgentMemory and `ContextAssembler` boundary.
+- Keep full transcripts out of permanent storage by default; persist bounded
+  redacted recent messages, safe events, summaries, conclusions, ratings, usage
+  metrics, and retrieval traces.
+- Keep planner attempts focused on user intent and next workflow action, while
+  memory derivation and validation happen through dedicated AgentMemory
+  services.
+- Keep all memory state tenant-scoped, Postgres-owned, and safe for staging
+  operations without adding Honcho or any external memory service as a runtime
+  dependency.
+
+**Completion Notes (2026-06-04):**
+
+- Sprint 1 through Sprint 12 delivered the AgentMemory data model, ingestion,
+  background reasoning, context assembly, prompt distribution, runtime
+  integration, observability, cleanup of old memory/compaction services, and
+  local validation.
+- Sprint 13 deployed the completed architecture to staging at commit
+  `ccf7153551b67b931bea6350635e6d8eab1d4197`.
+- Staging schema proof confirmed AgentMemory tables are present and old chat
+  memory tables are absent after the removal migration.
+- Final staging OpenRouter report
+  `/tmp/assistant_evaluation/assistant-evaluation-20260604T192919Z-ten_g6PuNsp2Cjaz4cpT.json`
+  completed 5 cases with 0 runtime failures.
+- A Sprint 13 runtime defect was fixed: phase-level OpenRouter
+  structured-output validation now falls through to the next ordered tenant
+  route after the primary route retry fails.
+- Public storefront/widget checks passed through `bin/chatbot-hub-widget-smoke`
+  and widget-authenticated message posts while preserving follow-up context and
+  the read-only e-commerce contract.
+
+## Phase 49: Unified LLM Attempt Runtime
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
+
+**Goal:** Centralize strict structured-output retry, provider error handling,
+ordered-route fallback, route pinning, and safe attempt diagnostics in one
+shared Elixir-native runtime used by live chat phases and AgentMemory
+specialist LLM calls.
+
+**Scope:**
+
+- Add `LLM.AttemptPlan`, contract failure classification, safe attempt-plan
+  metadata, retry policy, and `LLM.AttemptRuntime`.
+- Move planner and final-answer strict structured-output attempts onto the
+  shared runtime while keeping native tool-call attempts outside strict
+  `response_format` mode.
+- Move AgentMemory derivation and semantic validation attempts onto the shared
+  runtime, with one safe reasoning-attempt record per runtime try.
+- Preserve OpenRouter as the active production provider path without adding a
+  new provider framework, SDK, external service, or runtime dependency.
+- Expose retry/fallback counters, route diagnostics, and AgentMemory
+  diagnostics in safe assistant evaluation reports.
+
+**Completion Notes (2026-06-05):**
+
+- Sprint 1 through Sprint 6 delivered the shared attempt contract, runtime,
+  retry policy, route pinning, chat migration, AgentMemory migration,
+  evaluation diagnostics, and observability.
+- Sprint 7 deployed the unified runtime to staging and produced a bounded live
+  OpenRouter QA report with 5 completed cases, 0 failed cases, safe route
+  diagnostics, and AgentMemory diagnostics.
+- Sprint 8 ran a full agent audit, fixed value-based metadata redaction for
+  chat and AgentMemory attempts, and added focused regression tests.
+- Final staging deploy used commit
+  `ba135b9704403ba01f58f3e4f87f868885897e81`; `/up` was healthy and release
+  migrations reported `Migrations already up`.
+- Final staging OpenRouter report
+  `/tmp/assistant_evaluation/assistant-evaluation-20260605T114920Z-ten_g6PuNsp2Cjaz4cpT.json`
+  completed 5 cases with 0 failures, recovered 5 failed attempts by
+  retry/fallback, recorded 3 same-route structured contract retries, 2
+  ordered-route fallbacks, 18 strict response-format attempts, 4 tool-call
+  attempts, and 0 mixed-contract attempts.
+- Final report safety scan was clean for OpenRouter key literals, bearer-token
+  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  or bodies, raw response keys, and hidden reasoning keys.
 
 ## Phase Planning Rule
 

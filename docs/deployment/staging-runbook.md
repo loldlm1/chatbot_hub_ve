@@ -977,8 +977,8 @@ Latest Phase 49 Sprint 8 staging notes from 2026-06-05:
 
 - Deployed staging commit:
   `ba135b9704403ba01f58f3e4f87f868885897e81`.
-- Audit artifact:
-  `docs/phase-49-sprint-8-agent-audit.md`.
+- Audit artifact merged into archived plan:
+  `docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
 - Required audit fix: chat and AgentMemory attempt metadata now redacts
   token-like values under otherwise safe metadata keys, drops hidden-reasoning
   keys, truncates metadata keys and string values, and bounds metadata lists.

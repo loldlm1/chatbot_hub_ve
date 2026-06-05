@@ -4,7 +4,7 @@
 **Archived**: 2026-06-04
 **Status**: Completed and archived after Sprint 13 staging/runtime QA. Follow-up
 runtime retry unification is tracked separately in
-`docs/phase-49-unified-llm-attempt-runtime-plan.md`.
+`docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
 
 **Estimated Complexity**: Critical / Security-Sensitive
 
