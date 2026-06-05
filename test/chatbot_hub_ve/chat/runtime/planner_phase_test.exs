@@ -95,14 +95,14 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
              })
   end
 
-  test "planned answers retry OpenRouter fallback-model planner contract failures on the primary model" do
+  test "planned answers retry fallback-model planner contract failures on the primary model" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -127,8 +127,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b"]
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -160,10 +160,10 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     assert Enum.at(result.attempts, 1).model == "openai/gpt-oss-120b"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
   end
 
-  test "planned answers retry OpenRouter primary-model planner contract failures once" do
+  test "planned answers retry primary-model planner contract failures once" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -171,7 +171,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b"]
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -186,8 +186,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b"]
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -219,7 +219,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     assert Enum.at(result.attempts, 1).model == "openai/gpt-oss-120b"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
   end
 
   test "planned answers advance to next tenant route after planner primary retry fails" do
@@ -232,7 +232,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :route_ids) == route_ids
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -246,8 +246,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -273,7 +273,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
       assert request.model == "openai/gpt-oss-20b"
       assert Keyword.get(opts, :route_ids) == ["openrouter/openai/gpt-oss-20b"]
       assert Keyword.get(opts, :retry_policy) == "ordered_route_fallback"
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -304,7 +304,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "invalid_json"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
 
     assert Enum.at(result.attempts, 2).model == "openai/gpt-oss-20b"
     assert Enum.at(result.attempts, 2).metadata["retry_policy"] == "ordered_route_fallback"
@@ -317,7 +317,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -335,7 +335,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
       assert request.model == "openai/gpt-oss-120b"
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      assert Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -365,7 +365,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "query_required"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
   end
 
   test "planned answers retry malformed OpenRouter planner contracts once" do
@@ -374,7 +374,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -392,7 +392,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "planner"
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      assert Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -422,7 +422,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     assert Enum.at(result.attempts, 0).metadata["contract_failure"] == "invalid_shape"
 
     assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
   end
 
   defp planner_content(turn_action, answer_text, opts \\ []) do

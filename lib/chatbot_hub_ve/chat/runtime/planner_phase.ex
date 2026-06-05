@@ -10,7 +10,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   alias ChatbotHubVe.AgentMemory.MemoryGuard
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry
+  alias ChatbotHubVe.Chat.Runtime.ChatAttemptAdapter
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -141,7 +141,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   defp handle_successful_response_with_retry(%{} = opts) do
     case handle_successful_response(opts) do
       {:error, %{reason: %LLMError{} = error} = failure} ->
-        maybe_retry_openrouter_primary_model_contract(opts, failure, error)
+        maybe_retry_structured_contract(opts, failure, error)
 
       result ->
         result
@@ -207,108 +207,14 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     end
   end
 
-  defp maybe_retry_openrouter_primary_model_contract(%{} = opts, failure, %LLMError{} = error) do
-    cond do
-      OpenRouterModelFallbackRetry.eligible?(opts, error) ->
-        retry_openrouter_primary_model_contract(opts, failure)
-
-      OpenRouterModelFallbackRetry.ordered_route_fallback_eligible?(
-        opts,
-        error,
-        failure.attempts
-      ) ->
-        retry_openrouter_ordered_route_fallback(opts, failure, error)
-
-      true ->
-        {:error, failure}
-    end
-  end
-
-  defp retry_openrouter_primary_model_contract(
-         %{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: llm_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           ops: ops
-         } = opts,
-         %{attempts: attempts}
-       ) do
-    retry_opts =
-      opts
-      |> OpenRouterModelFallbackRetry.retry_opts(llm_opts)
-      |> Keyword.put(:phase_retry_index, retry_index(llm_opts))
-
-    next_attempt_number = length(attempts) + 1
-
-    case call!(ops, :complete_phase).(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: retry_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt_number: next_attempt_number
-         }) do
-      {:ok, response, started_attempt, retry_failed_attempts} ->
-        opts
-        |> Map.put(:llm_opts, retry_opts)
-        |> Map.put(:started_attempt, started_attempt)
-        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
-        |> Map.put(:response, response)
-        |> handle_successful_response_with_retry()
-
-      {:error, %{attempts: retry_attempts} = retry_failure} ->
-        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
-    end
-  end
-
-  defp retry_openrouter_ordered_route_fallback(
-         %{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: llm_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           ops: ops
-         } = opts,
-         %{attempts: attempts},
-         %LLMError{} = error
-       ) do
-    retry_opts =
-      opts
-      |> OpenRouterModelFallbackRetry.ordered_route_fallback_opts(llm_opts, attempts, error)
-      |> Keyword.put(:phase_retry_index, retry_index(llm_opts))
-
-    next_attempt_number = length(attempts) + 1
-
-    case call!(ops, :complete_phase).(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: retry_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt_number: next_attempt_number
-         }) do
-      {:ok, response, started_attempt, retry_failed_attempts} ->
-        opts
-        |> Map.put(:llm_opts, retry_opts)
-        |> Map.put(:started_attempt, started_attempt)
-        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
-        |> Map.put(:response, response)
-        |> handle_successful_response_with_retry()
-
-      {:error, %{attempts: retry_attempts} = retry_failure} ->
-        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
-    end
+  defp maybe_retry_structured_contract(%{} = opts, failure, %LLMError{} = error) do
+    ChatAttemptAdapter.retry_phase(%{
+      opts: opts,
+      failure: failure,
+      error: error,
+      phase_opts_key: :llm_opts,
+      on_success: &handle_successful_response_with_retry/1
+    })
   end
 
   defp planner_opts(llm_opts) do
@@ -350,8 +256,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   defp successful_attempt_count(attempts) when is_list(attempts) do
     Enum.count(attempts, &(&1.status == "succeeded"))
   end
-
-  defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
 
   defp merge_attempts(prior_attempts, attempts) do
     (List.wrap(prior_attempts) ++ List.wrap(attempts))

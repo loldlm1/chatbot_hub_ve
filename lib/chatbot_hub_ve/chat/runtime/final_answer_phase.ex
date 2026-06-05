@@ -10,22 +10,11 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.Runtime.OpenRouterModelFallbackRetry
-  alias ChatbotHubVe.Chat.Runtime.ResponseRetryBudget
+  alias ChatbotHubVe.Chat.Runtime.ChatAttemptAdapter
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.StructuredOutputAudits
-
-  @retryable_final_contract_failures ~w(
-    blank_answer_text
-    invalid_answer_text
-    invalid_json
-    missing_required_fields
-    invalid_presentation_contract
-    invalid_selected_products
-    unexpected_final_tool_calls
-  )
 
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
@@ -261,8 +250,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
   defp successful_attempt_count(_attempts), do: 0
 
-  defp retry_index(llm_opts), do: Keyword.get(llm_opts, :phase_retry_index, 0) + 1
-
   defp maybe_put_native_structured_outputs(llm_opts) do
     if native_tool_orchestration?(llm_opts) do
       Keyword.put(llm_opts, :structured_outputs, true)
@@ -285,179 +272,21 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   defp handle_successful_response_with_retry(%{} = opts) do
     case handle_successful_response(opts) do
       {:error, %{reason: %LLMError{} = error} = failure} ->
-        maybe_retry_openrouter_primary_model_contract(opts, failure, error)
+        maybe_retry_structured_contract(opts, failure, error)
 
       result ->
         result
     end
   end
 
-  defp maybe_retry_openrouter_primary_model_contract(%{} = opts, failure, %LLMError{} = error) do
-    cond do
-      OpenRouterModelFallbackRetry.eligible?(opts, error) ->
-        retry_openrouter_primary_model_contract(opts, failure)
-
-      OpenRouterModelFallbackRetry.ordered_route_fallback_eligible?(
-        opts,
-        error,
-        failure.attempts
-      ) ->
-        retry_openrouter_ordered_route_fallback(opts, failure, error)
-
-      true ->
-        maybe_retry_structured_contract_failure(opts, failure, error)
-    end
-  end
-
-  defp retry_openrouter_primary_model_contract(
-         %{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           answer_opts: answer_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           ops: ops
-         } = opts,
-         %{attempts: attempts}
-       ) do
-    retry_opts =
-      opts
-      |> OpenRouterModelFallbackRetry.retry_opts(answer_opts)
-      |> Keyword.put(:phase_retry_index, retry_index(answer_opts))
-
-    next_attempt_number = length(attempts) + 1
-
-    case call!(ops, :complete_phase).(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: retry_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt_number: next_attempt_number
-         }) do
-      {:ok, response, started_attempt, retry_failed_attempts} ->
-        opts
-        |> Map.put(:answer_opts, retry_opts)
-        |> Map.put(:started_attempt, started_attempt)
-        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
-        |> Map.put(:response, response)
-        |> handle_successful_response_with_retry()
-
-      {:error, %{attempts: retry_attempts} = retry_failure} ->
-        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
-    end
-  end
-
-  defp retry_openrouter_ordered_route_fallback(
-         %{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           answer_opts: answer_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           ops: ops
-         } = opts,
-         %{attempts: attempts},
-         %LLMError{} = error
-       ) do
-    retry_opts =
-      opts
-      |> OpenRouterModelFallbackRetry.ordered_route_fallback_opts(answer_opts, attempts, error)
-      |> Keyword.put(:phase_retry_index, retry_index(answer_opts))
-
-    next_attempt_number = length(attempts) + 1
-
-    case call!(ops, :complete_phase).(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: retry_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt_number: next_attempt_number
-         }) do
-      {:ok, response, started_attempt, retry_failed_attempts} ->
-        opts
-        |> Map.put(:answer_opts, retry_opts)
-        |> Map.put(:started_attempt, started_attempt)
-        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
-        |> Map.put(:response, response)
-        |> handle_successful_response_with_retry()
-
-      {:error, %{attempts: retry_attempts} = retry_failure} ->
-        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
-    end
-  end
-
-  defp maybe_retry_structured_contract_failure(
-         %{answer_opts: answer_opts} = opts,
-         failure,
-         %LLMError{
-           type: :invalid_response,
-           metadata: %{"contract_failure" => contract_failure}
-         }
-       )
-       when contract_failure in @retryable_final_contract_failures do
-    if Keyword.get(answer_opts, :structured_contract_retry) == true or
-         not ResponseRetryBudget.allowed?(answer_opts) do
-      {:error, failure}
-    else
-      retry_structured_contract_failure(opts, failure)
-    end
-  end
-
-  defp maybe_retry_structured_contract_failure(_opts, failure, _error), do: {:error, failure}
-
-  defp retry_structured_contract_failure(
-         %{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           answer_opts: answer_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           ops: ops
-         } = opts,
-         %{attempts: attempts}
-       ) do
-    retry_opts =
-      answer_opts
-      |> ResponseRetryBudget.consume()
-      |> Keyword.put(:structured_contract_retry, true)
-      |> Keyword.put(:retry_policy, "structured_contract_retry")
-      |> Keyword.put(:phase_retry_index, retry_index(answer_opts))
-
-    next_attempt_number = length(attempts) + 1
-
-    case call!(ops, :complete_phase).(%{
-           scope: scope,
-           session: session,
-           user_message: user_message,
-           request: request,
-           llm_opts: retry_opts,
-           grounding_context: grounding_context,
-           retrieval_trace: retrieval_trace,
-           attempt_number: next_attempt_number
-         }) do
-      {:ok, response, started_attempt, retry_failed_attempts} ->
-        opts
-        |> Map.put(:answer_opts, retry_opts)
-        |> Map.put(:started_attempt, started_attempt)
-        |> Map.put(:attempts, attempts ++ retry_failed_attempts)
-        |> Map.put(:response, response)
-        |> handle_successful_response()
-
-      {:error, %{attempts: retry_attempts} = retry_failure} ->
-        {:error, %{retry_failure | attempts: attempts ++ retry_attempts}}
-    end
+  defp maybe_retry_structured_contract(%{} = opts, failure, %LLMError{} = error) do
+    ChatAttemptAdapter.retry_phase(%{
+      opts: opts,
+      failure: failure,
+      error: error,
+      phase_opts_key: :answer_opts,
+      on_success: &handle_successful_response_with_retry/1
+    })
   end
 
   defp append_prompt_messages(prompt, []), do: prompt

@@ -1180,7 +1180,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, 2, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
 
       {:ok,
@@ -1197,7 +1197,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
        }}
     end)
 
-    assert {:error, %{attempts: [attempt], reason: %Error{} = error}} =
+    assert {:error, %{attempts: [attempt, retry_attempt], reason: %Error{} = error}} =
              Chat.respond_to_user_message(
                scope,
                session.public_id,
@@ -1215,6 +1215,11 @@ defmodule ChatbotHubVe.ChatResponseTest do
     assert attempt.status == "failed"
     assert attempt.error_type == "invalid_response"
     assert attempt.metadata["contract_failure"] == "invalid_shape"
+    assert attempt.metadata["response_retry_decision"] == "route_retry"
+    assert retry_attempt.status == "failed"
+    assert retry_attempt.error_type == "invalid_response"
+    assert retry_attempt.metadata["contract_failure"] == "invalid_shape"
+    assert retry_attempt.metadata["retry_policy"] == "structured_contract_retry"
 
     assert [%{role: "user"}] = Chat.list_recent_messages(scope, session)
   end
@@ -1229,7 +1234,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
                client_turn_id: "planner_contract_failure_widget_123"
              )
 
-    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, 2, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
 
       {:ok,
@@ -1261,12 +1266,19 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     assert [%{role: "user"}] = Chat.list_recent_messages(scope, session)
 
-    assert [attempt] = Attempts.list_for_session(scope, session)
+    assert [attempt, retry_attempt] = Attempts.list_for_session(scope, session)
     assert attempt.status == "failed"
     assert attempt.error_type == "invalid_response"
     assert attempt.metadata["contract_failure"] == "invalid_json"
+    assert attempt.metadata["response_retry_decision"] == "route_retry"
     assert attempt.metadata["planner_output_excerpt_redacted"] =~ "[EMAIL]"
     refute attempt.metadata["planner_output_excerpt_redacted"] =~ "user@example.com"
+    assert retry_attempt.status == "failed"
+    assert retry_attempt.error_type == "invalid_response"
+    assert retry_attempt.metadata["contract_failure"] == "invalid_json"
+    assert retry_attempt.metadata["retry_policy"] == "structured_contract_retry"
+    assert retry_attempt.metadata["planner_output_excerpt_redacted"] =~ "[EMAIL]"
+    refute retry_attempt.metadata["planner_output_excerpt_redacted"] =~ "user@example.com"
 
     assert [planner_step] = Chat.list_workflow_steps(scope, failed_turn)
     assert planner_step.stage == "planner"

@@ -16,6 +16,13 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
     invalid_json
     invalid_presentation_contract
     invalid_selected_products
+    inconsistent_answer_now
+    inconsistent_clarification
+    inconsistent_evidence
+    inconsistent_final_answer
+    inconsistent_safety_limit
+    inconsistent_tool_assessment
+    inconsistent_turn_action
     invalid_shape
     missing_message_content
     missing_required_fields

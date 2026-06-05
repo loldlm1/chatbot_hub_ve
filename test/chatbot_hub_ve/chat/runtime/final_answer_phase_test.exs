@@ -91,7 +91,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     assert Enum.map(result.attempts, & &1.metadata["phase_retry_index"]) == [0, 0, 1]
   end
 
-  test "planned answers retry OpenRouter fallback-model final answer contract failures on the primary model" do
+  test "planned answers retry fallback-model final answer contract failures on the primary model" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -110,7 +110,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "final_answer"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -135,8 +135,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
       assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :models) == ["openai/gpt-oss-120b"]
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -175,7 +175,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     assert Enum.at(result.attempts, 2).model == "openai/gpt-oss-120b"
 
     assert Enum.at(result.attempts, 2).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
 
     assert Enum.at(result.attempts, 2).metadata["llm_response_retry_remaining"] == 0
   end
@@ -203,7 +203,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
       assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-120b"
       assert Keyword.get(opts, :route_ids) == route_ids
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -217,8 +217,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
       assert request.metadata["workflow_phase"] == "final_answer"
       assert request.model == "openai/gpt-oss-120b"
-      assert Keyword.get(opts, :openrouter_primary_model_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "openrouter_primary_model_contract_retry"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
 
       {:ok,
        %Response{
@@ -234,7 +234,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
       assert request.model == "openai/gpt-oss-20b"
       assert Keyword.get(opts, :route_ids) == ["openrouter/openai/gpt-oss-20b"]
       assert Keyword.get(opts, :retry_policy) == "ordered_route_fallback"
-      refute Keyword.get(opts, :openrouter_primary_model_contract_retry)
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
@@ -278,7 +278,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
     assert Enum.at(result.attempts, 1).metadata["contract_failure"] == "invalid_json"
 
     assert Enum.at(result.attempts, 2).metadata["retry_policy"] ==
-             "openrouter_primary_model_contract_retry"
+             "structured_contract_retry"
 
     assert Enum.at(result.attempts, 3).model == "openai/gpt-oss-20b"
     assert Enum.at(result.attempts, 3).metadata["retry_policy"] == "ordered_route_fallback"
