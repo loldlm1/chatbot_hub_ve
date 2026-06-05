@@ -973,6 +973,44 @@ Latest Phase 49 Sprint 7 staging notes from 2026-06-05:
   patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
   or bodies, raw response keys, and hidden reasoning keys.
 
+Latest Phase 49 Sprint 8 staging notes from 2026-06-05:
+
+- Deployed staging commit:
+  `ba135b9704403ba01f58f3e4f87f868885897e81`.
+- Audit artifact:
+  `docs/phase-49-sprint-8-agent-audit.md`.
+- Required audit fix: chat and AgentMemory attempt metadata now redacts
+  token-like values under otherwise safe metadata keys, drops hidden-reasoning
+  keys, truncates metadata keys and string values, and bounds metadata lists.
+- Local validation before deploy: Phase 49 focused test slice passed 90 tests;
+  `mix precommit` passed 802 tests.
+- Health and migrations after deploy: `/up` returned healthy and release
+  migrations reported `Migrations already up`.
+- Final dry-run cap after deploy:
+  `daily_attempt_limit=220`, `rpm_limit=30`, `token_budget=420000`,
+  `tenant_route_limit=4`, `max_provider_requests=136`,
+  `current_daily_openrouter_attempts=34`, and
+  `remaining_daily_attempts_after_max=50`.
+- Final live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260605T114920Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Result: 5 completed cases, 0 failed cases, 22 total chat attempts, 17
+  succeeded attempts, 5 failed attempts recovered by retry/fallback, 3
+  same-route structured contract retries, 2 ordered-route fallbacks, 18 strict
+  response-format attempts, 4 tool-call attempts, and 0 mixed-contract attempts.
+  Remaining quality label: `price_comparison_missing` in 2 cases.
+- Contract failures observed and recovered during the successful run:
+  `answer_text_required` 3 times and `invalid_json` 1 time.
+- Route diagnostics are present per case. Final aggregate routes showed
+  `openrouter/deepseek/deepseek-v4-flash` for 20 attempts and
+  `openrouter/minimax/minimax-m2.7` for 2 fallback attempts.
+- Latest-session AgentMemory diagnostics were present in the report; sessions
+  with memory work showed 4 AgentMemory attempts, 2 strict response-format
+  memory attempts, 2 deterministic local memory attempts, and 0 failed memory
+  attempts.
+- Report safety scan was clean for OpenRouter key literals, bearer-token
+  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  or bodies, raw response keys, and hidden reasoning keys.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.

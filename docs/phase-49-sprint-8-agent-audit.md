@@ -75,6 +75,16 @@ lists to 50 entries before persistence.
 - `mix test test/chatbot_hub_ve/llm/attempts_test.exs test/chatbot_hub_ve/agent_memory/reasoning_attempts_test.exs`
 - Phase 49 focused slice:
   `mix test test/chatbot_hub_ve/llm/attempts_test.exs test/chatbot_hub_ve/llm/attempt_plan_metadata_test.exs test/chatbot_hub_ve/llm/attempt_runtime_test.exs test/chatbot_hub_ve/llm/attempt_runtime_contract_test.exs test/chatbot_hub_ve/llm/attempt_runtime_retry_test.exs test/chatbot_hub_ve/llm/attempt_runtime_route_pinning_test.exs test/chatbot_hub_ve/llm/attempt_retry_policy_test.exs test/chatbot_hub_ve/chat/runtime/attempt_runner_test.exs test/chatbot_hub_ve/chat/runtime/planner_phase_test.exs test/chatbot_hub_ve/chat/runtime/final_answer_phase_test.exs test/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase_test.exs test/chatbot_hub_ve/agent_memory/reasoning_attempts_test.exs test/chatbot_hub_ve/agent_memory/reasoning_attempt_runner_test.exs test/chatbot_hub_ve/agent_memory/deriver_test.exs test/chatbot_hub_ve/agent_memory/acceptance_test.exs test/chatbot_hub_ve/operations/assistant_evaluation_test.exs`
+- `mix precommit`
+- Staging deploy:
+  `ba135b9704403ba01f58f3e4f87f868885897e81`
+- Staging health and migrations:
+  `/up` returned healthy and release migrations reported `Migrations already up`.
+- Final staging OpenRouter report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260605T114920Z-ten_g6PuNsp2Cjaz4cpT.json`
+- Final staging report safety scan: clean for OpenRouter key literals,
+  bearer-token patterns, ChatbotHubVe token patterns, authorization keys, raw
+  provider keys or bodies, raw response keys, and hidden reasoning keys.
 
 Browser QA: not applicable. Sprint 8 changed backend metadata persistence,
 tests, and documentation only.
