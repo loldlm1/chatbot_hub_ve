@@ -557,6 +557,189 @@ local and staging QA.
   - Bounded staging QA report under `/tmp/assistant_evaluation/`.
   - Manual verification against a valid staging tenant.
 
+## Sprint 7: Staging Deploy And Live OpenRouter Runtime QA
+
+**Goal**: Deploy the Phase 49 unified attempt runtime to staging and capture a
+bounded live OpenRouter QA report proving the runtime is observable and does
+not require manual retry for normal assistant evaluation flows.
+
+**Demo/Validation**:
+
+- Staging runs the current committed Phase 49 code.
+- Staging health and migrations are current.
+- A dry-run proves the selected staging tenant, origin, route order, and budget
+  are safe before spending OpenRouter credits.
+- A bounded live OpenRouter report is written under `/tmp/assistant_evaluation/`
+  and contains `attempt_runtime_review`, per-case
+  `attempt_runtime_diagnostics`, route diagnostics, and latest AgentMemory
+  reasoning-attempt diagnostics without raw prompts, provider payloads, tokens,
+  credentials, authorization headers, raw customer messages, or hidden
+  reasoning.
+
+### Task 7.1: Pre-Deploy Local Readiness Check
+
+- **Location**:
+  - `docs/phase-49-unified-llm-attempt-runtime-plan.md`
+  - local git and Mix quality gates
+- **Description**: Confirm the worktree is clean except for the Sprint 7 plan
+  update, run a narrow local smoke if any code changed, and verify the latest
+  Phase 49 commits are present before deploying.
+- **Dependencies**: Sprint 6
+- **Acceptance Criteria**:
+  - Local worktree state is understood before deployment.
+  - No unrelated changes are bundled into the staging deploy.
+  - Any Sprint 7 code fixes, if needed, are validated locally before redeploy.
+- **Validation**:
+  - `git status --short`
+  - `mix precommit` only if Sprint 7 changes code.
+
+### Task 7.2: Deploy Current Phase 49 Build To Staging
+
+- **Location**:
+  - `config/deploy.yml`
+  - `config/deploy.staging.yml`
+  - staging host through Kamal
+- **Description**: Deploy the current commit to staging, run the release
+  migration flow, and verify the hub health endpoint before live QA.
+- **Dependencies**: Task 7.1
+- **Acceptance Criteria**:
+  - Kamal deploy completes or the exact blocker is captured.
+  - Staging `/up` returns a healthy response.
+  - The deployed commit can be identified in the handoff.
+- **Validation**:
+  - `kamal deploy -d staging`
+  - `curl -fsS http://82.39.186.26:34160/up`
+
+### Task 7.3: Run Bounded OpenRouter Evaluation Dry-Run
+
+- **Location**:
+  - `lib/mix/tasks/assistant.evaluate.ex`
+  - staging release command through Kamal
+- **Description**: Run the Phase 49 dry-run command against the valid staging
+  tenant and origin with tenant OpenRouter routes enabled and a bounded route
+  limit.
+- **Dependencies**: Task 7.2
+- **Acceptance Criteria**:
+  - Dry-run reports the expected tenant, origin, workflow contract, route mode,
+    route ids, route multiplier, max provider requests, and remaining daily
+    budget.
+  - The dry-run does not print raw prompts, messages, provider payloads, tokens,
+    credentials, or headers.
+- **Validation**:
+  - `kamal app exec -d staging --reuse "... assistant.evaluate ..."`
+
+### Task 7.4: Run Live OpenRouter QA And Inspect Safe Report
+
+- **Location**:
+  - `/tmp/assistant_evaluation/`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Execute the bounded live OpenRouter QA run, capture the
+  report path, inspect compact safe fields, and verify automatic retry/fallback
+  diagnostics are represented. If no natural fallback occurs, verify that the
+  report contains the diagnostic counters and note that forced fallback remains
+  covered by local fake-provider tests from Sprints 4-6.
+- **Dependencies**: Task 7.3
+- **Acceptance Criteria**:
+  - Live run completes or fails with a safe, actionable runtime reason.
+  - Report contains `attempt_runtime_review.totals`,
+    `attempt_runtime_review.retry_policies`,
+    per-case `attempt_runtime_diagnostics.rows`, and route diagnostics.
+  - AgentMemory reasoning-attempt diagnostics are visible for sessions that
+    produced memory attempts; absence is explicitly reported if no worker ran
+    during the bounded QA window.
+  - No report/log snippets used in handoff contain provider credentials, widget
+    tokens, raw prompts, raw provider bodies, raw customer messages,
+    authorization headers, session tokens, or hidden reasoning.
+- **Validation**:
+  - Bounded live QA command with `--execute`
+  - Compact JSON inspection of the written report
+
+### Task 7.5: Fix, Redeploy, And Re-Run If Staging Finds A Defect
+
+- **Location**:
+  - Narrow module/test files identified by the failed QA
+  - staging release through Kamal
+- **Description**: If staging QA exposes a concrete Phase 49 defect, patch only
+  that defect, run focused tests plus `mix precommit`, commit the fix, redeploy,
+  and repeat Tasks 7.2-7.4.
+- **Dependencies**: Task 7.4
+- **Acceptance Criteria**:
+  - Fixes are minimal, tenant-safe, and covered by local tests.
+  - The final staging report proves the fixed behavior.
+  - The Sprint handoff includes both the failed and successful safe report
+    paths when applicable.
+- **Validation**:
+  - Focused Mix tests for the patch
+  - `mix precommit`
+  - Redeployed staging QA
+
+## Sprint 8: Full Agent Audit And Final Redeploy
+
+**Goal**: Run a full agent audit of the Phase 49 architecture, apply any
+required hardening fixes, redeploy, and capture final staging proof for the
+unified attempt runtime.
+
+**Demo/Validation**:
+
+- Audit findings are listed with severity, file/line evidence, and remediation
+  status.
+- Required fixes are implemented and locally validated.
+- Staging is redeployed after audit fixes.
+- Final OpenRouter staging QA report confirms live chat and AgentMemory
+  observability remain safe after the audit.
+
+### Task 8.1: Run Full Agent Architecture And Security Audit
+
+- **Location**:
+  - `lib/chatbot_hub_ve/llm/**`
+  - `lib/chatbot_hub_ve/chat/runtime/**`
+  - `lib/chatbot_hub_ve/agent_memory/**`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/**`
+  - `docs/`
+- **Description**: Review the complete Phase 49 implementation for tenant
+  scoping, retry/fallback correctness, tool/strict separation, AgentMemory
+  safety, metadata redaction, report safety, cost controls, and rollback
+  posture.
+- **Dependencies**: Sprint 7
+- **Acceptance Criteria**:
+  - Findings are ranked by severity.
+  - Each finding has concrete file/line evidence.
+  - False positives and accepted residual risks are explicitly labeled.
+- **Validation**:
+  - Manual audit report in the Sprint handoff or a dedicated docs artifact.
+
+### Task 8.2: Implement Required Audit Fixes
+
+- **Location**:
+  - Narrow files identified by Task 8.1
+- **Description**: Patch only issues required to make Phase 49 production-safe
+  for staging and future production rollout.
+- **Dependencies**: Task 8.1
+- **Acceptance Criteria**:
+  - No unrelated refactors.
+  - Fixes preserve public widget/API contracts.
+  - Sensitive metadata and report surfaces remain allowlisted.
+- **Validation**:
+  - Focused tests for each fix
+  - `mix precommit`
+
+### Task 8.3: Final Redeploy And QA Report
+
+- **Location**:
+  - staging through Kamal
+  - `/tmp/assistant_evaluation/`
+- **Description**: Redeploy after audit fixes, rerun the bounded Phase 49
+  OpenRouter QA, and compare the final safe report with the Sprint 7 baseline.
+- **Dependencies**: Task 8.2
+- **Acceptance Criteria**:
+  - Staging health check passes after redeploy.
+  - Final report includes safe attempt-runtime and AgentMemory diagnostics.
+  - No sensitive data appears in handoff snippets.
+- **Validation**:
+  - `kamal deploy -d staging`
+  - `curl -fsS http://82.39.186.26:34160/up`
+  - Bounded `assistant.evaluate --execute` report
+
 ## Testing Strategy
 
 - Use fake providers and forced invalid structured responses for most retry and
@@ -567,7 +750,9 @@ local and staging QA.
 - Test AgentMemory derivation and validation with redacted event fixtures.
 - Add tenant isolation assertions wherever attempt/runtime code loads chat
   sessions, memory sessions, attempts, routes, or reasoning attempts.
-- Prefer focused tests per Sprint, then run `mix precommit` after Sprint 6.
+- Prefer focused tests per Sprint, then run `mix precommit` after code-changing
+  Sprints. Staging-only Sprints must still record exact deploy, health, dry-run,
+  and live-report commands/results.
 
 ## Potential Risks & Gotchas
 
@@ -592,6 +777,14 @@ local and staging QA.
 - **AgentMemory acceptance safety**: Retried memory derivation/validation must
   never bypass deterministic guardrails, provenance checks, or semantic
   validation.
+- **Staging external-state drift**: Tenant routes, OpenRouter credits, semantic
+  RAG health, catalog data, or staging secrets can change independently of the
+  code. Sprint 7 must dry-run first and stop with the exact blocker when
+  staging is not ready.
+- **Natural fallback may not occur**: A healthy bounded OpenRouter run might not
+  naturally trigger retry/fallback. Treat report shape and local forced-failure
+  tests as proof of instrumentation, and record whether live fallback occurred
+  naturally during the staging window.
 
 ## Rollback Plan
 
@@ -601,6 +794,9 @@ local and staging QA.
   restoring planner/final-answer phase retry calls.
 - After Sprint 5, rollback AgentMemory by reverting Sprint 5 and returning
   derivation/validation to direct `LLM.complete/2` calls plus Oban retries.
+- After Sprint 7 or Sprint 8, rollback staging with the existing Kamal rollback
+  process to the prior known-good image, then rerun the staging health check and
+  bounded dry-run.
 - No destructive database migrations are expected. If a Sprint adds metadata
   fields later, keep them additive and nullable so rolling rollback is safe.
 - Staging rollback uses the existing staging deployment rollback process and
