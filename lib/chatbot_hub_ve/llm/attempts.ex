@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.LLM.Attempts do
 
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Error
@@ -322,10 +323,15 @@ defmodule ChatbotHubVe.LLM.Attempts do
 
   defp safe_metadata(metadata) when is_map(metadata) do
     metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
-    |> Enum.reject(fn {key, _value} -> sensitive_key?(key) end)
-    |> Enum.map(fn {key, value} -> {key, safe_value(value)} end)
-    |> Map.new()
+    |> Enum.reduce(%{}, fn {key, value}, acc ->
+      key = key |> to_string() |> String.slice(0, 120)
+
+      if sensitive_key?(key) do
+        acc
+      else
+        Map.put(acc, key, safe_value(value, [key]))
+      end
+    end)
   end
 
   defp safe_metadata(_metadata), do: %{}
@@ -363,15 +369,42 @@ defmodule ChatbotHubVe.LLM.Attempts do
     normalized = key |> to_string() |> String.downcase()
 
     normalized not in @safe_metadata_keys and
-      Enum.any?(@sensitive_metadata_keys, &String.contains?(normalized, &1))
+      (JSONSanitizer.hidden_reasoning_key?(normalized) or
+         normalized == "reasoning" or
+         Enum.any?(@sensitive_metadata_keys, &String.contains?(normalized, &1)))
   end
 
-  defp safe_value(value) when is_binary(value), do: String.slice(value, 0, 500)
-  defp safe_value(value) when is_integer(value) or is_boolean(value) or is_nil(value), do: value
-  defp safe_value(value) when is_float(value), do: value
-  defp safe_value(value) when is_map(value), do: safe_metadata(value)
-  defp safe_value(value) when is_list(value), do: Enum.map(value, &safe_value/1)
-  defp safe_value(value), do: value |> inspect() |> String.slice(0, 500)
+  defp safe_value(value, path) when is_binary(value) do
+    value
+    |> JSONSanitizer.redact_string(path)
+    |> String.slice(0, 500)
+  end
+
+  defp safe_value(value, _path) when is_integer(value) or is_boolean(value) or is_nil(value),
+    do: value
+
+  defp safe_value(value, _path) when is_float(value), do: value
+
+  defp safe_value(value, path) when is_map(value) do
+    value
+    |> Enum.reduce(%{}, fn {key, nested_value}, acc ->
+      key = key |> to_string() |> String.slice(0, 120)
+
+      if sensitive_key?(key) do
+        acc
+      else
+        Map.put(acc, key, safe_value(nested_value, [key | path]))
+      end
+    end)
+  end
+
+  defp safe_value(value, path) when is_list(value) do
+    value
+    |> Enum.take(50)
+    |> Enum.map(&safe_value(&1, path))
+  end
+
+  defp safe_value(value, _path), do: value |> inspect() |> String.slice(0, 500)
 
   defp tap_usage({:ok, %Attempt{} = attempt} = result, %Scope{} = scope) do
     _ignored = Usage.record_llm_attempt(scope, attempt)

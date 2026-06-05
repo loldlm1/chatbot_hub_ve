@@ -114,6 +114,42 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttemptsTest do
     refute inspect(succeeded.metadata) =~ "secret"
   end
 
+  test "redacts sensitive values under allowed metadata keys", context do
+    long_status = String.duplicate("safe-", 150)
+
+    assert {:ok, attempt} =
+             ReasoningAttempts.create_started(context.scope, context.memory_session, %{
+               input_hash: hash("safe redacted input"),
+               source_start_sequence: context.message.sequence,
+               source_end_sequence: context.message.sequence,
+               source_message_ids: [context.message.id],
+               source_event_ids: [context.event.id],
+               metadata: %{
+                 "status" => "started Bearer abcdefghijklmnop",
+                 "workflow_phase" => long_status,
+                 "route_candidate_models" => Enum.map(1..60, &"model-#{&1}-chv_wgt_secret_token"),
+                 "nested" => %{
+                   "selected_model" => "model Bearer nestedsecrettoken",
+                   "raw_response" => "private response"
+                 },
+                 "hidden_reasoning" => "private chain of thought",
+                 "reasoning" => %{"content" => "private reasoning"}
+               }
+             })
+
+    assert attempt.metadata["status"] == "started [TOKEN]"
+    assert String.length(attempt.metadata["workflow_phase"]) == 500
+    assert length(attempt.metadata["route_candidate_models"]) == 50
+    assert Enum.all?(attempt.metadata["route_candidate_models"], &String.contains?(&1, "[TOKEN]"))
+    assert attempt.metadata["nested"]["selected_model"] == "model [TOKEN]"
+    refute Map.has_key?(attempt.metadata["nested"], "raw_response")
+    refute Map.has_key?(attempt.metadata, "hidden_reasoning")
+    refute Map.has_key?(attempt.metadata, "reasoning")
+    refute inspect(attempt.metadata) =~ "private"
+    refute inspect(attempt.metadata) =~ "secret_token"
+    refute inspect(attempt.metadata) =~ "nestedsecrettoken"
+  end
+
   test "does not list cross-tenant attempts", context do
     other_scope = scope_fixture()
 

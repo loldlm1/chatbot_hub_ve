@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempts do
   alias ChatbotHubVe.AgentMemory.ReasoningAttempt
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.Store
+  alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.Repo
@@ -215,36 +216,57 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempts do
   def safe_metadata(metadata) when is_map(metadata) do
     metadata
     |> Enum.reduce(%{}, fn {key, value}, acc ->
-      key = to_string(key)
+      key = key |> to_string() |> String.slice(0, 120)
 
       if sensitive_key?(key) do
         acc
       else
-        Map.put(acc, key, safe_metadata_value(value))
+        Map.put(acc, key, safe_metadata_value(value, [key]))
       end
     end)
   end
 
   def safe_metadata(_metadata), do: %{}
 
-  defp safe_metadata_value(%{} = value), do: safe_metadata(value)
+  defp safe_metadata_value(%{} = value, path) do
+    value
+    |> Enum.reduce(%{}, fn {key, nested_value}, acc ->
+      key = key |> to_string() |> String.slice(0, 120)
 
-  defp safe_metadata_value(values) when is_list(values) do
-    Enum.map(values, &safe_metadata_value/1)
+      if sensitive_key?(key) do
+        acc
+      else
+        Map.put(acc, key, safe_metadata_value(nested_value, [key | path]))
+      end
+    end)
   end
 
-  defp safe_metadata_value(value)
-       when is_binary(value) or is_boolean(value) or is_integer(value) or is_float(value),
+  defp safe_metadata_value(values, path) when is_list(values) do
+    values
+    |> Enum.take(50)
+    |> Enum.map(&safe_metadata_value(&1, path))
+  end
+
+  defp safe_metadata_value(value, path) when is_binary(value) do
+    value
+    |> JSONSanitizer.redact_string(path)
+    |> String.slice(0, 500)
+  end
+
+  defp safe_metadata_value(value, _path)
+       when is_boolean(value) or is_integer(value) or is_float(value),
        do: value
 
-  defp safe_metadata_value(nil), do: nil
-  defp safe_metadata_value(value), do: inspect(value)
+  defp safe_metadata_value(nil, _path), do: nil
+  defp safe_metadata_value(value, _path), do: value |> inspect() |> String.slice(0, 500)
 
   defp sensitive_key?(key) do
     normalized = String.downcase(key)
 
     normalized not in @safe_metadata_keys and
-      (normalized in @sensitive_exact_keys or
+      (JSONSanitizer.hidden_reasoning_key?(normalized) or
+         normalized == "reasoning" or
+         normalized in @sensitive_exact_keys or
          String.ends_with?(normalized, "_token") or
          Enum.any?(@sensitive_key_fragments, &String.contains?(normalized, &1)))
   end

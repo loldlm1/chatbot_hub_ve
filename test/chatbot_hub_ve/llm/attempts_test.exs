@@ -140,6 +140,49 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
     refute Map.has_key?(attempt.metadata, "provider_response")
   end
 
+  test "redacts sensitive values under otherwise safe metadata keys" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Hola")
+
+    long_phase = String.duplicate("phase-", 120)
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "openrouter",
+               model: "openrouter/deepseek/deepseek-v4-flash",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "prompt"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => long_phase,
+                 "route_id" => "openrouter/deepseek/deepseek-v4-flash Bearer abcdefghijklmnop",
+                 "provider_retry" => %{
+                   "source" => "fallback Bearer nestedsecrettoken",
+                   "raw_response" => "private response"
+                 },
+                 "hidden_reasoning" => "private chain of thought",
+                 "reasoning" => %{"content" => "private reasoning"},
+                 "candidate_route_ids" =>
+                   Enum.map(1..60, &"openrouter/model-#{&1}-chv_wgt_secret_token")
+               }
+             })
+
+    assert String.length(attempt.metadata["workflow_phase"]) == 500
+    assert attempt.metadata["route_id"] == "openrouter/deepseek/deepseek-v4-flash [TOKEN]"
+    assert attempt.metadata["provider_retry"]["source"] == "fallback [TOKEN]"
+    refute Map.has_key?(attempt.metadata["provider_retry"], "raw_response")
+    refute Map.has_key?(attempt.metadata, "hidden_reasoning")
+    refute Map.has_key?(attempt.metadata, "reasoning")
+    assert length(attempt.metadata["candidate_route_ids"]) == 50
+    assert Enum.all?(attempt.metadata["candidate_route_ids"], &String.contains?(&1, "[TOKEN]"))
+    refute inspect(attempt.metadata) =~ "private"
+    refute inspect(attempt.metadata) =~ "secret_token"
+    refute inspect(attempt.metadata) =~ "nestedsecrettoken"
+  end
+
   test "classifies structured contract failures separately from provider failures" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
