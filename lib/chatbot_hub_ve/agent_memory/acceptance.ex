@@ -11,11 +11,11 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
   alias ChatbotHubVe.AgentMemory.PeerCard
   alias ChatbotHubVe.AgentMemory.Prompts.MemoryValidator
   alias ChatbotHubVe.AgentMemory.ReasoningAttempt
+  alias ChatbotHubVe.AgentMemory.ReasoningAttemptRunner
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias ChatbotHubVe.AgentMemory.Validator
-  alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
@@ -36,10 +36,14 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
            Validator.validate_output(scope, memory_session, derivation_attempt.sanitized_output),
          {:ok, validation_input} <-
            build_validation_input(scope, memory_session, deterministic, opts),
-         {:ok, validation_attempt} <-
-           create_validation_attempt(scope, memory_session, derivation_attempt, validation_input),
-         {:ok, validation_output, response} <-
-           run_semantic_validation(scope, validation_attempt, validation_input, opts),
+         {:ok, validation_attempt, validation_output, response} <-
+           run_semantic_validation(
+             scope,
+             memory_session,
+             derivation_attempt,
+             validation_input,
+             opts
+           ),
          {:ok, result} <-
            persist_outcome(
              scope,
@@ -80,7 +84,15 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
   end
 
   defp create_validation_attempt(scope, memory_session, derivation_attempt, validation_input) do
-    ReasoningAttempts.create_started(scope, memory_session, %{
+    ReasoningAttempts.create_started(
+      scope,
+      memory_session,
+      validation_attempt_attrs(derivation_attempt, validation_input)
+    )
+  end
+
+  defp validation_attempt_attrs(derivation_attempt, validation_input) do
+    %{
       attempt_type: "memory_validation",
       schema_name: MemoryValidationContract.schema_name(),
       schema_version: MemoryValidationContract.schema_version(),
@@ -99,10 +111,16 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
         "schema_name" => MemoryValidationContract.schema_name(),
         "schema_version" => MemoryValidationContract.schema_version()
       }
-    })
+    }
   end
 
-  defp run_semantic_validation(_scope, _validation_attempt, %{candidates: []}, _opts) do
+  defp run_semantic_validation(
+         scope,
+         memory_session,
+         derivation_attempt,
+         %{candidates: []} = input,
+         _opts
+       ) do
     output = %{
       "schema_name" => MemoryValidationContract.schema_name(),
       "schema_version" => MemoryValidationContract.schema_version(),
@@ -118,45 +136,57 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
         latency_ms: 0
       })
 
-    {:ok, output, response}
-  end
-
-  defp run_semantic_validation(scope, validation_attempt, validation_input, opts) do
-    case LLM.complete(validation_input.request, llm_opts(opts)) do
-      {:ok, %Response{} = response} ->
-        candidate_refs = MemoryValidator.candidate_refs(validation_input.candidates)
-
-        case MemoryValidationContract.parse(response.content, candidate_refs) do
-          {:ok, output} ->
-            {:ok, output, response}
-
-          {:error, reason} ->
-            error =
-              LLMError.invalid_response("Memory validation output failed contract", %{
-                "contract_failure" => inspect(reason)
-              })
-
-            emit_failed_attempt(
-              scope,
-              ReasoningAttempts.mark_failed(scope, validation_attempt, error),
-              validation_attempt,
-              error
-            )
-
-            {:error, error}
-        end
-
-      {:error, %LLMError{} = error} ->
-        emit_failed_attempt(
-          scope,
-          ReasoningAttempts.mark_failed(scope, validation_attempt, error),
-          validation_attempt,
-          error
-        )
-
-        {:error, error}
+    with {:ok, validation_attempt} <-
+           create_validation_attempt(scope, memory_session, derivation_attempt, input) do
+      {:ok, validation_attempt, output, response}
     end
   end
+
+  defp run_semantic_validation(scope, memory_session, derivation_attempt, validation_input, opts) do
+    candidate_refs = MemoryValidator.candidate_refs(validation_input.candidates)
+    attempt_attrs = validation_attempt_attrs(derivation_attempt, validation_input)
+
+    case ReasoningAttemptRunner.complete(
+           scope,
+           memory_session,
+           validation_input.request,
+           llm_opts(opts),
+           attempt_attrs: attempt_attrs,
+           validator: &parse_validation_response(&1, candidate_refs),
+           persist_success?: false
+         ) do
+      {:ok, %{attempt: validation_attempt, output: validation_output, response: response}} ->
+        {:ok, validation_attempt, validation_output, response}
+
+      {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
+        failed_attempt = List.last(attempts)
+        emit_failed_attempt(scope, {:ok, failed_attempt}, failed_attempt, error)
+        {:error, error}
+
+      {:error, %LLMError{} = error} ->
+        {:error, error}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp parse_validation_response(%Response{} = response, candidate_refs) do
+    case MemoryValidationContract.parse(response.content, candidate_refs) do
+      {:ok, output} ->
+        {:ok, output}
+
+      {:error, reason} ->
+        {:error,
+         LLMError.invalid_response("Memory validation output failed contract", %{
+           "contract_failure" => contract_failure(reason)
+         })}
+    end
+  end
+
+  defp contract_failure({:invalid_json, _schema}), do: "invalid_json"
+  defp contract_failure({:invalid_root_keys, _keys}), do: "missing_required_fields"
+  defp contract_failure(_reason), do: "invalid_shape"
 
   defp persist_outcome(
          scope,
@@ -473,13 +503,29 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
   end
 
   defp llm_opts(opts) do
-    [
+    base_opts = [
       provider: Keyword.get(opts, :provider, config_value(:provider, @default_provider)),
       model: Keyword.get(opts, :model, config_value(:model, @default_model)),
-      skip_model_catalog_validation: true,
+      skip_model_catalog_validation: Keyword.get(opts, :skip_model_catalog_validation, true),
       structured_outputs: true,
       response_format: MemoryValidationContract.response_format()
     ]
+
+    base_opts
+    |> maybe_put_opt(:provider_module, Keyword.get(opts, :provider_module))
+    |> maybe_put_opt(:route_id, Keyword.get(opts, :route_id))
+    |> maybe_put_opt(:route_ids, Keyword.get(opts, :route_ids, config_value(:route_ids, [])))
+    |> maybe_put_opt(:models, Keyword.get(opts, :models))
+    |> maybe_put_opt(:provider_policy, Keyword.get(opts, :provider_policy))
+    |> maybe_put_opt(:reasoning_policy, Keyword.get(opts, :reasoning_policy))
+    |> maybe_put_opt(:reasoning, Keyword.get(opts, :reasoning))
+    |> maybe_put_opt(
+      :openrouter_provider_strategy,
+      Keyword.get(opts, :openrouter_provider_strategy)
+    )
+    |> maybe_put_opt(:timeout, Keyword.get(opts, :timeout))
+    |> maybe_put_opt(:max_attempts, Keyword.get(opts, :max_attempts))
+    |> maybe_put_opt(:llm_response_retry_budget, Keyword.get(opts, :llm_response_retry_budget))
   end
 
   defp config_value(key, default) do
@@ -586,4 +632,8 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
       peer_card_count: Enum.count(promoted, &(&1.type == :peer_card))
     }
   end
+
+  defp maybe_put_opt(opts, _key, nil), do: opts
+  defp maybe_put_opt(opts, _key, []), do: opts
+  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 end

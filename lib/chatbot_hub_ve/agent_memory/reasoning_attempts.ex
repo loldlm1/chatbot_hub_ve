@@ -40,6 +40,60 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempts do
     transcript
   )
 
+  @safe_metadata_keys MapSet.new(~w(
+    attempt_plan_version
+    attempt_runtime_attempt_count
+    attempt_runtime_decision
+    attempt_runtime_index
+    attempt_runtime_status
+    attempt_type
+    candidate_route_ids
+    execution_mode
+    failure
+    failure_category
+    fallback
+    fallback_from_route_id
+    fallback_reason
+    input_message_count
+    input_token_estimate
+    llm_response_retry_budget
+    llm_response_retry_remaining
+    max_output_tokens
+    model
+    output_tokens
+    phase_retry_index
+    provider
+    requested_model
+    requested_provider
+    response_format_sent
+    response_retry_decision
+    retry_policy
+    route_candidate_id
+    route_candidate_index
+    route_candidate_models
+    route_candidate_role
+    route_fallback
+    route_id
+    route_ids
+    route_retry_index
+    schema_hash
+    schema_name
+    schema_version
+    selected_model
+    selected_provider
+    status
+    structured_output_schema_name
+    structured_output_strict
+    structured_outputs_sent
+    task
+    terminal_failure_reason
+    tool_choice_sent
+    tool_choice_value
+    tools_enabled
+    tools_sent
+    workflow_phase
+  ))
+
   def create_started(%Scope{} = scope, %MemorySession{} = memory_session, attrs) do
     attrs = Map.new(attrs)
     metadata = safe_metadata(fetch_attr(attrs, :metadata, %{}))
@@ -94,17 +148,29 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempts do
     end
   end
 
-  def mark_failed(%Scope{} = scope, %ReasoningAttempt{} = attempt, %LLMError{} = error) do
+  def mark_failed(
+        %Scope{} = scope,
+        %ReasoningAttempt{} = attempt,
+        %LLMError{} = error,
+        attrs \\ %{}
+      ) do
     with :ok <- ensure_attempt(scope, attempt) do
+      attrs = Map.new(attrs)
+
       update_attrs = %{
         status: "failed",
         error_type: Atom.to_string(error.type),
         error_message: LLMError.sanitize_message(error.message),
         metadata:
-          merged_metadata(attempt.metadata, %{
-            "retryable" => error.retryable,
-            "failure_category" => LLMError.failure_category(error)
-          })
+          merged_metadata(
+            attempt.metadata,
+            error.metadata
+            |> Map.merge(fetch_attr(attrs, :metadata, %{}))
+            |> Map.merge(%{
+              "retryable" => error.retryable,
+              "failure_category" => LLMError.failure_category(error)
+            })
+          )
       }
 
       attempt
@@ -177,9 +243,10 @@ defmodule ChatbotHubVe.AgentMemory.ReasoningAttempts do
   defp sensitive_key?(key) do
     normalized = String.downcase(key)
 
-    normalized in @sensitive_exact_keys or
-      String.ends_with?(normalized, "_token") or
-      Enum.any?(@sensitive_key_fragments, &String.contains?(normalized, &1))
+    normalized not in @safe_metadata_keys and
+      (normalized in @sensitive_exact_keys or
+         String.ends_with?(normalized, "_token") or
+         Enum.any?(@sensitive_key_fragments, &String.contains?(normalized, &1)))
   end
 
   defp merged_metadata(current_metadata, metadata) do

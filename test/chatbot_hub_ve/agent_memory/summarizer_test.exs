@@ -61,6 +61,9 @@ defmodule ChatbotHubVe.AgentMemory.SummarizerTest do
     assert {:ok, first_result} =
              AgentMemory.summarize_session(context.scope, context.memory_session, max_events: 1)
 
+    assert first_result.attempt.provider == "local"
+    assert first_result.attempt.model == "deterministic"
+
     assert Enum.map(first_result.summaries, & &1.summary_type) == [
              "short",
              "long",

@@ -6,10 +6,63 @@ defmodule ChatbotHubVe.AgentMemory.AcceptanceTest do
   alias ChatbotHubVe.AgentMemory.Evals.Fixture
   alias ChatbotHubVe.AgentMemory.ReasoningAttempt
   alias ChatbotHubVe.AgentMemory.ReasoningAttempts
+  alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.Usage
 
   @fixture_path "test/support/fixtures/agent_memory/phase_48_eval_cases.json"
+
+  defmodule InvalidShapeThenValidationProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      [candidate_ref] = request.metadata["memory_validation_candidate_refs"]
+
+      [%{"source_event_ids" => source_event_ids, "source_message_ids" => source_message_ids}] =
+        request.metadata["memory_validation_candidates"]
+
+      output =
+        case Process.get(:validation_invalid_shape_seen?) do
+          true ->
+            %{
+              "decisions" => [
+                %{
+                  "candidate_ref" => candidate_ref,
+                  "status" => "supported",
+                  "risk_category" => "current_intent",
+                  "reason" => "supported_by_cited_events",
+                  "source_event_ids" => source_event_ids,
+                  "source_message_ids" => source_message_ids
+                }
+              ]
+            }
+
+          _other ->
+            Process.put(:validation_invalid_shape_seen?, true)
+
+            %{
+              "decisions" => [
+                %{
+                  "candidate_ref" => candidate_ref,
+                  "status" => "supported"
+                }
+              ]
+            }
+        end
+
+      Response.new(%{
+        content: Jason.encode!(output),
+        provider: "fake",
+        model: request.model,
+        usage: Usage.new(%{input_tokens: 20, output_tokens: 8}),
+        latency_ms: 1
+      })
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
 
   setup do
     scope = scope_fixture()
@@ -160,6 +213,49 @@ defmodule ChatbotHubVe.AgentMemory.AcceptanceTest do
 
     assert [] =
              AgentMemory.list_observations(context.scope, context.memory_session,
+               status: "accepted"
+             )
+  end
+
+  test "retries invalid semantic validation shape before promoting candidates", context do
+    Process.delete(:validation_invalid_shape_seen?)
+
+    output =
+      empty_output()
+      |> Map.put("candidate_conclusions", [
+        conclusion_candidate(context, "Current intent is finding a llave de paso.")
+      ])
+
+    {:ok, derivation_attempt} = derivation_attempt_fixture(context, output)
+
+    assert {:ok, result} =
+             Acceptance.accept_derivation_attempt(
+               context.scope,
+               context.memory_session,
+               derivation_attempt,
+               provider: :fake,
+               provider_module: InvalidShapeThenValidationProvider,
+               model: "fake:test",
+               llm_response_retry_budget: 1
+             )
+
+    assert [_accepted] = result.accepted
+    assert result.validation_attempt.status == "succeeded"
+    assert result.validation_attempt.metadata["retry_policy"] == "structured_contract_retry"
+    assert result.validation_attempt.sanitized_output["accepted_count"] == 1
+
+    assert [succeeded, failed] =
+             AgentMemory.list_reasoning_attempts(context.scope, context.memory_session,
+               attempt_type: "memory_validation"
+             )
+
+    assert succeeded.id == result.validation_attempt.id
+    assert failed.status == "failed"
+    assert failed.metadata["contract_failure"] == "invalid_shape"
+    assert failed.metadata["response_retry_decision"] == "route_retry"
+
+    assert [_conclusion] =
+             AgentMemory.list_conclusions(context.scope, context.memory_session,
                status: "accepted"
              )
   end

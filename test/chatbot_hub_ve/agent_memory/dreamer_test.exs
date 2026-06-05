@@ -37,6 +37,7 @@ defmodule ChatbotHubVe.AgentMemory.DreamerTest do
     assert result.attempt.attempt_type == "dream"
     assert result.attempt.status == "succeeded"
     assert result.attempt.provider == "local"
+    assert result.attempt.model == "deterministic"
     assert result.attempt.sanitized_output["source_observation_ids"] == [durable.id, transient.id]
     assert result.attempt.sanitized_output["conclusion_count"] == 2
     assert result.attempt.sanitized_output["peer_card_count"] == 1

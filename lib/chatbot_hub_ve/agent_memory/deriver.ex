@@ -6,10 +6,9 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Contracts.MemoryDerivationContract
   alias ChatbotHubVe.AgentMemory.Prompts.MemoryDeriver
-  alias ChatbotHubVe.AgentMemory.ReasoningAttempts
+  alias ChatbotHubVe.AgentMemory.ReasoningAttemptRunner
   alias ChatbotHubVe.AgentMemory.Session, as: MemorySession
   alias ChatbotHubVe.AgentMemory.Telemetry, as: MemoryTelemetry
-  alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.Tenants.Scope
@@ -37,8 +36,8 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
          selected_events when selected_events != [] <- MemoryDeriver.select_events(events, opts),
          {:ok, request} <-
            MemoryDeriver.build_request(scope, memory_session, selected_events, opts),
-         {:ok, attempt} <- create_attempt(scope, memory_session, selected_events, request) do
-      run_attempt(scope, attempt, request, opts)
+         attempt_attrs <- attempt_attrs(selected_events, request) do
+      run_attempt(scope, memory_session, attempt_attrs, request, opts)
     else
       [] ->
         emit_skip(scope, memory_session, "no_events")
@@ -52,10 +51,10 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
     end
   end
 
-  defp create_attempt(%Scope{} = scope, %MemorySession{} = memory_session, events, request) do
+  defp attempt_attrs(events, request) do
     selected_metadata = MemoryDeriver.selected_metadata(events)
 
-    ReasoningAttempts.create_started(scope, memory_session, %{
+    %{
       attempt_type: "memory_derivation",
       schema_name: MemoryDerivationContract.schema_name(),
       schema_version: MemoryDerivationContract.schema_version(),
@@ -72,69 +71,82 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
         "schema_name" => MemoryDerivationContract.schema_name(),
         "schema_version" => MemoryDerivationContract.schema_version()
       }
-    })
+    }
   end
 
-  defp run_attempt(scope, attempt, request, opts) do
-    case LLM.complete(request, llm_opts(opts)) do
-      {:ok, %Response{} = response} ->
-        persist_response(scope, attempt, response)
+  defp run_attempt(scope, memory_session, attempt_attrs, request, opts) do
+    case ReasoningAttemptRunner.complete(scope, memory_session, request, llm_opts(opts),
+           attempt_attrs: attempt_attrs,
+           validator: &parse_response/1,
+           success_metadata: &candidate_count_metadata/1
+         ) do
+      {:ok, %{attempt: attempt, output: sanitized_output}} ->
+        emit_succeeded_attempt(scope, {:ok, attempt}, sanitized_output)
+        {:ok, attempt}
+
+      {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
+        failed_attempt = List.last(attempts)
+        emit_failed_attempt(scope, {:ok, failed_attempt}, failed_attempt, error)
+        {:error, error}
 
       {:error, %LLMError{} = error} ->
-        emit_failed_attempt(
-          scope,
-          ReasoningAttempts.mark_failed(scope, attempt, error),
-          attempt,
-          error
-        )
-
         {:error, error}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp persist_response(scope, attempt, %Response{} = response) do
+  defp parse_response(%Response{} = response) do
     case MemoryDerivationContract.parse(response.content) do
       {:ok, sanitized_output} ->
-        result =
-          ReasoningAttempts.mark_succeeded(scope, attempt, response, sanitized_output, %{
-            metadata: %{
-              "candidate_observation_count" =>
-                length(List.wrap(sanitized_output["observations"])),
-              "candidate_commitment_count" =>
-                length(List.wrap(sanitized_output["assistant_commitments"])),
-              "candidate_conclusion_count" =>
-                length(List.wrap(sanitized_output["candidate_conclusions"]))
-            }
-          })
-
-        emit_succeeded_attempt(scope, result, sanitized_output)
-        result
+        {:ok, sanitized_output}
 
       {:error, reason} ->
-        error =
-          LLMError.invalid_response("Memory derivation output failed contract", %{
-            "contract_failure" => inspect(reason)
-          })
-
-        emit_failed_attempt(
-          scope,
-          ReasoningAttempts.mark_failed(scope, attempt, error),
-          attempt,
-          error
-        )
-
-        {:error, error}
+        {:error,
+         LLMError.invalid_response("Memory derivation output failed contract", %{
+           "contract_failure" => contract_failure(reason)
+         })}
     end
+  end
+
+  defp contract_failure({:invalid_json, _schema}), do: "invalid_json"
+  defp contract_failure({:missing_root_keys, _keys}), do: "missing_required_fields"
+  defp contract_failure(_reason), do: "invalid_shape"
+
+  defp candidate_count_metadata(sanitized_output) do
+    %{
+      "candidate_observation_count" => length(List.wrap(sanitized_output["observations"])),
+      "candidate_commitment_count" =>
+        length(List.wrap(sanitized_output["assistant_commitments"])),
+      "candidate_conclusion_count" => length(List.wrap(sanitized_output["candidate_conclusions"]))
+    }
   end
 
   defp llm_opts(opts) do
-    [
+    base_opts = [
       provider: Keyword.get(opts, :provider, config_value(:provider, @default_provider)),
       model: Keyword.get(opts, :model, config_value(:model, @default_model)),
-      skip_model_catalog_validation: true,
+      skip_model_catalog_validation: Keyword.get(opts, :skip_model_catalog_validation, true),
       structured_outputs: true,
       response_format: MemoryDerivationContract.response_format()
     ]
+
+    base_opts
+    |> maybe_put_opt(:provider_module, Keyword.get(opts, :provider_module))
+    |> maybe_put_opt(:route_id, Keyword.get(opts, :route_id))
+    |> maybe_put_opt(:route_ids, Keyword.get(opts, :route_ids, config_value(:route_ids, [])))
+    |> maybe_put_opt(:models, Keyword.get(opts, :models))
+    |> maybe_put_opt(:provider_policy, Keyword.get(opts, :provider_policy))
+    |> maybe_put_opt(:reasoning_policy, Keyword.get(opts, :reasoning_policy))
+    |> maybe_put_opt(:reasoning, Keyword.get(opts, :reasoning))
+    |> maybe_put_opt(
+      :openrouter_provider_strategy,
+      Keyword.get(opts, :openrouter_provider_strategy)
+    )
+    |> maybe_put_opt(:timeout, Keyword.get(opts, :timeout))
+    |> maybe_put_opt(:max_attempts, Keyword.get(opts, :max_attempts))
+    |> maybe_put_opt(:llm_response_retry_budget, Keyword.get(opts, :llm_response_retry_budget))
   end
 
   defp max_events(opts) do
@@ -152,6 +164,10 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
 
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
   defp positive_integer(_value, default), do: default
+
+  defp maybe_put_opt(opts, _key, nil), do: opts
+  defp maybe_put_opt(opts, _key, []), do: opts
+  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp emit_succeeded_attempt(scope, {:ok, attempt}, sanitized_output) do
     observation_count = length(List.wrap(sanitized_output["observations"]))
