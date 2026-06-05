@@ -930,6 +930,49 @@ Latest Phase 48 Sprint 13 staging notes from 2026-06-04:
   context, and preserved the read-only contract. Do not record the widget token
   or raw messages in handoffs.
 
+## Phase 49 Unified Attempt Runtime Staging QA Notes
+
+Latest Phase 49 Sprint 7 staging notes from 2026-06-05:
+
+- Deployed staging commit:
+  `ad3bce646ac27533c81f7eb146c3fd894db307d5`.
+- Tenant/origin: `ten_g6PuNsp2Cjaz4cpT`,
+  `http://82.39.186.26:34159`.
+- Health and migrations: `/up` returned healthy and release migrations reported
+  `Migrations already up`.
+- Deployment note: direct-port staging still requires stopping the running app
+  before deploy because `proxy: false` publishes `34160:4000`.
+- Sprint 7 defect found and fixed: safe assistant evaluation reports were not
+  serializing per-case route diagnostics. Commit
+  `ad3bce646ac27533c81f7eb146c3fd894db307d5` includes the fix and focused test
+  coverage.
+- Initial 2-route live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260605T111446Z-ten_g6PuNsp2Cjaz4cpT.json`.
+  It failed safely after 3 cases because both selected tenant routes timed out
+  for one case. The report contained ordered-route fallback counters and exposed
+  no app serialization defect after the fix.
+- Final dry-run cap after redeploy:
+  `daily_attempt_limit=220`, `rpm_limit=30`, `token_budget=420000`,
+  `tenant_route_limit=4`, `max_provider_requests=136`,
+  `current_daily_openrouter_attempts=19`, and
+  `remaining_daily_attempts_after_max=65`.
+- Final live report:
+  `/tmp/assistant_evaluation/assistant-evaluation-20260605T112150Z-ten_g6PuNsp2Cjaz4cpT.json`.
+- Result: 5 completed cases, 0 failed cases, 15 total chat attempts, 14
+  succeeded attempts, 1 timeout handled by ordered-route fallback, 13 strict
+  response-format attempts, 2 tool-call attempts, and 0 contract failures.
+  Remaining quality label: `price_comparison_missing` in 1 case.
+- Route diagnostics are present per case. Final aggregate routes showed
+  `openrouter/deepseek/deepseek-v4-flash` for 14 attempts and
+  `openrouter/minimax/minimax-m2.7` for 1 fallback attempt.
+- Latest-session AgentMemory diagnostics were present in the report; sessions
+  with memory work showed 4 AgentMemory attempts, 2 strict response-format
+  memory attempts, 2 deterministic local memory attempts, and 0 failed memory
+  attempts.
+- Report safety scan was clean for OpenRouter key literals, bearer-token
+  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  or bodies, raw response keys, and hidden reasoning keys.
+
 ## Files
 
 - `Dockerfile`: Phoenix release image with Tailwind/npm asset build.
