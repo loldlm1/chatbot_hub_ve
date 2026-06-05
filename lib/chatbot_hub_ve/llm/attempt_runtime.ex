@@ -11,6 +11,7 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.AttemptPlan
   alias ChatbotHubVe.LLM.AttemptPlanMetadata
+  alias ChatbotHubVe.LLM.AttemptRetryPolicy
   alias ChatbotHubVe.LLM.ContractFailure
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Request
@@ -66,6 +67,65 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
     def statuses, do: @statuses
   end
 
+  defmodule Run do
+    @moduledoc """
+    Final result for a bounded attempt-runtime execution.
+    """
+
+    alias ChatbotHubVe.LLM.AttemptRuntime.Result
+    alias ChatbotHubVe.LLM.AttemptRuntime.PinnedRoute
+
+    @statuses ~w(succeeded failed)a
+
+    @enforce_keys [:status, :result, :attempts, :metadata]
+    defstruct [
+      :status,
+      :result,
+      :pinned_route,
+      attempts: [],
+      decisions: [],
+      metadata: %{}
+    ]
+
+    @type status :: :succeeded | :failed
+
+    @type t :: %__MODULE__{
+            status: status(),
+            result: Result.t(),
+            attempts: [Result.t()],
+            decisions: [map()],
+            pinned_route: PinnedRoute.t() | nil,
+            metadata: map()
+          }
+
+    def statuses, do: @statuses
+  end
+
+  defmodule PinnedRoute do
+    @moduledoc """
+    Safe route/model pin captured from a successful attempt.
+    """
+
+    @enforce_keys [:provider, :model]
+    defstruct [
+      :provider,
+      :model,
+      :route_id,
+      :route_candidate_id,
+      :retry_policy,
+      metadata: %{}
+    ]
+
+    @type t :: %__MODULE__{
+            provider: String.t(),
+            model: String.t(),
+            route_id: String.t() | nil,
+            route_candidate_id: String.t() | nil,
+            retry_policy: String.t() | nil,
+            metadata: map()
+          }
+  end
+
   @type validator ::
           (Response.t() -> {:ok, term()} | {:error, Error.t()} | {:error, term()})
           | :skip
@@ -93,12 +153,132 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
     end
   end
 
+  @doc """
+  Executes a bounded retry/fallback loop around `complete_once/3`.
+  """
+  def complete_with_retries(%Request{} = request, llm_opts \\ [], opts \\ [])
+      when is_list(llm_opts) do
+    max_attempts = Keyword.get(opts, :max_attempts) || AttemptRetryPolicy.max_attempts(llm_opts)
+    do_complete_with_retries(request, llm_opts, opts, [], [], max_attempts)
+  end
+
+  def complete(%Request{} = request, llm_opts \\ [], opts \\ []),
+    do: complete_with_retries(request, llm_opts, opts)
+
   def succeeded?(%Result{status: :succeeded}), do: true
   def succeeded?(_result), do: false
 
   def failed?(%Result{status: :succeeded}), do: false
   def failed?(%Result{}), do: true
   def failed?(_result), do: false
+
+  def pin_winning_route(%Run{status: :succeeded, result: %Result{} = result}),
+    do: pin_winning_route(result)
+
+  def pin_winning_route(%Result{status: :succeeded, plan: %AttemptPlan{} = plan}) do
+    pinned = %PinnedRoute{
+      provider: plan.selected_provider || plan.provider,
+      model: plan.selected_model || plan.model,
+      route_id: plan.route_id,
+      route_candidate_id: plan.route_candidate_id,
+      retry_policy: plan.retry_policy,
+      metadata:
+        AttemptPlanMetadata.from_plan(plan, %{
+          "status" => "pinned_route",
+          "route_id" => plan.route_id,
+          "route_candidate_id" => plan.route_candidate_id,
+          "retry_policy" => plan.retry_policy
+        })
+    }
+
+    {:ok, pinned}
+  end
+
+  def pin_winning_route(_result), do: {:error, :no_successful_route}
+
+  def pinned_route_opts(%PinnedRoute{} = pinned, opts \\ []) do
+    opts
+    |> Keyword.put(:provider, pinned.provider)
+    |> Keyword.put(:model, pinned.model)
+    |> Keyword.put(:models, [pinned.model])
+    |> maybe_put_opt(:route_id, pinned.route_id)
+    |> maybe_put_opt(:route_ids, if(pinned.route_id, do: [pinned.route_id], else: []))
+    |> maybe_put_opt(:route_candidate_id, pinned.route_candidate_id)
+    |> Keyword.put(:pinned_route, true)
+  end
+
+  defp do_complete_with_retries(_request, _llm_opts, _opts, attempts, decisions, max_attempts)
+       when length(attempts) >= max_attempts do
+    result = List.last(attempts)
+
+    {:error,
+     %Run{
+       status: :failed,
+       result: result,
+       attempts: attempts,
+       decisions: decisions,
+       metadata: %{
+         "status" => "failed",
+         "terminal_reason" => "max_attempts_reached",
+         "attempt_count" => length(attempts)
+       }
+     }}
+  end
+
+  defp do_complete_with_retries(request, llm_opts, opts, attempts, decisions, max_attempts) do
+    case complete_once(request, llm_opts, opts) do
+      {:ok, %Result{} = result} ->
+        attempts = attempts ++ [result]
+        {:ok, pinned_route} = pin_winning_route(result)
+
+        {:ok,
+         %Run{
+           status: :succeeded,
+           result: result,
+           attempts: attempts,
+           decisions: decisions,
+           pinned_route: pinned_route,
+           metadata: %{
+             "status" => "succeeded",
+             "attempt_count" => length(attempts),
+             "winning_route_id" => pinned_route.route_id,
+             "winning_provider" => pinned_route.provider,
+             "winning_model" => pinned_route.model
+           }
+         }}
+
+      {:error, %Result{} = result} ->
+        attempts = attempts ++ [result]
+        decision = AttemptRetryPolicy.decide(result, llm_opts, attempts)
+        decisions = decisions ++ [decision.metadata]
+
+        case decision.action do
+          :stop ->
+            {:error,
+             %Run{
+               status: :failed,
+               result: result,
+               attempts: attempts,
+               decisions: decisions,
+               metadata: %{
+                 "status" => "failed",
+                 "attempt_count" => length(attempts),
+                 "terminal_reason" => decision.reason
+               }
+             }}
+
+          _retry_or_fallback ->
+            do_complete_with_retries(
+              request,
+              decision.llm_opts,
+              opts,
+              attempts,
+              decisions,
+              max_attempts
+            )
+        end
+    end
+  end
 
   defp prepare_once(%Request{} = request, llm_opts, opts) do
     with {:ok, request, route_opts} <- apply_route_catalog(request, llm_opts),
@@ -271,6 +451,11 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
       retry_policy: Keyword.get(llm_opts, :retry_policy),
       phase_retry_index: Keyword.get(llm_opts, :phase_retry_index, 0),
       route_retry_index: Keyword.get(llm_opts, :route_retry_index, 0),
+      fallback_from_route_id: Keyword.get(llm_opts, :fallback_from_route_id),
+      fallback: Keyword.get(llm_opts, :retry_policy) == "ordered_route_fallback",
+      fallback_reason:
+        Keyword.get(llm_opts, :ordered_route_fallback_reason) ||
+          Keyword.get(llm_opts, :fallback_reason),
       response_format:
         Keyword.get(llm_opts, :response_format) || request.metadata["response_format"],
       structured_outputs:
@@ -293,4 +478,8 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
         |> String.slice(0, 240)
     }
   end
+
+  defp maybe_put_opt(opts, _key, nil), do: opts
+  defp maybe_put_opt(opts, _key, []), do: opts
+  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 end

@@ -242,8 +242,11 @@ defmodule ChatbotHubVe.LLM.AttemptPlan do
       retry_policy: Keyword.get(llm_opts, :retry_policy),
       phase_retry_index: Keyword.get(llm_opts, :phase_retry_index, 0),
       route_retry_index: Keyword.get(llm_opts, :route_retry_index, 0),
+      fallback_from_route_id: Keyword.get(llm_opts, :fallback_from_route_id),
       fallback: Keyword.get(llm_opts, :retry_policy) == "ordered_route_fallback",
-      fallback_reason: Keyword.get(llm_opts, :ordered_route_fallback_reason),
+      fallback_reason:
+        Keyword.get(llm_opts, :ordered_route_fallback_reason) ||
+          Keyword.get(llm_opts, :fallback_reason),
       response_format:
         Keyword.get(llm_opts, :response_format) || request_metadata["response_format"],
       structured_outputs:
@@ -287,8 +290,11 @@ defmodule ChatbotHubVe.LLM.AttemptPlan do
       retry_policy: Keyword.get(llm_opts, :retry_policy),
       phase_retry_index: Keyword.get(llm_opts, :phase_retry_index, 0),
       route_retry_index: Keyword.get(llm_opts, :route_retry_index, 0),
+      fallback_from_route_id: Keyword.get(llm_opts, :fallback_from_route_id),
       fallback: Keyword.get(llm_opts, :retry_policy) == "ordered_route_fallback",
-      fallback_reason: Keyword.get(llm_opts, :ordered_route_fallback_reason),
+      fallback_reason:
+        Keyword.get(llm_opts, :ordered_route_fallback_reason) ||
+          Keyword.get(llm_opts, :fallback_reason),
       response_format:
         Keyword.get(llm_opts, :response_format) || request_metadata["response_format"],
       structured_outputs:
