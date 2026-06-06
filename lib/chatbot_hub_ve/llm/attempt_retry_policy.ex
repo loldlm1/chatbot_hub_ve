@@ -209,10 +209,10 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
 
   defp ordered_route_fallback(%Result{plan: %AttemptPlan{} = plan}, classification, llm_opts) do
     remaining_route_ids = remaining_route_ids(plan)
+    next_route_id = List.first(remaining_route_ids)
 
     llm_opts =
       llm_opts
-      |> Keyword.delete(:route_id)
       |> Keyword.delete(:model)
       |> Keyword.delete(:models)
       |> Keyword.delete(:route_candidate_id)
@@ -222,10 +222,12 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
       |> Keyword.delete(:structured_contract_retry)
       |> Keyword.delete(:llm_response_retry_budget_remaining)
       |> Keyword.put(:route_ids, remaining_route_ids)
+      |> Keyword.put(:candidate_route_ids, plan.candidate_route_ids)
       |> Keyword.put(:retry_policy, @ordered_route_fallback_policy)
       |> Keyword.put(:phase_retry_index, plan.phase_retry_index + 1)
       |> Keyword.put(:route_retry_index, 0)
       |> Keyword.put(:ordered_route_fallback_reason, classification.failure)
+      |> maybe_put(:route_id, next_route_id)
       |> maybe_put(:fallback_from_route_id, plan.route_id)
 
     %Decision{

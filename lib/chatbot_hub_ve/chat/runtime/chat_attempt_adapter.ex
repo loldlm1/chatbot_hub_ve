@@ -1,12 +1,12 @@
 defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptAdapter do
   @moduledoc """
-  Bridges chat phase attempts into the shared LLM attempt retry policy.
+  Legacy retry-decision bridge for chat phase attempts.
 
-  Chat phases still use `AttemptRunner.complete_phase/1` for provider execution,
-  tenant-scoped `LLM.Attempt` rows, context manifests, and structured-output
-  audit capture. This adapter owns the post-response contract-failure retry
-  decision so planner and final-answer phases do not carry OpenRouter-specific
-  retry branches.
+  Strict planner/final response-format phases now execute through
+  `ChatAttemptRuntimeAdapter` and `LLM.AttemptRuntime`. This module remains as a
+  pure compatibility helper for focused retry-policy tests and any older caller
+  that still needs to convert a persisted failed chat attempt into an
+  `AttemptRetryPolicy` decision.
   """
 
   alias ChatbotHubVe.LLM.Attempt

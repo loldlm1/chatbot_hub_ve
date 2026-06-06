@@ -44,6 +44,7 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
       :error,
       :normalized,
       :classification,
+      :context,
       metadata: %{}
     ]
 
@@ -61,6 +62,7 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
             error: Error.t() | nil,
             normalized: term(),
             classification: ContractFailure.t() | nil,
+            context: term(),
             metadata: map()
           }
 
@@ -144,9 +146,15 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
 
     case prepare_once(request, llm_opts, opts) do
       {:ok, route, route_opts, plan} ->
-        route
-        |> LLM.complete_prepared(route_opts)
-        |> handle_provider_result(plan, validator)
+        case prepare_attempt_context(route, route_opts, plan, opts) do
+          {:ok, route_opts, context} ->
+            route
+            |> complete_prepared(route_opts, opts)
+            |> handle_provider_result(plan, validator, context)
+
+          {:error, %Result{} = result} ->
+            {:error, result}
+        end
 
       {:error, %Result{} = result} ->
         {:error, result}
@@ -298,15 +306,69 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
   end
 
   defp apply_route_catalog(%Request{} = request, llm_opts) do
-    case Keyword.get(llm_opts, :route_id) do
-      route_id when is_binary(route_id) and route_id != "" ->
+    route_id = Keyword.get(llm_opts, :route_id)
+    route_ids = RouteCatalog.normalize_route_ids(Keyword.get(llm_opts, :route_ids))
+
+    candidate_route_ids =
+      RouteCatalog.normalize_route_ids(Keyword.get(llm_opts, :candidate_route_ids))
+
+    cond do
+      is_binary(route_id) and route_id != "" and candidate_route_ids != [] ->
+        apply_route_candidate_attrs(request, llm_opts, route_id, candidate_route_ids)
+
+      route_ids != [] ->
+        route_id =
+          if is_binary(route_id) and route_id != "", do: route_id, else: List.first(route_ids)
+
+        apply_route_candidate_attrs(request, llm_opts, route_id, route_ids)
+
+      is_binary(route_id) and route_id != "" ->
         apply_route_attrs(request, llm_opts, route_id)
 
-      _other ->
-        case RouteCatalog.normalize_route_ids(Keyword.get(llm_opts, :route_ids)) do
-          [route_id | _rest] -> apply_route_attrs(request, llm_opts, route_id)
-          [] -> {:ok, request, llm_opts}
-        end
+      true ->
+        {:ok, request, llm_opts}
+    end
+  end
+
+  defp apply_route_candidate_attrs(%Request{} = request, llm_opts, route_id, route_ids) do
+    with {:ok, candidate_attrs} <-
+           RouteCatalog.route_candidate_attrs(route_ids,
+             daily_attempt_limit: Keyword.get(llm_opts, :live_qa_daily_attempt_limit),
+             openrouter_provider_strategy: Keyword.get(llm_opts, :openrouter_provider_strategy)
+           ),
+         %{} = attrs <- Enum.find(candidate_attrs, &(&1.route_id == route_id)) do
+      route_opts =
+        llm_opts
+        |> Keyword.merge(attrs.llm_opts)
+        |> Keyword.put(:route_id, attrs.route_id)
+        |> Keyword.put(:route_ids, Keyword.get(llm_opts, :route_ids, route_ids))
+        |> Keyword.put(:candidate_route_ids, route_ids)
+        |> Keyword.put(:ordered_route_index, attrs.candidate_index)
+        |> Keyword.put(:ordered_route_count, length(candidate_attrs))
+        |> Keyword.put_new(:route_retry_index, 0)
+
+      request =
+        %{
+          request
+          | model: attrs.model,
+            metadata:
+              request.metadata
+              |> Map.put("route_id", attrs.route_id)
+              |> Map.put("route_candidate_id", attrs.candidate_id)
+              |> Map.put("route_candidate_index", attrs.candidate_index)
+              |> Map.put("route_candidate_role", attrs.candidate_role)
+        }
+
+      {:ok, request, route_opts}
+    else
+      nil ->
+        {:error,
+         Error.configuration_error("LLM route is not in the candidate list", %{
+           route_id: route_id
+         })}
+
+      {:error, %Error{} = error} ->
+        {:error, error}
     end
   end
 
@@ -328,28 +390,76 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
     end
   end
 
-  defp handle_provider_result({:ok, %Response{} = response}, %AttemptPlan{} = plan, validator) do
-    case validate_response(response, validator) do
-      {:ok, normalized} ->
-        {:ok, success_result(plan, response, normalized)}
+  defp complete_prepared(route, route_opts, opts) do
+    case Keyword.get(opts, :complete_prepared) do
+      complete_prepared when is_function(complete_prepared, 2) ->
+        complete_prepared.(route, route_opts)
 
-      {:error, %Error{} = error} ->
-        {:error, failure_result(:contract_error, plan, error, response)}
+      _other ->
+        LLM.complete_prepared(route, route_opts)
     end
   end
 
-  defp handle_provider_result({:error, %Error{} = error}, %AttemptPlan{} = plan, _validator) do
-    {:error, failure_result(failure_status(error), plan, error)}
+  defp prepare_attempt_context(route, route_opts, %AttemptPlan{} = plan, opts) do
+    case Keyword.get(opts, :before_attempt) do
+      before_attempt when is_function(before_attempt, 3) ->
+        case before_attempt.(route, route_opts, plan) do
+          {:ok, updated_route_opts, context} when is_list(updated_route_opts) ->
+            {:ok, updated_route_opts, context}
+
+          {:ok, updated_route_opts} when is_list(updated_route_opts) ->
+            {:ok, updated_route_opts, nil}
+
+          {:error, %Error{} = error} ->
+            {:error, failure_result(:provider_error, plan, error)}
+
+          {:error, reason} ->
+            error =
+              Error.configuration_error(
+                "LLM attempt could not be initialized",
+                safe_reason(reason)
+              )
+
+            {:error, failure_result(:terminal_no_route, plan, error)}
+        end
+
+      _other ->
+        {:ok, route_opts, nil}
+    end
   end
 
-  defp handle_provider_result({:error, reason}, %AttemptPlan{} = plan, _validator) do
+  defp handle_provider_result(
+         {:ok, %Response{} = response},
+         %AttemptPlan{} = plan,
+         validator,
+         context
+       ) do
+    case validate_response(response, validator) do
+      {:ok, normalized} ->
+        {:ok, success_result(plan, response, normalized, context)}
+
+      {:error, %Error{} = error} ->
+        {:error, failure_result(:contract_error, plan, error, response, context)}
+    end
+  end
+
+  defp handle_provider_result(
+         {:error, %Error{} = error},
+         %AttemptPlan{} = plan,
+         _validator,
+         context
+       ) do
+    {:error, failure_result(failure_status(error), plan, error, nil, context)}
+  end
+
+  defp handle_provider_result({:error, reason}, %AttemptPlan{} = plan, _validator, context) do
     error = Error.invalid_response("LLM provider returned an invalid result", safe_reason(reason))
-    {:error, failure_result(:provider_error, plan, error)}
+    {:error, failure_result(:provider_error, plan, error, nil, context)}
   end
 
-  defp handle_provider_result(_other, %AttemptPlan{} = plan, _validator) do
+  defp handle_provider_result(_other, %AttemptPlan{} = plan, _validator, context) do
     error = Error.invalid_response("LLM provider returned an invalid result")
-    {:error, failure_result(:provider_error, plan, error)}
+    {:error, failure_result(:provider_error, plan, error, nil, context)}
   end
 
   defp validate_response(%Response{} = response, validator) when is_function(validator, 1) do
@@ -379,12 +489,13 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
     })
   end
 
-  defp success_result(%AttemptPlan{} = plan, %Response{} = response, normalized) do
+  defp success_result(%AttemptPlan{} = plan, %Response{} = response, normalized, context) do
     %Result{
       status: :succeeded,
       plan: plan,
       response: response,
       normalized: normalized,
+      context: context,
       metadata:
         plan
         |> AttemptPlanMetadata.from_plan(%{
@@ -395,7 +506,13 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
     }
   end
 
-  defp failure_result(status, %AttemptPlan{} = plan, %Error{} = error, response \\ nil) do
+  defp failure_result(
+         status,
+         %AttemptPlan{} = plan,
+         %Error{} = error,
+         response \\ nil,
+         context \\ nil
+       ) do
     classification = ContractFailure.classify(error)
 
     %Result{
@@ -404,6 +521,7 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
       response: response,
       error: error,
       classification: classification,
+      context: context,
       metadata:
         plan
         |> AttemptPlanMetadata.from_plan(%{

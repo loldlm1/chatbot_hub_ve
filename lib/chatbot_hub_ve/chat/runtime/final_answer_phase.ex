@@ -10,10 +10,10 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.Runtime.ChatAttemptAdapter
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
+  alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StructuredOutputAudits
 
   def run(%{} = opts) do
@@ -62,7 +62,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     answer_attempt_number = length(tool_state.attempts) + 1
 
     with {:ok, response, started_attempt, failed_attempts} <-
-           call!(ops, :complete_phase).(%{
+           call!(ops, :complete_strict_phase).(%{
              scope: scope,
              session: session,
              user_message: user_message,
@@ -70,10 +70,13 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              llm_opts: answer_opts,
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
-             attempt_number: answer_attempt_number
+             attempt_number: answer_attempt_number,
+             validator: fn response ->
+               validate_final_answer_response(response, grounding_context)
+             end
            }),
          {:ok, result} <-
-           handle_successful_response_with_retry(%{
+           handle_successful_response(%{
              scope: scope,
              session: session,
              user_message: user_message,
@@ -269,26 +272,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   defp native_tool_orchestration?(llm_opts),
     do: Keyword.get(llm_opts, :native_tool_orchestration) == true
 
-  defp handle_successful_response_with_retry(%{} = opts) do
-    case handle_successful_response(opts) do
-      {:error, %{reason: %LLMError{} = error} = failure} ->
-        maybe_retry_structured_contract(opts, failure, error)
-
-      result ->
-        result
-    end
-  end
-
-  defp maybe_retry_structured_contract(%{} = opts, failure, %LLMError{} = error) do
-    ChatAttemptAdapter.retry_phase(%{
-      opts: opts,
-      failure: failure,
-      error: error,
-      phase_opts_key: :answer_opts,
-      on_success: &handle_successful_response_with_retry/1
-    })
-  end
-
   defp append_prompt_messages(prompt, []), do: prompt
 
   defp append_prompt_messages(prompt, messages) when is_list(messages) do
@@ -320,6 +303,21 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     |> Enum.map(fn message -> {message.role, message.content} end)
     |> :erlang.term_to_binary()
     |> then(&:crypto.hash(:sha256, &1))
+  end
+
+  defp validate_final_answer_response(%Response{tool_calls: tool_calls}, _grounding_context)
+       when tool_calls not in [nil, []] do
+    {:error,
+     LLMError.invalid_response("Assistant answer returned unexpected tool calls", %{
+       "contract_failure" => "unexpected_final_tool_calls"
+     })}
+  end
+
+  defp validate_final_answer_response(%Response{} = response, grounding_context) do
+    case RecommendationPresentation.normalize_response(response, grounding_context) do
+      {:ok, _response, presentation} -> {:ok, presentation}
+      {:error, %LLMError{} = error} -> {:error, error}
+    end
   end
 
   defp call!(ops, name), do: Map.fetch!(ops, name)

@@ -232,7 +232,8 @@ defmodule ChatbotHubVe.LLM.AttemptPlan do
       selected_provider: route[:provider_name] || route["provider_name"] || route[:provider],
       selected_model: route[:model] || route["model"] || request.model,
       route_id: request_metadata["route_id"] || Keyword.get(llm_opts, :route_id),
-      candidate_route_ids: Keyword.get(llm_opts, :route_ids, []),
+      candidate_route_ids:
+        Keyword.get(llm_opts, :candidate_route_ids) || Keyword.get(llm_opts, :route_ids, []),
       route_candidate_id: Keyword.get(llm_opts, :route_candidate_id),
       route_candidate_index: Keyword.get(llm_opts, :route_candidate_index),
       route_candidate_role: Keyword.get(llm_opts, :route_candidate_role),
@@ -280,7 +281,8 @@ defmodule ChatbotHubVe.LLM.AttemptPlan do
       selected_provider: Keyword.get(llm_opts, :provider) || attr(attrs, :provider),
       selected_model: Keyword.get(llm_opts, :model) || attr(attrs, :model) || request.model,
       route_id: Keyword.get(llm_opts, :route_id),
-      candidate_route_ids: Keyword.get(llm_opts, :route_ids, []),
+      candidate_route_ids:
+        Keyword.get(llm_opts, :candidate_route_ids) || Keyword.get(llm_opts, :route_ids, []),
       route_candidate_id: Keyword.get(llm_opts, :route_candidate_id),
       route_candidate_index: Keyword.get(llm_opts, :route_candidate_index),
       route_candidate_role: Keyword.get(llm_opts, :route_candidate_role),

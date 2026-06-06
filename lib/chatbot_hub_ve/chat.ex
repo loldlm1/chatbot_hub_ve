@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat do
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Runtime.AttemptRunner
+  alias ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter
   alias ChatbotHubVe.Chat.Runtime.FailureMetadata
   alias ChatbotHubVe.Chat.Runtime.LegacyDirectWorkflow
   alias ChatbotHubVe.Chat.Runtime.PlannedWorkflow
@@ -516,6 +517,7 @@ defmodule ChatbotHubVe.Chat do
       build_phase_request: &build_phase_request/8,
       complete_phase: &AttemptRunner.complete_phase/1,
       complete_phase_with_fallback: &AttemptRunner.complete_phase_with_fallback/8,
+      complete_strict_phase: &ChatAttemptRuntimeAdapter.complete_phase/1,
       complete_workflow_step: &WorkflowStepRecorder.complete/5,
       fail_workflow_step: &WorkflowStepRecorder.fail/4,
       list_recent_messages: &list_recent_messages/2,

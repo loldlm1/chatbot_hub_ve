@@ -38,7 +38,13 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     assert fallback_decision.retry_policy == "ordered_route_fallback"
     assert fallback_decision.route_ids == [@fallback_route]
     assert Keyword.fetch!(fallback_decision.llm_opts, :route_ids) == [@fallback_route]
-    refute Keyword.has_key?(fallback_decision.llm_opts, :route_id)
+    assert Keyword.fetch!(fallback_decision.llm_opts, :route_id) == @fallback_route
+
+    assert Keyword.fetch!(fallback_decision.llm_opts, :candidate_route_ids) == [
+             @primary_route,
+             @fallback_route
+           ]
+
     refute Keyword.has_key?(fallback_decision.llm_opts, :llm_response_retry_budget_remaining)
   end
 

@@ -10,7 +10,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
   alias ChatbotHubVe.AgentMemory.MemoryGuard
   alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
-  alias ChatbotHubVe.Chat.Runtime.ChatAttemptAdapter
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.ReasoningPolicy
@@ -34,6 +33,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     allowed_next_actions = Map.get(opts, :allowed_next_actions, [])
     prior_attempts = Map.get(opts, :prior_attempts, [])
     attempt_number = Map.get(opts, :attempt_number, length(prior_attempts) + 1)
+    allow_initial_final_answer? = Map.get(opts, :allow_initial_final_answer?, false)
 
     step =
       call!(ops, :start_workflow_step).(
@@ -67,7 +67,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       |> put_phase_call_metadata("planner", prior_attempts)
 
     with {:ok, response, started_attempt, failed_attempts} <-
-           call!(ops, :complete_phase).(%{
+           call!(ops, :complete_strict_phase).(%{
              scope: scope,
              session: session,
              user_message: user_message,
@@ -75,10 +75,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              llm_opts: llm_opts,
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
-             attempt_number: attempt_number
+             attempt_number: attempt_number,
+             validator: fn response ->
+               validate_planner_response(
+                 response,
+                 planner_stage,
+                 allowed_next_actions,
+                 allow_initial_final_answer?
+               )
+             end
            }),
          {:ok, result} <-
-           handle_successful_response_with_retry(%{
+           handle_successful_response(%{
              scope: scope,
              session: session,
              user_message: user_message,
@@ -92,7 +100,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              workflow_phase: workflow_phase,
              planner_stage: planner_stage,
              allowed_next_actions: allowed_next_actions,
-             allow_initial_final_answer?: Map.get(opts, :allow_initial_final_answer?, false),
+             allow_initial_final_answer?: allow_initial_final_answer?,
              ops: ops
            }) do
       workflow_step_metadata =
@@ -135,16 +143,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
 
         {:error,
          %{session: session, user_message: user_message, attempts: attempts, reason: error}}
-    end
-  end
-
-  defp handle_successful_response_with_retry(%{} = opts) do
-    case handle_successful_response(opts) do
-      {:error, %{reason: %LLMError{} = error} = failure} ->
-        maybe_retry_structured_contract(opts, failure, error)
-
-      result ->
-        result
     end
   end
 
@@ -207,16 +205,6 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     end
   end
 
-  defp maybe_retry_structured_contract(%{} = opts, failure, %LLMError{} = error) do
-    ChatAttemptAdapter.retry_phase(%{
-      opts: opts,
-      failure: failure,
-      error: error,
-      phase_opts_key: :llm_opts,
-      on_success: &handle_successful_response_with_retry/1
-    })
-  end
-
   defp planner_opts(llm_opts) do
     if Keyword.get(llm_opts, :provider) in [:openrouter, "openrouter"] do
       llm_opts
@@ -242,6 +230,25 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
           |> Map.put("planner_stage", planner_stage)
           |> Map.put("allowed_next_actions", allowed_next_actions)
     }
+  end
+
+  defp validate_planner_response(
+         %Response{} = response,
+         planner_stage,
+         allowed_next_actions,
+         allow_initial_final_answer?
+       ) do
+    case PlannerDecision.from_response(response,
+           planner_stage: planner_stage,
+           allowed_next_actions: allowed_next_actions,
+           allow_initial_final_answer?: allow_initial_final_answer?
+         ) do
+      {:ok, decision} ->
+        {:ok, decision}
+
+      {:error, %LLMError{} = error} ->
+        {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
+    end
   end
 
   defp planner_stage_error(%LLMError{} = error, planner_stage, allowed_next_actions) do
