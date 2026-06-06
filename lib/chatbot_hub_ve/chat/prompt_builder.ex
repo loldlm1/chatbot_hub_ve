@@ -278,6 +278,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             budget,
             fixed_messages ++ [latest_user_message]
           ),
+        planner_stage: planner_stage,
         latest_message: user_message,
         extra_messages: extra_context_messages
       )
@@ -429,6 +430,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             budget,
             fixed_messages ++ [latest_user_message]
           ),
+        planner_stage: planner_stage,
+        planner_prompt_variant: planner_review_prompt_variant(planner_stage),
         latest_message: user_message,
         extra_messages: legacy_context_messages
       )

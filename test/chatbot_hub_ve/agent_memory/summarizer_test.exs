@@ -77,6 +77,17 @@ defmodule ChatbotHubVe.AgentMemory.SummarizerTest do
 
     assert Enum.all?(first_result.summaries, &(&1.summary_token_estimate > 0))
 
+    assert Enum.find(first_result.summaries, &(&1.summary_type == "short")).content_redacted =~
+             "Referencia corta de memoria:"
+
+    assert Enum.find(first_result.summaries, &(&1.summary_type == "current_state")).content_redacted =~
+             "Referencia de estado conversacional previo:"
+
+    refute Enum.any?(
+             first_result.summaries,
+             &String.starts_with?(&1.content_redacted, "Estado actual:")
+           )
+
     {_message2, event2} = append_event(context, "Prefiero opciones economicas siempre")
 
     assert {:ok, second_result} =

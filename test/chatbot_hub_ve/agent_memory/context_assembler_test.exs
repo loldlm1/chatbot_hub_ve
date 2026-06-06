@@ -156,6 +156,172 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssemblerTest do
     refute inspect(result.messages) =~ "chv_wgt_SECRET123"
   end
 
+  test "omits stale active memory when the latest turn changes topic", context do
+    %{event: event, message: first_message} =
+      append_event(context, "Necesito reparar una fuga en la poceta")
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(context.scope, context.memory_session, %{
+        summary_type: "current_state",
+        status: "current",
+        content_redacted: "El cliente sigue comparando reparaciones de poceta y silicon.",
+        summary_token_estimate: 18,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    {:ok, _observation} =
+      AgentMemory.create_observation(context.scope, context.memory_session, %{
+        observer_peer_id: context.assistant.id,
+        observed_peer_id: context.shopper.id,
+        source_event_id: event.id,
+        level: "commitment",
+        status: "accepted",
+        content: "Assistant committed to compare the previously listed plumbing options.",
+        confidence: "high",
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "durable_memory",
+        expires_at: future()
+      })
+
+    assert {:ok, %{message: latest_message}} =
+             Chat.append_user_message(
+               context.scope,
+               context.chat_session,
+               "Ya no quiero esas opciones, ahora necesito un martillo para madera"
+             )
+
+    assert {:ok, result} =
+             ContextAssembler.assemble(
+               context.scope,
+               context.chat_session,
+               Chat.list_recent_messages(context.scope, context.chat_session),
+               phase: :planner,
+               prompt_budget: PromptBudget.new(target_input_tokens: 500),
+               max_context_tokens: 600,
+               latest_message: latest_message
+             )
+
+    layer_names = Enum.map(result.messages, & &1.metadata["context_layer"])
+    refute "current_state" in layer_names
+    refute "commitments" in layer_names
+    assert "planner_recent_transcript" in layer_names
+
+    query_plan =
+      get_in(result.context_manifest_metadata, ["context_assembler", "query_plan"])
+
+    assert query_plan["intent"] == "topic_change"
+    assert query_plan["contradiction_preference"] == "prefer_current_turn"
+
+    omission_reasons =
+      result.omissions["layers"]
+      |> Enum.map(& &1["reason"])
+
+    assert "stale_current_turn_override" in omission_reasons
+
+    safe_manifest_dump = inspect(result.context_manifest_metadata)
+    refute safe_manifest_dump =~ "poceta"
+    refute safe_manifest_dump =~ "martillo"
+    refute safe_manifest_dump =~ "previously listed plumbing"
+  end
+
+  test "tool orchestrator receives only minimal query-relevant memory", context do
+    %{event: event, message: first_message} =
+      append_event(context, "Necesito una bomba sumergible")
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(context.scope, context.memory_session, %{
+        summary_type: "current_state",
+        status: "current",
+        content_redacted: "La tarea previa trata sobre una bomba sumergible disponible.",
+        summary_token_estimate: 16,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    {:ok, observation} =
+      AgentMemory.create_observation(context.scope, context.memory_session, %{
+        observer_peer_id: context.assistant.id,
+        observed_peer_id: context.shopper.id,
+        source_event_id: event.id,
+        level: "explicit",
+        status: "accepted",
+        content: "User prefers economical product comparisons.",
+        confidence: "high",
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "durable_memory",
+        expires_at: future()
+      })
+
+    {:ok, _peer_card} =
+      AgentMemory.create_peer_card(context.scope, %{
+        observer_peer_id: context.assistant.id,
+        observed_peer_id: context.shopper.id,
+        chat_session_id: context.chat_session.id,
+        source_observation_id: observation.id,
+        entry_type: "preference",
+        status: "active",
+        content: "Prefers economical product comparisons.",
+        position: 1,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_observation_ids: [observation.id],
+        privacy_class: "derived",
+        retention_policy: "durable_memory"
+      })
+
+    assert {:ok, %{message: latest_message}} =
+             Chat.append_user_message(
+               context.scope,
+               context.chat_session,
+               "Necesito una bomba sumergible disponible"
+             )
+
+    assert {:ok, result} =
+             ContextAssembler.assemble(
+               context.scope,
+               context.chat_session,
+               [],
+               phase: :tool_orchestrator,
+               prompt_budget: PromptBudget.new(target_input_tokens: 500),
+               max_context_tokens: 600,
+               latest_message: latest_message
+             )
+
+    layer_names = Enum.map(result.messages, & &1.metadata["context_layer"])
+    assert "current_state" in layer_names
+    refute "peer_card" in layer_names
+    refute "summary" in layer_names
+
+    assert get_in(result.context_manifest_metadata, [
+             "context_assembler",
+             "query_plan",
+             "memory_product_types"
+           ]) == ["current_state", "relevant_conclusions", "negative_findings"]
+
+    assert Enum.any?(
+             result.omissions["layers"],
+             &(&1["name"] == "peer_card" and &1["reason"] == "phase_excluded")
+           )
+  end
+
   defp append_event(context, content) do
     message = chat_message_fixture(context.scope, context.chat_session, content)
 

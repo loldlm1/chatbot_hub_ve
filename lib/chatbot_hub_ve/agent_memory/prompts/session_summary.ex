@@ -27,7 +27,7 @@ defmodule ChatbotHubVe.AgentMemory.Prompts.SessionSummary do
     |> source_fragments()
     |> Enum.take(-6)
     |> Enum.join(" ")
-    |> prefix("Resumen corto")
+    |> prefix("Referencia corta de memoria")
     |> redact_and_bound()
   end
 
@@ -38,14 +38,14 @@ defmodule ChatbotHubVe.AgentMemory.Prompts.SessionSummary do
     ]
     |> Enum.reject(&blank?/1)
     |> Enum.join(" ")
-    |> prefix("Resumen largo")
+    |> prefix("Referencia larga de memoria")
     |> redact_and_bound()
   end
 
   def render("current_state", payload) do
     payload
     |> current_state_fragment()
-    |> prefix("Estado actual")
+    |> prefix("Referencia de estado conversacional previo")
     |> redact_and_bound()
   end
 
