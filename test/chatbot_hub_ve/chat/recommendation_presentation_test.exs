@@ -208,6 +208,82 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert [%{"title" => "Manguera flexible lavamanos"}] = public_grounding["citations"]
   end
 
+  test "allows high-risk visible facts that match selected product evidence" do
+    context = context_fixture(%{"evidence_status" => "sufficient"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "La manguera flexible lavamanos cuesta USD 12.00, esta disponible y puedes comprarla.",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation.mode == "recommended"
+    assert normalized.content =~ "USD 12.00"
+    refute Map.has_key?(normalized.metadata, "recommendation_presentation_issue")
+  end
+
+  test "rejects unsupported visible price, delivery, and payment claims safely" do
+    context = context_fixture(%{"evidence_status" => "sufficient"})
+
+    answer =
+      "La manguera cuesta USD 99.00, llega hoy por delivery y acepta pago movil."
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => answer,
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
+
+    assert error.message == "Assistant answer includes unsupported grounded claims"
+    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert error.metadata["grounding_validation"] == "answer_claims_v1"
+    assert error.metadata["unsupported_claim_count"] == 3
+    assert "price" in error.metadata["unsupported_claim_categories"]
+    assert "delivery" in error.metadata["unsupported_claim_categories"]
+    assert "payment_method" in error.metadata["unsupported_claim_categories"]
+
+    assert [%{"amount" => "99", "currency" => "USD"}] =
+             error.metadata["unsupported_claims"]
+             |> Enum.find(&(&1["category"] == "price"))
+             |> Map.fetch!("values")
+
+    refute inspect(error.metadata) =~ answer
+    refute inspect(error.metadata) =~ "llega hoy"
+    refute inspect(error.metadata) =~ "pago movil"
+  end
+
+  test "allows absent evidence answers that explicitly state limitations" do
+    context = context_fixture(%{"evidence_status" => "none"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "No puedo confirmar envio, garantia ni metodos de pago sin evidencia de la tienda.",
+          "card_mode" => "none",
+          "selected_products" => []
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
+    assert normalized.content =~ "No puedo confirmar"
+  end
+
   test "preserves no-card answer text even when evidence is sufficient" do
     context = context_fixture(%{"evidence_status" => "sufficient"})
 

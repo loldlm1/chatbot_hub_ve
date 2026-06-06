@@ -142,7 +142,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
        %Response{
          content:
            Jason.encode!(%{
-             "answer_text" => "Te recomiendo revisar las opciones disponibles de ropa formal.",
+             "answer_text" => "Te recomiendo revisar las opciones relevantes de ropa formal.",
              "card_mode" => "none",
              "selected_products" => []
            }),
@@ -167,7 +167,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "Te recomiendo revisar las opciones disponibles de ropa formal."
+             "Te recomiendo revisar las opciones relevantes de ropa formal."
 
     assert Enum.map(result.attempts, & &1.status) == ["succeeded", "failed", "succeeded"]
     assert Enum.at(result.attempts, 1).model == "openai/gpt-oss-20b"
@@ -240,7 +240,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
        %Response{
          content:
            Jason.encode!(%{
-             "answer_text" => "Te recomiendo revisar las opciones disponibles de ropa formal.",
+             "answer_text" => "Te recomiendo revisar las opciones relevantes de ropa formal.",
              "card_mode" => "none",
              "selected_products" => []
            }),
@@ -266,7 +266,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhaseTest do
              )
 
     assert result.assistant_message.content_redacted =~
-             "Te recomiendo revisar las opciones disponibles de ropa formal."
+             "Te recomiendo revisar las opciones relevantes de ropa formal."
 
     assert Enum.map(result.attempts, & &1.status) == [
              "succeeded",

@@ -129,6 +129,33 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     assert Keyword.fetch!(decision.llm_opts, :llm_response_retry_budget_remaining) == 0
   end
 
+  test "grounding failures retry same route but do not route fallback after budget is spent" do
+    result = contract_result("unsupported_grounding_claims")
+
+    decision =
+      AttemptRetryPolicy.decide(result,
+        route_id: @primary_route,
+        route_ids: [@primary_route, @fallback_route],
+        llm_response_retry_budget: 1
+      )
+
+    assert decision.action == :retry_same_route
+    assert decision.retry_policy == "structured_contract_retry"
+    assert decision.failure == "unsupported_grounding_claims"
+    assert Keyword.fetch!(decision.llm_opts, :llm_response_retry_budget_remaining) == 0
+
+    retried_result =
+      result
+      |> Map.update!(:plan, &%{&1 | phase_retry_index: 1, route_retry_index: 1})
+
+    stop_decision = AttemptRetryPolicy.decide(retried_result, decision.llm_opts, [result])
+
+    assert stop_decision.action == :stop
+    assert stop_decision.terminal? == true
+    assert stop_decision.reason == "unsupported_grounding_claims"
+    refute Keyword.get(stop_decision.llm_opts, :retry_policy) == "ordered_route_fallback"
+  end
+
   defp contract_result(failure) do
     error =
       Error.invalid_response("Contract failed", %{

@@ -30,6 +30,7 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
     structured_output_truncated_no_content
     tool_objective_required
     unexpected_final_tool_calls
+    unsupported_grounding_claims
     unsafe_semantic_validation_output
   )
 
@@ -123,7 +124,9 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
     failure = normalized_failure(failure)
     category = category(failure)
     retryable = failure in @retryable_contract_failures and Keyword.get(opts, :retryable, true)
-    route_fallback = retryable and Keyword.get(opts, :route_fallback, true)
+
+    route_fallback =
+      retryable and not grounding_failure?(failure) and Keyword.get(opts, :route_fallback, true)
 
     %__MODULE__{
       failure: failure,
@@ -191,6 +194,10 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
       String.contains?(failure, "unexpected_final_tool_calls") ->
         "unexpected_final_tool_calls"
 
+      String.contains?(failure, "unsupported_grounding_claim") or
+          String.contains?(failure, "claim_grounding") ->
+        "unsupported_grounding_claims"
+
       String.contains?(failure, "missing_required") ->
         "missing_required_fields"
 
@@ -226,6 +233,10 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
   defp category("answer_text_required"), do: "blank_structured_answer"
   defp category("structured_output_truncated_no_content"), do: "structured_output_truncated"
   defp category("unexpected_final_tool_calls"), do: "unexpected_tool_calls"
+  defp category("unsupported_grounding_claims"), do: "claim_grounding_failure"
   defp category("unsafe_semantic_validation_output"), do: "unsafe_semantic_validation_output"
   defp category(_failure), do: "structured_contract_failure"
+
+  defp grounding_failure?("unsupported_grounding_claims"), do: true
+  defp grounding_failure?(_failure), do: false
 end

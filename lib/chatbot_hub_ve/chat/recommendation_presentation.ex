@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Chat.AnswerClaims
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.RAG.Citation
@@ -300,8 +301,21 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     end
   end
 
-  defp grounded_answer(answer_text, presentation, presentation_issue, _context),
-    do: {:ok, answer_text, presentation, presentation_issue}
+  defp grounded_answer(answer_text, presentation, presentation_issue, context) do
+    claim_report = AnswerClaims.extract(answer_text)
+    unsupported_claims = unsupported_claims(claim_report, presentation, context)
+
+    if unsupported_claims == [] do
+      {:ok, answer_text, presentation, presentation_issue}
+    else
+      {:error,
+       invalid_contract_error(
+         "Assistant answer includes unsupported grounded claims",
+         "unsupported_grounding_claims",
+         grounding_failure_metadata(claim_report, unsupported_claims, context)
+       )}
+    end
+  end
 
   defp validate_legacy_citation_keys(mode, keys, %RAGContext{} = context) do
     selected =
@@ -344,6 +358,185 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     |> Citation.to_map()
     |> Map.take(@public_card_fields)
   end
+
+  defp unsupported_claims(%{"claims" => claims}, presentation, context) when is_list(claims) do
+    claims
+    |> Enum.reject(&claim_supported?(&1, presentation, context))
+    |> Enum.map(&safe_unsupported_claim/1)
+  end
+
+  defp unsupported_claims(_claim_report, _presentation, _context), do: []
+
+  defp claim_supported?(%{"polarity" => "limitation"}, _presentation, _context), do: true
+
+  defp claim_supported?(%{"category" => "price"} = claim, presentation, context) do
+    selected = selected_citations_for_grounding(context, presentation)
+    price_facts = selected |> Enum.flat_map(&citation_price_facts/1)
+
+    cond do
+      selected == [] ->
+        false
+
+      claim["values"] in [nil, []] ->
+        price_facts != []
+
+      true ->
+        Enum.all?(claim["values"], &price_value_supported?(&1, price_facts))
+    end
+  end
+
+  defp claim_supported?(%{"category" => category, "polarity" => polarity}, presentation, context)
+       when category in ["stock", "availability"] do
+    selected = selected_citations_for_grounding(context, presentation)
+
+    Enum.any?(selected, fn citation ->
+      supports_boolean_claim?(citation, [:in_stock, :available], polarity)
+    end)
+  end
+
+  defp claim_supported?(
+         %{"category" => "purchasability", "polarity" => polarity},
+         presentation,
+         context
+       ) do
+    selected = selected_citations_for_grounding(context, presentation)
+
+    Enum.any?(selected, fn citation ->
+      supports_boolean_claim?(citation, [:purchasable], polarity)
+    end)
+  end
+
+  defp claim_supported?(%{"category" => category}, _presentation, _context)
+       when category in ["delivery", "returns", "warranty", "payment_method", "store_policy"],
+       do: false
+
+  defp claim_supported?(_claim, _presentation, _context), do: true
+
+  defp selected_citations_for_grounding(%RAGContext{} = context, presentation) do
+    selected_citations(context, presentation)
+  end
+
+  defp selected_citations_for_grounding(_context, _presentation), do: []
+
+  defp supports_boolean_claim?(%Citation{} = citation, fields, "negative") do
+    Enum.any?(fields, &(Map.get(citation, &1) == false))
+  end
+
+  defp supports_boolean_claim?(%Citation{} = citation, fields, _polarity) do
+    Enum.any?(fields, &(Map.get(citation, &1) == true))
+  end
+
+  defp citation_price_facts(%Citation{} = citation) do
+    []
+    |> maybe_add_price_fact(citation.currency, citation.price)
+    |> maybe_add_price_text(citation.price_ves)
+    |> maybe_add_price_text(citation.price_usd)
+    |> maybe_add_price_fact(citation.reference_currency, citation.reference_price)
+    |> Enum.uniq()
+  end
+
+  defp maybe_add_price_fact(facts, currency, price)
+       when is_binary(currency) and is_binary(price) and price != "" do
+    amount =
+      price
+      |> String.split(~r/\s+-\s+/, parts: 2)
+      |> hd()
+      |> normalize_amount()
+
+    if amount do
+      [%{"currency" => normalize_currency(currency), "amount" => amount} | facts]
+    else
+      facts
+    end
+  end
+
+  defp maybe_add_price_fact(facts, _currency, _price), do: facts
+
+  defp maybe_add_price_text(facts, text) when is_binary(text) do
+    case Regex.run(~r/\b(USD|VES)\s+([0-9]+(?:[.,][0-9]{1,2})?)\b/i, text,
+           capture: :all_but_first
+         ) do
+      [currency, amount] ->
+        [
+          %{"currency" => normalize_currency(currency), "amount" => normalize_amount(amount)}
+          | facts
+        ]
+        |> Enum.reject(&is_nil(&1["amount"]))
+
+      _other ->
+        facts
+    end
+  end
+
+  defp maybe_add_price_text(facts, _text), do: facts
+
+  defp price_value_supported?(%{"amount" => amount, "currency" => nil}, price_facts)
+       when is_binary(amount) do
+    Enum.any?(price_facts, &(&1["amount"] == amount))
+  end
+
+  defp price_value_supported?(%{"amount" => amount, "currency" => currency}, price_facts)
+       when is_binary(amount) and is_binary(currency) do
+    Enum.any?(price_facts, &(&1["amount"] == amount and &1["currency"] == currency))
+  end
+
+  defp price_value_supported?(_value, _price_facts), do: false
+
+  defp safe_unsupported_claim(claim) do
+    %{
+      "category" => claim["category"],
+      "polarity" => claim["polarity"],
+      "values" => safe_claim_values(claim["values"]),
+      "value_count" => claim["value_count"] || length(List.wrap(claim["values"]))
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp safe_claim_values(values) when is_list(values) do
+    values
+    |> Enum.map(fn value ->
+      value
+      |> Map.take(["kind", "currency", "amount"])
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
+    end)
+    |> Enum.reject(&(&1 == %{}))
+    |> Enum.take(10)
+  end
+
+  defp safe_claim_values(_values), do: []
+
+  defp grounding_failure_metadata(claim_report, unsupported_claims, context) do
+    categories =
+      unsupported_claims
+      |> Enum.map(& &1["category"])
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    AnswerClaims.safe_metadata(claim_report)
+    |> Map.merge(%{
+      "contract_failure" => "unsupported_grounding_claims",
+      "grounding_validation" => AnswerClaims.version(),
+      "unsupported_claim_count" => length(unsupported_claims),
+      "unsupported_claim_categories" => categories,
+      "unsupported_claims" => unsupported_claims,
+      "evidence_status" => evidence_status(context),
+      "live_facts_status" => live_facts_status(context),
+      "repair_instruction" => "remove_or_qualify_unsupported_visible_claims"
+    })
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp evidence_status(%RAGContext{metadata: metadata}) when is_map(metadata) do
+    metadata["evidence_status"] || metadata[:evidence_status]
+  end
+
+  defp evidence_status(_context), do: nil
+
+  defp live_facts_status(%RAGContext{live_facts_status: status}), do: status
+  defp live_facts_status(_context), do: nil
 
   defp internal_map(presentation) do
     %{
@@ -465,8 +658,36 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     end
   end
 
-  defp invalid_contract_error(message, contract_failure) do
-    Error.invalid_response(message, %{"contract_failure" => contract_failure})
+  defp normalize_currency(currency) when is_binary(currency) do
+    case String.upcase(currency) do
+      "USD" -> "USD"
+      "VES" -> "VES"
+      _other -> nil
+    end
+  end
+
+  defp normalize_currency(_currency), do: nil
+
+  defp normalize_amount(amount) when is_binary(amount) do
+    amount
+    |> String.trim()
+    |> String.replace(",", ".")
+    |> Decimal.new()
+    |> Decimal.normalize()
+    |> Decimal.to_string(:normal)
+  rescue
+    Decimal.Error -> nil
+  end
+
+  defp normalize_amount(_amount), do: nil
+
+  defp invalid_contract_error(message, contract_failure, metadata \\ %{}) do
+    metadata =
+      metadata
+      |> Map.new()
+      |> Map.put("contract_failure", contract_failure)
+
+    Error.invalid_response(message, metadata)
   end
 
   defp maybe_put_contract_issue(metadata, nil), do: metadata

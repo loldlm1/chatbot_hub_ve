@@ -83,4 +83,22 @@ defmodule ChatbotHubVe.LLM.ContractFailureTest do
     refute inspect(classification) =~ "Ana wants"
     refute inspect(classification) =~ "new_memory"
   end
+
+  test "classifies unsupported grounding claims as same-route repairable only" do
+    error =
+      Error.invalid_response("Assistant answer includes unsupported grounded claims", %{
+        "contract_failure" => "unsupported_grounding_claims",
+        "unsupported_claim_categories" => ["price", "delivery"],
+        "unsupported_claim_count" => 2
+      })
+
+    classification = ContractFailure.classify(error)
+
+    assert classification.failure == "unsupported_grounding_claims"
+    assert classification.category == "claim_grounding_failure"
+    assert classification.retryable == true
+    assert classification.route_fallback == false
+    assert classification.terminal == false
+    refute inspect(classification) =~ "Assistant answer"
+  end
 end
