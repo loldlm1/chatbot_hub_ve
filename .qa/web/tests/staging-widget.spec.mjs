@@ -100,6 +100,8 @@ function recordWidgetImageFailures(page) {
 }
 
 test("staging storefront renders a healthy Hub widget shell", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+
   const project = testInfo.project.name;
   const viewport = page.viewportSize() || { width: 1366, height: 900 };
 

@@ -3,7 +3,8 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot"
+    "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot",
+    "test:live-widget": "playwright test tests/widget-live-workflow.spec.ts --project=chromium --reporter=dot"
   },
   "devDependencies": {
     "@playwright/test": "1.60.0"

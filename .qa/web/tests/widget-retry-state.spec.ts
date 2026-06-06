@@ -1,12 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-const LIVE_STAGING = process.env.WIDGET_LIVE_RETRY_QA === "true";
-const WIDGET_TENANT_PUBLIC_ID = process.env.WIDGET_TENANT_PUBLIC_ID || "";
-const WIDGET_TOKEN = process.env.WIDGET_TOKEN || "";
-const WIDGET_ORIGIN = process.env.WIDGET_ORIGIN || "";
-const WIDGET_TEST_PROMPT =
-  process.env.WIDGET_TEST_PROMPT || "Necesito una recomendacion breve de un producto disponible.";
-
 const LOCAL_TENANT_PUBLIC_ID = "ten_retry_state_smoke";
 const SESSION_ID = "chat_sess_retry_state_smoke";
 const TURN_ID = "chat_turn_retry_state_smoke";
@@ -178,8 +171,6 @@ async function initializeMockWidget(page: Page, recoverFromSnapshot: () => boole
 }
 
 test("completed snapshot replaces a failed retry state", async ({ page }) => {
-  test.skip(LIVE_STAGING, "mocked local scenario is not run during live staging QA");
-
   let recovered = false;
   const assistant = await initializeMockWidget(page, () => recovered);
 
@@ -194,53 +185,9 @@ test("completed snapshot replaces a failed retry state", async ({ page }) => {
 });
 
 test("completed retry SSE clears a failed retry state", async ({ page }) => {
-  test.skip(LIVE_STAGING, "mocked local scenario is not run during live staging QA");
-
   const assistant = await initializeMockWidget(page, () => false);
   await assistant.locator("[data-action='retry-turn']").click();
 
   await expect(assistant).toContainText("La respuesta reintentada esta lista.");
-  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
-});
-
-test("opt-in staging workflow finishes without a retry CTA", async ({ page }) => {
-  test.skip(!LIVE_STAGING, "set WIDGET_LIVE_RETRY_QA=true for the one-message staging smoke");
-  test.skip(
-    !WIDGET_TENANT_PUBLIC_ID || !WIDGET_TOKEN || !WIDGET_ORIGIN,
-    "set WIDGET_TENANT_PUBLIC_ID, WIDGET_TOKEN, and WIDGET_ORIGIN"
-  );
-  test.setTimeout(120_000);
-
-  await page.goto(WIDGET_ORIGIN, { waitUntil: "domcontentloaded" });
-
-  const embed = page.locator('script[src*="/widget/v1/embed.js"]');
-  await expect(embed).toHaveCount(1);
-
-  const credentialsMatch = await embed.evaluate(
-    (element, expected) => ({
-      tenant:
-        element.getAttribute("data-tenant-public-id") === expected.tenantPublicId,
-      token: element.getAttribute("data-widget-token") === expected.widgetToken
-    }),
-    {
-      tenantPublicId: WIDGET_TENANT_PUBLIC_ID,
-      widgetToken: WIDGET_TOKEN
-    }
-  );
-  expect(credentialsMatch.tenant, "storefront tenant matches the requested staging tenant").toBe(true);
-  expect(credentialsMatch.token, "storefront token matches the supplied staging token").toBe(true);
-
-  const frame = page.frameLocator('iframe[src*="/widget/v1/frame"]');
-  await expect(frame.locator(".chv-launcher")).toBeVisible();
-  await frame.locator(".chv-launcher").click();
-  await expect(frame.locator(".chv-panel")).toBeVisible();
-
-  const assistantCount = await frame.locator(".chv-message--assistant").count();
-  await frame.locator("#chv-message-input").fill(WIDGET_TEST_PROMPT);
-  await frame.locator(".chv-send").click();
-
-  const assistant = frame.locator(".chv-message--assistant").nth(assistantCount);
-  await expect(assistant).toBeVisible({ timeout: 90_000 });
-  await expect(frame.locator("#chv-message-input")).toBeEnabled({ timeout: 90_000 });
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
 });

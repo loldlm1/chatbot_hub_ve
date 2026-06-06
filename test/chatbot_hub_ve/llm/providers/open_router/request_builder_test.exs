@@ -245,6 +245,28 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
              "selected_products"
            ]
 
+    selected_product_schema =
+      get_in(body, [
+        "response_format",
+        "json_schema",
+        "schema",
+        "properties",
+        "selected_products",
+        "items"
+      ])
+
+    assert selected_product_schema["required"] == ["external_id", "sku"]
+
+    assert get_in(selected_product_schema, ["properties", "external_id", "type"]) == [
+             "string",
+             "null"
+           ]
+
+    assert get_in(selected_product_schema, ["properties", "sku", "type"]) == [
+             "string",
+             "null"
+           ]
+
     refute inspect(body["response_format"]) =~ "maxItems"
   end
 

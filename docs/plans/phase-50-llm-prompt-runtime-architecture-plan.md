@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-05
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Reopened for Sprint 12-13 staging closure (2026-06-06)
+**Status**: Sprint 12 complete with GO; Sprint 13 pending (2026-06-06)
 
 ## Overview
 

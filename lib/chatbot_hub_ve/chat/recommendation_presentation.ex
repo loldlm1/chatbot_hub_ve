@@ -61,16 +61,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
                 "additionalProperties" => false,
                 "properties" => %{
                   "external_id" => %{
-                    "type" => "string",
+                    "type" => ["string", "null"],
                     "description" =>
                       "Identificador externo exacto de un producto presente en catalog_evidence."
                   },
                   "sku" => %{
-                    "type" => "string",
+                    "type" => ["string", "null"],
                     "description" =>
                       "SKU exacto de un producto presente en catalog_evidence cuando este disponible."
                   }
-                }
+                },
+                "required" => ["external_id", "sku"]
               },
               "description" =>
                 "Productos realmente presentados, en el mismo orden de la respuesta. Usa external_id y/o sku del contexto recuperado."

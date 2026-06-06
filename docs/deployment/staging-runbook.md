@@ -26,6 +26,57 @@ Current status:
 - Phase 47 completed on June 2, 2026 at staging commit
   `7087fed475267fd55d111449804dd82c30c65f35`; the final route-order tool smoke
   passed with visible route diagnostics and a clean sampled log scan.
+- Phase 50 Sprint 12 completed on June 6, 2026. The real Rails widget passed a
+  catalog-backed one-message workflow without ever rendering a retry CTA.
+  See `docs/phase-50-sprint-12-staging-qa.md`.
+
+## Phase 50 Real Widget QA
+
+Use the dedicated opt-in test for a single real Rails storefront workflow:
+
+```bash
+BASE_URL=http://82.39.186.26:34159 \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+WIDGET_TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT \
+WIDGET_LIVE_RETRY_QA=true \
+npm --prefix .qa/web run test:live-widget
+```
+
+The test intentionally:
+
+- Reuses the low-privilege widget token already rendered by Rails.
+- Sends exactly one concrete synthetic catalog request.
+- Never clicks the manual retry action.
+- Observes `[data-action='retry-turn']` from send through terminal success.
+- Requires a non-empty assistant response and at least one product card.
+- Records only public session ID, status codes, retry observation, and
+  sanitized browser error counts.
+- Retains screenshots and traces only on failure.
+
+Before the live run, execute the non-provider shell checks:
+
+```bash
+BASE_URL=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+npm --prefix .qa/web exec -- playwright test \
+  tests/staging-widget.spec.mjs \
+  --project=chromium \
+  --reporter=dot
+```
+
+After a live run, correlate the emitted `chat_sess_*` ID through
+`ChatbotHubVe.AdminOperations.chat_session_audit/2`. Print only safe IDs,
+statuses, route labels, execution modes, retry decisions, counts, latency,
+tokens, cost, and AgentMemory attempt-runtime summaries. Do not print the
+transcript, raw prompt, assistant answer, request/response bodies, headers,
+tokens, credentials, or hidden reasoning.
+
+OpenAI strict JSON Schema objects with `additionalProperties: false` must list
+every declared property in `required`. Represent optional values with nullable
+types, for example `["string", "null"]`, rather than omitting the property from
+`required`. A provider HTTP `400` mentioning an invalid response schema is a
+contract defect and should be fixed before treating the widget retry CTA as a
+frontend-state problem.
 
 ## Phase 47 Planned Tool Answer QA
 
