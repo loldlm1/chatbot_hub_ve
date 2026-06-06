@@ -49,6 +49,21 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute inspect(prompt.messages) =~ "chv_wgt_abc123XYZ"
     assert byte_size(prompt.input_hash) == 32
     assert prompt.input_message_count == 3
+
+    assert prompt.context_manifest["metadata"]["prompt_window"]["policy"] ==
+             "phase_50_layer_window_v1"
+  end
+
+  test "fails clearly when required stable prompt layers exceed the hard cap" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:error, {:required_prompt_layers_exceed_hard_cap, metadata}} =
+             PromptBuilder.build(scope, session, [], prompt_budget: tiny_budget(40))
+
+    assert metadata["required_token_estimate"] > metadata["hard_input_cap_tokens"]
+    assert Enum.any?(metadata["omitted_layers"], &(&1["layer"] == "final_answer_contract"))
+    refute inspect(metadata) =~ "<rol_asistente>"
   end
 
   test "keeps schema-owned JSON field names out of the global system prompt" do
@@ -912,6 +927,17 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
         "match_signals" => %{"score" => score}
       }
     end)
+  end
+
+  defp tiny_budget(token_cap) do
+    PromptBudget.new(
+      target_input_tokens: token_cap,
+      normal_input_cap_tokens: token_cap,
+      soft_overflow_tokens: token_cap,
+      hard_input_cap_tokens: token_cap,
+      session_compaction_min_tokens: token_cap,
+      session_compaction_max_tokens: token_cap
+    )
   end
 
   test "renders tool evidence as XML-native context for final answer prompts" do

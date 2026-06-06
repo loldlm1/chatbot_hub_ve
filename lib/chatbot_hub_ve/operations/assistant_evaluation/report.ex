@@ -189,6 +189,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
 
     %{
       prompt_layer_tokens_by_phase: aggregate_prompt_layer_tokens(prompt_contexts),
+      prompt_layer_tokens_by_tier_and_phase: aggregate_prompt_layer_tier_tokens(prompt_contexts),
       prompt_layer_total_tokens:
         prompt_contexts
         |> Enum.map(&get_in(&1, [:workflow_state, :total_tokens]))
@@ -253,6 +254,36 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
     |> Enum.group_by(&Map.get(&1, :workflow_phase))
     |> Map.new(fn {phase, rows} ->
       {phase, Enum.sum(Enum.map(rows, &safe_integer(Map.get(&1, :tokens))))}
+    end)
+  end
+
+  defp aggregate_prompt_layer_tier_tokens(prompt_contexts) do
+    prompt_contexts
+    |> Enum.map(&Map.get(&1, :tier_tokens_by_phase, %{}))
+    |> Enum.reduce(%{}, fn tier_tokens_by_phase, totals ->
+      Enum.reduce(tier_tokens_by_phase, totals, fn {phase, tier_tokens}, acc ->
+        Map.update(acc, phase, safe_tier_tokens(tier_tokens), fn current ->
+          merge_tier_tokens(current, tier_tokens)
+        end)
+      end)
+    end)
+  end
+
+  defp safe_tier_tokens(tokens) when is_map(tokens) do
+    tokens
+    |> Map.take(["stable", "context", "volatile"])
+    |> Map.new(fn {tier, value} -> {tier, safe_integer(value)} end)
+    |> Enum.reject(fn {_tier, value} -> value <= 0 end)
+    |> Map.new()
+  end
+
+  defp safe_tier_tokens(_tokens), do: %{}
+
+  defp merge_tier_tokens(left, right) do
+    right
+    |> safe_tier_tokens()
+    |> Enum.reduce(safe_tier_tokens(left), fn {tier, value}, acc ->
+      Map.update(acc, tier, value, &(&1 + value))
     end)
   end
 

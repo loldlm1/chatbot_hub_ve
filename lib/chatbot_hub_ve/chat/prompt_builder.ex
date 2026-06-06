@@ -12,7 +12,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.TenantExpertise
-  alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
@@ -65,33 +64,33 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         extra_messages: extra_context_messages
       )
 
-    messages =
-      [
-        system_message
-        | voice_messages ++ expertise_messages ++ assembled_context.messages
-      ]
+    messages = [
+      system_message
+      | voice_messages ++ expertise_messages ++ assembled_context.messages
+    ]
 
-    messages = trim_to_hard_cap(messages, budget)
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
 
-    context_manifest =
-      PromptManifest.build(messages,
-        transcript_messages: assembled_context.transcript_messages,
-        recall_context: Keyword.get(opts, :recall_context),
-        metadata:
-          Map.merge(
-            %{"prompt_kind" => "final_answer"},
-            assembled_context.context_manifest_metadata
-          )
-      )
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: assembled_context.transcript_messages,
+          recall_context: Keyword.get(opts, :recall_context),
+          metadata:
+            %{"prompt_kind" => "final_answer"}
+            |> Map.merge(assembled_context.context_manifest_metadata)
+            |> Map.merge(prompt_window_metadata(window))
+        )
 
-    {:ok,
-     %{
-       messages: messages,
-       input_hash: input_hash(messages),
-       input_message_count: length(messages),
-       session_public_id: session.public_id,
-       context_manifest: context_manifest
-     }}
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
   end
 
   def system_prompt, do: Contracts.final_answer()
@@ -240,6 +239,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
     planner_stage = planner_stage(opts, WorkflowState.initial_planner_stage())
     allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
 
@@ -272,10 +272,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     {:ok, assembled_context} =
       ContextAssembler.assemble(scope, session, recent_messages,
         phase: :planner,
-        prompt_budget: Keyword.get(opts, :prompt_budget),
+        prompt_budget: budget,
         max_context_tokens:
           context_token_budget(
-            Keyword.get(opts, :prompt_budget),
+            budget,
             fixed_messages ++ [latest_user_message]
           ),
         latest_message: user_message,
@@ -284,29 +284,32 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
-    context_manifest =
-      PromptManifest.build(messages,
-        transcript_messages: assembled_context.transcript_messages,
-        metadata:
-          Map.merge(
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
+
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: assembled_context.transcript_messages,
+          metadata:
             %{
               "prompt_kind" => "planner",
               "planner_stage" => planner_stage,
               "agent_memory_context_read_only" => true,
               "planner_memory_write_allowed" => false
-            },
-            assembled_context.context_manifest_metadata
-          )
-      )
+            }
+            |> Map.merge(assembled_context.context_manifest_metadata)
+            |> Map.merge(prompt_window_metadata(window))
+        )
 
-    {:ok,
-     %{
-       messages: messages,
-       input_hash: input_hash(messages),
-       input_message_count: length(messages),
-       session_public_id: session.public_id,
-       context_manifest: context_manifest
-     }}
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
   end
 
   def build_tool_orchestrator(
@@ -359,24 +362,27 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
-    context_manifest =
-      PromptManifest.build(messages,
-        transcript_messages: assembled_context.transcript_messages,
-        metadata:
-          Map.merge(
-            %{"prompt_kind" => "tool_orchestrator"},
-            assembled_context.context_manifest_metadata
-          )
-      )
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
 
-    {:ok,
-     %{
-       messages: messages,
-       input_hash: input_hash(messages),
-       input_message_count: length(messages),
-       session_public_id: session.public_id,
-       context_manifest: context_manifest
-     }}
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: assembled_context.transcript_messages,
+          metadata:
+            %{"prompt_kind" => "tool_orchestrator"}
+            |> Map.merge(assembled_context.context_manifest_metadata)
+            |> Map.merge(prompt_window_metadata(window))
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
   end
 
   def build_planner_with_tool_state(
@@ -385,6 +391,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         %ChatMessage{} = user_message,
         opts \\ []
       ) do
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
     planner_stage = planner_stage(opts, WorkflowState.evidence_review_stage())
     allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
 
@@ -416,10 +423,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     {:ok, assembled_context} =
       ContextAssembler.assemble(scope, session, [],
         phase: :planner,
-        prompt_budget: Keyword.get(opts, :prompt_budget),
+        prompt_budget: budget,
         max_context_tokens:
           context_token_budget(
-            Keyword.get(opts, :prompt_budget),
+            budget,
             fixed_messages ++ [latest_user_message]
           ),
         latest_message: user_message,
@@ -428,30 +435,35 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]
 
-    context_manifest =
-      PromptManifest.build(messages,
-        transcript_messages: assembled_context.transcript_messages,
-        metadata:
-          assembled_context.context_manifest_metadata
-          |> Map.merge(%{
-            "prompt_kind" => "planner",
-            "prompt_variant" => planner_review_prompt_variant(planner_stage),
-            "planner_stage" => planner_stage,
-            "evidence_review_view" => "compact_v2",
-            "terminal_decision_view" => terminal_decision_view(planner_stage)
-          })
-          |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
-          |> Map.new()
-      )
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
 
-    {:ok,
-     %{
-       messages: messages,
-       input_hash: input_hash(messages),
-       input_message_count: length(messages),
-       session_public_id: session.public_id,
-       context_manifest: context_manifest
-     }}
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: assembled_context.transcript_messages,
+          metadata:
+            assembled_context.context_manifest_metadata
+            |> Map.merge(%{
+              "prompt_kind" => "planner",
+              "prompt_variant" => planner_review_prompt_variant(planner_stage),
+              "planner_stage" => planner_stage,
+              "evidence_review_view" => "compact_v2",
+              "terminal_decision_view" => terminal_decision_view(planner_stage)
+            })
+            |> Map.merge(prompt_window_metadata(window))
+            |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+            |> Map.new()
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
   end
 
   def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
@@ -529,32 +541,6 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   defp terminal_decision_view("terminal_decision"), do: "compact_v1"
   defp terminal_decision_view(_planner_stage), do: nil
 
-  defp trim_to_hard_cap(messages, budget) do
-    hard_cap = PromptBudget.token_to_character_budget(budget.hard_input_cap_tokens)
-
-    messages
-    |> Enum.reduce({[], hard_cap}, fn
-      %LLMMessage{role: "system"} = message, {kept, remaining} ->
-        {[message | kept], remaining - String.length(message.content)}
-
-      %LLMMessage{} = message, {kept, remaining} ->
-        content = String.slice(message.content, 0, max(remaining, 0))
-
-        cond do
-          remaining <= 0 ->
-            {kept, remaining}
-
-          String.trim(content) == "" ->
-            {kept, remaining}
-
-          true ->
-            {[%{message | content: content} | kept], remaining - String.length(content)}
-        end
-    end)
-    |> elem(0)
-    |> Enum.reverse()
-  end
-
   defp fixed_character_count(messages) do
     messages
     |> Enum.map(&String.length(&1.content))
@@ -589,6 +575,18 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         tagged_message(role, content, layer, Map.get(layer_spec, :metadata, %{}), phase)
     end)
   end
+
+  defp apply_prompt_window(messages, %PromptBudget{} = budget) do
+    case PromptPack.enforce_window(messages, budget) do
+      {:ok, window} ->
+        {:ok, window}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp prompt_window_metadata(%{metadata: metadata}), do: %{"prompt_window" => metadata}
 
   defp tagged_message(role, content, layer, metadata, phase) do
     spec = prompt_spec(layer, phase)

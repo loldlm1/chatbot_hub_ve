@@ -327,7 +327,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
           workflow_phase: manifest[:workflow_phase] || manifest["workflow_phase"],
           input_token_estimate:
             manifest[:input_token_estimate] || manifest["input_token_estimate"] || 0,
-          source_tokens: manifest[:source_tokens] || manifest["source_tokens"] || %{}
+          source_tokens: manifest[:source_tokens] || manifest["source_tokens"] || %{},
+          tier_tokens: prompt_layer_tier_tokens(manifest)
         }
       end)
 
@@ -336,6 +337,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       phase_tokens: phase_tokens,
       workflow_state: prompt_workflow_state_summary(phase_tokens),
       source_token_comparison: source_token_comparison(phase_tokens),
+      tier_tokens_by_phase: tier_tokens_by_phase(phase_tokens),
       review_flags: prompt_context_review_flags(phase_tokens)
     }
   end
@@ -346,6 +348,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       phase_tokens: [],
       workflow_state: %{total_tokens: 0, phases: []},
       source_token_comparison: [],
+      tier_tokens_by_phase: %{},
       review_flags: []
     }
 
@@ -391,6 +394,45 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
   end
 
   defp total_source_tokens(_source_tokens), do: 0
+
+  defp prompt_layer_tier_tokens(manifest) when is_map(manifest) do
+    manifest
+    |> map_value(:layers)
+    |> List.wrap()
+    |> Enum.filter(&is_map/1)
+    |> Enum.reduce(%{}, fn layer, totals ->
+      tier = map_value(layer, :tier)
+      token_estimate = safe_integer(map_value(layer, :token_estimate))
+
+      if tier in ["stable", "context", "volatile"] and token_estimate > 0 do
+        Map.update(totals, tier, token_estimate, &(&1 + token_estimate))
+      else
+        totals
+      end
+    end)
+  end
+
+  defp prompt_layer_tier_tokens(_manifest), do: %{}
+
+  defp tier_tokens_by_phase(phase_tokens) do
+    phase_tokens
+    |> Enum.reject(&is_nil(&1.workflow_phase))
+    |> Enum.group_by(& &1.workflow_phase)
+    |> Map.new(fn {phase, rows} ->
+      {phase,
+       rows
+       |> Enum.map(& &1.tier_tokens)
+       |> Enum.reduce(%{}, &merge_tier_tokens/2)}
+    end)
+  end
+
+  defp merge_tier_tokens(tokens, totals) when is_map(tokens) and is_map(totals) do
+    Enum.reduce(tokens, totals, fn {tier, value}, acc ->
+      Map.update(acc, tier, safe_integer(value), &(&1 + safe_integer(value)))
+    end)
+  end
+
+  defp merge_tier_tokens(_tokens, totals), do: totals
 
   defp source_token_value(source_tokens, key) when is_map(source_tokens) do
     case Map.fetch(source_tokens, key) do

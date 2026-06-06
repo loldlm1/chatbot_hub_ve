@@ -891,6 +891,15 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         %{
           workflow_phase: "tool_orchestrator",
           input_token_estimate: 420,
+          layers: [
+            %{
+              "name" => "tool_orchestrator_contract",
+              "tier" => "stable",
+              "token_estimate" => 120
+            },
+            %{"name" => "workflow_state", "tier" => "volatile", "token_estimate" => 68},
+            %{"name" => "grounding_context", "tier" => "context", "token_estimate" => 232}
+          ],
           source_tokens: %{
             "recent_transcript" => 120,
             "workflow_state" => 68,
@@ -899,7 +908,13 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         },
         %{
           workflow_phase: "final_answer",
-          input_token_estimate: 390,
+          input_token_estimate: 480,
+          layers: [
+            %{"name" => "final_answer_contract", "tier" => "stable", "token_estimate" => 90},
+            %{"name" => "grounding_context", "tier" => "context", "token_estimate" => 238},
+            %{"name" => "workflow_state", "tier" => "volatile", "token_estimate" => 52},
+            %{"name" => "recent_transcript", "tier" => "volatile", "token_estimate" => 100}
+          ],
           source_tokens: %{
             "recent_transcript" => 100,
             "workflow_state" => 52,
@@ -966,6 +981,15 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              delta_tokens: 68
            } in score.evidence.prompt_context.source_token_comparison
 
+    assert score.evidence.prompt_context.tier_tokens_by_phase == %{
+             "final_answer" => %{"context" => 238, "stable" => 90, "volatile" => 152},
+             "tool_orchestrator" => %{
+               "context" => 232,
+               "stable" => 120,
+               "volatile" => 68
+             }
+           }
+
     assert score.evidence.workflow_state.snapshot_count == 3
 
     assert score.evidence.workflow_state.phase_sequence == [
@@ -1031,6 +1055,15 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert report.prompt_context_review.workflow_state.prompt_layer_tokens_by_phase == %{
              "final_answer" => 52,
              "tool_orchestrator" => 68
+           }
+
+    assert report.prompt_context_review.workflow_state.prompt_layer_tokens_by_tier_and_phase == %{
+             "final_answer" => %{"context" => 238, "stable" => 90, "volatile" => 152},
+             "tool_orchestrator" => %{
+               "context" => 232,
+               "stable" => 120,
+               "volatile" => 68
+             }
            }
 
     assert report.prompt_context_review.workflow_state.source_token_comparison[

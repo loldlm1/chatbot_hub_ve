@@ -11,6 +11,14 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
         context_layer: "final_answer_contract",
         source: "prompt_builder"
       }),
+      LLMMessage.new!(
+        :system,
+        "<contexto_de_evidencia>PRIVATE_CONTEXT</contexto_de_evidencia>",
+        %{
+          context_layer: "grounding_context",
+          source: "prompt_builder"
+        }
+      ),
       LLMMessage.new!(:user, "Mi correo es ana@example.com", %{
         context_layer: "recent_transcript",
         sequence: 7,
@@ -26,10 +34,11 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
 
     assert manifest["input_token_estimate"] > 0
     assert manifest["source_tokens"]["final_answer_contract"] > 0
+    assert manifest["source_tokens"]["grounding_context"] > 0
     assert manifest["source_tokens"]["recent_transcript"] > 0
     assert manifest["transcript_range"] == %{"start_sequence" => 7, "end_sequence" => 7}
 
-    assert [contract_layer, transcript_layer] = manifest["layers"]
+    assert [contract_layer, context_layer, transcript_layer] = manifest["layers"]
     assert contract_layer["name"] == "final_answer_contract"
     assert contract_layer["layer_id"] == "final_answer_contract"
     assert contract_layer["tier"] == "stable"
@@ -42,14 +51,71 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
     assert byte_size(hash) == 64
     assert tokens > 0
 
+    assert context_layer["name"] == "grounding_context"
+    assert context_layer["tier"] == "context"
     assert transcript_layer["name"] == "recent_transcript"
+    assert transcript_layer["tier"] == "volatile"
+
+    assert %{
+             "stable_hash" => stable_hash,
+             "context_hash" => context_hash,
+             "volatile_hash" => volatile_hash
+           } = manifest["tier_hashes"]
+
+    assert byte_size(stable_hash) == 64
+    assert byte_size(context_hash) == 64
+    assert byte_size(volatile_hash) == 64
+    assert manifest["metadata"]["tier_hashes"] == manifest["tier_hashes"]
 
     assert [%{"source_metadata" => %{"sequence" => 7, "source" => "recent_transcript"}}] =
              transcript_layer["messages"]
 
     refute inspect(manifest) =~ "PRIVATE_PROMPT"
+    refute inspect(manifest) =~ "PRIVATE_CONTEXT"
     refute inspect(manifest) =~ "ana@example.com"
     refute inspect(manifest) =~ "\"content\""
+  end
+
+  test "tier hashes are deterministic and change only for their tier" do
+    messages = [
+      LLMMessage.new!(:system, "<rol_asistente>stable</rol_asistente>", %{
+        context_layer: "final_answer_contract"
+      }),
+      LLMMessage.new!(:system, "<contexto_de_evidencia>context</contexto_de_evidencia>", %{
+        context_layer: "grounding_context"
+      }),
+      LLMMessage.new!(:user, "volatile", %{context_layer: "recent_transcript"})
+    ]
+
+    manifest = PromptManifest.build(messages, metadata: %{"prompt_kind" => "final_answer"})
+    same_manifest = PromptManifest.build(messages, metadata: %{"prompt_kind" => "final_answer"})
+
+    changed_manifest =
+      PromptManifest.build(
+        [
+          LLMMessage.new!(:system, "<rol_asistente>stable changed</rol_asistente>", %{
+            context_layer: "final_answer_contract"
+          })
+          | tl(messages)
+        ],
+        metadata: %{"prompt_kind" => "final_answer"}
+      )
+
+    assert manifest["tier_hashes"] == same_manifest["tier_hashes"]
+    assert manifest["metadata"]["tier_hashes"] == manifest["tier_hashes"]
+
+    refute manifest["tier_hashes"]["stable_hash"] ==
+             changed_manifest["tier_hashes"]["stable_hash"]
+
+    assert manifest["tier_hashes"]["context_hash"] ==
+             changed_manifest["tier_hashes"]["context_hash"]
+
+    assert manifest["tier_hashes"]["volatile_hash"] ==
+             changed_manifest["tier_hashes"]["volatile_hash"]
+
+    refute inspect(manifest["tier_hashes"]) =~ "stable changed"
+    refute inspect(manifest["tier_hashes"]) =~ "<rol_asistente>"
+    refute inspect(manifest["tier_hashes"]) =~ "<contexto_de_evidencia>"
   end
 
   test "recall snapshot stores source metadata without fragment text" do
@@ -127,7 +193,8 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
     assert [%{"messages" => [%{"content_sha256" => hash, "token_estimate" => 20}]}] = layers
     assert hash == String.duplicate("a", 64)
     assert recall == %{"token_estimate" => 5}
-    assert metadata == %{"prompt_kind" => "final_answer"}
+    assert metadata["prompt_kind"] == "final_answer"
+    assert byte_size(metadata["tier_hashes"]["stable_hash"]) == 64
 
     safe_dump = inspect(%{layers: layers, recall: recall, metadata: metadata})
     refute safe_dump =~ "PRIVATE_PROMPT"

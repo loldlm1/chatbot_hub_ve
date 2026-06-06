@@ -11,11 +11,14 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     metadata = safe_metadata(Keyword.get(opts, :metadata, %{}))
     phase = manifest_phase(metadata)
     layers = layers(messages, phase)
+    tier_hashes = tier_hashes(layers)
+    metadata = maybe_put_tier_hashes(metadata, tier_hashes)
 
     %{
       "layers" => layers,
       "source_tokens" => source_tokens(layers),
       "input_token_estimate" => PromptBudget.messages_tokens(messages),
+      "tier_hashes" => tier_hashes,
       "memory_snapshot" => %{},
       "summary_snapshot" => %{},
       "transcript_range" => transcript_range(Keyword.get(opts, :transcript_messages, [])),
@@ -28,23 +31,32 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     existing = scrub(existing)
     phase = manifest_phase(existing["metadata"] || %{})
     layers = layers(messages, phase)
+    tier_hashes = tier_hashes(layers)
 
     existing
     |> Map.put("layers", layers)
     |> Map.put("source_tokens", source_tokens(layers))
     |> Map.put("input_token_estimate", PromptBudget.messages_tokens(messages))
+    |> Map.put("tier_hashes", tier_hashes)
+    |> Map.update("metadata", maybe_put_tier_hashes(%{}, tier_hashes), fn metadata ->
+      maybe_put_tier_hashes(metadata, tier_hashes)
+    end)
   end
 
   def scrub(manifest) when is_map(manifest) do
     metadata = safe_metadata(manifest["metadata"] || manifest[:metadata] || %{})
     phase = manifest_phase(metadata)
+    layers = scrub_layers(manifest["layers"] || manifest[:layers] || [], phase)
+    tier_hashes = safe_tier_hashes(manifest["tier_hashes"] || manifest[:tier_hashes], layers)
+    metadata = maybe_put_tier_hashes(metadata, tier_hashes)
 
     %{
-      "layers" => scrub_layers(manifest["layers"] || manifest[:layers] || [], phase),
+      "layers" => layers,
       "source_tokens" =>
         numeric_map(manifest["source_tokens"] || manifest[:source_tokens] || %{}),
       "input_token_estimate" =>
         nonnegative_integer(manifest["input_token_estimate"] || manifest[:input_token_estimate]),
+      "tier_hashes" => tier_hashes,
       "memory_snapshot" =>
         safe_metadata(manifest["memory_snapshot"] || manifest[:memory_snapshot] || %{}),
       "summary_snapshot" =>
@@ -120,6 +132,39 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     Enum.reduce(layers, %{}, fn layer, totals ->
       Map.update(totals, layer["name"], layer["token_estimate"], &(&1 + layer["token_estimate"]))
     end)
+  end
+
+  defp tier_hashes(layers) when is_list(layers) do
+    layers
+    |> Enum.group_by(& &1["tier"])
+    |> Enum.reduce(%{}, fn
+      {tier, tier_layers}, hashes when tier in ["stable", "context", "volatile"] ->
+        Map.put(hashes, "#{tier}_hash", tier_hash(tier_layers))
+
+      {_tier, _layers}, hashes ->
+        hashes
+    end)
+  end
+
+  defp tier_hashes(_layers), do: %{}
+
+  defp tier_hash(layers) do
+    layers
+    |> Enum.flat_map(fn layer ->
+      layer
+      |> Map.get("messages", [])
+      |> Enum.map(fn message ->
+        %{
+          "layer" => layer["name"],
+          "layer_id" => layer["layer_id"],
+          "role" => message["role"],
+          "content_sha256" => message["content_sha256"]
+        }
+      end)
+    end)
+    |> :erlang.term_to_binary()
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
   end
 
   defp transcript_range(messages) when is_list(messages) do
@@ -301,6 +346,22 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     |> Map.get("source_metadata", Map.get(message, :source_metadata, direct_source))
     |> safe_metadata()
   end
+
+  defp safe_tier_hashes(%{} = hashes, _layers) do
+    hashes
+    |> Map.take(["stable_hash", "context_hash", "volatile_hash"])
+    |> Enum.reject(fn {_key, value} -> safe_hash(value) == nil end)
+    |> Map.new(fn {key, value} -> {key, String.downcase(value)} end)
+  end
+
+  defp safe_tier_hashes(_hashes, layers), do: tier_hashes(layers)
+
+  defp maybe_put_tier_hashes(metadata, tier_hashes)
+       when is_map(metadata) and is_map(tier_hashes) and map_size(tier_hashes) > 0 do
+    Map.put(metadata, "tier_hashes", tier_hashes)
+  end
+
+  defp maybe_put_tier_hashes(metadata, _tier_hashes) when is_map(metadata), do: metadata
 
   defp prompt_spec(layer_name, phase) do
     case PromptLayerRegistry.for_current_layer(layer_name, phase) do

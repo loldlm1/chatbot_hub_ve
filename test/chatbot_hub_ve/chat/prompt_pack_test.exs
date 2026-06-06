@@ -87,6 +87,33 @@ defmodule ChatbotHubVe.Chat.PromptPackTest do
     refute Enum.any?(pack.layers, &Map.has_key?(&1, "content"))
   end
 
+  test "computes safe tier hashes for packed prompt inputs" do
+    stable = PromptLayerRegistry.get!("final_answer_contract")
+    context = PromptLayerRegistry.get!("rag_or_tool_evidence")
+    volatile = PromptLayerRegistry.get!("workflow_state")
+
+    assert {:ok, pack} =
+             PromptPack.build([
+               PromptPack.layer(stable, "<rol_asistente>stable private</rol_asistente>"),
+               PromptPack.layer(
+                 context,
+                 "<contexto_de_evidencia>context private</contexto_de_evidencia>"
+               ),
+               PromptPack.layer(volatile, "<estado_del_flujo>volatile private</estado_del_flujo>")
+             ])
+
+    assert %{
+             "stable_hash" => stable_hash,
+             "context_hash" => context_hash,
+             "volatile_hash" => volatile_hash
+           } = pack.tier_hashes
+
+    assert byte_size(stable_hash) == 64
+    assert byte_size(context_hash) == 64
+    assert byte_size(volatile_hash) == 64
+    refute inspect(pack.tier_hashes) =~ "private"
+  end
+
   test "rejects model output specs and mixed specs without an explicit role" do
     model_spec = PromptLayerRegistry.get!("planner_json_output")
     mixed_spec = PromptLayerRegistry.get!("recent_transcript")
