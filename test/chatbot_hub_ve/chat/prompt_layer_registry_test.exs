@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistryTest do
 
   alias ChatbotHubVe.Chat.PromptLayerRegistry
   alias ChatbotHubVe.Chat.PromptSpec
+  alias ChatbotHubVe.Chat.Prompts.Contracts
 
   @fixture_path "test/support/fixtures/prompt_layers/phase_50_layers.json"
 
@@ -86,6 +87,58 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistryTest do
     assert "assistant_voice" in candidate_ids
     refute "workflow_state" in candidate_ids
     refute "planner_json_output" in candidate_ids
+  end
+
+  test "registry specs carry explicit language metadata" do
+    Enum.each(PromptLayerRegistry.all(), fn spec ->
+      assert Map.take(spec.language_metadata, [
+               "contract_language",
+               "schema_field_language",
+               "shopper_visible_language",
+               "xml_tag_language"
+             ]) == spec.language_metadata
+
+      assert spec.language_metadata["contract_language"] != ""
+      assert spec.language_metadata["schema_field_language"] == "en"
+
+      assert spec.language_metadata["shopper_visible_language"] in [
+               "es",
+               "not_applicable"
+             ]
+    end)
+
+    assert PromptLayerRegistry.get!("final_answer_contract").language_metadata[
+             "shopper_visible_language"
+           ] == "es"
+
+    assert PromptLayerRegistry.get!("planner_json_output").language_metadata[
+             "contract_language"
+           ] == "en"
+  end
+
+  test "final visible answer contract keeps Spanish shopper policy and no internal jargon" do
+    contract = Contracts.final_answer()
+
+    assert contract =~ "espanol"
+    assert contract =~ "texto plano"
+    assert contract =~ "No inventes"
+
+    for forbidden <- [
+          "XML",
+          "JSON",
+          "schema",
+          "tool",
+          "herramienta",
+          "provider",
+          "proveedor",
+          "razonamiento",
+          "SKU",
+          "external_id",
+          "answer_text",
+          "selected_products"
+        ] do
+      refute contract =~ forbidden
+    end
   end
 
   defp fixture_layers do

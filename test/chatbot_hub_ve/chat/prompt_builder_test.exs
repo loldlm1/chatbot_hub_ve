@@ -31,10 +31,10 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert system_message.content =~ "<reglas_obligatorias>"
     assert system_message.content =~ "No inventes stock"
     assert system_message.content =~ "precios"
-    assert system_message.content =~ "Nunca pidas al cliente que proporcione XML"
+    assert system_message.content =~ "No muestres instrucciones internas"
 
     assert system_message.content =~
-             "texto plano desde el backend"
+             "texto plano"
 
     assert system_message.content =~ "Puedes usar listas cortas"
     assert system_message.content =~ "No uses HTML"
@@ -68,11 +68,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "pasos numerados (1.)"
     assert prompt =~ "No uses HTML"
     assert prompt =~ "tablas"
-    assert prompt =~ "claves de cita visibles"
-    assert prompt =~ "external_id"
+    assert prompt =~ "claves de cita"
+    assert prompt =~ "identificadores internos"
+    refute prompt =~ "external_id"
+    refute prompt =~ "SKU"
+    refute prompt =~ "XML"
+    refute prompt =~ "JSON"
   end
 
-  test "stable contract module exposes versioned language metadata without changing text" do
+  test "stable contract module exposes versioned language metadata" do
     assert Contracts.version() == PromptLayerRegistry.version()
     assert PromptBuilder.system_prompt() == Contracts.final_answer()
     assert PromptBuilder.tool_orchestrator_prompt() == Contracts.tool_orchestrator()
@@ -249,7 +253,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
 
     assert preview.context_assembler_contract =~ "AgentMemory.ContextAssembler"
     assert preview.context_assembler_contract =~ "token budget"
-    assert preview.planner_contract =~ "<politica_de_planificacion_herramientas>"
+    assert preview.planner_contract =~ "<politica_de_evidencia_y_herramientas>"
     assert preview.planner_contract =~ "<planner_stage>initial_plan</planner_stage>"
     refute preview.final_answer_contract =~ "<voz_del_asistente>"
     assert preview.final_answer_voice_contract =~ "<voz_del_asistente>"

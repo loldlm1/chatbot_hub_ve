@@ -91,8 +91,8 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
         item_tags: profile_item_tags()
       ),
       PromptXml.rules("politica_del_nicho", [
-        "Usa este contexto solo para decidir como ayudar dentro de este nicho.",
-        "No reemplaza las reglas generales, el catalogo, la memoria ni los hechos en vivo."
+        "Usa este nicho solo para adaptar ayuda, vocabulario y criterios de seleccion.",
+        "No reemplaza reglas globales ni hechos de catalogo, memoria o datos en vivo."
       ])
     ]
     |> Enum.join("\n")
@@ -108,7 +108,7 @@ defmodule ChatbotHubVe.Chat.TenantExpertise do
     [
       PromptXml.render("nicho_del_asistente", profile, item_tags: profile_item_tags()),
       PromptXml.rules("politica_del_nicho", [
-        "Usa este contexto solo para interpretar mejor la consulta actual."
+        "Usa este nicho solo para interpretar intencion, terminos y desambiguacion."
       ])
     ]
     |> Enum.join("\n")

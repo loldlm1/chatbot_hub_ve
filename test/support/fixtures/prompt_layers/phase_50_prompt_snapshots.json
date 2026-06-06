@@ -1,19 +1,19 @@
 {
   "planner": {
-    "input_hash": "d84f898032e3c0d6dad0d9d7bf964cd3633668c85768ff48785cba77ddf255d0",
+    "input_hash": "2bf9ff38063119a38d6fe7b8d51fe4e9c68abe4e5d7e2420bd9e050d9e720c0f",
     "input_message_count": 3,
     "layers": [
       {
         "layer": "planner_contract",
         "role": "system",
-        "token_estimate": 856,
-        "content_sha256": "7d9e5b881f31e7a4f8354be0f91fdb6d5131bece63c5e7bbe0991cac996f5db7"
+        "token_estimate": 765,
+        "content_sha256": "adf6a58402a5dfc2ee3f2a91b21f44eaf5300cb7b55f6a5794f0083225c64600"
       },
       {
         "layer": "assistant_voice",
         "role": "system",
-        "token_estimate": 104,
-        "content_sha256": "ef22b4162a8591ebcde41068a768117ecc6e851ae182b3c0443baaea9034075c"
+        "token_estimate": 82,
+        "content_sha256": "eae1e3d6a741a64f14c1097c02e329f8cbadc8919be531d408f3f6355c5ae2da"
       },
       {
         "layer": "latest_user_message",
@@ -24,14 +24,14 @@
     ]
   },
   "tool_orchestrator": {
-    "input_hash": "45f427b66d47566aace99b25ff60146fd68f4d9eb66be69b1ccc18d7e76d2bc0",
+    "input_hash": "f65084cc6b146083953a9af60e278c8d93724dad1892beab2444917f0a9d0e6e",
     "input_message_count": 3,
     "layers": [
       {
         "layer": "tool_orchestrator_contract",
         "role": "system",
-        "token_estimate": 365,
-        "content_sha256": "62dd8b88b4ba48378517796ae07657307c21373a90c0e4c6deeae72e50f8dd8d"
+        "token_estimate": 308,
+        "content_sha256": "25227b2cdaf32bbb5f1183a8a266ec7a0079c78c38e97811b5e39a6f2abcfaa3"
       },
       {
         "layer": "workflow_state",
@@ -48,14 +48,14 @@
     ]
   },
   "planner_after_tools": {
-    "input_hash": "65059b2c6018c6852091fa7a0e958e81e6f72392343cdc77a0de044df277f514",
+    "input_hash": "d4172a60baba3a640dd6a330d07dcf05c00802f2eaf1157952171eead8f7cbb6",
     "input_message_count": 4,
     "layers": [
       {
         "layer": "planner_contract",
         "role": "system",
-        "token_estimate": 855,
-        "content_sha256": "fd0bdc6ec795ff763c59382d1eaf6b8cdeb41a8068ca454a208f03a4c1f39ad1"
+        "token_estimate": 764,
+        "content_sha256": "aebad1ef50908bcc9f14ec4a39ba8a25432d184baa9229a064d285faa059ff9a"
       },
       {
         "layer": "workflow_state",
@@ -78,20 +78,20 @@
     ]
   },
   "final_answer": {
-    "input_hash": "84adffe0ce6d3778ba25cf9550d87bfefbbbab041397b5cd56f776c3a8a78797",
+    "input_hash": "4114741c3017e418e022b4fa5b160815be02b9f24dbad8c5bce22484cc8f0771",
     "input_message_count": 4,
     "layers": [
       {
         "layer": "final_answer_contract",
         "role": "system",
-        "token_estimate": 415,
-        "content_sha256": "d15216f097d02ad42f0fd68fd2f7d7a83625906cc10cb2af1c85f742347ec84a"
+        "token_estimate": 287,
+        "content_sha256": "3a111f79fa449b5f14012194f74dafaa7f159a45c54afee8288d0fcf85d8447f"
       },
       {
         "layer": "assistant_voice",
         "role": "system",
-        "token_estimate": 144,
-        "content_sha256": "3834e386d05686979d8559480a25e6476cecb4787da42ac5e08c5bd19c5f2100"
+        "token_estimate": 87,
+        "content_sha256": "ab139175b45ef595a041b29981fa0070450be9e529f90ad5389166537dfcf38e"
       },
       {
         "layer": "workflow_state",

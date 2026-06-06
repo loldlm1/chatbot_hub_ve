@@ -48,6 +48,7 @@ defmodule ChatbotHubVe.Chat.PromptSpec do
     :schema_ref,
     :persistence_policy,
     :current_layer,
+    :language_metadata,
     :status,
     cache_candidate?: false
   ]
@@ -77,6 +78,7 @@ defmodule ChatbotHubVe.Chat.PromptSpec do
          {:ok, schema_ref} <- optional_string(attrs, :schema_ref),
          {:ok, current_layer} <- optional_string(attrs, :current_layer),
          {:ok, status} <- optional_string(attrs, :status),
+         {:ok, language_metadata} <- language_metadata(attrs, phase, role, format),
          :ok <-
            validate_combinations(%{
              tier: tier,
@@ -101,6 +103,7 @@ defmodule ChatbotHubVe.Chat.PromptSpec do
          schema_ref: schema_ref,
          persistence_policy: persistence_policy,
          current_layer: current_layer,
+         language_metadata: language_metadata,
          status: status,
          cache_candidate?: cache_candidate?(attrs, tier, determinism)
        }}
@@ -131,6 +134,7 @@ defmodule ChatbotHubVe.Chat.PromptSpec do
       "schema_ref" => spec.schema_ref,
       "persistence_policy" => Atom.to_string(spec.persistence_policy),
       "current_layer" => spec.current_layer,
+      "language_metadata" => spec.language_metadata,
       "status" => spec.status,
       "cache_candidate" => spec.cache_candidate?
     }
@@ -286,6 +290,52 @@ defmodule ChatbotHubVe.Chat.PromptSpec do
       value -> {:error, {:invalid_positive_integer, key, value}}
     end
   end
+
+  defp language_metadata(attrs, phase, role, format) do
+    default = default_language_metadata(phase, role, format)
+
+    case fetch_attr(attrs, :language_metadata) do
+      nil ->
+        {:ok, default}
+
+      metadata when is_map(metadata) ->
+        metadata
+        |> Map.new(fn {key, value} -> {to_string(key), value} end)
+        |> normalize_language_metadata(default)
+
+      value ->
+        {:error, {:invalid_language_metadata, value}}
+    end
+  end
+
+  defp normalize_language_metadata(metadata, default) do
+    metadata = Map.merge(default, metadata)
+
+    if Enum.all?(metadata, fn {_key, value} -> is_binary(value) and String.trim(value) != "" end) do
+      {:ok, Map.new(metadata, fn {key, value} -> {key, String.trim(value)} end)}
+    else
+      {:error, :invalid_language_metadata}
+    end
+  end
+
+  defp default_language_metadata(phase, role, format) do
+    %{
+      "contract_language" => contract_language(role, format),
+      "shopper_visible_language" => shopper_visible_language(phase),
+      "schema_field_language" => "en",
+      "xml_tag_language" => xml_tag_language(format)
+    }
+  end
+
+  defp contract_language(_role, :json_schema), do: "en"
+  defp contract_language(:user, :text), do: "user_supplied_redacted"
+  defp contract_language(_role, _format), do: "es"
+
+  defp shopper_visible_language(:agent_memory), do: "not_applicable"
+  defp shopper_visible_language(_phase), do: "es"
+
+  defp xml_tag_language(:xml), do: "es"
+  defp xml_tag_language(_format), do: "not_applicable"
 
   defp fetch_attr(attrs, key), do: Map.get(attrs, key, Map.get(attrs, Atom.to_string(key)))
 end

@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.AssistantVoiceTest do
     assert voice =~ "<voz_del_asistente>"
     assert voice =~ "persona practica de tienda"
     assert voice =~ "una sola aclaracion util"
+    assert String.length(voice) < 320
     refute voice =~ "answer_now"
     refute voice =~ "needs_clarification"
     refute voice =~ "tool_calls"
@@ -19,6 +20,8 @@ defmodule ChatbotHubVe.Chat.AssistantVoiceTest do
 
     assert voice =~ "persona practica de tienda"
     assert voice =~ "amable"
+    assert voice =~ "espanol venezolano neutro"
+    assert String.length(voice) < 360
     refute voice =~ "planner_state"
     refute voice =~ "tool_orchestrator"
   end

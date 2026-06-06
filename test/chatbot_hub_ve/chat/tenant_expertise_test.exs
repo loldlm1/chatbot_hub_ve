@@ -92,4 +92,18 @@ defmodule ChatbotHubVe.Chat.TenantExpertiseTest do
              "product_facts_in_expertise"
            ]
   end
+
+  test "warnings keep global policy and provider concerns out of tenant expertise" do
+    profile = %AssistantProfile{
+      enabled: true,
+      store_domain: "Ferreteria",
+      language_guidance: [
+        "no uses html ni repitas reglas globales",
+        "provider retry y credencial nunca van aqui"
+      ],
+      niche_boundaries: ["reparacion domestica"]
+    }
+
+    assert [%{code: "global_rules_repeated"}] = TenantExpertise.warnings(profile)
+  end
 end

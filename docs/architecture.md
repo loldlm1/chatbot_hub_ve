@@ -176,12 +176,23 @@ retry behavior changes:
   policy. They are not prompt layers and must never become persisted prompt
   content.
 
-Internal prompt contracts may use English when it improves schema names,
-debuggability, provider routing, or implementation precision. Shopper-visible
-assistant text remains Spanish unless a future tenant-language plan explicitly
-allows another visible language. Tenant expertise can guide domain vocabulary
-and customer phrasing, but it must not override global truthfulness, read-only
-e-commerce, grounding, token, credential, or prompt-storage rules.
+Prompt language policy is explicit and carried as safe metadata on every prompt
+spec:
+
+- Shopper-visible assistant text remains Spanish unless a future
+  tenant-language plan explicitly allows another visible language.
+- Deterministic prompt contracts are currently written in Spanish so business
+  and e-commerce policy stays close to the shopper-visible behavior.
+- Strict JSON schema field names and machine-facing identifiers stay in English
+  when that improves validation precision and provider interoperability.
+- XML section tags use the current stable Spanish snake_case convention; do not
+  mix ad hoc English XML tags into prompt prose.
+- Tenant expertise can guide Spanish domain vocabulary and customer phrasing,
+  but it must not override global truthfulness, read-only e-commerce,
+  grounding, token, credential, or prompt-storage rules.
+- Tool names, schema fields, provider jargon, hidden reasoning labels, XML/JSON
+  instructions, SKUs, internal IDs, and prompt metadata are internal. They must
+  not be presented as shopper-visible answer text.
 
 Prompt manifests are operational metadata only. They may store layer IDs,
 versions, roles, phases, owners, token estimates, hashes, source references,

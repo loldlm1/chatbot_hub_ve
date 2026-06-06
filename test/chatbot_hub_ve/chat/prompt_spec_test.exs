@@ -30,6 +30,13 @@ defmodule ChatbotHubVe.Chat.PromptSpecTest do
     assert spec.cache_candidate? == true
     assert spec.token_cap == 1_200
     assert spec.current_layer == "planner_contract"
+
+    assert spec.language_metadata == %{
+             "contract_language" => "es",
+             "schema_field_language" => "en",
+             "shopper_visible_language" => "es",
+             "xml_tag_language" => "es"
+           }
   end
 
   test "supports all planned formats and persistence policies" do
@@ -57,9 +64,30 @@ defmodule ChatbotHubVe.Chat.PromptSpecTest do
 
     assert safe_map["id"] == "latest_user_message"
     assert safe_map["format"] == "text"
+    assert safe_map["language_metadata"]["shopper_visible_language"] == "es"
+    assert safe_map["language_metadata"]["contract_language"] == "user_supplied_redacted"
     refute Map.has_key?(safe_map, "content")
     refute Map.has_key?(safe_map, "prompt")
     refute Map.has_key?(safe_map, "raw_messages")
+  end
+
+  test "normalizes explicit language metadata safely" do
+    assert {:ok, spec} =
+             valid_attrs()
+             |> Map.put(:language_metadata, %{
+               contract_language: " es ",
+               shopper_visible_language: " es-VE ",
+               schema_field_language: " en ",
+               xml_tag_language: " es "
+             })
+             |> PromptSpec.new()
+
+    assert spec.language_metadata == %{
+             "contract_language" => "es",
+             "schema_field_language" => "en",
+             "shopper_visible_language" => "es-VE",
+             "xml_tag_language" => "es"
+           }
   end
 
   test "rejects unsupported formats and persistence policies" do
@@ -70,6 +98,11 @@ defmodule ChatbotHubVe.Chat.PromptSpecTest do
 
     assert {:error, {:invalid_enum, :persistence_policy, "raw_content"}} =
              PromptSpec.new(%{attrs | persistence_policy: "raw_content"})
+
+    assert {:error, :invalid_language_metadata} =
+             attrs
+             |> Map.put(:language_metadata, %{"contract_language" => ""})
+             |> PromptSpec.new()
   end
 
   test "rejects unsafe model-output combinations" do
