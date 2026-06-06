@@ -592,6 +592,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           provider: "openrouter",
           model: "deepseek/deepseek-v4-flash",
           metadata: %{
+            "attempt_plan_version" => 1,
             "workflow_phase" => "planner",
             "response_format_sent" => true,
             "structured_output_strict" => true,
@@ -607,6 +608,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           provider: "openrouter",
           model: "openai/gpt-oss-120b",
           metadata: %{
+            "attempt_plan_version" => 1,
             "workflow_phase" => "final_answer",
             "route_id" => "openrouter/openai/gpt-oss-120b",
             "response_format_sent" => true,
@@ -633,6 +635,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           provider: "openrouter",
           model: "openai/gpt-oss-120b",
           metadata: %{
+            "attempt_plan_version" => 1,
             "response_format_sent" => true,
             "structured_output_strict" => true,
             "retry_policy" => "structured_contract_retry",
@@ -646,6 +649,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert diagnostics.totals.attempts == 4
     assert diagnostics.totals.chat_attempts == 3
     assert diagnostics.totals.agent_memory_attempts == 1
+    assert diagnostics.totals.strict_chat_attempts == 2
+    assert diagnostics.totals.strict_chat_attempt_runtime_attempts == 2
+    assert diagnostics.totals.strict_chat_attempt_runtime_complete
     assert diagnostics.totals.strict_response_format_attempts == 3
     assert diagnostics.totals.tool_call_attempts == 1
     assert diagnostics.totals.same_route_retry_attempts == 2
@@ -681,6 +687,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           provider: "openrouter",
           model: "deepseek/deepseek-v4-flash",
           metadata: %{
+            "attempt_plan_version" => 1,
             "workflow_phase" => "planner",
             "response_format_sent" => true,
             "retry_policy" => "structured_contract_retry",
@@ -695,6 +702,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           provider: "openrouter",
           model: "openai/gpt-oss-120b",
           metadata: %{
+            "attempt_plan_version" => 1,
             "response_format_sent" => true,
             "retry_policy" => "ordered_route_fallback",
             "route_id" => "openrouter/openai/gpt-oss-120b"
@@ -709,7 +717,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
       corpora: [],
       cases: [%{id: "case-1"}],
       max_provider_requests: 2,
-      rpm_limit: 30
+      rpm_limit: 30,
+      opts: [widget_qa_status: :passed]
     }
 
     result = %{
@@ -743,8 +752,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
             structured_retry_count: 1,
             input_tokens: 10,
             output_tokens: 0,
-            estimated_cost_micros: 0,
-            provider_actual_cost_micros: 0,
+            estimated_cost_micros: 9,
+            provider_actual_cost_micros: 7,
             failure_types: ["invalid_response"],
             fallback_reasons: []
           }
@@ -760,8 +769,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
           structured_retry_count: 1,
           input_tokens: 10,
           output_tokens: 0,
-          estimated_cost_micros: 0,
-          provider_actual_cost_micros: 0
+          estimated_cost_micros: 9,
+          provider_actual_cost_micros: 7
         }
       },
       attempt_runtime_diagnostics: diagnostics,
@@ -774,6 +783,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert report.attempt_runtime_review.totals.attempts == 2
     assert report.attempt_runtime_review.totals.chat_attempts == 1
     assert report.attempt_runtime_review.totals.agent_memory_attempts == 1
+    assert report.attempt_runtime_review.totals.strict_chat_attempts == 1
+    assert report.attempt_runtime_review.totals.strict_chat_attempt_runtime_attempts == 1
     assert report.attempt_runtime_review.totals.same_route_retry_attempts == 1
     assert report.attempt_runtime_review.totals.ordered_route_fallback_attempts == 1
     assert report.attempt_runtime_review.totals.same_route_retry_decisions == 0
@@ -781,6 +792,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert report.attempt_runtime_review.retry_policies["structured_contract_retry"] == 1
     assert report.attempt_runtime_review.retry_policies["ordered_route_fallback"] == 1
     assert report.attempt_runtime_review.contract_failures["invalid_json"] == 1
+    assert report.usage.estimated_cost_micros == 9
+    assert report.usage.provider_actual_cost_micros == 7
+    assert report.phase_50_review.attempt_runtime.strict_chat_runtime_status == "passed"
+    assert report.phase_50_review.attempt_runtime.strict_response_format_attempts == 2
+    assert report.phase_50_review.attempt_runtime.tool_call_attempts == 0
+    assert report.phase_50_review.token_cost.estimated_cost_micros == 9
+    assert report.phase_50_review.token_cost.provider_actual_cost_micros == 7
+    assert report.phase_50_review.widget_qa.status == "passed"
 
     assert [case_result] = report.cases
     assert case_result.attempt_runtime_diagnostics.totals.agent_memory_attempts == 1
@@ -891,11 +910,25 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         %{
           workflow_phase: "tool_orchestrator",
           input_token_estimate: 420,
+          metadata: %{
+            "tier_hashes" => %{
+              "stable_hash" => String.duplicate("a", 64),
+              "context_hash" => String.duplicate("b", 64),
+              "volatile_hash" => String.duplicate("c", 64)
+            }
+          },
           layers: [
             %{
               "name" => "tool_orchestrator_contract",
               "tier" => "stable",
-              "token_estimate" => 120
+              "token_estimate" => 120,
+              "messages" => [
+                %{
+                  "role" => "system",
+                  "content_sha256" => String.duplicate("d", 64),
+                  "token_estimate" => 120
+                }
+              ]
             },
             %{"name" => "workflow_state", "tier" => "volatile", "token_estimate" => 68},
             %{"name" => "grounding_context", "tier" => "context", "token_estimate" => 232}
@@ -909,8 +942,26 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
         %{
           workflow_phase: "final_answer",
           input_token_estimate: 480,
+          metadata: %{
+            "tier_hashes" => %{
+              "stable_hash" => String.duplicate("e", 64),
+              "context_hash" => String.duplicate("f", 64),
+              "volatile_hash" => String.duplicate("0", 64)
+            }
+          },
           layers: [
-            %{"name" => "final_answer_contract", "tier" => "stable", "token_estimate" => 90},
+            %{
+              "name" => "final_answer_contract",
+              "tier" => "stable",
+              "token_estimate" => 90,
+              "messages" => [
+                %{
+                  "role" => "system",
+                  "content_sha256" => String.duplicate("1", 64),
+                  "token_estimate" => 90
+                }
+              ]
+            },
             %{"name" => "grounding_context", "tier" => "context", "token_estimate" => 238},
             %{"name" => "workflow_state", "tier" => "volatile", "token_estimate" => 52},
             %{"name" => "recent_transcript", "tier" => "volatile", "token_estimate" => 100}
@@ -988,6 +1039,17 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                "stable" => 120,
                "volatile" => 68
              }
+           }
+
+    assert score.evidence.prompt_context.manifest_proof == %{
+             manifest_count: 2,
+             layer_count: 7,
+             message_count: 2,
+             hashed_message_count: 2,
+             tier_hash_count: 6,
+             unsafe_content_field_count: 0,
+             hash_only?: true,
+             verified?: true
            }
 
     assert score.evidence.workflow_state.snapshot_count == 3
@@ -1097,6 +1159,20 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
            ]
 
     assert report.prompt_context_review.workflow_state.terminal_reasons == ["answered"]
+    assert report.prompt_context_review.manifest_safety.hash_only?
+    assert report.prompt_context_review.manifest_safety.verified?
+    assert report.prompt_context_review.manifest_safety.manifest_count == 2
+    assert report.prompt_context_review.manifest_safety.hashed_message_count == 2
+    assert report.prompt_context_review.manifest_safety.tier_hash_count == 6
+
+    assert report.phase_50_review.prompt_tiers.total_tokens_by_tier == %{
+             "context" => 470,
+             "stable" => 210,
+             "volatile" => 220
+           }
+
+    assert report.phase_50_review.manifest_safety.hash_only?
+    assert report.phase_50_review.widget_qa.status == "not_available"
     assert [case_result] = report.cases
     assert case_result.evidence.workflow_state.snapshot_count == 3
     refute inspect(report) =~ "ana@example.com"

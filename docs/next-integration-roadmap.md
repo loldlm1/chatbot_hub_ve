@@ -165,6 +165,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 49 Unified LLM Attempt Runtime:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
+- Phase 50 LLM Prompt Runtime Architecture:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
 
 ## Planning Principles
 
@@ -2157,6 +2160,47 @@ specialist LLM calls.
 - Final report safety scan was clean for OpenRouter key literals, bearer-token
   patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
   or bodies, raw response keys, and hidden reasoning keys.
+
+## Phase 50: LLM Prompt Runtime Architecture
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
+
+**Goal:** Make prompt ownership, language policy, deterministic input tiers,
+strict versus tool-call execution, prompt storage, token cost, retries, and
+widget recovery QA explicit without changing the public widget or read-only
+e-commerce contracts.
+
+**Scope:**
+
+- Add prompt specifications, registry metadata, rendering/packing boundaries,
+  stable/context/volatile tiers, and phase-specific token budgets.
+- Keep Spanish shopper-facing responses while allowing concise English
+  internal schema and debug labels where they reduce ambiguity or token cost.
+- Persist prompt and context manifests as hashes, counts, versions, token
+  estimates, source references, and safe metadata only.
+- Keep planner, final-answer, and AgentMemory strict attempts on
+  `LLM.AttemptRuntime`; keep native tool orchestration in tool-call mode.
+- Add safe Phase 50 evaluation diagnostics for prompt tiers, manifest hash
+  coverage, execution modes, runtime adoption, token/cost totals, and optional
+  widget QA status.
+- Add token-efficient widget retry recovery QA without changing public widget
+  endpoints, events, storage keys, payloads, or credentials.
+
+**Completion Notes (2026-06-06):**
+
+- Sprint 1 through Sprint 11 delivered prompt ownership contracts, hash-only
+  manifests, token-budgeted context assembly, prompt wording/language cleanup,
+  strict-runtime proof, evaluation reporting, and widget retry-state QA.
+- The superseded chat retry compatibility adapter and duplicate same-route
+  strict retry implementation were removed. `AttemptRunner` now retains only
+  its active persistence, capacity, timeout, tool-call, and transport fallback
+  responsibilities.
+- Legacy manifest scrubbing no longer hashes, infers format from, or renders
+  raw prompt content. Hashless legacy message entries are dropped.
+- Local Chromium retry-state QA passed both mocked recovery scenarios; the
+  separate live staging scenario remained opt-in and was skipped because the
+  required staging environment variables were not present.
 
 ## Phase Planning Rule
 

@@ -516,7 +516,6 @@ defmodule ChatbotHubVe.Chat do
       build_final_prompt: &build_prompt/5,
       build_phase_request: &build_phase_request/8,
       complete_phase: &AttemptRunner.complete_phase/1,
-      complete_phase_with_fallback: &AttemptRunner.complete_phase_with_fallback/8,
       complete_strict_phase: &ChatAttemptRuntimeAdapter.complete_phase/1,
       complete_workflow_step: &WorkflowStepRecorder.complete/5,
       fail_workflow_step: &WorkflowStepRecorder.fail/4,

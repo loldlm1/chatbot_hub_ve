@@ -320,6 +320,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
   defp provider_reliability_status(_turn_results), do: "manual_review"
 
   defp prompt_context_summary(%{context_manifests: manifests}) when is_list(manifests) do
+    manifest_proof = prompt_manifest_proof(manifests)
+
     phase_tokens =
       manifests
       |> Enum.map(fn manifest ->
@@ -338,7 +340,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       workflow_state: prompt_workflow_state_summary(phase_tokens),
       source_token_comparison: source_token_comparison(phase_tokens),
       tier_tokens_by_phase: tier_tokens_by_phase(phase_tokens),
-      review_flags: prompt_context_review_flags(phase_tokens)
+      manifest_proof: manifest_proof,
+      review_flags: prompt_context_review_flags(phase_tokens, manifest_proof)
     }
   end
 
@@ -349,8 +352,91 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       workflow_state: %{total_tokens: 0, phases: []},
       source_token_comparison: [],
       tier_tokens_by_phase: %{},
+      manifest_proof: empty_prompt_manifest_proof(),
       review_flags: []
     }
+
+  defp prompt_manifest_proof(manifests) do
+    layers =
+      manifests
+      |> Enum.flat_map(fn manifest ->
+        manifest
+        |> map_value(:layers)
+        |> List.wrap()
+        |> Enum.filter(&is_map/1)
+      end)
+
+    messages =
+      layers
+      |> Enum.flat_map(fn layer ->
+        layer
+        |> map_value(:messages)
+        |> List.wrap()
+        |> Enum.filter(&is_map/1)
+      end)
+
+    hashed_message_count =
+      Enum.count(messages, fn message ->
+        message
+        |> map_value(:content_sha256)
+        |> valid_sha256?()
+      end)
+
+    unsafe_content_field_count =
+      Enum.count(layers, &unsafe_prompt_content?/1) +
+        Enum.count(messages, &unsafe_prompt_content?/1)
+
+    %{
+      manifest_count: length(manifests),
+      layer_count: length(layers),
+      message_count: length(messages),
+      hashed_message_count: hashed_message_count,
+      tier_hash_count: tier_hash_count(manifests),
+      unsafe_content_field_count: unsafe_content_field_count,
+      hash_only?: unsafe_content_field_count == 0 and hashed_message_count == length(messages),
+      verified?: manifests != []
+    }
+  end
+
+  defp empty_prompt_manifest_proof do
+    %{
+      manifest_count: 0,
+      layer_count: 0,
+      message_count: 0,
+      hashed_message_count: 0,
+      tier_hash_count: 0,
+      unsafe_content_field_count: 0,
+      hash_only?: false,
+      verified?: false
+    }
+  end
+
+  defp tier_hash_count(manifests) do
+    manifests
+    |> Enum.flat_map(fn manifest ->
+      metadata = map_value(manifest, :metadata)
+      tier_hashes = map_value(metadata, :tier_hashes) || map_value(manifest, :tier_hashes)
+
+      tier_hashes
+      |> case do
+        hashes when is_map(hashes) -> Map.values(hashes)
+        _hashes -> []
+      end
+    end)
+    |> Enum.count(&valid_sha256?/1)
+  end
+
+  defp unsafe_prompt_content?(map) when is_map(map) do
+    Enum.any?(
+      ["content", "prompt", "raw_prompt", :content, :prompt, :raw_prompt],
+      &Map.has_key?(map, &1)
+    )
+  end
+
+  defp valid_sha256?(value) when is_binary(value),
+    do: Regex.match?(~r/\A[0-9a-f]{64}\z/i, value)
+
+  defp valid_sha256?(_value), do: false
 
   defp prompt_workflow_state_summary(phase_tokens) do
     phases =
@@ -613,6 +699,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     end
   end
 
+  defp map_value(_map, _key), do: nil
+
   defp max_integer(values, opts \\ []) do
     default = Keyword.get(opts, :default)
 
@@ -632,7 +720,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
 
   defp safe_integer(_value), do: 0
 
-  defp prompt_context_review_flags(phase_tokens) do
+  defp prompt_context_review_flags(phase_tokens, manifest_proof) do
     planner_tokens =
       phase_tokens
       |> Enum.filter(&(&1.workflow_phase == "planner"))
@@ -650,6 +738,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
     |> maybe_label(
       answer_tokens > 0 and planner_tokens > answer_tokens,
       "planner_context_heavier_than_answer"
+    )
+    |> maybe_label(
+      manifest_proof.unsafe_content_field_count > 0 or
+        manifest_proof.hashed_message_count < manifest_proof.message_count,
+      "unsafe_prompt_manifest"
     )
     |> Enum.reverse()
   end

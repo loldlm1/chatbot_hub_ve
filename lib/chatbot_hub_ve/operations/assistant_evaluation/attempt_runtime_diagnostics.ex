@@ -42,6 +42,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics 
       workflow_phases: frequency(rows, :workflow_phase),
       attempt_types: frequency(rows, :attempt_type),
       execution_modes: frequency(rows, :execution_mode),
+      attempt_runtimes: frequency(rows, :attempt_runtime),
       route_ids: frequency(rows, :route_id)
     }
   end
@@ -59,6 +60,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics 
         workflow_phase: safe_string(metadata["workflow_phase"]),
         attempt_type: safe_string(metadata["attempt_type"] || metadata["workflow_phase"]),
         execution_mode: execution_mode(metadata),
+        attempt_runtime: attempt_runtime(metadata),
         route_id: safe_string(metadata["route_id"]),
         route_candidate_id: safe_string(metadata["route_candidate_id"]),
         retry_policy: safe_string(metadata["retry_policy"]),
@@ -88,6 +90,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics 
         workflow_phase: safe_string(metadata["workflow_phase"] || attempt.attempt_type),
         attempt_type: attempt.attempt_type,
         execution_mode: execution_mode(metadata),
+        attempt_runtime: attempt_runtime(metadata),
         route_id: safe_string(metadata["route_id"]),
         route_candidate_id: safe_string(metadata["route_candidate_id"]),
         retry_policy: safe_string(metadata["retry_policy"]),
@@ -107,10 +110,28 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics 
   defp safe_row(_attempt), do: []
 
   defp totals(rows) do
+    strict_chat_attempts =
+      Enum.count(
+        rows,
+        &(&1.source == "chat" and &1.execution_mode == "strict_response_format")
+      )
+
+    strict_chat_attempt_runtime_attempts =
+      Enum.count(
+        rows,
+        &(&1.source == "chat" and &1.execution_mode == "strict_response_format" and
+            &1.attempt_runtime == "llm_attempt_runtime")
+      )
+
     %{
       attempts: length(rows),
       chat_attempts: Enum.count(rows, &(&1.source == "chat")),
       agent_memory_attempts: Enum.count(rows, &(&1.source == "agent_memory")),
+      strict_chat_attempts: strict_chat_attempts,
+      strict_chat_attempt_runtime_attempts: strict_chat_attempt_runtime_attempts,
+      strict_chat_attempt_runtime_complete:
+        strict_chat_attempts > 0 and
+          strict_chat_attempts == strict_chat_attempt_runtime_attempts,
       succeeded: Enum.count(rows, &(&1.status == "succeeded")),
       failed: Enum.count(rows, &(&1.status == "failed")),
       retrying: Enum.count(rows, &(&1.status == "retrying")),
@@ -146,6 +167,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics 
       true -> "unknown"
     end
   end
+
+  defp attempt_runtime(%{"attempt_plan_version" => version}) when version in [1, "1"],
+    do: "llm_attempt_runtime"
+
+  defp attempt_runtime(_metadata), do: "legacy_or_unknown"
 
   defp same_route_retry_attempt?(row), do: row[:retry_policy] in @same_route_retry_policies
 

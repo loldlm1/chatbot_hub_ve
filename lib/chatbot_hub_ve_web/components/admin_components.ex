@@ -510,7 +510,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   defp prompt_message_format(message, layer) do
     case map_value(message, "format", prompt_layer_value(layer, "format", "")) do
       format when is_binary(format) and format != "" -> format
-      _other -> message |> prompt_message_content() |> prompt_content_format()
+      _other -> "empty"
     end
   end
 
@@ -538,27 +538,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp prompt_message_payload(_message), do: %{}
 
-  defp prompt_message_content(message) when is_map(message), do: map_value(message, "content", "")
-  defp prompt_message_content(_message), do: ""
-
-  defp prompt_content_format(content) when is_binary(content) do
-    trimmed = String.trim_leading(content)
-
-    cond do
-      trimmed == "" ->
-        "empty"
-
-      json_text?(trimmed) ->
-        "json"
-
-      xml_text?(trimmed) ->
-        "xml"
-
-      true ->
-        "text"
-    end
-  end
-
   defp prompt_format_badge_class("xml"), do: "badge-info"
   defp prompt_format_badge_class("json"), do: "badge-success"
   defp prompt_format_badge_class("json_schema"), do: "badge-success"
@@ -574,16 +553,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     [id_prefix, manifest_id, layer_index, message_index]
     |> Enum.map(&dom_token/1)
     |> Enum.join("-")
-  end
-
-  defp json_text?(trimmed) do
-    (String.starts_with?(trimmed, "{") || String.starts_with?(trimmed, "[")) &&
-      match?({:ok, _decoded}, Jason.decode(trimmed))
-  end
-
-  defp xml_text?(trimmed) do
-    String.starts_with?(trimmed, "<") &&
-      Regex.match?(~r/^<\/?[A-Za-z_][A-Za-z0-9_.:-]*(\s|>|\/>)/, trimmed)
   end
 
   defp map_value(map, key, default) when is_map(map) do

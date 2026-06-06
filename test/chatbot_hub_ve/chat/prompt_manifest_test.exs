@@ -168,6 +168,11 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
                 "raw_prompt" => "RAW_PROMPT",
                 "content_sha256" => String.duplicate("a", 64),
                 "token_estimate" => 20
+              },
+              %{
+                "role" => "user",
+                "content" => "LEGACY_CONTENT_WITHOUT_HASH",
+                "token_estimate" => 8
               }
             ]
           }
@@ -199,6 +204,7 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
     safe_dump = inspect(%{layers: layers, recall: recall, metadata: metadata})
     refute safe_dump =~ "PRIVATE_PROMPT"
     refute safe_dump =~ "PRIVATE_MESSAGE"
+    refute safe_dump =~ "LEGACY_CONTENT_WITHOUT_HASH"
     refute safe_dump =~ "PRIVATE_RECALL"
     refute safe_dump =~ "RAW_PROVIDER_BODY"
     refute safe_dump =~ "chv_wgt_SECRET"

@@ -416,7 +416,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         Contracts.planner_phase(planner_stage)
       )
 
-    legacy_context_messages =
+    review_context_messages =
       opts
       |> planner_review_context_layers(planner_stage)
       |> pack_layers()
@@ -433,7 +433,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         planner_stage: planner_stage,
         planner_prompt_variant: planner_review_prompt_variant(planner_stage),
         latest_message: user_message,
-        extra_messages: legacy_context_messages
+        extra_messages: review_context_messages
       )
 
     messages = fixed_messages ++ assembled_context.messages ++ [latest_user_message]

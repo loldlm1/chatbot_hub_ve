@@ -2,9 +2,14 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
   @moduledoc false
 
   alias ChatbotHubVe.Operations.AssistantEvaluation.AttemptRuntimeDiagnostics
+  alias ChatbotHubVe.Operations.AssistantEvaluation.Phase50Diagnostics
 
   @spec build(map(), [map()], keyword()) :: map()
   def build(prepared, results, opts \\ []) when is_map(prepared) and is_list(results) do
+    usage = aggregate_usage(results)
+    prompt_context_review = prompt_context_review(results)
+    attempt_runtime_review = attempt_runtime_review(results)
+
     %{
       generated_at: DateTime.utc_now(:second),
       evaluation_kind: Map.get(prepared, :evaluation_kind, "corpus"),
@@ -19,13 +24,20 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
       failed_cases: Enum.count(results, &(&1.status == "failed")),
       max_provider_requests: Map.get(prepared, :max_provider_requests),
       rpm_limit: prepared.rpm_limit,
-      usage: aggregate_usage(results),
+      usage: usage,
       failures_by_label: failures_by_label(results),
-      prompt_context_review: prompt_context_review(results),
-      attempt_runtime_review: attempt_runtime_review(results),
+      prompt_context_review: prompt_context_review,
+      attempt_runtime_review: attempt_runtime_review,
+      phase_50_review:
+        Phase50Diagnostics.build(
+          prepared,
+          usage,
+          prompt_context_review,
+          attempt_runtime_review
+        ),
       cases: Enum.map(results, &safe_case_result/1),
       metadata: %{
-        report_version: 1,
+        report_version: 2,
         source: Keyword.get(opts, :source, "assistant.evaluate")
       }
     }
@@ -57,12 +69,26 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
   defp safe_corpus(_prepared), do: nil
 
   defp aggregate_usage(results) do
-    Enum.reduce(results, %{input_tokens: 0, output_tokens: 0}, fn result, usage ->
+    initial = %{
+      input_tokens: 0,
+      output_tokens: 0,
+      estimated_cost_micros: 0,
+      provider_actual_cost_micros: 0
+    }
+
+    Enum.reduce(results, initial, fn result, usage ->
       result_usage = result[:usage] || %{}
+      route_totals = get_in(result, [:route_diagnostics, :totals]) || %{}
 
       %{
         input_tokens: usage.input_tokens + (result_usage[:input_tokens] || 0),
-        output_tokens: usage.output_tokens + (result_usage[:output_tokens] || 0)
+        output_tokens: usage.output_tokens + (result_usage[:output_tokens] || 0),
+        estimated_cost_micros:
+          usage.estimated_cost_micros +
+            safe_integer(Map.get(route_totals, :estimated_cost_micros, 0)),
+        provider_actual_cost_micros:
+          usage.provider_actual_cost_micros +
+            safe_integer(Map.get(route_totals, :provider_actual_cost_micros, 0))
       }
     end)
   end
@@ -85,8 +111,58 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Report do
 
     %{
       flags: flags,
+      manifest_safety: aggregate_manifest_safety(results),
       workflow_state: aggregate_workflow_state_review(results)
     }
+  end
+
+  defp aggregate_manifest_safety(results) do
+    proofs =
+      results
+      |> Enum.map(&get_in(&1, [:scoring, :evidence, :prompt_context, :manifest_proof]))
+      |> Enum.filter(&is_map/1)
+
+    totals =
+      Enum.reduce(proofs, empty_manifest_safety(), fn proof, acc ->
+        %{
+          manifest_count: acc.manifest_count + proof_integer(proof, :manifest_count),
+          layer_count: acc.layer_count + proof_integer(proof, :layer_count),
+          message_count: acc.message_count + proof_integer(proof, :message_count),
+          hashed_message_count:
+            acc.hashed_message_count + proof_integer(proof, :hashed_message_count),
+          tier_hash_count: acc.tier_hash_count + proof_integer(proof, :tier_hash_count),
+          unsafe_content_field_count:
+            acc.unsafe_content_field_count +
+              proof_integer(proof, :unsafe_content_field_count),
+          hash_only?: acc.hash_only? and proof_boolean(proof, :hash_only?),
+          verified?: acc.verified? or proof_boolean(proof, :verified?)
+        }
+      end)
+
+    if proofs == [], do: empty_manifest_safety(), else: totals
+  end
+
+  defp empty_manifest_safety do
+    %{
+      manifest_count: 0,
+      layer_count: 0,
+      message_count: 0,
+      hashed_message_count: 0,
+      tier_hash_count: 0,
+      unsafe_content_field_count: 0,
+      hash_only?: true,
+      verified?: false
+    }
+  end
+
+  defp proof_integer(proof, key) do
+    proof
+    |> Map.get(key, Map.get(proof, Atom.to_string(key), 0))
+    |> safe_integer()
+  end
+
+  defp proof_boolean(proof, key) do
+    Map.get(proof, key, Map.get(proof, Atom.to_string(key), false)) == true
   end
 
   defp safe_case_result(result) do

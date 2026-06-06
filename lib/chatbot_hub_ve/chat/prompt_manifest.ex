@@ -243,48 +243,45 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   defp scrub_layer_messages(messages, spec, layer_format) when is_list(messages) do
     messages
     |> Enum.filter(&is_map/1)
-    |> Enum.map(fn message ->
-      content = message_content(message)
+    |> Enum.flat_map(fn message ->
+      content_sha256 = safe_hash(message["content_sha256"] || message[:content_sha256])
       source_metadata = source_metadata(message)
 
-      %{
-        "role" => safe_string(message["role"] || message[:role] || "message"),
-        "content_sha256" =>
-          safe_hash(message["content_sha256"] || message[:content_sha256]) ||
-            content_hash(content),
-        "layer_id" =>
-          safe_string(message["layer_id"] || message[:layer_id] || spec_value(spec, :id)),
-        "layer_version" =>
-          safe_string(
-            message["layer_version"] || message[:layer_version] || spec_value(spec, :version)
-          ),
-        "tier" => safe_string(message["tier"] || message[:tier] || spec_value(spec, :tier)),
-        "format" =>
-          safe_string(
-            message["format"] || message[:format] || inferred_content_format(content) ||
-              layer_format
-          ),
-        "persistence_policy" =>
-          safe_string(
-            message["persistence_policy"] || message[:persistence_policy] ||
-              spec_value(spec, :persistence_policy)
-          ),
-        "token_estimate" =>
-          nonnegative_integer(message["token_estimate"] || message[:token_estimate]),
-        "source_metadata" => source_metadata
-      }
-      |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
-      |> Map.new()
+      if content_sha256 do
+        [
+          %{
+            "role" => safe_string(message["role"] || message[:role] || "message"),
+            "content_sha256" => content_sha256,
+            "layer_id" =>
+              safe_string(message["layer_id"] || message[:layer_id] || spec_value(spec, :id)),
+            "layer_version" =>
+              safe_string(
+                message["layer_version"] || message[:layer_version] || spec_value(spec, :version)
+              ),
+            "tier" => safe_string(message["tier"] || message[:tier] || spec_value(spec, :tier)),
+            "format" => safe_string(message["format"] || message[:format] || layer_format),
+            "persistence_policy" =>
+              safe_string(
+                message["persistence_policy"] || message[:persistence_policy] ||
+                  spec_value(spec, :persistence_policy)
+              ),
+            "token_estimate" =>
+              nonnegative_integer(message["token_estimate"] || message[:token_estimate]),
+            "source_metadata" => source_metadata
+          }
+          |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+          |> Map.new()
+        ]
+      else
+        []
+      end
     end)
   end
 
   defp scrub_layer_messages(_messages, _spec, _layer_format), do: []
 
   defp layer_format(layer, spec) do
-    safe_string(
-      layer["format"] || layer[:format] || spec_value(spec, :format) ||
-        inferred_layer_format(layer)
-    )
+    safe_string(layer["format"] || layer[:format] || spec_value(spec, :format))
   end
 
   defp spec_value(nil, _key), do: nil
@@ -295,46 +292,6 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
       value -> value
     end
   end
-
-  defp inferred_layer_format(layer) do
-    layer
-    |> Map.get("messages", Map.get(layer, :messages, []))
-    |> List.wrap()
-    |> Enum.find_value(fn
-      message when is_map(message) -> inferred_content_format(message_content(message))
-      _message -> nil
-    end)
-  end
-
-  defp inferred_content_format(content) when is_binary(content) do
-    trimmed = String.trim_leading(content)
-
-    cond do
-      trimmed == "" -> nil
-      json_text?(trimmed) -> "json"
-      xml_text?(trimmed) -> "xml"
-      markdown_text?(trimmed) -> "markdown"
-      true -> "text"
-    end
-  end
-
-  defp inferred_content_format(_content), do: nil
-
-  defp json_text?(trimmed) do
-    (String.starts_with?(trimmed, "{") || String.starts_with?(trimmed, "[")) &&
-      match?({:ok, _decoded}, Jason.decode(trimmed))
-  end
-
-  defp xml_text?(trimmed) do
-    String.starts_with?(trimmed, "<") &&
-      Regex.match?(~r/^<\/?[A-Za-z_][A-Za-z0-9_.:-]*(\s|>|\/>)/, trimmed)
-  end
-
-  defp markdown_text?(trimmed), do: String.starts_with?(trimmed, ["#", "```"])
-
-  defp message_content(%{"content" => content}) when is_binary(content), do: content
-  defp message_content(%{content: content}) when is_binary(content), do: content
-  defp message_content(_message), do: nil
 
   defp source_metadata(message) do
     direct_source =

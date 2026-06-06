@@ -410,17 +410,10 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                provider_http_status: 200
              )
 
-    policy_content =
-      "<evidence_review_policy>\n<regla>Verifica la consulta normalizada contra la evidencia.</regla>\n</evidence_review_policy>"
-
-    workflow_content =
-      Jason.encode!(%{
-        "phase" => "planner_after_tools",
-        "evidence_status" => "sufficient"
-      })
-
-    policy_hash_prefix = prompt_content_hash_prefix(policy_content)
-    workflow_hash_prefix = prompt_content_hash_prefix(workflow_content)
+    policy_hash = String.duplicate("a", 64)
+    workflow_hash = String.duplicate("b", 64)
+    policy_hash_prefix = String.slice(policy_hash, 0, 12)
+    workflow_hash_prefix = String.slice(workflow_hash, 0, 12)
 
     assert {:ok, _manifest} =
              ContextManifests.create_for_attempt(scope, attempt, %{
@@ -437,21 +430,27 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
                "layers" => [
                  %{
                    "name" => "planner_review_policy",
+                   "format" => "xml",
                    "token_estimate" => 31,
                    "messages" => [
                      %{
                        "role" => "system",
-                       "content" => policy_content
+                       "format" => "xml",
+                       "content_sha256" => policy_hash,
+                       "token_estimate" => 31
                      }
                    ]
                  },
                  %{
                    "name" => "workflow_state",
+                   "format" => "json",
                    "token_estimate" => 58,
                    "messages" => [
                      %{
                        "role" => "system",
-                       "content" => workflow_content
+                       "format" => "json",
+                       "content_sha256" => workflow_hash,
+                       "token_estimate" => 58
                      }
                    ]
                  }
@@ -663,12 +662,5 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
     assert html =~ "planner_only"
     assert html =~ "skipped"
-  end
-
-  defp prompt_content_hash_prefix(content) do
-    content
-    |> then(&:crypto.hash(:sha256, &1))
-    |> Base.encode16(case: :lower)
-    |> String.slice(0, 12)
   end
 end
