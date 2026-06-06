@@ -102,7 +102,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "planner_contract_initial",
         current_layer: "planner_contract",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :planner,
         role: :system,
         format: :xml,
@@ -115,7 +115,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "planner_contract_after_tools",
         current_layer: "planner_contract",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :planner_after_tools,
         role: :system,
         format: :xml,
@@ -128,7 +128,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "planner_contract_terminal_decision",
         current_layer: "planner_contract",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :terminal_decision,
         role: :system,
         format: :xml,
@@ -141,7 +141,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "tool_orchestrator_contract",
         current_layer: "tool_orchestrator_contract",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :tool_orchestrator,
         role: :system,
         format: :xml,
@@ -154,7 +154,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "tool_orchestrator_preview",
         current_layer: "tool_orchestrator",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :admin_preview,
         role: :system,
         format: :xml,
@@ -167,7 +167,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       %{
         id: "final_answer_contract",
         current_layer: "final_answer_contract",
-        owner: "Chat.PromptBuilder",
+        owner: "Chat.Prompts.Contracts",
         phase: :final_answer,
         role: :system,
         format: :xml,
@@ -255,7 +255,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "rag_or_tool_evidence",
         "grounding_context",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.EvidenceLayers",
         :final_answer,
         :context,
         75
@@ -263,7 +263,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "planner_grounding",
         "planner_grounding",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.EvidenceLayers",
         :planner,
         :context,
         75
@@ -271,14 +271,14 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       shared_entry(
         "workflow_state",
         "workflow_state",
-        "Chat.Runtime.WorkflowState",
+        "Chat.Prompts.WorkflowLayers",
         :volatile,
         80
       ),
       phase_entry(
         "planner_state",
         "planner_state",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.WorkflowLayers",
         :final_answer,
         :volatile,
         85
@@ -286,7 +286,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "evidence_review_context",
         "evidence_review_context",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.EvidenceLayers",
         :planner_after_tools,
         :volatile,
         90
@@ -294,7 +294,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "terminal_decision_context",
         "terminal_decision_context",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.EvidenceLayers",
         :terminal_decision,
         :volatile,
         90
@@ -333,7 +333,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "legacy_planner_decision",
         "planner_decision",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.WorkflowLayers",
         :tool_orchestrator,
         :volatile,
         85,
@@ -345,7 +345,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
       phase_entry(
         "legacy_tool_orchestrator_tool_state",
         "tool_orchestrator_tool_state",
-        "Chat.PromptBuilder",
+        "Chat.Prompts.WorkflowLayers",
         :tool_orchestrator,
         :volatile,
         90,

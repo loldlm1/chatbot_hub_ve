@@ -4,6 +4,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.PromptLayerRegistry
+  alias ChatbotHubVe.Chat.Prompts.Contracts
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants
@@ -68,6 +70,18 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "tablas"
     assert prompt =~ "claves de cita visibles"
     assert prompt =~ "external_id"
+  end
+
+  test "stable contract module exposes versioned language metadata without changing text" do
+    assert Contracts.version() == PromptLayerRegistry.version()
+    assert PromptBuilder.system_prompt() == Contracts.final_answer()
+    assert PromptBuilder.tool_orchestrator_prompt() == Contracts.tool_orchestrator()
+
+    metadata = Contracts.spec_metadata(:final_answer)
+
+    assert metadata["version"] == PromptLayerRegistry.version()
+    assert metadata["language"]["shopper_visible_language"] == "es"
+    assert metadata["language"]["schema_field_language"] == "en"
   end
 
   test "bounds recent message context by configured character budget" do
@@ -762,6 +776,20 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
       "planner_after_tools" => prompt_snapshot(after_tools_prompt),
       "final_answer" => prompt_snapshot(final_prompt)
     }
+
+    prompt_builder_messages =
+      for prompt <- [planner_prompt, tool_prompt, after_tools_prompt, final_prompt],
+          message <- prompt.messages,
+          message.metadata["prompt_pack_source"] == "prompt_builder",
+          do: message
+
+    assert length(prompt_builder_messages) >= 8
+
+    for message <- prompt_builder_messages do
+      assert is_binary(message.metadata["prompt_layer_id"])
+      assert message.metadata["prompt_layer_version"] == PromptLayerRegistry.version()
+      assert message.metadata["prompt_pack_source"] == "prompt_builder"
+    end
 
     assert snapshots == phase_50_prompt_snapshots()
     refute inspect(snapshots) =~ "Necesito un taladro compacto"

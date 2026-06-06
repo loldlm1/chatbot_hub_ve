@@ -4,7 +4,7 @@
     {
       "id": "planner_contract_initial",
       "current_layer": "planner_contract",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "planner",
       "role": "system",
       "format": "xml",
@@ -15,7 +15,7 @@
     {
       "id": "planner_contract_after_tools",
       "current_layer": "planner_contract",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "planner_after_tools",
       "role": "system",
       "format": "xml",
@@ -26,7 +26,7 @@
     {
       "id": "planner_contract_terminal_decision",
       "current_layer": "planner_contract",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "terminal_decision",
       "role": "system",
       "format": "xml",
@@ -37,7 +37,7 @@
     {
       "id": "tool_orchestrator_contract",
       "current_layer": "tool_orchestrator_contract",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "tool_orchestrator",
       "role": "system",
       "format": "xml",
@@ -48,7 +48,7 @@
     {
       "id": "tool_orchestrator_preview",
       "current_layer": "tool_orchestrator",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "admin_preview",
       "role": "system",
       "format": "xml",
@@ -59,7 +59,7 @@
     {
       "id": "final_answer_contract",
       "current_layer": "final_answer_contract",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.Contracts",
       "phase": "final_answer",
       "role": "system",
       "format": "xml",
@@ -191,7 +191,7 @@
     {
       "id": "rag_or_tool_evidence",
       "current_layer": "grounding_context",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.EvidenceLayers",
       "phase": "final_answer",
       "role": "system",
       "format": "xml",
@@ -202,7 +202,7 @@
     {
       "id": "planner_grounding",
       "current_layer": "planner_grounding",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.EvidenceLayers",
       "phase": "planner",
       "role": "system",
       "format": "xml",
@@ -213,7 +213,7 @@
     {
       "id": "workflow_state",
       "current_layer": "workflow_state",
-      "owner": "Chat.Runtime.WorkflowState",
+      "owner": "Chat.Prompts.WorkflowLayers",
       "phase": "shared",
       "role": "system",
       "format": "xml",
@@ -224,7 +224,7 @@
     {
       "id": "planner_state",
       "current_layer": "planner_state",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.WorkflowLayers",
       "phase": "final_answer",
       "role": "system",
       "format": "xml",
@@ -235,7 +235,7 @@
     {
       "id": "evidence_review_context",
       "current_layer": "evidence_review_context",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.EvidenceLayers",
       "phase": "planner_after_tools",
       "role": "system",
       "format": "xml",
@@ -246,7 +246,7 @@
     {
       "id": "terminal_decision_context",
       "current_layer": "terminal_decision_context",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.EvidenceLayers",
       "phase": "terminal_decision",
       "role": "system",
       "format": "xml",
@@ -290,7 +290,7 @@
     {
       "id": "legacy_planner_decision",
       "current_layer": "planner_decision",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.WorkflowLayers",
       "phase": "tool_orchestrator",
       "role": "system",
       "format": "xml",
@@ -302,7 +302,7 @@
     {
       "id": "legacy_tool_orchestrator_tool_state",
       "current_layer": "tool_orchestrator_tool_state",
-      "owner": "Chat.PromptBuilder",
+      "owner": "Chat.Prompts.WorkflowLayers",
       "phase": "tool_orchestrator",
       "role": "system",
       "format": "xml",
