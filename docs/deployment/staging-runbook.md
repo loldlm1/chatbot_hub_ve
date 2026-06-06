@@ -169,6 +169,42 @@ The QA report and handoff must not include raw prompts, raw customer messages,
 raw provider request/response bodies, authorization headers, provider keys,
 widget tokens, integration/admin tokens, session tokens, or hidden reasoning.
 
+## Phase 50 Widget Retry State QA
+
+Phase 50 adds a deterministic local widget smoke for failed-to-completed turn
+reconciliation. Run it locally first against a development server:
+
+```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+BASE_URL=http://localhost:4000 npm run test:retry-state
+```
+
+The staging variant is opt-in because it sends one live synthetic message. It
+does not click the retry action or send a second prompt. Export the credential
+values outside the command, then verify they are present without printing them:
+
+```bash
+cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+test -n "$WIDGET_TENANT_PUBLIC_ID" &&
+  test -n "$WIDGET_TOKEN" &&
+  test -n "$WIDGET_ORIGIN"
+
+BASE_URL=http://82.39.186.26:34159 \
+WIDGET_LIVE_RETRY_QA=true \
+npx playwright test tests/widget-retry-state.spec.ts \
+  --project=chromium \
+  --reporter=dot
+```
+
+Set `WIDGET_ORIGIN=http://82.39.186.26:34159` for the current storefront.
+`WIDGET_TEST_PROMPT` is optional and should contain only synthetic QA content.
+The smoke validates that the configured tenant/token match the storefront
+embed, waits for the single workflow cycle to finish, and requires the final
+assistant message to have no retry CTA. Keep reports to pass/fail counts,
+failed test names, first useful errors, and failure artifact paths. Never paste
+the token, authorization headers, provider payloads, or real customer content
+into the report.
+
 Phase 47 staging checklist:
 
 - Happy path: a clear product-discovery prompt completes through

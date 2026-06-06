@@ -2,7 +2,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test --reporter=line"
+    "test": "playwright test",
+    "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot"
   },
   "devDependencies": {
     "@playwright/test": "1.60.0"

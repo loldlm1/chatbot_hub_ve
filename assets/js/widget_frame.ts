@@ -14,6 +14,10 @@ import {
   writeJson,
   writeStoredText
 } from "./widget_frame/storage";
+import {
+  clearedRetryState,
+  failedRetryState
+} from "./widget_frame/retry_state";
 
 (() => {
   const root = document.getElementById("chv-widget-root");
@@ -1335,7 +1339,8 @@ import {
             ? presentationFromPayload({ assistant_response: message })
             : { mode: "none" },
         inserted_at: message.inserted_at,
-        streaming: false
+        streaming: false,
+        ...clearedRetryState()
       }));
   };
 
@@ -1356,7 +1361,8 @@ import {
             ? presentationFromPayload({ assistant_response: message })
             : { mode: "none" },
         inserted_at: message.inserted_at,
-        streaming: false
+        streaming: false,
+        ...clearedRetryState()
       }));
   };
 
@@ -1490,24 +1496,45 @@ import {
         return;
       }
 
-      const alreadyHydrated = state.messages.some((message) => message.turnId === turn.id);
+      const hydratedIndex = state.messages.findIndex((message) => message.turnId === turn.id);
       const userIndex = state.messages.findIndex(
         (message) => message.role === "user" && message.sequence === turn.user_sequence
       );
       const nextUserIndex = state.messages.findIndex(
         (message, index) => index > userIndex && message.role === "user"
       );
-      const assistantAfterUserExists = state.messages.some(
+      const assistantAfterUserIndex = state.messages.findIndex(
         (message, index) =>
           message.role === "assistant" &&
           index > userIndex &&
           (nextUserIndex < 0 || index < nextUserIndex)
       );
-      const assistantAlreadyExists = state.messages.some(
-        (message) => message.role === "assistant" && message.sequence === turn.assistant_sequence
-      ) || assistantAfterUserExists;
+      const sequencedAssistantIndex =
+        turn.assistant_sequence == null
+          ? -1
+          : state.messages.findIndex(
+              (message) =>
+                message.role === "assistant" && message.sequence === turn.assistant_sequence
+            );
+      const assistantIndex =
+        sequencedAssistantIndex >= 0 ? sequencedAssistantIndex : assistantAfterUserIndex;
 
-      if (alreadyHydrated || userIndex < 0 || assistantAlreadyExists) {
+      if (turn.status === "completed" && sequencedAssistantIndex >= 0) {
+        const assistant = state.messages[sequencedAssistantIndex];
+
+        assistant.turnId = turn.id;
+        assistant.streaming = false;
+        assistant.restoredPending = false;
+        Object.assign(assistant, clearedRetryState());
+
+        if (hydratedIndex >= 0 && hydratedIndex !== sequencedAssistantIndex) {
+          state.messages.splice(hydratedIndex, 1);
+        }
+
+        return;
+      }
+
+      if (hydratedIndex >= 0 || userIndex < 0 || assistantIndex >= 0) {
         return;
       }
 
@@ -1522,8 +1549,7 @@ import {
           inserted_at: turn.completed_at || turn.inserted_at,
           streaming: false,
           turnId: turn.id,
-          retryable: true,
-          retryAvailableAt: providerRetryAvailableAt(error)
+          ...failedRetryState(turn.id, providerRetryAvailableAt(error))
         });
       } else if (isNonTerminalTurn(turn)) {
         state.messages.splice(userIndex + 1, 0, {
@@ -1536,7 +1562,7 @@ import {
           streaming: true,
           restoredPending: true,
           turnId: turn.id,
-          retryable: false
+          ...clearedRetryState()
         });
       }
     });
@@ -1587,8 +1613,7 @@ import {
       streaming: true,
       clientTurnId,
       turnId: null,
-      retryable: false,
-      retryAvailableAt: null
+      ...clearedRetryState()
     };
     state.messages.push(assistant);
     state.streaming = true;
@@ -1611,8 +1636,10 @@ import {
       assistant.citations = [];
       assistant.pendingLabel = "";
       assistant.turnId = error.turn?.id || assistant.turnId;
-      assistant.retryable = Boolean(assistant.turnId);
-      assistant.retryAvailableAt = providerRetryAvailableAt(error);
+      Object.assign(
+        assistant,
+        failedRetryState(assistant.turnId, providerRetryAvailableAt(error))
+      );
       state.streaming = false;
       setStatus("error", statusText(error));
       scheduleErrorRecoveryRefresh(assistant.turnId);
@@ -1652,8 +1679,7 @@ import {
     assistant.presentation = { mode: "none" };
     assistant.pendingLabel = "Buscando en el catalogo...";
     assistant.streaming = true;
-    assistant.retryable = false;
-    assistant.retryAvailableAt = null;
+    Object.assign(assistant, clearedRetryState());
     state.streaming = true;
     state.forceScrollBottom = true;
     clearErrorRecoveryRefresh();
@@ -1673,8 +1699,10 @@ import {
       assistant.content = fallbackText(error);
       assistant.citations = [];
       assistant.pendingLabel = "";
-      assistant.retryable = Boolean(error.turn?.id || assistant.turnId);
-      assistant.retryAvailableAt = providerRetryAvailableAt(error);
+      Object.assign(
+        assistant,
+        failedRetryState(error.turn?.id || assistant.turnId, providerRetryAvailableAt(error))
+      );
       state.streaming = false;
       setStatus("error", statusText(error));
       scheduleErrorRecoveryRefresh(assistant.turnId);
@@ -1801,7 +1829,7 @@ import {
       assistant.inserted_at = payload.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
       assistant.pendingLabel = "";
       assistant.streaming = false;
-      assistant.retryable = false;
+      Object.assign(assistant, clearedRetryState());
       render();
     }
 

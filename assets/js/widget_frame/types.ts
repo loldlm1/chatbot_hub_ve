@@ -49,6 +49,11 @@ export interface WidgetPublicError extends Error {
   turn: WidgetTurnPayload | null;
 }
 
+export interface WidgetRetryState {
+  retryable: boolean;
+  retryAvailableAt: number | null;
+}
+
 export interface WidgetMessage {
   role: "user" | "assistant" | string;
   content?: string;
