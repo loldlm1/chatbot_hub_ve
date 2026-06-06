@@ -665,6 +665,33 @@ claims in `answer_text`.
   - `mix test test/chatbot_hub_ve/llm/contract_failure_test.exs`
   - `mix test test/chatbot_hub_ve/llm/attempt_retry_policy_test.exs`
 
+### Task 9.4: Guard Planner Fast-Path Visible Answers
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `lib/chatbot_hub_ve/chat/planner_decision.ex`
+  - `lib/chatbot_hub_ve/chat/prompts/contracts.ex`
+  - `test/chatbot_hub_ve/chat/runtime/planner_phase_test.exs`
+  - `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+- **Description**: Apply the Sprint 9 high-risk claim guard to planner-only
+  visible answers before a planner attempt is accepted. `answer_now` and
+  `needs_clarification` remain LLM-generated, but they must not bypass the
+  final-answer grounding policy with unsupported price, stock, availability,
+  delivery, warranty, payment, return, or store-policy claims.
+- **Dependencies**: Task 9.3
+- **Acceptance Criteria**:
+  - Planner fast-path validation rejects unsupported high-risk positive or
+    negative claims without storing raw answer text in metadata.
+  - Limitation or clarification phrasing remains allowed.
+  - Rejected planner fast-path answers consume the existing bounded same-route
+    response retry budget, allowing the planner to repair by removing the claim
+    or choosing the evidence/final-answer path.
+  - Planner prompt/schema wording makes the fast-path ownership boundary clear.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/planner_phase_test.exs`
+
 ## Sprint 10: Widget Retry State QA And Small Fix
 
 **Goal**: Add token-efficient browser QA for the stale retry CTA issue and apply

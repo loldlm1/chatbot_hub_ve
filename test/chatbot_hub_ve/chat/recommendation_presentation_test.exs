@@ -345,11 +345,36 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
   end
 
-  test "accepts planner fast paths without semantic regex rejection" do
-    assert :ok =
+  test "rejects planner fast paths with unsupported high-risk claims safely" do
+    assert {:error, error} =
              RecommendationPresentation.validate_planner_fast_path(
                "Tenemos zapatos deportivos disponibles para entrega.",
                "planner_simple_answer"
+             )
+
+    assert error.type == :invalid_response
+    assert error.message == "Planner fast-path answer includes unsupported grounded claims"
+    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert error.metadata["planner_fast_path"] == true
+    assert error.metadata["answer_source"] == "planner_simple_answer"
+    assert error.metadata["unsupported_claim_count"] == 2
+    assert error.metadata["unsupported_claim_categories"] == ["availability", "delivery"]
+    assert error.metadata["evidence_status"] == "planner_fast_path_no_grounding_context"
+    refute inspect(error.metadata) =~ "zapatos"
+    refute inspect(error.metadata) =~ "entrega"
+  end
+
+  test "allows planner fast-path limitation and clarification wording" do
+    assert :ok =
+             RecommendationPresentation.validate_planner_fast_path(
+               "No puedo confirmar entrega sin revisar evidencia de la tienda.",
+               "planner_clarification"
+             )
+
+    assert :ok =
+             RecommendationPresentation.validate_planner_fast_path(
+               "Cuando dices ese monto, te refieres a USD o a bolivares?",
+               "planner_clarification"
              )
   end
 

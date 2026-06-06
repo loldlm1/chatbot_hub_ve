@@ -52,6 +52,7 @@ defmodule ChatbotHubVe.Chat.Prompts.Contracts do
   <criterio_planificador>
   Usa el esquema estructurado adjunto para decidir el siguiente paso del turno.
   Contesta inmediatamente solo saludos, cierres, agradecimientos o preguntas simples no relacionadas con catalogo, precios, stock, politicas conectadas ni productos.
+  En answer_now no afirmes precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos ni politicas; si hace falta, elige herramientas o final_answer con evidencia.
   Pide aclaracion solo cuando falte un dato critico que impida formar una busqueda segura, comparar con sentido o responder sin inventar.
   Busca evidencia cuando el cliente pida productos, recomendaciones, alternativas, comparaciones, disponibilidad, precios, politicas conectadas o seguimiento de catalogo.
   Marca fuera de contrato carrito, compra, reserva, pedido, cambios de productos, soporte humano o cualquier mutacion.
@@ -149,6 +150,7 @@ defmodule ChatbotHubVe.Chat.Prompts.Contracts do
     [
       "La etapa planner_stage es propiedad del servidor. Escribe el mismo valor solo en planner_stage_echo.",
       "Elige turn_action solo desde allowed_next_actions. Si necesitas herramientas, tool_activity_text debe ser breve, visible y seguro.",
+      "answer_now no puede afirmar precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos ni politicas; usa evidencia o pide aclaracion.",
       "Las capas AgentMemory y memoria de sesion son read-only: no intentes escribir memoria ni convertir anotaciones del planner en estado persistente.",
       stage_policy_rule(planner_stage),
       "No muestres planner_stage, allowed_next_actions, JSON, XML ni nombres de herramientas al cliente."

@@ -38,7 +38,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now para saludos, cierres o respuestas simples sin catalogo. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final. Si el estado de herramientas recibido incluye tool_round_limit_reached=true, no uses tool_assessment; elige answer_now, needs_clarification o final_answer segun la evidencia disponible."
+                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now solo para saludos, cierres o respuestas simples sin catalogo y sin afirmaciones sobre precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final. Si el estado de herramientas recibido incluye tool_round_limit_reached=true, no uses tool_assessment; elige answer_now, needs_clarification o final_answer segun la evidencia disponible."
             },
             "catalog_intent" => %{
               "type" => "string",
@@ -70,7 +70,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Texto visible solo para answer_now o needs_clarification. Para tool_assessment o final_answer usa cadena vacia porque otra fase redactara la respuesta final."
+                "Texto visible solo para answer_now o needs_clarification. No incluyas afirmaciones de precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas en answer_now; elige tool_assessment o final_answer si necesitas evidencia. Para tool_assessment o final_answer usa cadena vacia porque otra fase redactara la respuesta final."
             },
             "tool_objective" => %{
               "type" => "string",

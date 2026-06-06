@@ -1,13 +1,13 @@
 {
   "planner": {
-    "input_hash": "2bf9ff38063119a38d6fe7b8d51fe4e9c68abe4e5d7e2420bd9e050d9e720c0f",
+    "input_hash": "2a2f940d7508a096d60208dac6ecf19cd4531973ae0eb02b1915eae6ef52f107",
     "input_message_count": 3,
     "layers": [
       {
         "layer": "planner_contract",
         "role": "system",
-        "token_estimate": 765,
-        "content_sha256": "adf6a58402a5dfc2ee3f2a91b21f44eaf5300cb7b55f6a5794f0083225c64600"
+        "token_estimate": 851,
+        "content_sha256": "6cffd83c3ca3793b4f845f846d93159feaddaa878ca664a3c80f1522bf69694f"
       },
       {
         "layer": "assistant_voice",
@@ -48,14 +48,14 @@
     ]
   },
   "planner_after_tools": {
-    "input_hash": "d4172a60baba3a640dd6a330d07dcf05c00802f2eaf1157952171eead8f7cbb6",
+    "input_hash": "830230f5e47e42ca90e9288be6058eea034a8eef5fcdb97fea102c33e0fcc025",
     "input_message_count": 4,
     "layers": [
       {
         "layer": "planner_contract",
         "role": "system",
-        "token_estimate": 764,
-        "content_sha256": "aebad1ef50908bcc9f14ec4a39ba8a25432d184baa9229a064d285faa059ff9a"
+        "token_estimate": 850,
+        "content_sha256": "a8813d3deeee9a4891884e2c74875546d5cc79b02bde6b34306f11cbdf37bcab"
       },
       {
         "layer": "workflow_state",

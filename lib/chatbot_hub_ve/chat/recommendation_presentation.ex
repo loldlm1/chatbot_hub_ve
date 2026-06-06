@@ -105,8 +105,9 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     end
   end
 
-  def validate_planner_fast_path(answer_text, _source) when is_binary(answer_text) do
-    with {:ok, _answer_text} <- normalize_answer_text(answer_text) do
+  def validate_planner_fast_path(answer_text, source) when is_binary(answer_text) do
+    with {:ok, answer_text} <- normalize_answer_text(answer_text),
+         :ok <- validate_planner_fast_path_claims(answer_text, source) do
       :ok
     end
   end
@@ -367,6 +368,30 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   defp unsupported_claims(_claim_report, _presentation, _context), do: []
 
+  defp validate_planner_fast_path_claims(answer_text, source) do
+    claim_report = AnswerClaims.extract(answer_text)
+
+    unsupported_claims =
+      claim_report
+      |> Map.get("claims", [])
+      |> Enum.reject(&planner_fast_path_claim_allowed?/1)
+      |> Enum.map(&safe_unsupported_claim/1)
+
+    if unsupported_claims == [] do
+      :ok
+    else
+      {:error,
+       invalid_contract_error(
+         "Planner fast-path answer includes unsupported grounded claims",
+         "unsupported_grounding_claims",
+         planner_fast_path_grounding_metadata(claim_report, unsupported_claims, source)
+       )}
+    end
+  end
+
+  defp planner_fast_path_claim_allowed?(%{"polarity" => "limitation"}), do: true
+  defp planner_fast_path_claim_allowed?(_claim), do: false
+
   defp claim_supported?(%{"polarity" => "limitation"}, _presentation, _context), do: true
 
   defp claim_supported?(%{"category" => "price"} = claim, presentation, context) do
@@ -527,6 +552,37 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     })
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
+  end
+
+  defp planner_fast_path_grounding_metadata(claim_report, unsupported_claims, source) do
+    categories =
+      unsupported_claims
+      |> Enum.map(& &1["category"])
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    AnswerClaims.safe_metadata(claim_report)
+    |> Map.merge(%{
+      "grounding_validation" => AnswerClaims.version(),
+      "planner_fast_path" => true,
+      "answer_source" => safe_answer_source(source),
+      "unsupported_claim_count" => length(unsupported_claims),
+      "unsupported_claim_categories" => categories,
+      "unsupported_claims" => unsupported_claims,
+      "evidence_status" => "planner_fast_path_no_grounding_context",
+      "repair_instruction" =>
+        "remove_or_qualify_unsupported_visible_claims_or_choose_evidence_path"
+    })
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp safe_answer_source(source) do
+    source
+    |> to_string()
+    |> String.replace(~r/[^a-z0-9_:-]+/i, "_")
+    |> String.trim("_")
+    |> String.slice(0, 80)
   end
 
   defp evidence_status(%RAGContext{metadata: metadata}) when is_map(metadata) do

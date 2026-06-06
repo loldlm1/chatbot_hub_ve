@@ -244,12 +244,34 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
            allow_initial_final_answer?: allow_initial_final_answer?
          ) do
       {:ok, decision} ->
-        {:ok, decision}
+        case validate_planner_fast_path_decision(decision) do
+          :ok ->
+            {:ok, decision}
+
+          {:error, %LLMError{} = error} ->
+            {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
+        end
 
       {:error, %LLMError{} = error} ->
         {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
     end
   end
+
+  defp validate_planner_fast_path_decision(%{completion_mode: "answer_now"} = decision) do
+    RecommendationPresentation.validate_planner_fast_path(
+      decision.simple_answer_text,
+      "planner_simple_answer"
+    )
+  end
+
+  defp validate_planner_fast_path_decision(%{completion_mode: "needs_clarification"} = decision) do
+    RecommendationPresentation.validate_planner_fast_path(
+      decision.clarification_question,
+      "planner_clarification"
+    )
+  end
+
+  defp validate_planner_fast_path_decision(_decision), do: :ok
 
   defp planner_stage_error(%LLMError{} = error, planner_stage, allowed_next_actions) do
     metadata =
