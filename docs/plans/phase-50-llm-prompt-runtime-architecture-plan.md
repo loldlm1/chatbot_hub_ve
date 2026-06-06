@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-05
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Complete (2026-06-06)
+**Status**: Reopened for Sprint 12-13 staging closure (2026-06-06)
 
 ## Overview
 
@@ -856,6 +856,376 @@ retry reliability, and widget QA without leaving obsolete code paths.
   - `npm --prefix assets run typecheck`
   - `.qa/web` compact Playwright command when configured
 
+## Sprint 12: Real Rails Storefront Deployment And Widget QA
+
+**Goal**: Deploy the Phase 50 candidate to staging and prove the real Rails
+storefront widget completes one live LLM workflow without displaying a transient
+or stale retry CTA. Fix bounded backend or widget defects found by this QA,
+redeploy, and stop for a new Sprint plan if remediation would require a broad
+contract or architecture change.
+
+**Staging Targets**:
+
+- Rails storefront: `http://82.39.186.26:34159`
+- Chatbot Hub: `http://82.39.186.26:34160`
+- Active tenant: `ten_g6PuNsp2Cjaz4cpT`
+- Browser: headless Chromium through `.qa/web`
+
+**Demo/Validation**:
+
+- The deployed Hub release SHA matches the Sprint 12 candidate.
+- Rails renders the real Hub embed and the widget shell opens successfully.
+- One synthetic product-discovery message completes through the real widget,
+  Hub API/SSE path, tenant route order, and live LLM workflow.
+- No retry CTA is observed at any point during that successful workflow.
+- Final assistant content is visible, the composer is re-enabled, and no stale
+  retry/error bubble remains.
+- Safe backend diagnostics correlate the public session/turn IDs with completed
+  attempts and contain no raw prompt, transcript, token, or provider payload.
+
+### Task 12.1: Capture Release, Tenant, Budget, And Rollback Baseline
+
+- **Location**:
+  - `config/deploy.yml`
+  - `config/deploy.staging.yml`
+  - `.kamal/secrets.staging` and `.env.staging` as ignored local inputs only
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Verify local and remote readiness before spending live LLM
+  requests or replacing the staging container. Record the current deployed
+  Kamal version for rollback, host resource headroom, Rails and Hub health,
+  migration state, active tenant/origin, tenant route order, semantic readiness,
+  and current daily OpenRouter attempt count.
+- **Dependencies**: Sprint 11.
+- **Acceptance Criteria**:
+  - Worktree is clean and Sprint 11 commit `83cdb95` or its descendant is the
+    deployment candidate.
+  - `kamal`, Docker, SSH, registry access, and ignored staging secrets are
+    available without printing secret values.
+  - `http://82.39.186.26:34159` and `/up` on port `34160` are checked before
+    deployment.
+  - The current deployed version is recorded as the rollback target.
+  - Live QA budget is sufficient for one message plus bounded internal
+    retry/fallback attempts.
+- **Validation**:
+  - `mix precommit`
+  - `npm --prefix assets run typecheck`
+  - `kamal app details -d staging`
+  - safe release eval for tenant, route, semantic, and attempt-count summaries
+  - `curl -fsS http://82.39.186.26:34160/up`
+
+### Task 12.2: Harden The Real Storefront Playwright Workflow
+
+- **Location**:
+  - `.qa/web/tests/widget-retry-state.spec.ts`
+  - optional `.qa/web/tests/widget-live-workflow.spec.ts`
+  - `.qa/web/playwright.config.ts`
+  - `.qa/web/package.json`
+- **Description**: Convert the current opt-in live case into a deterministic
+  single-message Rails storefront smoke. Reuse the credentials already rendered
+  by the storefront embed instead of requiring the widget token to be copied
+  into test output or command history. Add in-frame observation that records
+  whether `[data-action='retry-turn']` appears at any point from send until the
+  successful terminal state.
+- **Dependencies**: Task 12.1.
+- **Acceptance Criteria**:
+  - The test runs against the real Rails page and real iframe, not a mocked API.
+  - The test sends exactly one synthetic QA prompt and never clicks manual retry.
+  - A `MutationObserver` or equivalent bounded observer proves no retry CTA
+    appears during a successful cycle, including while provider/runtime retries
+    happen server-side.
+  - The test confirms session creation and turn streaming use successful HTTP
+    statuses without serializing authorization headers, tokens, or response
+    bodies into reports.
+  - The final assistant message is non-empty, the composer is enabled, and the
+    successful message has no retry CTA.
+  - Console errors, page errors, and failed requests are collected only as
+    sanitized failure summaries.
+  - Screenshots and traces are retained only on failure.
+- **Validation**:
+  - `npm --prefix assets run typecheck`
+  - local mocked retry-state Playwright scenarios
+  - one dry discovery run against the Rails page that does not send a message
+
+### Task 12.3: Deploy The Candidate And Verify Release Health
+
+- **Location**:
+  - staging deployment through Kamal
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Deploy the candidate using the documented direct-port
+  maintenance window, run release migrations, and prove the active container is
+  the intended commit before browser QA.
+- **Dependencies**: Task 12.2.
+- **Acceptance Criteria**:
+  - The old staging version remains available as a rollback target.
+  - The short direct-port maintenance window does not modify the Rails staging
+    stack on port `34159`.
+  - Release migrations complete successfully.
+  - `/up` is healthy and the runtime `KAMAL_VERSION` matches the candidate.
+  - Rails loads the newly deployed `embed.js` and iframe assets from the Hub.
+- **Validation**:
+  - `kamal app stop -d staging`
+  - `kamal deploy -d staging`
+  - `kamal app exec -d staging -p --reuse "bin/migrate"`
+  - `curl -fsS http://82.39.186.26:34160/up`
+  - safe release-version eval through the active container
+
+### Task 12.4: Run Headless Rails Widget And Workflow QA
+
+- **Location**:
+  - `.qa/web/tests/staging-widget.spec.mjs`
+  - live workflow test from Task 12.2
+  - staging Rails and Hub URLs
+- **Description**: Run the existing shell/responsive smoke, then run the
+  one-message live workflow in Chromium. Use a short synthetic Spanish
+  product-discovery prompt that exercises planner, catalog/tool evidence, and
+  final answer without requesting cart, checkout, mutation, or support handoff.
+- **Dependencies**: Task 12.3.
+- **Acceptance Criteria**:
+  - Storefront script, iframe, config request, launcher, panel, composer, and
+    responsive placement pass.
+  - The live message reaches a successful terminal state within the bounded
+    timeout.
+  - The retry CTA is never observed during the successful cycle.
+  - The assistant answer is shopper-visible Spanish, grounded/read-only, and
+    does not claim unsupported commerce mutations.
+  - Public session and turn IDs may be captured for correlation; raw text,
+    credentials, headers, provider payloads, and hidden reasoning are not.
+- **Validation**:
+  - compact Chromium storefront shell smoke
+  - compact responsive smoke where the existing harness supports it
+  - one opt-in live workflow smoke with failure-only artifacts
+
+### Task 12.5: Correlate Browser Results With Safe Backend Diagnostics
+
+- **Location**:
+  - `ChatbotHubVe.AdminOperations.chat_session_audit/2`
+  - `ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit`
+  - staging logs and attempt audit data
+  - `docs/phase-50-sprint-12-staging-qa.md`
+- **Description**: Inspect the QA session through tenant-scoped, allowlisted
+  audit surfaces. Confirm the browser terminal state agrees with turn,
+  workflow-step, LLM attempt, route fallback, and AgentMemory state.
+- **Dependencies**: Task 12.4.
+- **Acceptance Criteria**:
+  - The audited session belongs to the expected tenant and Rails origin.
+  - Turn status is completed and the assistant sequence exists.
+  - Strict planner/final attempts show `LLM.AttemptRuntime`; native tool attempts
+    remain in tool-call mode.
+  - Any server-side retry/fallback is bounded and does not create a
+    customer-visible retry CTA during the successful cycle.
+  - Sampled logs contain no crash, unhandled exception, token-like value, raw
+    prompt, raw transcript, or raw provider body.
+  - The report includes only safe IDs, counts, statuses, durations, route labels,
+    execution modes, token/cost totals, and artifact paths.
+- **Validation**:
+  - tenant-scoped release eval using the captured public session ID
+  - compact staging log scan around the QA window
+  - safe QA report review
+
+### Task 12.6: Apply Bounded Fixes, Redeploy, And Re-Run
+
+- **Location**:
+  - narrow backend, API/SSE, or widget TypeScript files identified by Tasks
+    12.4-12.5
+  - related ExUnit/TypeScript/Playwright tests
+- **Description**: Fix reproducible issues only when the correction is narrow
+  and preserves the public widget and read-only e-commerce contracts. Re-run
+  local tests, commit the Sprint, redeploy, and repeat the failed staging checks.
+- **Dependencies**: Task 12.5 when defects are found.
+- **Acceptance Criteria**:
+  - Allowed fixes include small turn reconciliation, SSE terminal-state,
+    retryability, timeout classification, origin/config, rendering, or widget
+    state cleanup corrections.
+  - Every behavior fix has focused regression coverage.
+  - `mix precommit`, asset typecheck, and local retry-state QA pass before
+    redeployment.
+  - The final deployed Sprint 12 SHA passes Tasks 12.3-12.5.
+  - If the fix requires a migration, public API/SSE shape change, new
+    dependency, broad widget state-machine rewrite, provider-routing redesign,
+    or multi-context refactor, stop and propose a new remediation Sprint before
+    Sprint 13.
+- **Validation**:
+  - focused native tests
+  - `mix precommit`
+  - `npm --prefix assets run typecheck`
+  - local Playwright retry-state smoke
+  - redeployed staging browser QA
+
+### Task 12.7: Record Go/No-Go For The Quality Audit
+
+- **Location**:
+  - `docs/phase-50-sprint-12-staging-qa.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Record the deployed commit, rollback version, commands,
+  compact browser results, safe backend proof, defects/fixes, provider request
+  count, and explicit decision on whether Sprint 13 may start.
+- **Dependencies**: Tasks 12.1-12.6.
+- **Acceptance Criteria**:
+  - `GO` requires healthy deployment, green real-widget live QA, no transient
+    retry CTA, safe backend correlation, and no unresolved critical/high issue.
+  - `NO-GO` names the blocker, severity, reproducer, affected contract, and
+    proposed new Sprint scope.
+  - No secret, raw prompt, transcript, provider payload, or credential-bearing
+    URL is included.
+- **Validation**:
+  - Sprint 12 report reviewed before Sprint 13 begins.
+
+## Sprint 13: Quality Agent Audit, Fixes, And Final Deployment
+
+**Goal**: Run an independent focused quality-agent audit over Phase 50 and the
+real staging evidence, fix confirmed material issues, perform the final
+deployment, rerun the real Rails widget smoke, and close the phase.
+
+**Entry Gate**:
+
+- Sprint 12 has a `GO` decision.
+- The real widget live workflow passes without a transient retry CTA.
+- No separate remediation Sprint is pending.
+
+**Demo/Validation**:
+
+- Quality findings lead with severity and file/line evidence.
+- Critical/high findings are fixed or explicitly blocked.
+- Local native, asset, and browser gates pass after fixes.
+- The final audited application commit is active on staging.
+- Rails storefront shell and one-message live workflow pass after the final
+  deployment.
+
+### Task 13.1: Run Focused Phase 50 Quality Agent Audit
+
+- **Location**:
+  - Phase 50 changed files and commits
+  - `lib/chatbot_hub_ve/chat/**`
+  - `lib/chatbot_hub_ve/llm/**`
+  - `lib/chatbot_hub_ve/agent_memory/**`
+  - `lib/chatbot_hub_ve/operations/assistant_evaluation/**`
+  - `assets/js/widget_frame/**`
+  - `.qa/web/**`
+  - deployment/runbook files and Sprint 12 report
+- **Description**: Run a code-review-style autonomous production audit focused
+  on prompt/manifest safety, tenant scoping, strict/tool execution separation,
+  retry/fallback ownership, timeout and late-success reconciliation, browser
+  token/origin boundaries, lifecycle cleanup, evaluation/report redaction,
+  provider cost controls, deployment rollback, and dead legacy paths.
+- **Dependencies**: Sprint 12 `GO`.
+- **Acceptance Criteria**:
+  - Findings are ordered by critical, high, medium, and low severity.
+  - Each finding contains concrete evidence, impact, and recommended
+    remediation.
+  - The audit explicitly checks for raw prompt/content persistence, secret
+    leakage, unscoped tenant queries, duplicate retry paths, mixed strict/tool
+    requests, stale widget state, leaked timers/listeners/network work, and
+    report cost double-counting.
+  - False positives and accepted residual risks are labeled.
+  - Broad cleanup ideas without a concrete defect are deferred.
+- **Validation**:
+  - `docs/phase-50-sprint-13-quality-audit.md`
+  - primary-agent review of the independent audit findings
+
+### Task 13.2: Triage And Implement Confirmed Audit Fixes
+
+- **Location**:
+  - narrow files identified by Task 13.1
+  - related focused tests
+- **Description**: Fix all confirmed critical/high findings and low-risk
+  material medium findings. Keep the patch scoped to Phase 50 correctness,
+  safety, and staging reliability.
+- **Dependencies**: Task 13.1.
+- **Acceptance Criteria**:
+  - Critical/high findings are fixed or the Sprint is blocked with a concrete
+    reason and rollback recommendation.
+  - Medium findings are fixed when bounded; otherwise they are documented with
+    owner and follow-up phase.
+  - Low findings do not expand the Sprint.
+  - Public widget routes, postMessage/SSE events, storage keys, API payloads,
+    and the read-only e-commerce contract remain stable.
+  - Every behavior, security, or accounting fix has regression coverage.
+- **Validation**:
+  - focused ExUnit/TypeScript/Playwright checks per finding
+  - diff and secret-safety review
+
+### Task 13.3: Run Final Local Regression Gates
+
+- **Location**: repository-wide
+- **Description**: Validate the audited candidate before replacing the Sprint
+  12 staging release.
+- **Dependencies**: Task 13.2.
+- **Acceptance Criteria**:
+  - `mix precommit` passes.
+  - `npm --prefix assets run typecheck` passes.
+  - Focused chat, LLM runtime, AgentMemory, evaluation, widget controller, and
+    admin audit tests pass.
+  - Local retry-state Playwright tests pass in Chromium.
+  - Xref reports zero compile-connected cycles.
+- **Validation**:
+  - `mix precommit`
+  - `npm --prefix assets run typecheck`
+  - `mix xref graph --format stats --label compile-connected`
+  - local `.qa/web` retry-state command
+
+### Task 13.4: Deploy The Audited Candidate
+
+- **Location**:
+  - staging through Kamal
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Deploy the final audited application commit, run migrations,
+  verify health/version, and retain the Sprint 12 version for rollback. If the
+  audit produces documentation only, verify the Sprint 12 application SHA is
+  still active instead of creating a no-op direct-port outage.
+- **Dependencies**: Task 13.3.
+- **Acceptance Criteria**:
+  - The final application commit is active on staging.
+  - Migrations and `/up` pass.
+  - The Rails app remains healthy and continues loading the Hub widget.
+  - Rollback can restore the Sprint 12 release if final QA fails.
+- **Validation**:
+  - Kamal deploy/version checks
+  - release migration command
+  - Hub and Rails health checks
+
+### Task 13.5: Run Final Rails Widget And Backend Confirmation
+
+- **Location**:
+  - `.qa/web` staging shell and live workflow tests
+  - tenant-scoped staging audit/log surfaces
+- **Description**: Repeat the Sprint 12 real Rails storefront QA against the
+  audited release and compare safe runtime diagnostics with the Sprint 12
+  baseline.
+- **Dependencies**: Task 13.4.
+- **Acceptance Criteria**:
+  - Storefront shell/responsive smoke passes.
+  - One live synthetic widget message completes.
+  - No retry CTA appears during or after the successful cycle.
+  - Strict/tool execution modes, route fallback, AgentMemory, token/cost, and
+    terminal turn state remain coherent.
+  - Sampled logs and reports remain free of secrets and raw sensitive content.
+- **Validation**:
+  - compact Playwright result
+  - tenant-scoped safe audit summary
+  - compact log scan
+
+### Task 13.6: Close And Archive Phase 50
+
+- **Location**:
+  - `docs/plans/phase-50-llm-prompt-runtime-architecture-plan.md`
+  - `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`
+  - `docs/next-integration-roadmap.md`
+  - `docs/deployment/staging-runbook.md`
+  - Sprint 12 and Sprint 13 report artifacts
+- **Description**: Record final deployed SHA, validation counts, browser result,
+  audit findings/remediation, rollback version, residual risks, and production
+  readiness. Mark Phase 50 complete and archive the plan only after final
+  staging confirmation.
+- **Dependencies**: Task 13.5.
+- **Acceptance Criteria**:
+  - Roadmap and runbook agree on final status and deployed SHA.
+  - Phase 50 is archived only after all Sprint 13 gates pass.
+  - Remaining non-blocking risks have explicit follow-up ownership.
+  - The Sprint has one final commit and a clean worktree.
+- **Validation**:
+  - documentation review
+  - `git status --short`
+
 ## Testing Strategy
 
 - Run focused tests per Sprint before `mix precommit`.
@@ -874,6 +1244,13 @@ retry reliability, and widget QA without leaving obsolete code paths.
   - then compact Playwright Chromium smoke,
   - failure-only artifacts,
   - no full DOM dumps or trace logs in handoff.
+- For Sprint 12 and Sprint 13 staging closure:
+  - run local deterministic retry-state QA before each deploy,
+  - run storefront shell/responsive checks before live LLM usage,
+  - send one synthetic live message per final validation cycle,
+  - prove the retry CTA never appears during a successful workflow,
+  - correlate only safe public IDs and aggregate backend diagnostics,
+  - rerun live QA after any fix or final audit deploy.
 - Final validation should include `mix precommit`.
 
 ## Potential Risks & Gotchas
@@ -898,6 +1275,20 @@ retry reliability, and widget QA without leaving obsolete code paths.
   single-scenario runs only.
 - `.qa/web` may already contain generated files. Mitigation: inspect existing
   harness before editing and preserve useful existing QA setup.
+- Direct-port Kamal deploys require a short Hub maintenance window. Mitigation:
+  record the active version first, leave Rails untouched, retain containers, and
+  verify rollback before deploying.
+- A transient retry CTA can disappear before a final-state assertion notices
+  it. Mitigation: observe DOM mutations for the whole live workflow.
+- Storefront HTML contains the low-privilege widget token by design. Mitigation:
+  let the browser consume the rendered embed, redact the attribute immediately
+  when inspected, and never print or persist it in reports/artifacts.
+- Live provider behavior can be flaky. Mitigation: distinguish bounded
+  server-side retry/fallback from widget-visible failure, cap reruns, and use
+  safe backend diagnostics before changing code.
+- Quality-agent scope can expand into unrelated cleanup. Mitigation: accept only
+  findings tied to Phase 50 correctness, security, staging reliability, or a
+  concrete maintainability blocker.
 
 ## Rollback Plan
 
@@ -906,12 +1297,18 @@ retry reliability, and widget QA without leaving obsolete code paths.
 - Safe manifest changes can be rolled back by restoring prior manifest schema in
   development data only; do not reintroduce raw prompt persistence after security
   tests pass unless explicitly approved.
-- Runtime unification can be rolled back by switching planner/final ops back to
-  `AttemptRunner.complete_phase/1` while keeping safe manifest changes.
+- Do not restore the removed duplicate strict-retry path as a rollback.
+  Runtime regressions should roll back the complete staged release to the
+  recorded known-good Kamal version, then receive a focused forward fix.
 - AgentMemory query-plan changes can be disabled by falling back to the existing
   priority/token selection path.
 - Widget retry QA can be kept even if the TypeScript correction is rolled back.
 - Staging QA changes can be disabled by omitting staging env vars.
+- Sprint 12 and Sprint 13 deployments can roll back to the recorded Kamal
+  version with `kamal rollback <version> -d staging`.
+- If Rails remains healthy but the Hub widget release is defective, roll back
+  the Hub container first; do not modify the Rails stack or rotate credentials
+  unless evidence identifies a credential/configuration defect.
 
 ## Phase 51 Deferral Criteria
 
@@ -926,3 +1323,8 @@ Move work to Phase 51 if any of these are discovered:
   high-risk claim checks.
 - Prompt wording changes cause quality regressions that need a separate model
   tuning/evaluation phase.
+- Sprint 12 staging remediation requires a migration, public widget API/SSE
+  contract change, new dependency, broad widget state-machine rewrite,
+  provider-routing redesign, or multi-context architecture change. In that
+  case, stop before Sprint 13 and revise this plan with a dedicated remediation
+  Sprint; renumber the quality-audit Sprint if necessary.
