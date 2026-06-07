@@ -125,7 +125,11 @@ defmodule ChatbotHubVeWeb.Router do
 
       live "/tenants/:tenant_id/turns/:turn_id", TurnsLive.Show, :turn
       live "/tenants/:tenant_id/attempts/:attempt_id", LLMAttemptsLive.Show, :attempt
-      live "/tenants/:tenant_id/llm-operations", ActivityLive.Show, :llm_operations
+
+      live "/tenants/:tenant_id/llm-operations",
+           TenantWorkspace.LLMOperationsLive,
+           :llm_operations
+
       live "/tenants/:tenant_id/knowledge/catalog", CatalogLive.Index, :catalog
 
       live "/tenants/:tenant_id/knowledge/catalog/:product_id",

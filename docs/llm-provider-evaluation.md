@@ -145,6 +145,37 @@ tool/e-commerce payloads.
 - Spanish answer quality.
 - Product recommendation usefulness.
 
+## Phase 51 Operational Analytics Semantics
+
+The admin analytics read model uses stored runtime evidence, not evaluation
+report prose or reconstructed prompts. Its default window is seven UTC days and
+all windows are capped at 31 inclusive days.
+
+- First-pass success is a message cohort whose attempt number 1 succeeded.
+  Recovered success requires an earlier failed/retrying attempt and a later
+  higher-numbered success for the same tenant and user message. These measures
+  must not be combined into one generic success rate.
+- Terminal failure means the cohort contains a failed/retrying attempt and no
+  success inside the selected window.
+- Wall latency is the Hub attempt duration. Provider latency is the separately
+  stored provider-reported elapsed time. Provider time is partial when absent
+  and must never be replaced with wall time.
+- Estimated cost is the price snapshot written by the Hub at attempt time.
+  Provider actual cost is separately normalized provider usage. Aggregates use
+  integer micros and `Decimal`; missing provider cost remains missing coverage.
+- Prompt-budget utilization is measured only when a safe context manifest has
+  both an input-token estimate and a positive hard cap.
+- Memory participation is measured only from explicit safe manifest attribution.
+  Historical absence is labeled partial or unavailable.
+- Diagnosis dimensions use the same safe failure fields as deterministic admin
+  diagnosis. They do not inspect error messages, provider bodies, prompts, or
+  customer text.
+
+The earliest reliable dates are May 8, 2026 for attempts, May 15 for turns,
+May 18 for prompt budgets, May 24 for provider timing, June 1 for provider
+actual cost, and June 3 for memory attribution. Comparisons spanning earlier
+dates must display the corresponding coverage limitation.
+
 ## Evidence-Based OpenRouter Provider Filters
 
 Do not add static OpenRouter provider `ignore` or `only` filters from a single

@@ -85,7 +85,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     assert render_click(view, "reindex_tenant") =~ "product reindex jobs enqueued"
   end
 
-  test "activity summary does not render chat message content", %{conn: conn} do
+  test "tenant analytics do not render chat message content", %{conn: conn} do
     operator = operator_fixture()
     scope = scope_fixture()
 
@@ -100,11 +100,11 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
       |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
     assert html =~ "LLM operations"
-    assert html =~ "Messages"
+    assert html =~ "No LLM analytics yet"
     refute html =~ "private customer message"
   end
 
-  test "activity summary shows safe integration event status without raw tokens", %{conn: conn} do
+  test "tenant analytics exclude integration payload details and raw tokens", %{conn: conn} do
     operator = operator_fixture()
     scope = scope_fixture()
     raw_token = "test-activity-integration-token"
@@ -129,9 +129,9 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
-    assert html =~ "Integration events"
-    assert html =~ "catalog.product_updated"
-    assert html =~ "prod_123"
+    assert html =~ "No LLM analytics yet"
+    refute html =~ "catalog.product_updated"
+    refute html =~ "prod_123"
     refute html =~ raw_token
     refute html =~ "activity-event-1"
   end

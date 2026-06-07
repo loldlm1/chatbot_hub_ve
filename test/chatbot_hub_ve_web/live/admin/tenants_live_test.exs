@@ -367,7 +367,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute inspect(event.metadata) =~ api_key.token_prefix
   end
 
-  test "admin opens chat turn audit from tenant activity without raw transcript leakage", %{
+  test "admin opens chat turn audit alongside tenant analytics without raw transcript leakage", %{
     conn: conn
   } do
     operator = operator_fixture()
@@ -390,8 +390,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/llm-operations")
 
-    assert activity_html =~ "Recent chat turns"
-    assert activity_html =~ turn.public_id
+    assert activity_html =~ "Reliability summary"
+    assert activity_html =~ "Workflow phases"
+    refute activity_html =~ "ana@example.com"
 
     {:ok, _audit_view, audit_html} =
       conn
@@ -409,7 +410,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute audit_html =~ "ana@example.com"
   end
 
-  test "tenant activity renders AgentMemory aggregates without raw memory payloads", %{conn: conn} do
+  test "tenant analytics do not infer AgentMemory participation from unrelated memory rows", %{
+    conn: conn
+  } do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "AgentMemory Activity Store")
     scope = Tenants.scope_for_tenant(tenant)
@@ -450,12 +453,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/llm-operations")
 
-    assert activity_html =~ "AgentMemory"
-    assert activity_html =~ "Memory sessions"
-    assert activity_html =~ "Rejected candidates"
-    assert activity_html =~ "memory_validation"
-    assert activity_html =~ "fake/fake:test"
-    assert activity_html =~ "PruneMemoryWorker"
+    assert activity_html =~ "No LLM analytics yet"
+    refute activity_html =~ "memory_validation"
+    refute activity_html =~ "fake/fake:test"
+    refute activity_html =~ "PruneMemoryWorker"
 
     refute activity_html =~ "PRIVATE_ACTIVITY_PAGE_MEMORY"
     refute activity_html =~ "PRIVATE_ACTIVITY_PAGE_REJECTION"

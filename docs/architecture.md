@@ -408,6 +408,52 @@ usage history. Active write-time pricing resolves by `provider + model`, so new
 attempt snapshots follow the current configured route price without conflating
 different providers.
 
+### LLM Analytics Read Model
+
+`ChatbotHubVe.Usage.Analytics` is the bounded read boundary for global admin
+analytics and tenant LLM operations. Global reads are owner-only. Tenant reads
+require `Tenants.Scope`; a tenant ID from URL query parameters cannot replace
+that scope. Filters allow date, tenant for global views only, workflow phase,
+model, route, attempt outcome, and deterministic diagnosis category. Every
+query window is UTC and capped at 31 inclusive days.
+
+The first-pass and recovery measures are message cohorts keyed by
+`tenant_id + user_message_id` inside the selected window:
+
+- First-pass success counts cohorts whose attempt number 1 succeeded. Its
+  denominator is all message cohorts with stored attempts.
+- Recovered success counts cohorts with a failed/retrying attempt followed by a
+  higher-numbered successful attempt. Its denominator is first-pass failures.
+- Terminal failure counts cohorts with at least one failed/retrying attempt and
+  no successful attempt in the window.
+- Ordered-route fallback counts attempts with a positive stored route index or
+  the explicit `ordered_route_fallback` retry policy.
+
+Wall time and provider time are deliberately separate. Wall p50/p95 use the
+Hub-owned attempt latency. Provider p50/p95 use the safe
+`provider_elapsed_ms` metadata only and remain partial when providers did not
+report it. Provider actual cost remains separate from the attempt-time estimate;
+both are aggregated as integer micros and converted to `Decimal` values at the
+read boundary. Missing actual cost is coverage loss, not a fabricated zero-cost
+provider call.
+
+Prompt-budget utilization requires a safe attempt context manifest with a
+positive hard input cap. Memory participation requires explicit safe memory
+snapshot or source-token attribution. Historical rows without those fields are
+reported as partial or unavailable rather than inferred. Earliest reliable
+dates are:
+
+- attempts: May 8, 2026
+- turns: May 15, 2026
+- prompt budget: May 18, 2026
+- provider timing: May 24, 2026
+- provider actual cost: June 1, 2026
+- memory attribution: June 3, 2026
+
+Analytics assigns and tables contain only aggregate values, safe dimensions,
+safe IDs, and deterministic diagnosis output. They never load message content,
+prompt content, provider bodies, credentials, or unrestricted metadata.
+
 Retention workers enforce the bounded recent-message policy and prune older
 operational detail rows after rollups/summaries can carry safe operational
 history. `Oban.Plugins.Cron` schedules usage rollups, chat retention, usage
@@ -451,8 +497,15 @@ provider-path events in 1.026 ms, workflow steps in 0.872 ms, usage events in
 Existing tenant-leading indexes served sessions, attempts, provider-path
 events, workflow steps, and usage events. PostgreSQL chose sequential scans for
 the 9-row turns table in the recent and export checks; that is cheaper at the
-measured cardinality and does not justify another index. No Phase 51 index
-migration was added.
+measured cardinality and did not justify another index for the Sprint 3
+conversation baseline.
+
+Sprint 12 introduced repeated 31-day tenant/date analytics scans over attempts
+and turns. Those predicates were not covered by one tenant-leading range index,
+so Phase 51 adds named `(tenant_id, inserted_at)` indexes for `llm_attempts` and
+`chat_turns`. Global scans continue to use the existing `inserted_at` indexes.
+The migration is additive and reversible; no data rewrite or backfill is
+required.
 
 Re-run the same plans against production-like cardinality before adding
 `(tenant_id, last_seen_at, id)` or `(tenant_id, inserted_at, id)` ordering

@@ -192,6 +192,45 @@ async function verifyTenantOverview(page, path) {
   await expect(page.getByText("Failed LLM attempt", { exact: true })).toBeVisible();
 }
 
+async function verifyAnalytics(page, path) {
+  const globalPath = "/admin/analytics";
+  const tenantPath = `/admin/tenants/${TENANT_ID}/llm-operations`;
+
+  if (![globalPath, tenantPath].includes(path)) return;
+
+  await expect(page.locator("[data-analytics-workspace]")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reliability summary", exact: true })).toBeVisible();
+  await expect(page.getByText("First-pass success", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recovered success", { exact: true })).toBeVisible();
+  await expect(page.getByText("Wall latency p50 / p95", { exact: true })).toBeVisible();
+  await expect(page.getByText("Provider latency p50 / p95", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Coverage and earliest reliable dates", exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent issues", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Workflow phase", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Model", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Route", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Attempt outcome", exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Diagnosis", exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Investigate", exact: true }).first()
+  ).toHaveAttribute("href", `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`);
+
+  if (path === globalPath) {
+    await expect(page.getByRole("combobox", { name: "Tenant", exact: true })).toBeVisible();
+    await expect(page.locator('[data-analytics-workspace="global"]')).toBeVisible();
+  } else {
+    await expect(page.locator('[data-analytics-workspace="tenant"]')).toBeVisible();
+    await expect(page.getByText("Tenant scope is fixed by this workspace", { exact: true })).toBeVisible();
+    await expect(page.locator('select[name="filters[tenant]"]')).toHaveCount(0);
+  }
+}
+
 async function verifyConversationExplorer(page, path, testInfo) {
   if (path !== `/admin/tenants/${TENANT_ID}/conversations`) return;
 
@@ -336,6 +375,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await verifyTenantWorkspace(page, path);
     await verifyOperationsOverview(page, path, testInfo);
     await verifyTenantOverview(page, path);
+    await verifyAnalytics(page, path);
     await verifyConversationExplorer(page, path, testInfo);
     await verifyFailureDiagnosis(page, path);
     await verifyAttemptInspector(page, path);

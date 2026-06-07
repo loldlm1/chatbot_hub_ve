@@ -2,15 +2,40 @@ defmodule ChatbotHubVeWeb.Admin.AnalyticsLive.Index do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
+  import ChatbotHubVeWeb.AdminAnalyticsComponents
 
-  alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Usage.Analytics
+  alias ChatbotHubVe.Usage.Analytics.Filters
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
      |> assign(:page_title, "Analytics")
-     |> assign(:summary, AdminOperations.dashboard_summary())}
+     |> assign(:filters, Filters.default())
+     |> assign(:filter_errors, %{})
+     |> assign(:filter_form, filter_form(Filters.default()))
+     |> assign(:analytics, nil)
+     |> assign(:tenant_options, tenant_options())}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {filters, errors} = parsed_filters(params)
+
+    {:noreply,
+     socket
+     |> assign(:filters, filters)
+     |> assign(:filter_errors, errors)
+     |> assign(:filter_form, filter_form(filters))
+     |> assign(:analytics, Analytics.global(filters))}
+  end
+
+  @impl true
+  def handle_event("filter", %{"filters" => params}, socket) do
+    {filters, _errors} = parsed_filters(params)
+    {:noreply, push_patch(socket, to: analytics_path(filters))}
   end
 
   @impl true
@@ -24,26 +49,41 @@ defmodule ChatbotHubVeWeb.Admin.AnalyticsLive.Index do
     >
       <.page_header
         title="Analytics"
-        subtitle="Hub-wide aggregate signals with tenant drill-down kept inside scoped workspaces"
-      />
+        subtitle="Cross-tenant quality, reliability, tokens, cost, and latency from bounded safe operational metadata"
+      >
+        <:metadata :if={@analytics}>
+          <.status value={@analytics.data_state} />
+          <span class="text-base-content/60">
+            {@analytics.window.date_from} to {@analytics.window.date_to} UTC
+          </span>
+        </:metadata>
+      </.page_header>
 
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.metric label="Tenants" value={total_count(@summary.tenants)} href={~p"/admin/tenants"} />
-        <.metric label="LLM attempts" value={total_count(@summary.llm_attempts)} />
-        <.metric label="Usage rollups" value={total_count(@summary.usage_rollups)} />
-        <.metric
-          label="Retention backlog"
-          value={@summary.retention_backlog.expired_messages}
-          detail="Expired bounded messages awaiting pruning"
-        />
-      </div>
-
-      <.state_panel
-        kind={:degraded}
-        title="Analytics workspace established"
-        message="Detailed trend, comparison, and investigation views are introduced in the analytics Sprint. This route intentionally exposes aggregate operational data only."
+      <.analytics_workspace
+        :if={@analytics}
+        analytics={@analytics}
+        filter_form={@filter_form}
+        filter_errors={@filter_errors}
+        reset_path={~p"/admin/analytics"}
+        tenant_options={@tenant_options}
       />
     </Layouts.app>
     """
+  end
+
+  defp parsed_filters(params) do
+    case Filters.parse(params) do
+      {:ok, filters} -> {filters, %{}}
+      {:error, filters, errors} -> {filters, errors}
+    end
+  end
+
+  defp analytics_path(filters), do: ~p"/admin/analytics?#{Filters.to_query_params(filters)}"
+
+  defp tenant_options do
+    [{"All tenants", ""}] ++
+      Enum.map(Tenants.list_tenants(), fn tenant ->
+        {"#{tenant.name} · #{tenant.public_id}", tenant.id}
+      end)
   end
 end

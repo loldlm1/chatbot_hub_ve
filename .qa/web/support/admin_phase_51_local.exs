@@ -120,7 +120,9 @@ scope = Tenants.scope_for_tenant(tenant)
     metadata: %{
       "workflow_phase" => "planner",
       "execution_mode" => "synthetic_local",
-      "route_id" => "fake/test"
+      "route_id" => "fake/test",
+      "provider_elapsed_ms" => 160,
+      "failure_category" => "provider_timeout"
     }
   })
 
