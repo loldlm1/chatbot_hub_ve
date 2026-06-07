@@ -76,11 +76,17 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute html =~ "Save tenant"
     refute html =~ "Save widget experience"
 
-    {:ok, _view, html} =
+    {:ok, view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
+    assert has_element?(view, "h1", "Settings")
+    assert has_element?(view, "section[aria-labelledby='tenant-settings-title']")
+    assert has_element?(view, "section[aria-labelledby='widget-experience-title']")
+    assert has_element?(view, "section[aria-labelledby='llm-routing-title']")
+    assert has_element?(view, "section[aria-labelledby='assistant-expertise-title']")
+    assert has_element?(view, "section[aria-labelledby='effective-prompt-preview-title']")
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
     assert html =~ "LLM routing"

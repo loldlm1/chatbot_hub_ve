@@ -1,4 +1,4 @@
-defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
+defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.Knowledge.CatalogLive.Show do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
@@ -46,8 +46,8 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
         back={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
       />
 
-      <div class="grid gap-4 lg:grid-cols-2">
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <div class="grid gap-6 lg:grid-cols-2">
+        <section class="border-b border-base-300 pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-6">
           <h2 class="font-semibold">Product</h2>
           <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
             <dt class="text-base-content/60">Status</dt>
@@ -71,7 +71,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
           </dl>
         </section>
 
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <section>
           <h2 class="font-semibold">Price reference</h2>
           <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
             <dt class="text-base-content/60">Local price</dt>
@@ -88,40 +88,79 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
         </section>
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section class="border-b border-base-300 pb-6">
         <h2 class="font-semibold">Safe metadata</h2>
         <pre class="mt-4 overflow-x-auto whitespace-pre-wrap break-words rounded bg-base-200 p-3 text-xs">{safe_json(@product.metadata || %{})}</pre>
       </section>
 
-      <section class="rounded-lg border border-base-300 bg-base-100">
-        <div class="border-b border-base-300 p-4">
-          <h2 class="font-semibold">RAG chunks</h2>
+      <section aria-labelledby="product-rag-chunks-title">
+        <div>
+          <h2 id="product-rag-chunks-title" class="font-semibold">RAG chunks</h2>
+          <p class="mt-1 text-sm text-base-content/60">
+            Derived indexing records for this product only.
+          </p>
         </div>
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Key</th>
-              <th>Kind</th>
-              <th>Status</th>
-              <th>Embedding</th>
-              <th>Model</th>
-              <th>Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={chunk <- @chunks}>
-              <td class="font-mono text-xs">{chunk.chunk_key}</td>
-              <td>{chunk.chunk_kind}</td>
-              <td><.badge value={chunk.chunk_status} /></td>
-              <td><.badge value={chunk.embedding_status} /></td>
-              <td class="text-xs">{chunk.embedding_model}</td>
-              <td>{format_datetime(chunk.updated_at)}</td>
-            </tr>
-            <tr :if={@chunks == []}>
-              <td colspan="6" class="text-base-content/60">No chunks indexed for this product.</td>
-            </tr>
-          </tbody>
-        </table>
+
+        <div :if={@chunks != []} class="mt-4 grid gap-3 md:hidden">
+          <article
+            :for={chunk <- @chunks}
+            class="rounded-lg border border-base-300 bg-base-100 p-3"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="break-all font-mono text-xs font-semibold">{chunk.chunk_key}</h3>
+                <p class="mt-1 text-xs text-base-content/60">{chunk.chunk_kind}</p>
+              </div>
+              <.badge value={chunk.embedding_status} />
+            </div>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-xs text-base-content/55">Chunk status</dt>
+                <dd class="mt-0.5"><.badge value={chunk.chunk_status} /></dd>
+              </div>
+              <div>
+                <dt class="text-xs text-base-content/55">Updated</dt>
+                <dd class="mt-0.5 font-medium">{format_datetime(chunk.updated_at)}</dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-xs text-base-content/55">Model</dt>
+                <dd class="mt-0.5 break-all font-mono text-xs">{chunk.embedding_model}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <div :if={@chunks != []} class="mt-4 hidden overflow-x-auto md:block">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Kind</th>
+                <th>Status</th>
+                <th>Embedding</th>
+                <th>Model</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={chunk <- @chunks}>
+                <td class="font-mono text-xs">{chunk.chunk_key}</td>
+                <td>{chunk.chunk_kind}</td>
+                <td><.badge value={chunk.chunk_status} /></td>
+                <td><.badge value={chunk.embedding_status} /></td>
+                <td class="text-xs">{chunk.embedding_model}</td>
+                <td>{format_datetime(chunk.updated_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <.state_panel
+          :if={@chunks == []}
+          kind={:empty}
+          title="No indexed chunks"
+          message="Run a product or tenant reindex from the RAG operations workspace."
+        />
       </section>
     </Layouts.app>
     """

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
+defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.SettingsLive do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
@@ -506,7 +506,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       tenant_workspace={@tenant_workspace}
       section={:admin}
     >
-      <.admin_header title={@tenant.name} subtitle={@tenant.public_id} back={~p"/admin/tenants"}>
+      <.admin_header
+        title="Settings"
+        subtitle={"#{@tenant.name} · tenant, widget, assistant, routing, and diagnostics"}
+        back={~p"/admin/tenants/#{@tenant.id}"}
+      >
         <:actions>
           <.link
             navigate={~p"/admin/tenants/#{@tenant.id}/settings/api-keys"}
@@ -564,10 +568,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         />
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section class="border-b border-base-300 pb-8" aria-labelledby="settings-usage-title">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 class="font-semibold">Usage observations</h2>
+            <h2 id="settings-usage-title" class="font-semibold">Usage observations</h2>
             <p class="text-sm text-base-content/60">
               Observed from stored attempt snapshots and redacted usage metadata.
             </p>
@@ -598,7 +602,30 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             }
           />
         </div>
-        <div class="mt-4 overflow-x-auto">
+        <div class="mt-4 grid gap-3 md:hidden">
+          <article
+            :for={{tier, row} <- @summary.chat_activity.usage_economics.tiers}
+            class="rounded-lg border border-base-300 bg-base-100 p-3"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <h3 class="font-semibold">{tier}</h3>
+              <span class="font-medium">{format_money_micros(row.monthly_price_micros)}</span>
+            </div>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-xs text-base-content/55">Suggested messages</dt>
+                <dd class="mt-0.5 font-medium">
+                  {row.suggested_visible_message_allowance || "needs data"}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-base-content/55">Mode</dt>
+                <dd class="mt-0.5 font-medium">{row.customer_label}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+        <div class="mt-4 hidden overflow-x-auto md:block">
           <table class="table table-sm">
             <thead>
               <tr>
@@ -628,10 +655,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </div>
       </section>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section class="border-b border-base-300 pb-8" aria-labelledby="tenant-setup-flow-title">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 class="font-semibold">Tenant setup flow</h2>
+            <h2 id="tenant-setup-flow-title" class="font-semibold">Tenant setup flow</h2>
             <p class="text-sm text-base-content/60">
               Follow this order to connect a storefront without exposing server credentials.
             </p>
@@ -681,8 +708,11 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       </section>
 
       <div class="grid gap-4 lg:grid-cols-2">
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-          <h2 class="font-semibold">Tenant settings</h2>
+        <section
+          class="border-b border-base-300 pb-8 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-6"
+          aria-labelledby="tenant-settings-title"
+        >
+          <h2 id="tenant-settings-title" class="font-semibold">Tenant settings</h2>
           <.form :let={f} for={@tenant_form} phx-submit="update_tenant" class="mt-4 space-y-4">
             <.input
               field={f[:name]}
@@ -707,61 +737,94 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 class="textarea textarea-bordered min-h-32 font-mono text-xs"
               >{@settings_json}</textarea>
             </label>
-            <button
-              type="submit"
-              class="btn btn-primary btn-sm"
-            >
-              Save tenant
-            </button>
+            <div class="flex">
+              <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
+                Save tenant
+              </button>
+            </div>
           </.form>
         </section>
 
-        <section id="widget-origins" class="rounded-lg border border-base-300 bg-base-100 p-4">
-          <h2 class="font-semibold">Widget origins</h2>
-          <.form :let={f} for={@origin_form} phx-submit="add_origin" class="mt-4 flex gap-2">
-            <.input
-              field={f[:origin]}
-              label="Origin"
-              placeholder="https://store.example.com"
-            />
-            <button
-              type="submit"
-              class="btn btn-primary mt-6"
-            >
-              Add
+        <section id="widget-origins" aria-labelledby="widget-origins-title">
+          <h2 id="widget-origins-title" class="font-semibold">Widget origins</h2>
+          <.form
+            :let={f}
+            for={@origin_form}
+            phx-submit="add_origin"
+            class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <div class="min-w-0 flex-1">
+              <.input
+                field={f[:origin]}
+                label="Origin"
+                placeholder="https://store.example.com"
+              />
+            </div>
+            <button type="submit" class="btn btn-primary w-full sm:w-auto">
+              Add origin
             </button>
           </.form>
 
-          <table class="table table-sm mt-4">
-            <tbody>
-              <tr :for={origin <- @origins}>
-                <td class="font-mono text-xs">{origin.origin}</td>
-                <td><.badge value={origin.status} /></td>
-                <td class="text-right">
-                  <button
-                    :if={origin.status == "active"}
-                    class="btn btn-ghost btn-xs"
-                    phx-click="disable_origin"
-                    phx-value-id={origin.id}
-                  >
-                    Disable
-                  </button>
-                </td>
-              </tr>
-              <tr :if={@origins == []}>
-                <td class="text-base-content/60">No widget origins configured.</td>
-                <td></td>
-                <td></td>
-              </tr>
-            </tbody>
-          </table>
+          <div :if={@origins != []} class="mt-4 grid gap-2 md:hidden">
+            <article
+              :for={origin <- @origins}
+              class="rounded-lg border border-base-300 bg-base-100 p-3"
+            >
+              <p class="break-all font-mono text-xs">{origin.origin}</p>
+              <div class="mt-3 flex items-center justify-between gap-3">
+                <.badge value={origin.status} />
+                <button
+                  :if={origin.status == "active"}
+                  type="button"
+                  class="btn btn-ghost btn-sm text-error"
+                  phx-click="disable_origin"
+                  phx-value-id={origin.id}
+                >
+                  Disable
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div :if={@origins != []} class="mt-4 hidden overflow-x-auto md:block">
+            <table class="table table-sm">
+              <tbody>
+                <tr :for={origin <- @origins}>
+                  <td class="font-mono text-xs">{origin.origin}</td>
+                  <td><.badge value={origin.status} /></td>
+                  <td class="text-right">
+                    <button
+                      :if={origin.status == "active"}
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      phx-click="disable_origin"
+                      phx-value-id={origin.id}
+                    >
+                      Disable
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <.state_panel
+            :if={@origins == []}
+            kind={:empty}
+            title="No widget origins"
+            message="Add an HTTPS storefront origin before issuing a widget token."
+          />
         </section>
       </div>
 
-      <section id="widget-experience" class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section
+        id="widget-experience"
+        class="border-b border-base-300 pb-8"
+        aria-labelledby="widget-experience-title"
+      >
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 class="font-semibold">Widget experience</h2>
+            <h2 id="widget-experience-title" class="font-semibold">Widget experience</h2>
             <p class="text-sm text-base-content/60">
               Configure the tenant storefront widget, preview it, and copy the install snippet.
             </p>
@@ -775,12 +838,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </div>
 
         <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <div class="space-y-4">
+          <div class="min-w-0 space-y-4">
             <.form
               :let={f}
               for={@widget_form}
               phx-submit="update_widget_experience"
-              class="grid gap-3 md:grid-cols-2"
+              class="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
             >
               <.input
                 field={f[:enabled]}
@@ -843,8 +906,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   One prompt per line, up to four prompts.
                 </span>
               </label>
-              <div class="md:col-span-2">
-                <button type="submit" class="btn btn-primary btn-sm">
+              <div class="flex md:col-span-2">
+                <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
                   Save widget experience
                 </button>
               </div>
@@ -894,11 +957,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   placeholder="chv_wgt_..."
                   autocomplete="off"
                 />
-                <button
-                  type="submit"
-                  class="btn btn-outline mt-6"
-                >
-                  Check
+                <button type="submit" class="btn btn-outline w-full md:mt-6 md:w-auto">
+                  Check install
                 </button>
               </.form>
 
@@ -951,10 +1011,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </div>
       </section>
 
-      <section id="llm-routing" class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section
+        id="llm-routing"
+        class="border-b border-base-300 pb-8"
+        aria-labelledby="llm-routing-title"
+      >
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 class="font-semibold">LLM routing</h2>
+            <h2 id="llm-routing-title" class="font-semibold">LLM routing</h2>
             <p class="text-sm text-base-content/60">
               Configure model route order, retry behavior, provider policy, and workflow budgets.
             </p>
@@ -969,7 +1033,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             :let={f}
             for={@widget_form}
             phx-submit="update_llm_routing"
-            class="grid gap-3 md:grid-cols-2"
+            class="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
           >
             <.input
               field={f[:llm_mode]}
@@ -1088,8 +1152,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 .
               </span>
             </label>
-            <div class="md:col-span-2">
-              <button type="submit" class="btn btn-primary btn-sm">
+            <div class="flex md:col-span-2">
+              <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
                 Save LLM routing
               </button>
             </div>
@@ -1141,9 +1205,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         </div>
       </section>
 
-      <section id="assistant-expertise" class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section
+        id="assistant-expertise"
+        class="border-b border-base-300 pb-8"
+        aria-labelledby="assistant-expertise-title"
+      >
         <div>
-          <h2 class="font-semibold">Assistant expertise</h2>
+          <h2 id="assistant-expertise-title" class="font-semibold">Assistant expertise</h2>
           <p class="text-sm text-base-content/60">
             Add store-specific decision guidance. Global safety and grounding rules remain system-owned.
           </p>
@@ -1153,7 +1221,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           :let={f}
           for={@assistant_profile_form}
           phx-submit="update_assistant_profile"
-          class="mt-4 grid gap-3 md:grid-cols-2"
+          class="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
         >
           <.input
             field={f[:enabled]}
@@ -1236,17 +1304,19 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               </li>
             </ul>
           </div>
-          <div class="md:col-span-2">
-            <button type="submit" class="btn btn-primary btn-sm">
+          <div class="flex md:col-span-2">
+            <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
               Save expertise
             </button>
           </div>
         </.form>
       </section>
 
-      <section id="effective-prompt-preview" class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section id="effective-prompt-preview" aria-labelledby="effective-prompt-preview-title">
         <div>
-          <h2 class="font-semibold">Effective prompt preview</h2>
+          <h2 id="effective-prompt-preview-title" class="font-semibold">
+            Effective prompt preview
+          </h2>
           <p class="text-sm text-base-content/60">
             Stable model instructions only. Dynamic chat data stays redacted and is summarized separately.
           </p>
@@ -1254,17 +1324,21 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
         <div class="mt-4 divide-y divide-base-300 overflow-hidden rounded-lg border border-base-300">
           <details open class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">Context assembler contract</summary>
+            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
+              Context assembler contract
+            </summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.context_assembler_contract}</pre>
           </details>
 
           <details open class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">Planner contract</summary>
+            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
+              Planner contract
+            </summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_contract}</pre>
           </details>
 
           <details class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">
+            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
               Planner tenant context
               <span class="ml-2 text-xs font-normal text-base-content/60">
                 {preview_size(@effective_prompt_preview.planner_tenant_context_size)}
@@ -1274,12 +1348,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           </details>
 
           <details open class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">Final-answer contract</summary>
+            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
+              Final-answer contract
+            </summary>
             <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_contract}</pre>
           </details>
 
           <details class="bg-base-100 p-3">
-            <summary class="cursor-pointer text-sm font-semibold">
+            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
               Final-answer tenant expertise
               <span class="ml-2 text-xs font-normal text-base-content/60">
                 {preview_size(@effective_prompt_preview.final_answer_tenant_expertise_size)}

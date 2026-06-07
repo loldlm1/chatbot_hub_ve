@@ -26,7 +26,7 @@ const pages = [
   [() => `/admin/tenants/${TENANT_ID}/llm-operations`, "LLM operations"],
   [() => `/admin/tenants/${TENANT_ID}/knowledge/catalog`, "Catalog"],
   [() => `/admin/tenants/${TENANT_ID}/integrations/connections`, "E-commerce connections"],
-  [() => `/admin/tenants/${TENANT_ID}/settings`, () => TENANT_NAME],
+  [() => `/admin/tenants/${TENANT_ID}/settings`, "Settings"],
   [() => `/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`, "Session workspace"],
   [() => `/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`, "Turn workspace"],
   [() => `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`, "LLM attempt inspector"],

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
+defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.Knowledge.RagLive do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
@@ -74,9 +74,13 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
       tenant_workspace={@tenant_workspace}
       section={:admin}
     >
-      <.admin_header title="RAG index" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"}>
+      <.admin_header
+        title="RAG index"
+        subtitle={"#{@tenant.name} · derived chunk and embedding health"}
+        back={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
+      >
         <:actions>
-          <button class="btn btn-primary btn-sm" phx-click="reindex_tenant">
+          <button type="button" class="btn btn-primary btn-sm" phx-click="reindex_tenant">
             Reindex tenant
           </button>
         </:actions>
@@ -101,10 +105,10 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
         </section>
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section class="border-b border-base-300 pb-8" aria-labelledby="embedding-runtime-title">
         <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 class="font-semibold">Embedding runtime</h2>
+            <h2 id="embedding-runtime-title" class="font-semibold">Embedding runtime</h2>
             <p class="text-xs text-base-content/60">
               Safe provider and index health for live LLM readiness.
             </p>
@@ -141,13 +145,13 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
         </div>
       </section>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-        <h2 class="font-semibold">Reindex product</h2>
+      <section class="border-b border-base-300 pb-8" aria-labelledby="reindex-product-title">
+        <h2 id="reindex-product-title" class="font-semibold">Reindex product</h2>
         <.form
           :let={f}
           for={@reindex_form}
           phx-submit="reindex_product"
-          class="mt-4 flex flex-wrap items-end gap-3"
+          class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
         >
           <.input
             field={f[:product_id]}
@@ -157,7 +161,7 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
           />
           <button
             type="submit"
-            class="btn btn-primary btn-sm"
+            class="btn btn-primary btn-sm w-full sm:w-auto"
             disabled={@products == []}
           >
             Enqueue
@@ -165,33 +169,80 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
         </.form>
       </section>
 
-      <section class="rounded-lg border border-base-300 bg-base-100">
-        <div class="border-b border-base-300 p-4">
-          <h2 class="font-semibold">Failed or pending chunks</h2>
+      <section aria-labelledby="rag-attention-title">
+        <div>
+          <h2 id="rag-attention-title" class="font-semibold">Failed or pending chunks</h2>
+          <p class="mt-1 text-sm text-base-content/60">
+            Safe error categories and derived chunk identifiers only.
+          </p>
         </div>
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Product</th>
-              <th>Key</th>
-              <th>Status</th>
-              <th>Error</th>
-              <th>Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={chunk <- @rag_summary.failed_chunks ++ @rag_summary.pending_chunks}>
-              <td>{chunk.catalog_product && chunk.catalog_product.name}</td>
-              <td class="font-mono text-xs">{chunk.chunk_key}</td>
-              <td><.badge value={chunk.embedding_status} /></td>
-              <td class="max-w-96 truncate">{chunk.embedding_error}</td>
-              <td>{format_datetime(chunk.updated_at)}</td>
-            </tr>
-            <tr :if={@rag_summary.failed_chunks == [] && @rag_summary.pending_chunks == []}>
-              <td colspan="5" class="text-base-content/60">No failed or pending chunks.</td>
-            </tr>
-          </tbody>
-        </table>
+
+        <div
+          :if={@rag_summary.failed_chunks != [] || @rag_summary.pending_chunks != []}
+          class="mt-4 grid gap-3 md:hidden"
+        >
+          <article
+            :for={chunk <- @rag_summary.failed_chunks ++ @rag_summary.pending_chunks}
+            class="rounded-lg border border-base-300 bg-base-100 p-3"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="font-semibold">
+                  {chunk.catalog_product && chunk.catalog_product.name}
+                </h3>
+                <p class="mt-1 break-all font-mono text-xs text-base-content/60">
+                  {chunk.chunk_key}
+                </p>
+              </div>
+              <.badge value={chunk.embedding_status} />
+            </div>
+            <dl class="mt-3 grid gap-3 text-sm">
+              <div>
+                <dt class="text-xs text-base-content/55">Safe error</dt>
+                <dd class="mt-0.5 break-words font-medium">
+                  {chunk.embedding_error || "Unavailable"}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-base-content/55">Updated</dt>
+                <dd class="mt-0.5 font-medium">{format_datetime(chunk.updated_at)}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <div
+          :if={@rag_summary.failed_chunks != [] || @rag_summary.pending_chunks != []}
+          class="mt-4 hidden overflow-x-auto md:block"
+        >
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Key</th>
+                <th>Status</th>
+                <th>Error</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={chunk <- @rag_summary.failed_chunks ++ @rag_summary.pending_chunks}>
+                <td>{chunk.catalog_product && chunk.catalog_product.name}</td>
+                <td class="font-mono text-xs">{chunk.chunk_key}</td>
+                <td><.badge value={chunk.embedding_status} /></td>
+                <td class="max-w-96 truncate">{chunk.embedding_error}</td>
+                <td>{format_datetime(chunk.updated_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <.state_panel
+          :if={@rag_summary.failed_chunks == [] && @rag_summary.pending_chunks == []}
+          kind={:empty}
+          title="No chunks need attention"
+          message="No failed or pending chunk records are present for this tenant."
+        />
       </section>
     </Layouts.app>
     """

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
+defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.ApiKeysLive do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
@@ -142,9 +142,18 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
       tenant_workspace={@tenant_workspace}
       section={:admin}
     >
-      <.admin_header title="API keys" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"} />
+      <.admin_header
+        title="API keys"
+        subtitle={"#{@tenant.name} · one-time token issuance, rotation, and revocation"}
+        back={~p"/admin/tenants/#{@tenant.id}/settings"}
+      />
 
-      <div :if={@revealed_token} class="rounded-lg border border-warning bg-warning/10 p-4">
+      <div
+        :if={@revealed_token}
+        class="rounded-lg border border-warning bg-warning/10 p-4"
+        role="status"
+        aria-live="polite"
+      >
         <p class="font-semibold">One-time raw token reveal</p>
         <p class="text-sm text-base-content/70">
           Copy this now. The digest is persisted, but the raw token is not.
@@ -166,9 +175,14 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
         </div>
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-        <h2 class="font-semibold">Create token</h2>
-        <.form :let={f} for={@key_form} phx-submit="create_key" class="mt-4 grid gap-3 md:grid-cols-4">
+      <section class="border-b border-base-300 pb-8" aria-labelledby="create-token-title">
+        <h2 id="create-token-title" class="font-semibold">Create token</h2>
+        <.form
+          :let={f}
+          for={@key_form}
+          phx-submit="create_key"
+          class="mt-4 grid gap-3 md:grid-cols-4"
+        >
           <.input
             field={f[:token_type]}
             type="select"
@@ -178,58 +192,123 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
           <.input field={f[:name]} label="Name" placeholder="Store widget key" />
           <.input field={f[:scopes]} label="Scopes" placeholder="widget:chat" />
           <div class="flex items-end">
-            <button type="submit" class="btn btn-primary btn-sm">
-              Create
+            <button type="submit" class="btn btn-primary btn-sm w-full md:w-auto">
+              Create token
             </button>
           </div>
         </.form>
       </section>
 
-      <section class="rounded-lg border border-base-300 bg-base-100">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Prefix</th>
-              <th>Scopes</th>
-              <th>Status</th>
-              <th>Last used</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={api_key <- @api_keys}>
-              <td>{api_key.name}</td>
-              <td>{api_key.token_type}</td>
-              <td class="font-mono text-xs">{api_key.token_prefix}</td>
-              <td class="text-xs">{Enum.join(api_key.scopes || [], ", ")}</td>
-              <td><.badge value={api_key.status} /></td>
-              <td>{format_datetime(api_key.last_used_at)}</td>
-              <td class="space-x-1 text-right">
-                <button
-                  :if={api_key.status == "active"}
-                  class="btn btn-ghost btn-xs"
-                  phx-click="rotate_key"
-                  phx-value-id={api_key.id}
-                >
-                  Rotate
-                </button>
-                <button
-                  :if={api_key.status == "active"}
-                  class="btn btn-ghost btn-xs text-error"
-                  phx-click="revoke_key"
-                  phx-value-id={api_key.id}
-                >
-                  Revoke
-                </button>
-              </td>
-            </tr>
-            <tr :if={@api_keys == []}>
-              <td colspan="7" class="text-base-content/60">No API keys for this tenant.</td>
-            </tr>
-          </tbody>
-        </table>
+      <section aria-labelledby="issued-tokens-title">
+        <div>
+          <h2 id="issued-tokens-title" class="font-semibold">Issued tokens</h2>
+          <p class="mt-1 text-sm text-base-content/60">
+            Only prefixes and lifecycle metadata remain visible after issuance.
+          </p>
+        </div>
+
+        <div :if={@api_keys != []} class="mt-4 grid gap-3 md:hidden">
+          <article
+            :for={api_key <- @api_keys}
+            class="rounded-lg border border-base-300 bg-base-100 p-3"
+            data-api-key-id={api_key.id}
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="font-semibold">{api_key.name}</h3>
+                <p class="mt-1 font-mono text-xs text-base-content/60">
+                  {api_key.token_prefix}
+                </p>
+              </div>
+              <.badge value={api_key.status} />
+            </div>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-xs text-base-content/55">Type</dt>
+                <dd class="mt-0.5 font-medium">{api_key.token_type}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-base-content/55">Last used</dt>
+                <dd class="mt-0.5 font-medium">{format_datetime(api_key.last_used_at)}</dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-xs text-base-content/55">Scopes</dt>
+                <dd class="mt-0.5 break-words font-medium">
+                  {Enum.join(api_key.scopes || [], ", ")}
+                </dd>
+              </div>
+            </dl>
+            <div :if={api_key.status == "active"} class="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                phx-click="rotate_key"
+                phx-value-id={api_key.id}
+              >
+                Rotate
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm text-error"
+                phx-click="revoke_key"
+                phx-value-id={api_key.id}
+              >
+                Revoke
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div :if={@api_keys != []} class="mt-4 hidden overflow-x-auto md:block">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Prefix</th>
+                <th>Scopes</th>
+                <th>Status</th>
+                <th>Last used</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={api_key <- @api_keys}>
+                <td>{api_key.name}</td>
+                <td>{api_key.token_type}</td>
+                <td class="font-mono text-xs">{api_key.token_prefix}</td>
+                <td class="text-xs">{Enum.join(api_key.scopes || [], ", ")}</td>
+                <td><.badge value={api_key.status} /></td>
+                <td>{format_datetime(api_key.last_used_at)}</td>
+                <td class="space-x-1 text-right">
+                  <button
+                    :if={api_key.status == "active"}
+                    class="btn btn-ghost btn-sm"
+                    phx-click="rotate_key"
+                    phx-value-id={api_key.id}
+                  >
+                    Rotate
+                  </button>
+                  <button
+                    :if={api_key.status == "active"}
+                    class="btn btn-ghost btn-sm text-error"
+                    phx-click="revoke_key"
+                    phx-value-id={api_key.id}
+                  >
+                    Revoke
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <.state_panel
+          :if={@api_keys == []}
+          kind={:empty}
+          title="No API keys"
+          message="Create a widget, integration, or admin token when this tenant needs that access boundary."
+        />
       </section>
     </Layouts.app>
     """

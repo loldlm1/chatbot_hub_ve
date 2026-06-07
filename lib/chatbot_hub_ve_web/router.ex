@@ -112,8 +112,8 @@ defmodule ChatbotHubVeWeb.Router do
       live "/tenants", TenantsLive.Index
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
-      live "/runtime/models", OpenRouterModelsLive.Index
-      live "/system/jobs", JobsLive.Index
+      live "/runtime/models", Runtime.ModelsLive
+      live "/system/jobs", System.JobsLive
     end
 
     live_session :admin_tenant,
@@ -135,21 +135,28 @@ defmodule ChatbotHubVeWeb.Router do
            TenantWorkspace.LLMOperationsLive,
            :llm_operations
 
-      live "/tenants/:tenant_id/knowledge/catalog", CatalogLive.Index, :catalog
+      live "/tenants/:tenant_id/knowledge/catalog",
+           TenantWorkspace.Knowledge.CatalogLive.Index,
+           :catalog
 
       live "/tenants/:tenant_id/knowledge/catalog/:product_id",
-           CatalogLive.Show,
+           TenantWorkspace.Knowledge.CatalogLive.Show,
            :catalog_product
 
-      live "/tenants/:tenant_id/knowledge/rag", RagLive.Index, :rag
+      live "/tenants/:tenant_id/knowledge/rag",
+           TenantWorkspace.Knowledge.RagLive,
+           :rag
 
       live "/tenants/:tenant_id/integrations/connections",
-           ConnectionsLive.Index,
+           TenantWorkspace.Integrations.ConnectionsLive,
            :connections
 
-      live "/tenants/:tenant_id/integrations/sync-runs", SyncRunsLive.Index, :sync_runs
-      live "/tenants/:tenant_id/settings", TenantsLive.Show, :settings
-      live "/tenants/:tenant_id/settings/api-keys", ApiKeysLive.Index, :api_keys
+      live "/tenants/:tenant_id/integrations/sync-runs",
+           TenantWorkspace.Integrations.SyncRunsLive,
+           :sync_runs
+
+      live "/tenants/:tenant_id/settings", TenantWorkspace.SettingsLive, :settings
+      live "/tenants/:tenant_id/settings/api-keys", TenantWorkspace.ApiKeysLive, :api_keys
     end
 
     get "/openrouter-models", LegacyRouteController, :models

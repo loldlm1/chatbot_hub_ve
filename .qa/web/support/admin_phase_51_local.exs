@@ -1,8 +1,15 @@
 alias ChatbotHubVe.Accounts
+alias ChatbotHubVe.AdminOperations
+alias ChatbotHubVe.ApiKeys
+alias ChatbotHubVe.Catalog
+alias ChatbotHubVe.Catalog.SyncRun
 alias ChatbotHubVe.Chat
 alias ChatbotHubVe.Chat.ContextManifests
+alias ChatbotHubVe.Ecommerce
+alias ChatbotHubVe.Ecommerce.Product
 alias ChatbotHubVe.LLM.Attempt
 alias ChatbotHubVe.LLM.Attempts
+alias ChatbotHubVe.RAG.Chunks
 alias ChatbotHubVe.Repo
 alias ChatbotHubVe.Tenants
 
@@ -99,6 +106,85 @@ password = "phase51-valid-password"
 
 scope = Tenants.scope_for_tenant(tenant)
 {:ok, _origin} = Tenants.add_origin(scope, %{origin: "https://phase51-store.example.test"})
+
+{:ok, connection} =
+  Ecommerce.create_connection_setting(scope, %{
+    name: "Phase 51 Read-only Store",
+    provider: "custom",
+    source_store_id: "phase51-store",
+    base_url: "https://phase51-store.example.test",
+    status: "active",
+    auth_strategy: "bearer",
+    credential_hint: "test fixture",
+    raw_credential: "PHASE51_PRIVATE_CONNECTION_CREDENTIAL",
+    settings: %{},
+    metadata: %{}
+  })
+
+catalog_product = %Product{
+  contract_version: "2026-05-07",
+  external_id: "phase51-product",
+  variant_ids: ["phase51-product-default"],
+  locale: "en-US",
+  slug: "phase51-product",
+  name: "Phase 51 Fixture Product",
+  description: "Synthetic read-only catalog product.",
+  sku: "PHASE51-SKU",
+  categories: ["Fixture"],
+  tags: ["qa"],
+  options: [],
+  status: "active",
+  purchasable: true,
+  in_stock: true,
+  currency: "USD",
+  price_min: "12.00",
+  price_max: "12.00",
+  popularity_score: "1.0",
+  updated_at: ~U[2026-06-07 12:00:00Z],
+  checksum: "sha256:phase51-product",
+  url: "https://phase51-store.example.test/products/phase51-product",
+  image_urls: [],
+  metadata: %{}
+}
+
+{:ok, {:inserted, product}} =
+  Catalog.upsert_product(scope, connection, catalog_product, enqueue_chunk_index?: false)
+
+{:ok, %{chunks: _chunks}} = Chunks.upsert_product_chunks(scope, product)
+
+sync_run =
+  %SyncRun{}
+  |> SyncRun.start_changeset(%{
+    tenant_id: tenant.id,
+    ecommerce_connection_setting_id: connection.id,
+    status: "running",
+    sync_mode: "full",
+    started_at: ~U[2026-06-07 12:01:00Z],
+    metadata: %{}
+  })
+  |> Repo.insert!()
+
+sync_run
+|> SyncRun.complete_changeset(%{
+  status: "succeeded",
+  finished_at: ~U[2026-06-07 12:01:10Z],
+  products_seen: 1,
+  products_inserted: 1,
+  products_updated: 0,
+  products_soft_deleted: 0,
+  metadata: %{}
+})
+|> Repo.update!()
+
+{:ok, %{api_key: _api_key, raw_token: _discarded_raw_token}} =
+  ApiKeys.create_key(scope, "widget", %{
+    name: "Phase 51 Widget",
+    scopes: ["widget:chat"],
+    metadata: %{"created_from" => "phase51_browser_fixture"}
+  })
+
+{:ok, _catalog_job} = AdminOperations.enqueue_catalog_sync(scope, connection.id)
+
 {:ok, session} = Chat.start_session(scope, origin: "https://phase51-store.example.test")
 
 {:ok, %{turn: turn}} =
@@ -228,6 +314,7 @@ env = [
   {"PHASE51_TENANT_ID", to_string(tenant.id)},
   {"PHASE51_TENANT_PUBLIC_ID", tenant.public_id},
   {"PHASE51_TENANT_NAME", tenant.name},
+  {"PHASE51_PRODUCT_ID", to_string(product.id)},
   {"PHASE51_SESSION_ID", session.public_id},
   {"PHASE51_TURN_ID", turn.public_id},
   {"PHASE51_ATTEMPT_ID", to_string(attempt.id)},
@@ -239,15 +326,30 @@ env = [
 System.delete_env("NO_COLOR")
 System.put_env("FORCE_COLOR", "0")
 
+specs =
+  System.get_env(
+    "PHASE51_BROWSER_SPECS",
+    Enum.join(
+      [
+        "tests/admin-phase-51-baseline.spec.mjs",
+        "tests/admin-evidence-tools.spec.mjs",
+        "tests/admin-phase-51-responsive.spec.mjs",
+        "tests/admin-phase-51-accessibility.spec.mjs"
+      ],
+      ","
+    )
+  )
+  |> String.split(",", trim: true)
+
+project_args =
+  System.get_env("PHASE51_BROWSER_PROJECTS", "")
+  |> String.split(",", trim: true)
+  |> Enum.flat_map(&["--project", &1])
+
 {output, status} =
   System.cmd(
     "npx",
-    [
-      "playwright",
-      "test",
-      "tests/admin-phase-51-baseline.spec.mjs",
-      "tests/admin-evidence-tools.spec.mjs"
-    ],
+    ["playwright", "test"] ++ specs ++ project_args,
     cd: Path.expand("..", __DIR__),
     env: env,
     stderr_to_stdout: true

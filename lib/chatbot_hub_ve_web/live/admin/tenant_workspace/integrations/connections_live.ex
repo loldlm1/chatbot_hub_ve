@@ -1,4 +1,4 @@
-defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
+defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.Integrations.ConnectionsLive do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
@@ -180,12 +180,21 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
     >
       <.admin_header
         title="E-commerce connections"
-        subtitle={@tenant.name}
+        subtitle={"#{@tenant.name} · read-only catalog, policy, and live-fact sources"}
         back={~p"/admin/tenants/#{@tenant.id}"}
-      />
+      >
+        <:actions>
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/sync-runs"}
+            class="btn btn-outline btn-sm"
+          >
+            Sync runs
+          </.link>
+        </:actions>
+      </.admin_header>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
-        <h2 class="font-semibold">Create connection</h2>
+      <section class="border-b border-base-300 pb-8" aria-labelledby="create-connection-title">
+        <h2 id="create-connection-title" class="font-semibold">Create connection</h2>
         <.form
           :let={f}
           for={@connection_form}
@@ -225,93 +234,109 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             placeholder="EXTERNAL_STORE_TOKEN"
           />
           <div class="flex items-end">
-            <button type="submit" class="btn btn-primary btn-sm">
-              Create
+            <button type="submit" class="btn btn-primary btn-sm w-full md:w-auto">
+              Create connection
             </button>
           </div>
         </.form>
       </section>
 
-      <section class="space-y-3">
-        <div :for={setting <- @connections} class="rounded-lg border border-base-300 bg-base-100 p-4">
-          <div class="mb-3 flex flex-wrap items-center gap-2">
-            <span class={"badge #{credential_badge_class(setting)}"}>
-              {credential_label(setting)}
-            </span>
-            <span :if={setting.credential_last_rotated_at} class="text-xs text-base-content/60">
-              Rotated {format_datetime(setting.credential_last_rotated_at)}
-            </span>
-          </div>
-          <.form
-            :let={f}
-            for={
-              to_form(connection_form_data(setting), as: :connection, id: "connection_#{setting.id}")
-            }
-            phx-submit="save_connection"
-            phx-value-id={setting.id}
-            class="grid gap-3 md:grid-cols-4"
-          >
-            <.input field={f[:name]} label="Name" />
-            <.input
-              field={f[:provider]}
-              type="select"
-              label="Provider"
-              options={ConnectionSetting.providers()}
-            />
-            <.input
-              field={f[:source_store_id]}
-              label="Source store ID"
-            />
-            <.input field={f[:base_url]} label="Base URL" />
-            <.input
-              field={f[:status]}
-              type="select"
-              label="Status"
-              options={ConnectionSetting.statuses()}
-            />
-            <.input
-              field={f[:credential_hint]}
-              label="Credential hint"
-            />
-            <.input
-              field={f[:raw_credential]}
-              type="password"
-              label="Rotate bearer token"
-              value=""
-              autocomplete="new-password"
-            />
-            <.input
-              field={f[:runtime_env_var]}
-              label="External env fallback"
-            />
-            <div class="flex items-end gap-2">
-              <button type="submit" class="btn btn-primary btn-sm">
-                Save
-              </button>
-              <button
-                :if={setting.status == "active"}
-                type="button"
-                class="btn btn-ghost btn-sm text-error"
-                phx-click="disable_connection"
-                phx-value-id={setting.id}
-              >
-                Disable
-              </button>
-            </div>
-          </.form>
-          <p class="mt-2 text-xs text-base-content/60">
-            Auth strategy: {setting.auth_strategy} · Inserted {format_datetime(setting.inserted_at)}
-          </p>
-          <p :if={setting.source_store_id} class="mt-1 text-xs text-base-content/60">
-            Webhook source reference: {setting.provider}/{setting.source_store_id}
+      <section aria-labelledby="configured-connections-title">
+        <div>
+          <h2 id="configured-connections-title" class="font-semibold">
+            Configured connections
+          </h2>
+          <p class="mt-1 text-sm text-base-content/60">
+            Credentials stay server-side and are never rendered after submission.
           </p>
         </div>
-        <p
+        <div class="mt-4 space-y-3">
+          <div
+            :for={setting <- @connections}
+            class="rounded-lg border border-base-300 bg-base-100 p-4"
+          >
+            <div class="mb-3 flex flex-wrap items-center gap-2">
+              <span class={"badge #{credential_badge_class(setting)}"}>
+                {credential_label(setting)}
+              </span>
+              <span :if={setting.credential_last_rotated_at} class="text-xs text-base-content/60">
+                Rotated {format_datetime(setting.credential_last_rotated_at)}
+              </span>
+            </div>
+            <.form
+              :let={f}
+              for={
+                to_form(connection_form_data(setting),
+                  as: :connection,
+                  id: "connection_#{setting.id}"
+                )
+              }
+              phx-submit="save_connection"
+              phx-value-id={setting.id}
+              class="grid gap-3 md:grid-cols-4"
+            >
+              <.input field={f[:name]} label="Name" />
+              <.input
+                field={f[:provider]}
+                type="select"
+                label="Provider"
+                options={ConnectionSetting.providers()}
+              />
+              <.input
+                field={f[:source_store_id]}
+                label="Source store ID"
+              />
+              <.input field={f[:base_url]} label="Base URL" />
+              <.input
+                field={f[:status]}
+                type="select"
+                label="Status"
+                options={ConnectionSetting.statuses()}
+              />
+              <.input
+                field={f[:credential_hint]}
+                label="Credential hint"
+              />
+              <.input
+                field={f[:raw_credential]}
+                type="password"
+                label="Rotate bearer token"
+                value=""
+                autocomplete="new-password"
+              />
+              <.input
+                field={f[:runtime_env_var]}
+                label="External env fallback"
+              />
+              <div class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
+                <button type="submit" class="btn btn-primary btn-sm">
+                  Save
+                </button>
+                <button
+                  :if={setting.status == "active"}
+                  type="button"
+                  class="btn btn-ghost btn-sm text-error"
+                  phx-click="disable_connection"
+                  phx-value-id={setting.id}
+                >
+                  Disable
+                </button>
+              </div>
+            </.form>
+            <p class="mt-2 text-xs text-base-content/60">
+              Auth strategy: {setting.auth_strategy} · Inserted {format_datetime(setting.inserted_at)}
+            </p>
+            <p :if={setting.source_store_id} class="mt-1 text-xs text-base-content/60">
+              Webhook source reference: {setting.provider}/{setting.source_store_id}
+            </p>
+          </div>
+        </div>
+        <.state_panel
           :if={@connections == []}
-          class="rounded-lg border border-base-300 bg-base-100 p-4 text-base-content/60"
-        >
-          No e-commerce connection settings for this tenant.
-        </p>
+          kind={:empty}
+          title="No e-commerce connections"
+          message="Create a read-only connection before requesting catalog syncs."
+        />
       </section>
     </Layouts.app>
     """

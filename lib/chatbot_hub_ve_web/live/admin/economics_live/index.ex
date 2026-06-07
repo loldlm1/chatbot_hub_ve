@@ -188,10 +188,12 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
         </:actions>
       </.admin_header>
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,0.8fr)]">
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <div class="grid gap-6 border-b border-base-300 pb-8 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,0.8fr)]">
+        <section aria-labelledby="calculator-workspace-title">
           <div class="mb-4">
-            <h2 class="font-semibold">Calculator workspace</h2>
+            <h2 id="calculator-workspace-title" class="font-semibold">
+              Calculator workspace
+            </h2>
             <p class="text-sm text-base-content/60">
               Defaults use all completed customer turns, including retries and compaction overhead.
             </p>
@@ -257,8 +259,10 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
               />
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="submit" class="btn btn-primary btn-sm">Save scenario</button>
+            <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+              <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
+                Save scenario
+              </button>
               <span class="text-xs text-base-content/60">
                 Saving updates the selected scenario in place.
               </span>
@@ -266,9 +270,12 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
           </.form>
         </section>
 
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <section
+          class="border-t border-base-300 pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
+          aria-labelledby="observed-baseline-title"
+        >
           <div class="mb-4">
-            <h2 class="font-semibold">Observed baseline</h2>
+            <h2 id="observed-baseline-title" class="font-semibold">Observed baseline</h2>
             <p class="text-sm text-base-content/60">
               Whole completed visible turns across the hub.
             </p>
@@ -328,9 +335,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
         </section>
       </div>
 
-      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+      <section class="border-b border-base-300 pb-8" aria-labelledby="scenario-result-title">
         <div class="mb-4">
-          <h2 class="font-semibold">Scenario result</h2>
+          <h2 id="scenario-result-title" class="font-semibold">Scenario result</h2>
           <p class="text-sm text-base-content/60">
             Dynamic what-if projection. Historical attempt rows keep their own stored snapshot.
           </p>
@@ -359,9 +366,9 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
       </section>
 
       <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,0.85fr)]">
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <section aria-labelledby="plan-modeling-title">
           <div class="mb-4">
-            <h2 class="font-semibold">Plan modeling</h2>
+            <h2 id="plan-modeling-title" class="font-semibold">Plan modeling</h2>
             <p class="text-sm text-base-content/60">
               Suggested total messages for each monthly price at the current benefit target.
             </p>
@@ -393,7 +400,36 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
               step="0.01"
             />
           </.form>
-          <div class="overflow-x-auto">
+          <div class="grid gap-3 md:hidden">
+            <article
+              :for={row <- @calculator.result.tier_rows}
+              class="rounded-lg border border-base-300 bg-base-100 p-3"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <h3 class="font-semibold">{row.tier}</h3>
+                <span class="font-medium">{format_money_micros(row.monthly_price_micros)}</span>
+              </div>
+              <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt class="text-xs text-base-content/55">Total messages</dt>
+                  <dd class="mt-0.5 font-medium">{row.total_messages || "needs data"}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs text-base-content/55">Provider cost at cap</dt>
+                  <dd class="mt-0.5 font-medium">
+                    {format_money_micros(row.provider_cost_at_cap_micros)}
+                  </dd>
+                </div>
+                <div class="col-span-2">
+                  <dt class="text-xs text-base-content/55">Expected benefit</dt>
+                  <dd class="mt-0.5 font-medium">
+                    {format_money_micros(row.expected_benefit_at_cap_micros)}
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+          <div class="hidden overflow-x-auto md:block">
             <table class="table table-sm">
               <thead>
                 <tr>
@@ -417,9 +453,12 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
           </div>
         </section>
 
-        <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <section
+          class="border-t border-base-300 pt-6 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
+          aria-labelledby="saved-scenarios-title"
+        >
           <div class="mb-4">
-            <h2 class="font-semibold">Saved scenarios</h2>
+            <h2 id="saved-scenarios-title" class="font-semibold">Saved scenarios</h2>
             <p class="text-sm text-base-content/60">
               Global presets. Loading one changes the workspace, not historical attempt costs.
             </p>
@@ -445,7 +484,7 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
                 <.badge value={if scenario.active, do: "active", else: "saved"} />
                 <button
                   type="button"
-                  class="btn btn-outline btn-xs"
+                  class="btn btn-outline btn-sm"
                   phx-click="load_scenario"
                   phx-value-id={scenario.id}
                 >

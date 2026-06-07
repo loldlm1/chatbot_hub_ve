@@ -36,7 +36,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
         enqueue_chunk_index?: false
       )
 
-    {:ok, _view, html} =
+    {:ok, view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/knowledge/catalog")
@@ -46,6 +46,30 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     assert html =~ "USD 12.00"
     assert html =~ "VES 109.20 / USD 1"
     refute html =~ "Hidden Product"
+
+    render_change(view, "filter", %{
+      "filters" => %{"search" => "Visible", "catalog_status" => "active"}
+    })
+
+    assert_patch(
+      view,
+      ~p"/admin/tenants/#{scope.tenant_id}/knowledge/catalog?#{%{catalog_status: "active", search: "Visible"}}"
+    )
+
+    assert render(view) =~ "Visible Product"
+
+    render_change(view, "filter", %{
+      "filters" => %{"search" => "Missing", "catalog_status" => "active"}
+    })
+
+    assert_patch(
+      view,
+      ~p"/admin/tenants/#{scope.tenant_id}/knowledge/catalog?#{%{catalog_status: "active", search: "Missing"}}"
+    )
+
+    filtered_html = render(view)
+    assert filtered_html =~ "No matching products"
+    refute filtered_html =~ "Visible Product"
 
     {:ok, _view, html} =
       conn
@@ -145,13 +169,17 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
 
     assert {:ok, _job} = ChatbotHubVe.AdminOperations.enqueue_catalog_sync(scope, setting.id)
 
-    {:ok, _view, html} =
+    {:ok, view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/system/jobs")
 
     assert html =~ "Oban jobs"
     assert html =~ "catalog"
+    assert html =~ "Read-only queue and failure summary"
+    refute has_element?(view, "section form")
+    refute has_element?(view, "section button")
+    refute has_element?(view, "section a")
     refute html =~ "MISSING_TEST_TOKEN"
   end
 end
