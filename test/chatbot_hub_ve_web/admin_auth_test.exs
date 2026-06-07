@@ -61,7 +61,7 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
       |> log_in_operator(operator)
       |> live(~p"/admin")
 
-    assert html =~ "Operations dashboard"
+    assert html =~ "Operations overview"
     assert html =~ operator.email
     refute html =~ " · owner"
   end

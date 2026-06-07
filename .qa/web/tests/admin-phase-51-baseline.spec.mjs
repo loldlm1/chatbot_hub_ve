@@ -19,7 +19,7 @@ const requiredFixture = {
 };
 
 const pages = [
-  ["/admin", "Operations dashboard"],
+  ["/admin", "Operations overview"],
   ["/admin/analytics", "Analytics"],
   [() => `/admin/tenants/${TENANT_ID}`, () => TENANT_NAME],
   [() => `/admin/tenants/${TENANT_ID}/conversations`, "Conversations"],
@@ -152,6 +152,33 @@ async function verifyTenantWorkspace(page, path) {
   }
 }
 
+async function verifyOperationsOverview(page, path, testInfo) {
+  if (path !== "/admin") return;
+
+  await expect(page.locator('[data-overall-health="critical"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Priority alerts", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tenant health", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Compact operating metrics", exact: true })).toBeVisible();
+  await expect(page.getByText("Unrecovered LLM failures", { exact: true })).toBeVisible();
+
+  const viewport = page.viewportSize();
+  const tenantRecord =
+    viewport && viewport.width < 768
+      ? page.locator(`article[data-tenant-id="${TENANT_ID}"]`)
+      : page.locator(`tr[data-tenant-id="${TENANT_ID}"]`);
+
+  await expect(tenantRecord).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Tenant health", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Recovery", exact: true })).toBeVisible();
+
+  if (["chromium", "phone"].includes(testInfo.project.name)) {
+    await testInfo.attach(`operations-overview-${testInfo.project.name}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png"
+    });
+  }
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
@@ -190,6 +217,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await verifyResponsiveShell(page, path);
     await verifyTenantWorkspace(page, path);
+    await verifyOperationsOverview(page, path, testInfo);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);

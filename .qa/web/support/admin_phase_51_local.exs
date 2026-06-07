@@ -1,5 +1,6 @@
 alias ChatbotHubVe.Accounts
 alias ChatbotHubVe.Chat
+alias ChatbotHubVe.LLM.Attempt
 alias ChatbotHubVe.LLM.Attempts
 alias ChatbotHubVe.Repo
 alias ChatbotHubVe.Tenants
@@ -106,7 +107,7 @@ scope = Tenants.scope_for_tenant(tenant)
     metadata: %{"evaluation_runner" => "phase51_browser_baseline"}
   )
 
-{:ok, attempt} =
+{:ok, started_attempt} =
   Attempts.create_started(scope, %{
     chat_session_id: session.id,
     user_message_id: turn.user_message_id,
@@ -121,6 +122,20 @@ scope = Tenants.scope_for_tenant(tenant)
       "route_id" => "fake/test"
     }
   })
+
+attempt =
+  started_attempt
+  |> Attempt.update_changeset(%{
+    status: "failed",
+    latency_ms: 180,
+    input_tokens: 24,
+    output_tokens: 0,
+    estimated_cost_micros: 12,
+    provider_actual_cost_micros: 11,
+    error_type: "timeout",
+    error_message: "Synthetic provider timeout"
+  })
+  |> Repo.update!()
 
 env = [
   {"BASE_URL", "http://localhost:4002"},

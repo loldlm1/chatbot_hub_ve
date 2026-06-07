@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.AdminOperations.ConversationExplorer
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.AdminOperations.OperationsOverview
+  alias ChatbotHubVe.AdminOperations.OperationsOverview.Filters, as: OperationsFilters
   alias ChatbotHubVe.AdminOperations.TenantWorkspace
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.AgentMemory
@@ -52,6 +53,9 @@ defmodule ChatbotHubVe.AdminOperations do
   @recent_limit 10
 
   def dashboard_summary, do: OperationsOverview.load()
+
+  def operations_overview(%OperationsFilters{} = filters, opts \\ []),
+    do: OperationsOverview.load(filters, opts)
 
   def list_tenant_rows(opts \\ []) do
     origin_counts =

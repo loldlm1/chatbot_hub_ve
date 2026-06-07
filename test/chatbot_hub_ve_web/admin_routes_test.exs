@@ -37,7 +37,7 @@ defmodule ChatbotHubVeWeb.AdminRoutesTest do
              })
 
     routes = [
-      {~p"/admin", "Operations dashboard"},
+      {~p"/admin", "Operations overview"},
       {~p"/admin/tenants", "Tenants"},
       {~p"/admin/analytics", "Analytics"},
       {~p"/admin/economics", "Economics calculator"},

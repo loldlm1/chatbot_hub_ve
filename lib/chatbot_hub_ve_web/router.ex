@@ -103,7 +103,7 @@ defmodule ChatbotHubVeWeb.Router do
 
     live_session :admin_global,
       on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_owner}] do
-      live "/", DashboardLive
+      live "/", OperationsLive.Index
       live "/tenants", TenantsLive.Index
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
