@@ -43,6 +43,7 @@ const responsiveProjects = [
 export default defineConfig({
   testDir: "./tests",
   timeout: 30_000,
+  workers: process.env.PLAYWRIGHT_RESPONSIVE === "true" ? 1 : undefined,
   expect: {
     timeout: 10_000
   },

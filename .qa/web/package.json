@@ -3,6 +3,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:admin-phase-51": "playwright test tests/admin-phase-51-baseline.spec.mjs",
     "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot",
     "test:live-widget": "playwright test tests/widget-live-workflow.spec.ts --project=chromium --reporter=dot"
   },

@@ -16,6 +16,16 @@ The app name stays broader than e-commerce so the core can support future vertic
 - `Usage`: message/token/cost events and daily rollups.
 - `Audit`: operator and security events.
 
+## Phase 51 Admin Baseline
+
+The pre-redesign route, read, mutation, role, tenant-scope, evidence, and
+pagination contract is recorded in
+`docs/admin-phase-51-contract-baseline.md`. Treat that document as the
+characterization baseline for Phase 51. Later Sprints may deliberately replace
+the current routes and role branches, but they must preserve context-enforced
+tenant isolation, safe evidence projections, audit coverage, and the public
+widget/read-only e-commerce contracts.
+
 ## E-Commerce Boundaries
 
 - `Ecommerce`: framework-neutral integration behaviours and connection settings.

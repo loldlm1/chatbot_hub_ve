@@ -48,7 +48,23 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 - Raw generated API keys may be rendered only in the immediate creation or rotation response. They must not be persisted, flashed, placed in URLs, stored in sessions, logged, audited, or shown again after remount/navigation.
 - Integration/admin token creation in the browser is owner-only and is treated as a one-time operator secret handoff for server-to-server use, not a widget exposure.
 - Admin operational summaries must not render full long-lived transcripts, raw prompts, provider payloads, e-commerce credentials, token digests, or raw tokens.
-- The chat-session audit may render only the last five stored sanitized client/model turns, and turn audit may render bounded stored sanitized context plus exact safe prompt manifests for debugging. Sanitized content is still retained only by the configured short retention policy and is never raw unsanitized customer text.
+- The chat-session audit currently renders only the last ten stored sanitized
+  messages, and turn audit may render bounded stored sanitized context plus
+  safe structural prompt-manifest metadata for debugging. Sanitized content is
+  still retained only by the configured short retention policy and is never
+  raw unsanitized customer text.
+
+The complete pre-Phase 51 authorization, tenant-boundary, mutation, and evidence
+inventory is in `docs/admin-phase-51-contract-baseline.md`. That baseline
+documents current `owner`/`admin`/`viewer` access for characterization only;
+Sprint 2 is responsible for replacing it with server-enforced owner-only
+access.
+
+Phase 51 must also correct current evidence labels that imply an exact provider
+body or raw prompt preview. Sanitized attempt I/O and prompt manifests are safe
+structural projections only. Deterministic prompt contracts, tenant expertise
+text, raw provider bodies, hidden reasoning, and credentials must not be
+reconstructed from or exposed through those projections.
 
 ## Widget API Boundary
 

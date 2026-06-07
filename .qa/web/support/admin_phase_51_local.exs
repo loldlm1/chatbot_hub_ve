@@ -1,0 +1,103 @@
+alias ChatbotHubVe.Accounts
+alias ChatbotHubVe.Chat
+alias ChatbotHubVe.LLM.Attempts
+alias ChatbotHubVe.Repo
+alias ChatbotHubVe.Tenants
+
+unless Mix.env() == :test do
+  Mix.raise("Run this baseline with MIX_ENV=test.")
+end
+
+{:ok, _logger_apps} = Application.ensure_all_started(:logger)
+Logger.configure(level: :warning)
+
+endpoint_config =
+  :chatbot_hub_ve
+  |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)
+  |> Keyword.put(:server, true)
+  |> Keyword.put(:check_origin, false)
+  |> Keyword.put(:url, host: "localhost", port: 4002, scheme: "http")
+  |> Keyword.put(:http, ip: {127, 0, 0, 1}, port: 4002)
+
+Application.put_env(:chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
+
+{:ok, _apps} = Application.ensure_all_started(:chatbot_hub_ve)
+:ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
+:ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo)
+:ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, {:shared, self()})
+
+email = "phase51-owner@example.test"
+password = "phase51-valid-password"
+
+{:ok, _operator} =
+  Accounts.create_user(%{
+    email: email,
+    password: password,
+    role: "owner",
+    status: "active"
+  })
+
+{:ok, tenant} =
+  Tenants.create_tenant(%{
+    name: "Phase 51 Synthetic Store",
+    status: "active",
+    tier: "growth",
+    settings: %{}
+  })
+
+scope = Tenants.scope_for_tenant(tenant)
+{:ok, _origin} = Tenants.add_origin(scope, %{origin: "https://phase51-store.example.test"})
+{:ok, session} = Chat.start_session(scope, origin: "https://phase51-store.example.test")
+
+{:ok, %{turn: turn}} =
+  Chat.start_widget_turn(scope, session.public_id, "Synthetic local admin baseline question",
+    client_turn_id: "phase51_browser_baseline",
+    enqueue?: false,
+    metadata: %{"evaluation_runner" => "phase51_browser_baseline"}
+  )
+
+{:ok, attempt} =
+  Attempts.create_started(scope, %{
+    chat_session_id: session.id,
+    user_message_id: turn.user_message_id,
+    provider: "fake",
+    model: "fake:test",
+    attempt_number: 1,
+    input_hash: :crypto.hash(:sha256, "phase51 browser baseline"),
+    input_message_count: 1,
+    metadata: %{
+      "workflow_phase" => "planner",
+      "execution_mode" => "synthetic_local",
+      "route_id" => "fake/test"
+    }
+  })
+
+env = [
+  {"BASE_URL", "http://localhost:4002"},
+  {"PLAYWRIGHT_RESPONSIVE", "true"},
+  {"PHASE51_TENANT_ID", to_string(tenant.id)},
+  {"PHASE51_TENANT_NAME", tenant.name},
+  {"PHASE51_SESSION_ID", session.public_id},
+  {"PHASE51_TURN_ID", turn.public_id},
+  {"PHASE51_ATTEMPT_ID", to_string(attempt.id)},
+  {"PHASE51_ADMIN_EMAIL", email},
+  {"PHASE51_ADMIN_PASSWORD", password}
+]
+
+System.delete_env("NO_COLOR")
+System.put_env("FORCE_COLOR", "0")
+
+{output, status} =
+  System.cmd(
+    "npx",
+    ["playwright", "test", "tests/admin-phase-51-baseline.spec.mjs"],
+    cd: Path.expand("..", __DIR__),
+    env: env,
+    stderr_to_stdout: true
+  )
+
+IO.write(output)
+
+if status != 0 do
+  Mix.raise("Phase 51 admin browser baseline failed.")
+end
