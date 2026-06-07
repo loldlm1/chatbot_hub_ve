@@ -37,7 +37,7 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlanTest do
     assert :peer_card in plan.memory_product_types
     assert plan.contradiction_preference == :include_for_follow_up
     assert is_binary(plan.query_hash)
-    assert length(plan.query_token_hashes) > 0
+    assert plan.query_token_hashes != []
 
     manifest = QueryPlan.manifest(plan)
 

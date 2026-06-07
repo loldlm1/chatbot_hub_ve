@@ -145,6 +145,19 @@ defmodule ChatbotHubVe.LLM.AttemptRuntimeRetryTest do
     assert run.decisions == [%{"reason" => "message_refusal", "retry_policy" => "stop"}]
   end
 
+  test "an explicit lower max attempts cap is honored" do
+    assert {:error, %Run{} = run} =
+             AttemptRuntime.complete_with_retries(
+               request_fixture(),
+               base_openrouter_opts(InvalidJsonPrimaryThenFallbackProvider),
+               validator: &json_validator/1,
+               max_attempts: 1
+             )
+
+    assert length(run.attempts) == 1
+    assert run.metadata["terminal_reason"] == "max_attempts_reached"
+  end
+
   defp base_openrouter_opts(provider_module) do
     [
       provider: :openrouter,

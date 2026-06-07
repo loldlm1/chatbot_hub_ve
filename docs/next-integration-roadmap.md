@@ -166,8 +166,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-49-unified-llm-attempt-runtime-plan.md`.
 - Phase 50 LLM Prompt Runtime Architecture:
-  reopened for staging closure. Active implementation plan at
-  `docs/plans/phase-50-llm-prompt-runtime-architecture-plan.md`.
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
 
 ## Planning Principles
 
@@ -2163,8 +2163,8 @@ specialist LLM calls.
 
 ## Phase 50: LLM Prompt Runtime Architecture
 
-**Status:** Reopened for staging closure. Active implementation plan at
-`docs/plans/phase-50-llm-prompt-runtime-architecture-plan.md`.
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
 
 **Goal:** Make prompt ownership, language policy, deterministic input tiers,
 strict versus tool-call execution, prompt storage, token cost, retries, and
@@ -2187,7 +2187,7 @@ e-commerce contracts.
 - Add token-efficient widget retry recovery QA without changing public widget
   endpoints, events, storage keys, payloads, or credentials.
 
-**Local Milestone Notes (2026-06-06):**
+**Completion Notes (2026-06-07):**
 
 - Sprint 1 through Sprint 11 delivered the local implementation milestone:
   prompt ownership contracts, hash-only
@@ -2199,16 +2199,20 @@ e-commerce contracts.
   responsibilities.
 - Legacy manifest scrubbing no longer hashes, infers format from, or renders
   raw prompt content. Hashless legacy message entries are dropped.
-- Local Chromium retry-state QA passed both mocked recovery scenarios; the
-  separate live staging scenario remained opt-in and was skipped because the
-  required staging environment variables were not present.
-- Sprint 12 is now required to deploy Phase 50 and run a real one-message
-  headless Chromium workflow through the Rails storefront. It must prove that a
-  successful workflow never renders a transient retry CTA and may include only
-  bounded backend/widget fixes.
-- Sprint 13 is gated on Sprint 12 passing. It runs a focused quality-agent audit,
-  fixes confirmed material findings, performs the final deployment, reruns the
-  real Rails widget QA, and closes/archives the phase.
+- Sprint 12 deployed Phase 50 and proved a real catalog-backed Rails widget
+  workflow without a transient retry CTA.
+- Sprint 13 fixed confirmed provider-audit retention, recursive manifest proof,
+  evaluation budget, widget lifecycle/origin, tenant-scope, retry-cap, runtime
+  atom, and dead-clause findings.
+- Final staging QA exposed and fixed localized price truncation in deterministic
+  grounding validation. `answer_claims_v2` now compares equivalent Spanish,
+  English, and plain decimal price forms without accepting different values.
+- The audited application release
+  `29a4623664042bdd72243f51d98f1a41f1bc4f74` is healthy on staging. The final
+  Rails widget workflow completed with one card-backed answer, zero retries,
+  zero browser errors, and empty backend failure summaries.
+- Sprint 12 release `31566e3126a1791852f36216ee6e8e4c51e6e501`
+  remains the recorded rollback target.
 
 ## Phase Planning Rule
 

@@ -444,7 +444,8 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouterTest do
     assert {:ok, audit} = AttemptIOAudits.get_for_attempt(scope, attempt.id)
     assert audit.request_json_redacted["stream"] == false
     assert audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
-    assert audit.response_json_redacted["id"] == "gen_io"
+    assert audit.response_json_redacted["choice_count"] == 1
+    refute Map.has_key?(audit.response_json_redacted, "id")
     assert audit.openrouter_provider_name == "deepinfra/bf16"
     assert audit.provider_http_status == 200
   end

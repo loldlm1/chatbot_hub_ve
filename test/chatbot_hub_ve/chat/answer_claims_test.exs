@@ -9,7 +9,7 @@ defmodule ChatbotHubVe.Chat.AnswerClaimsTest do
         "La manguera cuesta USD 12,00, esta disponible y puedes agregarla al carrito."
       )
 
-    assert report["version"] == "answer_claims_v1"
+    assert report["version"] == "answer_claims_v2"
     assert report["claim_count"] == 3
     assert "price" in report["claim_categories"]
     assert "availability" in report["claim_categories"]
@@ -49,5 +49,21 @@ defmodule ChatbotHubVe.Chat.AnswerClaimsTest do
     claim = Enum.find(report["claims"], &(&1["category"] == "stock"))
     assert claim["polarity"] == "negative"
     refute inspect(report) =~ "agotado"
+  end
+
+  test "normalizes localized thousands separators without truncating the price" do
+    examples = [
+      {"Cuesta VES 5.216,01.", "5216.01"},
+      {"Cuesta VES 5,216.01.", "5216.01"},
+      {"Cuesta 4.000 VES.", "4000"},
+      {"El precio es 1.234.567,89 bolivares.", "1234567.89"}
+    ]
+
+    for {answer, expected_amount} <- examples do
+      report = AnswerClaims.extract(answer)
+      price = Enum.find(report["claims"], &(&1["category"] == "price"))
+
+      assert [%{"amount" => ^expected_amount, "currency" => "VES"}] = price["values"]
+    end
   end
 end

@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   @moduledoc false
 
+  alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.PromptBudget
 
   @unsafe_keys ~w(
@@ -456,8 +457,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   defp assistant_profile_mode("hardware_store_niche"), do: :hardware_store_niche
   defp assistant_profile_mode(_mode), do: :tenant
 
-  defp max_provider_requests("planned_tool_answer"), do: 2
-  defp max_provider_requests(_workflow_contract), do: 2
+  defp max_provider_requests(workflow_contract),
+    do: Workflow.max_provider_requests_per_turn(workflow_contract)
 
   defp seed_compaction_provider_requests(0, _prompt_budget, _force_compaction?), do: 0
 

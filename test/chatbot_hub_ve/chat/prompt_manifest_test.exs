@@ -210,4 +210,53 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
     refute safe_dump =~ "chv_wgt_SECRET"
     refute safe_dump =~ "\"content\""
   end
+
+  test "unsafe persisted field count detects nested forbidden aliases without counting structure" do
+    safe_manifest = %{
+      "layers" => [
+        %{
+          "name" => "final_answer_contract",
+          "messages" => [
+            %{
+              "role" => "system",
+              "content_sha256" => String.duplicate("a", 64),
+              "source_metadata" => %{"sequence" => 1}
+            }
+          ]
+        }
+      ],
+      "metadata" => %{"prompt_kind" => "final_answer"}
+    }
+
+    assert PromptManifest.unsafe_persisted_field_count(safe_manifest) == 0
+
+    unsafe_manifest =
+      put_in(
+        safe_manifest,
+        ["layers", Access.at(0), "messages", Access.at(0), "source_metadata"],
+        %{
+          "nested" => [
+            %{"content_redacted" => "PRIVATE"},
+            %{"provider_response_body" => %{"reasoning" => "PRIVATE"}}
+          ]
+        }
+      )
+
+    assert PromptManifest.unsafe_persisted_field_count(unsafe_manifest) == 2
+  end
+
+  test "manifest metadata uses an explicit root allowlist" do
+    manifest =
+      PromptManifest.build([],
+        metadata: %{
+          "prompt_kind" => "planner",
+          "planner_stage" => "initial_plan",
+          "unexpected_debug_payload" => %{"safe_looking_key" => "PRIVATE"}
+        }
+      )
+
+    assert manifest["metadata"]["prompt_kind"] == "planner"
+    assert manifest["metadata"]["planner_stage"] == "initial_plan"
+    refute Map.has_key?(manifest["metadata"], "unexpected_debug_payload")
+  end
 end

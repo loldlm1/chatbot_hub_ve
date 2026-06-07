@@ -26,9 +26,13 @@ Current status:
 - Phase 47 completed on June 2, 2026 at staging commit
   `7087fed475267fd55d111449804dd82c30c65f35`; the final route-order tool smoke
   passed with visible route diagnostics and a clean sampled log scan.
-- Phase 50 Sprint 12 completed on June 6, 2026. The real Rails widget passed a
-  catalog-backed one-message workflow without ever rendering a retry CTA.
-  See `docs/phase-50-sprint-12-staging-qa.md`.
+- Phase 50 completed on June 7, 2026. The final audited Rails widget workflow
+  passed with catalog cards and without ever rendering a retry CTA. Active
+  audited application release:
+  `29a4623664042bdd72243f51d98f1a41f1bc4f74`. Sprint 12 rollback release:
+  `31566e3126a1791852f36216ee6e8e4c51e6e501`.
+  See `docs/phase-50-sprint-12-staging-qa.md` and
+  `docs/phase-50-sprint-13-quality-audit.md`.
 
 ## Phase 50 Real Widget QA
 
@@ -51,7 +55,8 @@ The test intentionally:
 - Requires a non-empty assistant response and at least one product card.
 - Records only public session ID, status codes, retry observation, and
   sanitized browser error counts.
-- Retains screenshots and traces only on failure.
+- Disables screenshots, traces, and video because the live storefront frame
+  receives a real low-privilege widget token.
 
 Before the live run, execute the non-provider shell checks:
 
@@ -231,23 +236,20 @@ BASE_URL=http://localhost:4000 npm run test:retry-state
 ```
 
 The staging variant is opt-in because it sends one live synthetic message. It
-does not click the retry action or send a second prompt. Export the credential
-values outside the command, then verify they are present without printing them:
+does not click the retry action or send a second prompt. It reads the
+low-privilege widget token from the Rails embed and must not serialize browser
+artifacts:
 
 ```bash
 cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
-test -n "$WIDGET_TENANT_PUBLIC_ID" &&
-  test -n "$WIDGET_TOKEN" &&
-  test -n "$WIDGET_ORIGIN"
 
 BASE_URL=http://82.39.186.26:34159 \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+WIDGET_TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT \
 WIDGET_LIVE_RETRY_QA=true \
-npx playwright test tests/widget-retry-state.spec.ts \
-  --project=chromium \
-  --reporter=dot
+npm run test:live-widget
 ```
 
-Set `WIDGET_ORIGIN=http://82.39.186.26:34159` for the current storefront.
 `WIDGET_TEST_PROMPT` is optional and should contain only synthetic QA content.
 The smoke validates that the configured tenant/token match the storefront
 embed, waits for the single workflow cycle to finish, and requires the final

@@ -284,7 +284,7 @@ defmodule ChatbotHubVe.WidgetTest do
       assert attrs[:llm_opts][:provider] == :openrouter
       assert attrs[:llm_opts][:models] == ["google/gemma-4-26b-a4b-it"]
       refute Keyword.has_key?(attrs[:llm_opts], :reasoning)
-      assert attrs[:llm_opts][:max_attempts] == 1
+      refute Keyword.has_key?(attrs[:llm_opts], :max_attempts)
       assert attrs[:llm_opts][:workflow_contract] == "planned_tool_answer"
       assert attrs[:llm_opts][:route_ids] == ["openrouter/google/gemma-4-26b-a4b-it"]
       refute Keyword.has_key?(attrs[:llm_opts], :live_qa_daily_attempt_limit)

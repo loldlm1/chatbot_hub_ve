@@ -286,10 +286,8 @@ defmodule ChatbotHubVe.Chat do
       attrs =
         attrs
         |> Keyword.put(:turn, turn)
-        |> Keyword.update(:llm_opts, [max_attempts: 1], fn llm_opts ->
-          llm_opts
-          |> Keyword.put(:max_attempts, 1)
-          |> Keyword.put(:on_tool_progress, fn metadata ->
+        |> Keyword.update(:llm_opts, [], fn llm_opts ->
+          Keyword.put(llm_opts, :on_tool_progress, fn metadata ->
             publish_turn_tool_progress(scope, turn, metadata)
           end)
         end)

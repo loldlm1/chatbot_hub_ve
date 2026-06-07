@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "dry_run=true"
     assert output =~ "planned_cases=3"
-    assert output =~ "max_provider_requests=12"
+    assert output =~ "max_provider_requests=42"
     assert output =~ "prompt_budget_modes=8k"
     assert output =~ "token_budget=420000"
     assert output =~ "pass --execute"
@@ -50,7 +50,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "evaluation_kind=single_session_compaction"
     assert output =~ "planned_chat_sessions=2"
-    assert output =~ "max_provider_requests=8"
+    assert output =~ "max_provider_requests=28"
     assert output =~ "compaction_case=long_chat_compaction:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "budget=16k"
     assert output =~ "seed_messages="
@@ -76,7 +76,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "evaluation_kind=single_session_context_smoke"
     assert output =~ "planned_chat_sessions=1"
-    assert output =~ "max_provider_requests=6"
+    assert output =~ "max_provider_requests=21"
     assert output =~ "context_smoke_case=context_smoke:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "recall_enabled=true"
     assert output =~ "pass --execute"
@@ -101,7 +101,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "evaluation_kind=single_session_tool_smoke"
     assert output =~ "planned_chat_sessions=1"
-    assert output =~ "max_provider_requests=12"
+    assert output =~ "max_provider_requests=42"
     assert output =~ "tool_smoke_case=tool_smoke:8k:openrouter/openai/gpt-oss-120b"
     assert output =~ "pass --execute"
   end
@@ -126,7 +126,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
           "--origin",
           "https://store.example.com",
           "--daily-attempt-limit",
-          "50",
+          "200",
           "--tool-smoke",
           "--tenant-routes",
           "--tenant-route-limit",
@@ -135,7 +135,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
       end)
 
     assert output =~ "evaluation_kind=single_session_tool_smoke"
-    assert output =~ "max_provider_requests=48"
+    assert output =~ "max_provider_requests=168"
     assert output =~ "route_mode=tenant_live_llm_routes"
 
     assert output =~
@@ -194,7 +194,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
           "--origin",
           "https://store.example.com",
           "--daily-attempt-limit",
-          "50",
+          "100",
           "--corpus",
           "general_store_baseline_v1",
           "--corpus",
@@ -204,7 +204,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "evaluation_kind=corpus"
     assert output =~ "planned_cases=8"
-    assert output =~ "max_provider_requests=22"
+    assert output =~ "max_provider_requests=77"
     assert output =~ "corpus_tracks=general_store_baseline,hardware_store_niche_probe"
     assert output =~ "staging_baseline tenant=#{scope.tenant_public_id}"
     assert output =~ "corpus_case=general_store_baseline_v1:general-price-comparison"
@@ -237,7 +237,7 @@ defmodule Mix.Tasks.Assistant.EvaluateTest do
 
     assert output =~ "evaluation_kind=corpus"
     assert output =~ "planned_cases=1"
-    assert output =~ "max_provider_requests=5"
+    assert output =~ "max_provider_requests=15"
     refute output =~ "workflow=direct_answer"
     assert output =~ "workflow=planned_tool_answer"
     assert output =~ "expertise=general_store"

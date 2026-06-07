@@ -81,6 +81,8 @@ import {
     restoringSession: false,
     restorePromise: null,
     sessionRefreshPromise: null,
+    sessionRefreshController: null,
+    sessionRefreshGeneration: 0,
     terminalRefreshTimer: null,
     terminalRefreshAttempts: 0,
     errorRecoveryRefreshTimer: null,
@@ -1163,6 +1165,13 @@ import {
     }
   };
 
+  const invalidateSessionRefresh = () => {
+    state.sessionRefreshGeneration += 1;
+    state.sessionRefreshController?.abort();
+    state.sessionRefreshController = null;
+    state.sessionRefreshPromise = null;
+  };
+
   const resetChatSession = () => {
     if (state.streaming) {
       return;
@@ -1172,6 +1181,7 @@ import {
     clearTerminalRefresh();
     clearErrorRecoveryRefresh();
     clearRetryCooldownTimer();
+    invalidateSessionRefresh();
     state.sessionId = null;
     state.messages = [];
     state.input = "";
@@ -1288,18 +1298,30 @@ import {
       return state.sessionRefreshPromise;
     }
 
-    state.sessionRefreshPromise = (async () => {
+    const generation = state.sessionRefreshGeneration;
+    const sessionId = state.sessionId;
+    const controller = new AbortController();
+
+    const refreshPromise = (async () => {
       const hadRestoredPending = hasRestoredPendingTurn();
       const response = await fetch(
         apiUrl(
-          `/api/v1/widget/sessions/${encodeURIComponent(state.sessionId)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
+          `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
         ),
-        { headers: headers() }
+        { headers: headers(), signal: controller.signal }
       );
 
       const data = await response.json();
       if (!response.ok) {
         throw publicError(data);
+      }
+
+      if (
+        generation !== state.sessionRefreshGeneration ||
+        sessionId !== state.sessionId ||
+        state.streaming
+      ) {
+        return;
       }
 
       replaceMessagesFromSnapshot(data.messages || []);
@@ -1315,10 +1337,16 @@ import {
       render();
     })();
 
+    state.sessionRefreshController = controller;
+    state.sessionRefreshPromise = refreshPromise;
+
     try {
-      await state.sessionRefreshPromise;
+      await refreshPromise;
     } finally {
-      state.sessionRefreshPromise = null;
+      if (state.sessionRefreshPromise === refreshPromise) {
+        state.sessionRefreshPromise = null;
+        state.sessionRefreshController = null;
+      }
     }
   };
 
@@ -1602,6 +1630,7 @@ import {
     }
 
     const clientTurnId = createClientTurnId();
+    invalidateSessionRefresh();
     state.messages.push({ role: "user", content, inserted_at: nowIso() });
     const assistant = {
       role: "assistant",
@@ -1674,6 +1703,7 @@ import {
       return;
     }
 
+    invalidateSessionRefresh();
     assistant.content = "";
     assistant.citations = [];
     assistant.presentation = { mode: "none" };
@@ -1709,6 +1739,45 @@ import {
     }
   };
 
+  const consumeSseResponse = async (response, assistant) => {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let completed = false;
+
+    const consumeEvent = (eventText) => {
+      if (!eventText.trim()) {
+        return;
+      }
+
+      completed = handleSseEvent(eventText, assistant) === "completed" || completed;
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+
+      for (const eventText of events) {
+        consumeEvent(eventText);
+      }
+
+      if (done) {
+        consumeEvent(buffer);
+        break;
+      }
+    }
+
+    if (!completed) {
+      throw publicError({
+        code: "assistant_unavailable",
+        message: "Assistant stream ended before completion"
+      });
+    }
+  };
+
   const streamTurn = async (sessionId, content, assistant, clientTurnId) => {
     state.abortController = new AbortController();
 
@@ -1728,24 +1797,7 @@ import {
       throw publicError(await response.json().catch(() => null));
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
-      buffer = events.pop() || "";
-
-      for (const eventText of events) {
-        handleSseEvent(eventText, assistant);
-      }
-    }
+    await consumeSseResponse(response, assistant);
   };
 
   const streamTurnRetry = async (sessionId, turnId, assistant) => {
@@ -1767,24 +1819,7 @@ import {
       throw publicError(await response.json().catch(() => null));
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
-      buffer = events.pop() || "";
-
-      for (const eventText of events) {
-        handleSseEvent(eventText, assistant);
-      }
-    }
+    await consumeSseResponse(response, assistant);
   };
 
   const handleSseEvent = (eventText, assistant) => {
@@ -1836,6 +1871,8 @@ import {
     if (event.name === "error") {
       throw publicError(payload);
     }
+
+    return event.name;
   };
 
   const loadConfig = async () => {
@@ -1884,7 +1921,28 @@ import {
     render();
   };
 
-  const messageFromParent = (event) => state.parentOrigin && event.origin === state.parentOrigin;
+  const messageFromParent = (event) =>
+    event.source === window.parent && state.parentOrigin && event.origin === state.parentOrigin;
+
+  const validInitMessage = (event, data) => {
+    if (
+      event.source !== window.parent ||
+      !data ||
+      typeof data !== "object" ||
+      data.type !== "chv:init" ||
+      data.tenantPublicId !== state.tenantPublicId ||
+      typeof data.widgetToken !== "string" ||
+      data.widgetToken.length === 0
+    ) {
+      return false;
+    }
+
+    if (!state.parentOrigin) {
+      return true;
+    }
+
+    return event.origin === state.parentOrigin && data.widgetToken === state.widgetToken;
+  };
 
   const applyPageContext = (data) => {
     state.parentUrl = data.parentUrl || state.parentUrl;
@@ -1968,10 +2026,16 @@ import {
       return;
     }
 
-    if (data.tenantPublicId !== state.tenantPublicId) {
+    if (!validInitMessage(event, data)) {
       return;
     }
 
+    if (state.parentOrigin) {
+      applyPageContext(data);
+      return;
+    }
+
+    invalidateSessionRefresh();
     state.parentOrigin = event.origin;
     state.widgetToken = data.widgetToken || null;
     state.frameVisible = data.frameVisible !== false;

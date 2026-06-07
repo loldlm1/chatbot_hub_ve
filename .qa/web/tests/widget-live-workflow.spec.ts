@@ -190,6 +190,9 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
     .toBeGreaterThan(0);
   await expect(frame.locator("#chv-message-input")).toBeEnabled({ timeout: 90_000 });
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+  await page.waitForTimeout(2_000);
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+  await expect(frame.locator("#chv-message-input")).toBeEnabled();
 
   const retryObserved = await frame
     .locator("body")

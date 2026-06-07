@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
   @moduledoc false
 
+  alias ChatbotHubVe.Chat.Workflow
   alias ChatbotHubVe.LLM.PromptBudget
 
   @default_models [
@@ -273,8 +274,11 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Cases do
   def case_max_provider_requests(evaluation_case),
     do: evaluation_case.max_provider_requests * evaluation_case.prompt_count
 
-  defp max_provider_requests_for_mode(%{workflow_contract: "planned_tool_answer"}), do: 2
-  defp max_provider_requests_for_mode(_behavior_mode), do: 2
+  defp max_provider_requests_for_mode(%{workflow_contract: workflow_contract}),
+    do: Workflow.max_provider_requests_per_turn(workflow_contract)
+
+  defp max_provider_requests_for_mode(_behavior_mode),
+    do: Workflow.max_provider_requests_per_turn("planned_tool_answer")
 
   defp prompt_turns(%{turns: turns}) when is_list(turns) and turns != [], do: turns
   defp prompt_turns(%{prompt: prompt}), do: [prompt]

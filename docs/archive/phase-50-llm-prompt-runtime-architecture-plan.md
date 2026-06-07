@@ -2,7 +2,27 @@
 
 **Generated**: 2026-06-05
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Sprint 12 complete with GO; Sprint 13 pending (2026-06-06)
+**Status**: Complete and archived (2026-06-07)
+
+**Final audited application release**:
+`29a4623664042bdd72243f51d98f1a41f1bc4f74`
+
+**Rollback release**:
+`31566e3126a1791852f36216ee6e8e4c51e6e501`
+
+**Closure evidence**:
+
+- `mix precommit`: 847 tests, 0 failures.
+- Credo, Dialyzer, TypeScript, security, dependency, and compile-cycle gates
+  passed.
+- Local retry-state Playwright: 5 passed.
+- Staging responsive QA: 10 passed, 10 expected project-specific skips.
+- Final real Rails widget QA: 1 passed in 30.8 seconds, with catalog cards,
+  zero observed retry CTA state, zero browser errors, and zero failed requests.
+- Safe backend correlation: 1 completed turn, 6 successful attempts, 0 retries,
+  and empty attempt/runtime failure summaries.
+- Final audit and residual risks:
+  `docs/phase-50-sprint-13-quality-audit.md`.
 
 ## Overview
 

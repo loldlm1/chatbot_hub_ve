@@ -591,19 +591,6 @@ defmodule ChatbotHubVe.AgentMemory.Acceptance do
     )
   end
 
-  defp emit_failed_attempt(scope, _result, attempt, %LLMError{} = error) do
-    metadata =
-      scope
-      |> attempt_metadata(attempt)
-      |> Map.merge(%{
-        status: "failed",
-        error_type: Atom.to_string(error.type),
-        failure_category: LLMError.failure_category(error)
-      })
-
-    MemoryTelemetry.execute([:validation, :exception], %{latency_ms: 0}, metadata)
-  end
-
   defp attempt_metadata(%Scope{} = scope, %ReasoningAttempt{} = attempt) do
     %{
       tenant_id: scope.tenant_id,

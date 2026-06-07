@@ -733,6 +733,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.attempt.output_tokens_per_second == 200.0
     assert audit.attempt.provider_output_tokens_per_second == 205.13
     assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
+    refute Map.has_key?(audit.io_audit.request_json_redacted, "messages")
 
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end

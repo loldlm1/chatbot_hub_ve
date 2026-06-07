@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
   @canonical_contract "planned_tool_answer"
   @contracts [@canonical_contract]
+  @planned_tool_answer_max_provider_requests 7
   @legacy_profile_to_contract %{
     "demo" => @canonical_contract,
     "live_basic" => @canonical_contract,
@@ -28,6 +29,19 @@ defmodule ChatbotHubVe.Chat.Workflow do
 
   def tool_phase?("planned_tool_answer"), do: true
   def tool_phase?(_contract), do: false
+
+  @doc """
+  Returns the conservative per-turn provider-call ceiling for a workflow.
+
+  The planned workflow can use up to three planner decisions, three native tool
+  rounds, and one final-answer request before transport-level route/retry
+  multipliers are applied.
+  """
+  def max_provider_requests_per_turn("planned_tool_answer"),
+    do: @planned_tool_answer_max_provider_requests
+
+  def max_provider_requests_per_turn(_contract),
+    do: @planned_tool_answer_max_provider_requests
 
   def summary("planned_tool_answer"),
     do: %{planner: true, reasoning: "planner bounded", tools: true}
@@ -69,7 +83,6 @@ defmodule ChatbotHubVe.Chat.Workflow do
               Keyword.get(opts, :llm_response_retry_budget, 1)
             )
             |> maybe_enable_native_tool_orchestration(opts)
-            |> Keyword.put(:max_attempts, 1)
         ]
 
       {:error, _error} ->

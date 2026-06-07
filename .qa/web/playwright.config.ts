@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const liveWidgetQa = process.env.WIDGET_LIVE_RETRY_QA === "true";
+
 const chromiumProject = {
   name: "chromium",
   use: {
@@ -53,8 +55,8 @@ export default defineConfig({
     baseURL: process.env.BASE_URL || "http://localhost:4000",
     actionTimeout: 10_000,
     navigationTimeout: 20_000,
-    screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    screenshot: liveWidgetQa ? "off" : "only-on-failure",
+    trace: liveWidgetQa ? "off" : "retain-on-failure",
     video: "off"
   },
   projects:

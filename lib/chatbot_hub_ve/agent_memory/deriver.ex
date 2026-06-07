@@ -201,8 +201,6 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
     )
   end
 
-  defp emit_succeeded_attempt(_scope, _result, _sanitized_output), do: :ok
-
   defp emit_failed_attempt(scope, {:ok, failed_attempt}, _attempt, %LLMError{} = error) do
     metadata =
       scope
@@ -220,19 +218,6 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
       reference_id: failed_attempt.id,
       idempotency_key: "agent_memory_derivation:#{failed_attempt.id}:failed"
     )
-  end
-
-  defp emit_failed_attempt(scope, _result, attempt, %LLMError{} = error) do
-    metadata =
-      scope
-      |> attempt_metadata(attempt)
-      |> Map.merge(%{
-        status: "failed",
-        error_type: Atom.to_string(error.type),
-        failure_category: LLMError.failure_category(error)
-      })
-
-    MemoryTelemetry.execute([:derivation, :exception], %{latency_ms: 0}, metadata)
   end
 
   defp emit_skip(%Scope{} = scope, %MemorySession{} = memory_session, reason) do

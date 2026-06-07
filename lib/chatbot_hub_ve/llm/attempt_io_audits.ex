@@ -31,7 +31,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
 
   def capture_request(%Scope{} = scope, %Attempt{} = attempt, request_body, attrs) do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
-      sanitized = AttemptIOSanitizer.sanitize(request_body)
+      sanitized = AttemptIOSanitizer.sanitize(request_body, kind: :request)
 
       attrs =
         scope
@@ -62,7 +62,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
 
   def capture_response(%Scope{} = scope, %Attempt{} = attempt, response_body, attrs) do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
-      sanitized = AttemptIOSanitizer.sanitize(response_body)
+      sanitized = AttemptIOSanitizer.sanitize(response_body, kind: :response)
 
       attrs =
         attrs
@@ -82,7 +82,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
 
   def capture_error(%Scope{} = scope, %Attempt{} = attempt, error_body, attrs) do
     with :ok <- ensure_attempt_tenant(scope, attempt) do
-      sanitized = AttemptIOSanitizer.sanitize(error_body)
+      sanitized = AttemptIOSanitizer.sanitize(error_body, kind: :error)
 
       attrs =
         attrs

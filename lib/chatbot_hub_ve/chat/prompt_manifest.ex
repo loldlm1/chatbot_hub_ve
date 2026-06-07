@@ -7,8 +7,23 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
 
+  @manifest_metadata_keys ~w(
+    prompt_kind
+    prompt_variant
+    planner_stage
+    evidence_review_view
+    terminal_decision_view
+    agent_memory_context_read_only
+    planner_memory_write_allowed
+    context_assembler
+    transcript_window
+    context_assembler_version
+    prompt_window
+    tier_hashes
+  )
+
   def build(messages, opts \\ []) when is_list(messages) do
-    metadata = safe_metadata(Keyword.get(opts, :metadata, %{}))
+    metadata = safe_manifest_metadata(Keyword.get(opts, :metadata, %{}))
     phase = manifest_phase(metadata)
     layers = layers(messages, phase)
     tier_hashes = tier_hashes(layers)
@@ -44,7 +59,7 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   end
 
   def scrub(manifest) when is_map(manifest) do
-    metadata = safe_metadata(manifest["metadata"] || manifest[:metadata] || %{})
+    metadata = safe_manifest_metadata(manifest["metadata"] || manifest[:metadata] || %{})
     phase = manifest_phase(metadata)
     layers = scrub_layers(manifest["layers"] || manifest[:layers] || [], phase)
     tier_hashes = safe_tier_hashes(manifest["tier_hashes"] || manifest[:tier_hashes], layers)
@@ -75,6 +90,8 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   end
 
   def scrub_layers(_layers), do: []
+
+  def unsafe_persisted_field_count(value), do: unsafe_persisted_field_count(value, :manifest)
 
   defp scrub_layers(layers, phase) when is_list(layers) do
     layers
@@ -146,8 +163,6 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     end)
   end
 
-  defp tier_hashes(_layers), do: %{}
-
   defp tier_hash(layers) do
     layers
     |> Enum.flat_map(fn layer ->
@@ -204,6 +219,15 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
   end
 
   defp safe_metadata(_metadata), do: %{}
+
+  defp safe_manifest_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Map.new(fn {key, value} -> {to_string(key), value} end)
+    |> Map.take(@manifest_metadata_keys)
+    |> safe_metadata()
+  end
+
+  defp safe_manifest_metadata(_metadata), do: %{}
 
   defp safe_value(value) when is_binary(value) do
     value
@@ -485,6 +509,40 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
         "reasoning"
       ]
   end
+
+  defp unsafe_persisted_field_count(%{} = map, context) do
+    Enum.reduce(map, 0, fn {key, value}, count ->
+      normalized = JSONSanitizer.normalize_key(key)
+
+      cond do
+        context == :manifest and normalized == "layers" ->
+          count + unsafe_persisted_field_count(value, :layers)
+
+        context == :layer and normalized == "messages" ->
+          count + unsafe_persisted_field_count(value, :messages)
+
+        unsafe_key?(normalized) ->
+          count + 1
+
+        true ->
+          count + unsafe_persisted_field_count(value, :generic)
+      end
+    end)
+  end
+
+  defp unsafe_persisted_field_count(values, :layers) when is_list(values) do
+    Enum.reduce(values, 0, &(&2 + unsafe_persisted_field_count(&1, :layer)))
+  end
+
+  defp unsafe_persisted_field_count(values, :messages) when is_list(values) do
+    Enum.reduce(values, 0, &(&2 + unsafe_persisted_field_count(&1, :message)))
+  end
+
+  defp unsafe_persisted_field_count(values, context) when is_list(values) do
+    Enum.reduce(values, 0, &(&2 + unsafe_persisted_field_count(&1, context)))
+  end
+
+  defp unsafe_persisted_field_count(_value, _context), do: 0
 
   defp content_hash(content) when is_binary(content) do
     content

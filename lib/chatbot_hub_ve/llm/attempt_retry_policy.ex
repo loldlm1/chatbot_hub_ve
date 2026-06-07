@@ -133,6 +133,11 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
 
   def max_attempts(_opts), do: normalize_max_attempts(@default_response_retry_budget + 1)
 
+  def normalize_max_attempts(value) when is_integer(value) and value > 0,
+    do: min(value, 12)
+
+  def normalize_max_attempts(_value), do: 2
+
   def remaining_route_ids(%AttemptPlan{} = plan) do
     route_ids = RouteCatalog.normalize_route_ids(plan.candidate_route_ids)
 
@@ -268,11 +273,6 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
       _not_found -> Enum.drop(route_ids, 1)
     end
   end
-
-  defp normalize_max_attempts(value) when is_integer(value) and value > 0,
-    do: min(value, 12)
-
-  defp normalize_max_attempts(_value), do: 2
 
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, _key, []), do: opts

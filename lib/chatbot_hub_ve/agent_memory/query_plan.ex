@@ -15,12 +15,42 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlan do
   @version "agent_memory_query_plan_v1"
   @hash_bytes 16
 
-  @follow_up_terms ~w(
-    eso esa ese estos estas esas esos anterior anteriores antes lista opciones opcion
-    primera segundo segunda tercero tercera mencionado mencionada mencionadas mencionados
-    cual cuales aquella aquello esas esos volviendo retomando descartado descartada
-    descartados descartadas habiamos habiamoslo
-  )
+  @follow_up_references [
+    eso: "eso",
+    esa: "esa",
+    ese: "ese",
+    estos: "estos",
+    estas: "estas",
+    esas: "esas",
+    esos: "esos",
+    anterior: "anterior",
+    anteriores: "anteriores",
+    antes: "antes",
+    lista: "lista",
+    opciones: "opciones",
+    opcion: "opcion",
+    primera: "primera",
+    segundo: "segundo",
+    segunda: "segunda",
+    tercero: "tercero",
+    tercera: "tercera",
+    mencionado: "mencionado",
+    mencionada: "mencionada",
+    mencionadas: "mencionadas",
+    mencionados: "mencionados",
+    cual: "cual",
+    cuales: "cuales",
+    aquella: "aquella",
+    aquello: "aquello",
+    volviendo: "volviendo",
+    retomando: "retomando",
+    descartado: "descartado",
+    descartada: "descartada",
+    descartados: "descartados",
+    descartadas: "descartadas",
+    habiamos: "habiamos",
+    habiamoslo: "habiamoslo"
+  ]
 
   @price_terms ~w(precio precios costo cuesta barato barata economico economica presupuesto)
   @availability_terms ~w(disponible disponibles stock existencia inventario hay tienen queda quedan)
@@ -363,9 +393,11 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlan do
   defp follow_up_references(""), do: []
 
   defp follow_up_references(text) do
-    @follow_up_terms
-    |> Enum.filter(&Regex.match?(~r/\b#{Regex.escape(&1)}\b/u, text))
-    |> Enum.map(&String.to_atom/1)
+    @follow_up_references
+    |> Enum.filter(fn {_reference, term} ->
+      Regex.match?(~r/\b#{Regex.escape(term)}\b/u, text)
+    end)
+    |> Enum.map(&elem(&1, 0))
     |> Enum.uniq()
   end
 
@@ -413,8 +445,6 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlan do
     |> String.trim()
   end
 
-  defp normalize_text(_value), do: ""
-
   defp normalize_product_type(type) when is_atom(type), do: type
 
   defp normalize_product_type(type) when is_binary(type) do
@@ -455,7 +485,7 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlan do
       :turn_action,
       "turn_action"
     ])
-    |> Map.new(fn {key, value} -> {to_safe_atom(key), safe_annotation_value(value)} end)
+    |> Map.new(fn {key, value} -> {annotation_key(key), safe_annotation_value(value)} end)
   end
 
   defp safe_annotation_map(_value), do: %{}
@@ -489,8 +519,10 @@ defmodule ChatbotHubVe.AgentMemory.QueryPlan do
   defp stringify_value(values) when is_list(values), do: Enum.map(values, &stringify_value/1)
   defp stringify_value(value), do: value
 
-  defp to_safe_atom(key) when is_atom(key), do: key
-  defp to_safe_atom(key) when is_binary(key), do: String.to_atom(key)
+  defp annotation_key(key) when key in [:catalog_intent, "catalog_intent"], do: :catalog_intent
+  defp annotation_key(key) when key in [:completion_mode, "completion_mode"], do: :completion_mode
+  defp annotation_key(key) when key in [:planner_stage, "planner_stage"], do: :planner_stage
+  defp annotation_key(key) when key in [:turn_action, "turn_action"], do: :turn_action
 
   defp hash_ref(_label, nil), do: nil
   defp hash_ref(label, value), do: hash_value("#{label}:#{value}")

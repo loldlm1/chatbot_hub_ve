@@ -69,9 +69,13 @@ defmodule ChatbotHubVe.LLM.AttemptIOAuditsTest do
     assert {:ok, _attempt} = Attempts.mark_succeeded(scope, attempt, response, assistant_message)
     assert {:ok, audit} = AttemptIOAudits.get_for_attempt(scope, attempt.id)
 
-    assert audit.request_json_redacted["api_key"] == "[REDACTED]"
-    assert [%{"content" => "[EMAIL]"}] = audit.request_json_redacted["messages"]
-    assert audit.response_json_redacted["id"] == "gen_123"
+    refute Map.has_key?(audit.request_json_redacted, "api_key")
+    refute Map.has_key?(audit.request_json_redacted, "messages")
+    assert audit.request_json_redacted["message_count"] == 1
+    assert audit.request_json_redacted["message_roles"] == %{"user" => 1}
+    assert audit.response_json_redacted["choice_count"] == 1
+    assert audit.response_json_redacted["finish_reasons"] == ["stop"]
+    refute Map.has_key?(audit.response_json_redacted, "id")
     assert audit.openrouter_provider_name == "novita/fp4"
     assert audit.provider_http_status == 200
     assert audit.attempt_status == "succeeded"

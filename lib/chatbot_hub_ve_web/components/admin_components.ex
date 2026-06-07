@@ -505,8 +505,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   defp prompt_message_role(message) when is_map(message),
     do: map_value(message, "role", "message")
 
-  defp prompt_message_role(_message), do: "message"
-
   defp prompt_message_format(message, layer) do
     case map_value(message, "format", prompt_layer_value(layer, "format", "")) do
       format when is_binary(format) and format != "" -> format
@@ -517,8 +515,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   defp prompt_message_tokens(message) when is_map(message),
     do: map_value(message, "token_estimate", 0)
 
-  defp prompt_message_tokens(_message), do: 0
-
   defp prompt_message_hash(message) when is_map(message) do
     message
     |> map_value("content_sha256", "-")
@@ -528,15 +524,11 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     end
   end
 
-  defp prompt_message_hash(_message), do: "-"
-
   defp prompt_message_payload(message) when is_map(message) do
     message
     |> Map.drop(["content", :content])
     |> Map.drop(["prompt", :prompt, "raw_content", :raw_content, "raw_prompt", :raw_prompt])
   end
-
-  defp prompt_message_payload(_message), do: %{}
 
   defp prompt_format_badge_class("xml"), do: "badge-info"
   defp prompt_format_badge_class("json"), do: "badge-success"

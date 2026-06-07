@@ -6,7 +6,10 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
   categories, polarity, safe normalized values, and counts.
   """
 
-  @version "answer_claims_v1"
+  alias ChatbotHubVe.Chat.MoneyAmount
+
+  @version "answer_claims_v2"
+  @money_amount_pattern ~S/(?:[0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)/
 
   @price_terms ~w(precio precios cuesta cuestan costo costos vale valen sale salen)
   @stock_terms ~w(stock existencia existencias inventario queda quedan)
@@ -143,7 +146,10 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
   end
 
   defp currency_before_amount(normalized) do
-    ~r/\b(usd|us\$|\$|dolares|dolar|ves|bs|bolivares|bolivar)\s*([0-9]+(?:[.,][0-9]{1,2})?)\b/u
+    Regex.compile!(
+      "\\b(usd|us\\$|\\$|dolares|dolar|ves|bs|bolivares|bolivar)\\s*(#{@money_amount_pattern})\\b",
+      "u"
+    )
     |> Regex.scan(normalized, capture: :all_but_first)
     |> Enum.map(fn [currency, amount] ->
       %{
@@ -156,7 +162,10 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
   end
 
   defp amount_before_currency(normalized) do
-    ~r/\b([0-9]+(?:[.,][0-9]{1,2})?)\s*(usd|dolares|dolar|ves|bs|bolivares|bolivar)\b/u
+    Regex.compile!(
+      "\\b(#{@money_amount_pattern})\\s*(usd|dolares|dolar|ves|bs|bolivares|bolivar)\\b",
+      "u"
+    )
     |> Regex.scan(normalized, capture: :all_but_first)
     |> Enum.map(fn [amount, currency] ->
       %{
@@ -170,7 +179,7 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
 
   defp maybe_add_bare_price_amount(values, normalized) do
     if values == [] and contains_any?(normalized, @price_terms) do
-      ~r/\b[0-9]+(?:[.,][0-9]{1,2})?\b/u
+      Regex.compile!("\\b#{@money_amount_pattern}\\b", "u")
       |> Regex.scan(normalized)
       |> Enum.map(fn [amount] ->
         %{
@@ -245,17 +254,7 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
   defp normalize_currency("bolivares"), do: "VES"
   defp normalize_currency(_currency), do: nil
 
-  defp normalize_amount(amount) when is_binary(amount) do
-    amount
-    |> String.replace(",", ".")
-    |> Decimal.new()
-    |> Decimal.normalize()
-    |> Decimal.to_string(:normal)
-  rescue
-    Decimal.Error -> nil
-  end
-
-  defp normalize_amount(_amount), do: nil
+  defp normalize_amount(amount), do: MoneyAmount.normalize(amount)
 
   defp normalize_text(value) when is_binary(value) do
     value
@@ -265,8 +264,6 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
     |> String.replace(~r/\s+/u, " ")
     |> String.trim()
   end
-
-  defp normalize_text(_value), do: ""
 
   defp polarity_counts(claims) do
     Enum.reduce(claims, %{}, fn claim, counts ->

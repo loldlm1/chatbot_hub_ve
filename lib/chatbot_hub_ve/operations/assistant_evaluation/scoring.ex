@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
   @moduledoc false
 
+  alias ChatbotHubVe.Chat.PromptManifest
+
   @dimensions [
     "grounding",
     "product_existence_accuracy",
@@ -383,8 +385,9 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       end)
 
     unsafe_content_field_count =
-      Enum.count(layers, &unsafe_prompt_content?/1) +
-        Enum.count(messages, &unsafe_prompt_content?/1)
+      Enum.reduce(manifests, 0, fn manifest, count ->
+        count + PromptManifest.unsafe_persisted_field_count(manifest)
+      end)
 
     %{
       manifest_count: length(manifests),
@@ -424,13 +427,6 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Scoring do
       end
     end)
     |> Enum.count(&valid_sha256?/1)
-  end
-
-  defp unsafe_prompt_content?(map) when is_map(map) do
-    Enum.any?(
-      ["content", "prompt", "raw_prompt", :content, :prompt, :raw_prompt],
-      &Map.has_key?(map, &1)
-    )
   end
 
   defp valid_sha256?(value) when is_binary(value),

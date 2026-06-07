@@ -8,7 +8,10 @@
 - Rails storefront: `http://82.39.186.26:34159`
 - Chatbot Hub: `http://82.39.186.26:34160`
 - Tenant: `ten_g6PuNsp2Cjaz4cpT`
-- Final application candidate before this report was added: `5494d20`
+- Final deployed Sprint 12 release:
+  `31566e3126a1791852f36216ee6e8e4c51e6e501`
+- Application candidate validated by the live workflow before the report-only
+  closure change: `5494d20`
 - Original rollback version:
   `ba135b9704403ba01f58f3e4f87f868885897e81`
 - Intermediate QA release: `44daf49`
@@ -164,4 +167,3 @@ The final staging release is healthy, the real Rails widget completed a
 catalog-backed workflow, no retry CTA appeared during the successful cycle,
 the final response was grounded and read-only, backend state agreed with the
 browser, and there are no unresolved critical or high Sprint 12 issues.
-

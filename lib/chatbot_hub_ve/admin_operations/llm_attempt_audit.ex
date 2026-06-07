@@ -21,6 +21,66 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
+  @safe_workflow_step_metadata_keys ~w(
+    workflow_contract
+    planner_stage
+    planner_stage_echo
+    allowed_next_actions
+    answer_kind
+    completion_mode
+    catalog_intent
+    needs_tool
+    needs_tools
+    tool_names
+    tool_result_count
+    failed_tool_count
+    candidate_count
+    retrieved_candidate_count
+    needs_clarification
+    recommended_final_effort
+    ranking_strategy
+    required_evidence
+    currency_source
+    clarification_required
+    simple_answer_available
+    evidence_status
+    server_retrieval_status
+    matched_count
+    filtered_count
+    usable_match_count
+    filtered_out_count
+    price_basis
+    ranking_basis
+    ambiguity_status
+    answer_source
+    planner_source
+    planner_fallback_reason
+    contract_failure
+    planner_output_length
+    planner_output_sha256
+    json_error_position
+    json_error_token
+    structured_output_requested
+    structured_output_strict
+    structured_output_schema_name
+    structured_output_schema_sha256
+    structured_output_schema_bytes
+    response_format_sent
+    tools_sent
+    provider_require_parameters
+    tool_name
+    final_effort
+    error_type
+    prompt_budget_mode
+    summary_id
+    source_start_sequence
+    source_end_sequence
+    source_token_estimate
+    summary_token_estimate
+    provider
+    model
+  )
+
   def get(%Scope{} = scope, attempt_id) do
     with {:ok, id} <- normalize_attempt_id(attempt_id),
          %Attempt{} = attempt <- attempt(scope, id) do
@@ -70,11 +130,19 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
   defp normalize_attempt_id(_id), do: {:error, :invalid_id}
 
   defp attempt(%Scope{} = scope, id) do
-    Attempt
-    |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
-    |> where([attempt], attempt.id == ^id)
-    |> preload([:chat_session, :user_message, :assistant_message])
-    |> Repo.one()
+    attempt =
+      Attempt
+      |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
+      |> where([attempt], attempt.id == ^id)
+      |> Repo.one()
+
+    if attempt do
+      Repo.preload(attempt,
+        chat_session: scoped_association(Session, scope),
+        user_message: scoped_association(Message, scope),
+        assistant_message: scoped_association(Message, scope)
+      )
+    end
   end
 
   defp turn_for_attempt(%Scope{}, %Attempt{user_message_id: nil}), do: nil
@@ -292,7 +360,10 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       step_index: step.step_index,
       stage: step.stage,
       status: step.status,
-      metadata: step.metadata || %{},
+      metadata:
+        step.metadata
+        |> Kernel.||(%{})
+        |> Map.take(@safe_workflow_step_metadata_keys),
       inserted_at: step.inserted_at
     }
   end
@@ -315,4 +386,8 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
   end
 
   defp requested_model(%Attempt{model: model}), do: model
+
+  defp scoped_association(schema, %Scope{} = scope) do
+    from(row in schema, where: row.tenant_id == ^scope.tenant_id)
+  end
 end

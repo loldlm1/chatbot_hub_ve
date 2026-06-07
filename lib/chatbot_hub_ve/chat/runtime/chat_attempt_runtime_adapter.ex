@@ -89,15 +89,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp strict_max_attempts(llm_opts) when is_list(llm_opts) do
-    computed =
-      llm_opts
-      |> Keyword.delete(:max_attempts)
-      |> AttemptRetryPolicy.max_attempts()
-
-    case Keyword.get(llm_opts, :max_attempts) do
-      explicit when is_integer(explicit) and explicit > computed -> explicit
-      _other -> computed
-    end
+    AttemptRetryPolicy.max_attempts(llm_opts)
   end
 
   defp strict_max_attempts(_llm_opts), do: nil

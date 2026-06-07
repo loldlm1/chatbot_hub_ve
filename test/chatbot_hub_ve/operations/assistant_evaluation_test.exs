@@ -90,7 +90,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     matrix = AssistantEvaluation.matrix()
 
     assert length(matrix) == 3
-    assert AssistantEvaluation.max_provider_requests(matrix) == 12
+    assert AssistantEvaluation.max_provider_requests(matrix) == 42
     assert Enum.all?(matrix, &(&1.prompt_count == 2))
 
     assert Enum.uniq(Enum.map(matrix, & &1.prompt_family)) == [
@@ -113,8 +113,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert summary.dry_run
     assert summary.planned_cases == 3
-    assert summary.max_provider_requests == 12
-    assert summary.remaining_daily_attempts_after_max == 38
+    assert summary.max_provider_requests == 42
+    assert summary.remaining_daily_attempts_after_max == 8
     assert summary.prompt_budget_modes == ["8k"]
     assert summary.token_budget == 420_000
     assert summary.rpm_limit == 5
@@ -152,7 +152,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert {:ok, [result]} =
              AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
-               daily_attempt_limit: 10,
+               daily_attempt_limit: 20,
                llm_opts: [provider: :fake, route_ids: []],
                prompt_families: [prompt_family],
                behavior_modes: [behavior_mode],
@@ -196,7 +196,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert {:ok, [result]} =
              AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
-               daily_attempt_limit: 10,
+               daily_attempt_limit: 20,
                tenant_routes: true,
                tenant_route_limit: 1,
                llm_opts: [
@@ -255,7 +255,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert {:ok, [result]} =
              AssistantEvaluation.run(scope.tenant_public_id, "https://store.example.com",
-               daily_attempt_limit: 10,
+               daily_attempt_limit: 20,
                tenant_routes: true,
                tenant_route_limit: 2,
                llm_opts: [
@@ -327,8 +327,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.evaluation_kind == "single_session_compaction"
     assert summary.planned_cases == 2
     assert summary.planned_chat_sessions == 2
-    assert summary.max_provider_requests == 8
-    assert summary.remaining_daily_attempts_after_max == 42
+    assert summary.max_provider_requests == 28
+    assert summary.remaining_daily_attempts_after_max == 22
     assert summary.prompt_budget_modes == ["8k", "16k"]
 
     assert [%{prompt_budget_mode: "8k"} = eight_k, %{prompt_budget_mode: "16k"} = sixteen_k] =
@@ -337,7 +337,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert eight_k.planned_chat_sessions == 1
     assert eight_k.seed_message_count > 4
     assert eight_k.seed_token_estimate >= eight_k.session_compaction_min_tokens
-    assert eight_k.max_provider_requests == 4
+    assert eight_k.max_provider_requests == 14
 
     assert sixteen_k.planned_chat_sessions == 1
     assert sixteen_k.seed_message_count > eight_k.seed_message_count
@@ -362,8 +362,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.evaluation_kind == "single_session_context_smoke"
     assert summary.planned_cases == 1
     assert summary.planned_chat_sessions == 1
-    assert summary.max_provider_requests == 6
-    assert summary.remaining_daily_attempts_after_max == 44
+    assert summary.max_provider_requests == 21
+    assert summary.remaining_daily_attempts_after_max == 29
     assert summary.prompt_budget_modes == ["8k"]
 
     assert [%{prompt_budget_mode: "8k"} = smoke] = summary.cases
@@ -392,8 +392,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.evaluation_kind == "single_session_tool_smoke"
     assert summary.planned_cases == 1
     assert summary.planned_chat_sessions == 1
-    assert summary.max_provider_requests == 12
-    assert summary.remaining_daily_attempts_after_max == 38
+    assert summary.max_provider_requests == 42
+    assert summary.remaining_daily_attempts_after_max == 8
     assert summary.prompt_budget_modes == ["8k"]
 
     assert [%{prompt_budget_mode: "8k"} = smoke] = summary.cases
@@ -424,7 +424,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
              AssistantEvaluation.tool_smoke_dry_run(
                scope.tenant_public_id,
                "https://store.example.com",
-               daily_attempt_limit: 80,
+               daily_attempt_limit: 200,
                tenant_routes: true,
                tenant_route_limit: 2
              )
@@ -438,7 +438,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
 
     assert summary.tenant_route_limit == 2
     assert summary.provider_request_route_multiplier == 4
-    assert summary.max_provider_requests == 48
+    assert summary.max_provider_requests == 168
     assert summary.remaining_daily_attempts_after_max == 32
   end
 
@@ -451,15 +451,15 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
                scope.tenant_public_id,
                "https://store.example.com",
                corpus: ["general_store_baseline_v1", "hardware_store_niche_probe_v1"],
-               daily_attempt_limit: 50
+               daily_attempt_limit: 100
              )
 
     assert summary.dry_run
     assert summary.evaluation_kind == "corpus"
     assert summary.planned_cases == 8
     assert summary.planned_chat_sessions == 8
-    assert summary.max_provider_requests == 22
-    assert summary.remaining_daily_attempts_after_max == 28
+    assert summary.max_provider_requests == 77
+    assert summary.remaining_daily_attempts_after_max == 23
     assert summary.corpus_tracks == ["general_store_baseline", "hardware_store_niche_probe"]
     assert summary.staging_baseline.tenant_public_id == scope.tenant_public_id
     assert summary.staging_baseline.widget_runtime.workflow_contract == "planned_tool_answer"
@@ -486,7 +486,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert summary.dry_run
     assert summary.evaluation_kind == "corpus"
     assert summary.planned_cases == 1
-    assert summary.max_provider_requests == 5
+    assert summary.max_provider_requests == 15
     assert summary.corpus_tracks == ["general_store_long_chat_service"]
 
     assert Enum.map(summary.cases, & &1.workflow_contract) == ["planned_tool_answer"]
@@ -543,7 +543,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     assert evaluation_case.assistant_profile == :general_store
     assert evaluation_case.force_compaction
     assert evaluation_case.seed_message_count == 2
-    assert evaluation_case.max_case_provider_requests == 3
+    assert evaluation_case.max_case_provider_requests == 8
   end
 
   test "scoring flags identifier leakage and missing price comparison separately" do
@@ -1250,6 +1250,49 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
     refute "evidence_review_missing" in reviewed_score.failure_labels
   end
 
+  test "manifest safety proof rejects nested forbidden content aliases" do
+    score =
+      Scoring.score_case(
+        %{
+          expectations: %{
+            "catalog_fit" => "unknown",
+            "selected_cards" => "optional"
+          }
+        },
+        "Respuesta segura.",
+        [],
+        %{
+          transcript: [],
+          retrieval_traces: [],
+          workflow_state_snapshots: [],
+          context_manifests: [
+            %{
+              workflow_phase: "final_answer",
+              layers: [
+                %{
+                  "name" => "final_answer_contract",
+                  "messages" => [
+                    %{
+                      "role" => "system",
+                      "content_sha256" => String.duplicate("a", 64),
+                      "source_metadata" => %{
+                        "nested" => [%{"content_redacted" => "PRIVATE"}]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      )
+
+    proof = score.evidence.prompt_context.manifest_proof
+    assert proof.unsafe_content_field_count == 1
+    refute proof.hash_only?
+    assert proof.verified?
+  end
+
   test "dry_run refuses to exceed the configured live QA attempt budget" do
     scope = scope_fixture()
     enable_assistant_profile(scope)
@@ -1258,7 +1301,7 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluationTest do
             {:daily_attempt_budget_not_ready,
              %{
                current_daily_openrouter_attempts: 0,
-               required_provider_requests: 12,
+               required_provider_requests: 42,
                daily_attempt_limit: 10
              }}} =
              AssistantEvaluation.dry_run(scope.tenant_public_id, "https://store.example.com",

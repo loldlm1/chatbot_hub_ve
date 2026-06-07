@@ -103,7 +103,11 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
   });
 }
 
-async function initializeMockWidget(page: Page, recoverFromSnapshot: () => boolean) {
+async function initializeMockWidget(
+  page: Page,
+  recoverFromSnapshot: () => boolean,
+  snapshotGate?: () => Promise<void>
+) {
   const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
 
   await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
@@ -114,9 +118,12 @@ async function initializeMockWidget(page: Page, recoverFromSnapshot: () => boole
     fulfillJson(route, sessionPayload(false), 201)
   );
 
-  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, (route) =>
-    fulfillJson(route, sessionPayload(recoverFromSnapshot()))
-  );
+  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, async (route) => {
+    await snapshotGate?.();
+    await fulfillJson(route, sessionPayload(recoverFromSnapshot())).catch(() => {
+      // The widget intentionally aborts stale snapshot requests when a retry starts.
+    });
+  });
 
   await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, async (route) => {
     await route.fulfill({
@@ -190,4 +197,140 @@ test("completed retry SSE clears a failed retry state", async ({ page }) => {
 
   await expect(assistant).toContainText("La respuesta reintentada esta lista.");
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+});
+
+test("a delayed failed snapshot cannot overwrite a completed retry", async ({ page }) => {
+  let releaseSnapshot = () => {};
+  let markSnapshotStarted = () => {};
+  const snapshotStarted = new Promise<void>((resolve) => {
+    markSnapshotStarted = resolve;
+  });
+  const snapshotRelease = new Promise<void>((resolve) => {
+    releaseSnapshot = resolve;
+  });
+
+  const assistant = await initializeMockWidget(
+    page,
+    () => false,
+    async () => {
+      markSnapshotStarted();
+      await snapshotRelease;
+    }
+  );
+
+  await page.evaluate(() => {
+    window.postMessage({ type: "chv:visibility", visible: false }, window.location.origin);
+    window.postMessage({ type: "chv:visibility", visible: true }, window.location.origin);
+  });
+  await snapshotStarted;
+
+  await assistant.locator("[data-action='retry-turn']").click();
+  await expect(assistant).toContainText("La respuesta reintentada esta lista.");
+  releaseSnapshot();
+
+  await page.waitForTimeout(500);
+  await expect(assistant).toContainText("La respuesta reintentada esta lista.");
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+});
+
+test("a non-parent window cannot initialize or rebind the widget", async ({ page }) => {
+  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+
+  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+    fulfillJson(route, widgetConfig())
+  );
+  await page.goto(`/widget/v1/frame?tenant_public_id=${LOCAL_TENANT_PUBLIC_ID}`, {
+    waitUntil: "domcontentloaded"
+  });
+
+  const [popup] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.evaluate(() => window.open("about:blank"))
+  ]);
+
+  await popup.evaluate((tenantPublicId) => {
+    window.opener?.postMessage(
+      {
+        type: "chv:init",
+        tenantPublicId,
+        widgetToken: "chv_wgt_attacker",
+        parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
+      },
+      "*"
+    );
+  }, LOCAL_TENANT_PUBLIC_ID);
+
+  await expect(page.locator(".chv-launcher")).toHaveCount(0);
+
+  await page.evaluate((tenantPublicId) => {
+    window.postMessage(
+      {
+        type: "chv:init",
+        tenantPublicId,
+        widgetToken: "chv_wgt_mock_retry_state",
+        parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
+      },
+      window.location.origin
+    );
+  }, LOCAL_TENANT_PUBLIC_ID);
+  await expect(page.locator(".chv-launcher")).toBeVisible();
+
+  await popup.evaluate((tenantPublicId) => {
+    window.opener?.postMessage(
+      {
+        type: "chv:init",
+        tenantPublicId,
+        widgetToken: "chv_wgt_rebind",
+        parentViewport: { width: 375, height: 667, layout: "phone", canHover: false }
+      },
+      "*"
+    );
+  }, LOCAL_TENANT_PUBLIC_ID);
+
+  await expect(page.locator("#chv-widget-root")).toHaveAttribute("data-layout", "desktop");
+  await popup.close();
+});
+
+test("a truncated stream remains retryable instead of appearing complete", async ({ page }) => {
+  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+
+  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+    fulfillJson(route, widgetConfig())
+  );
+  await page.route(`${hubOrigin}/api/v1/widget/sessions`, (route) =>
+    fulfillJson(route, sessionPayload(false), 201)
+  );
+  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: `event: message_started\ndata: ${JSON.stringify({
+        status: "started",
+        turn: { id: TURN_ID }
+      })}`
+    })
+  );
+
+  await page.goto(`/widget/v1/frame?tenant_public_id=${LOCAL_TENANT_PUBLIC_ID}`, {
+    waitUntil: "domcontentloaded"
+  });
+  await page.evaluate((tenantPublicId) => {
+    window.postMessage(
+      {
+        type: "chv:init",
+        tenantPublicId,
+        widgetToken: "chv_wgt_mock_retry_state",
+        parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
+      },
+      window.location.origin
+    );
+  }, LOCAL_TENANT_PUBLIC_ID);
+
+  await page.locator(".chv-launcher").click();
+  await page.locator("#chv-message-input").fill("Consulta truncada.");
+  await page.locator(".chv-send").click();
+
+  const assistant = page.locator(".chv-message--assistant").last();
+  await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
+  await expect(assistant).not.toContainText("Listo.");
 });

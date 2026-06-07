@@ -59,6 +59,8 @@ defmodule ChatbotHubVe.LLM.AttemptPlan do
   )
 
   @enforce_keys [:provider, :model, :execution_mode]
+  # The explicit fields form the cross-provider attempt audit contract.
+  # credo:disable-for-next-line Credo.Check.Warning.StructFieldAmount
   defstruct [
     :provider,
     :model,

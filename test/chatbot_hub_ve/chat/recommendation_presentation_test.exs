@@ -248,7 +248,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
 
     assert error.message == "Assistant answer includes unsupported grounded claims"
     assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
-    assert error.metadata["grounding_validation"] == "answer_claims_v1"
+    assert error.metadata["grounding_validation"] == "answer_claims_v2"
     assert error.metadata["unsupported_claim_count"] == 3
     assert "price" in error.metadata["unsupported_claim_categories"]
     assert "delivery" in error.metadata["unsupported_claim_categories"]
@@ -282,6 +282,25 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
 
     assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
     assert normalized.content =~ "No puedo confirmar"
+  end
+
+  test "accepts a localized visible price equivalent to catalog evidence" do
+    context = context_fixture(%{"evidence_status" => "sufficient"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "La manguera cuesta VES 5.216,01.",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_manguera"}]
+        })
+      )
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert normalized.content == "La manguera cuesta VES 5.216,01."
+    assert presentation.mode == "recommended"
   end
 
   test "preserves no-card answer text even when evidence is sufficient" do

@@ -1,8 +1,9 @@
 defmodule ChatbotHubVe.LLM.AttemptIOAudit do
   @moduledoc """
-  Short-lived, tenant-scoped provider request/response audit for one LLM attempt.
+  Short-lived, tenant-scoped provider request/response structural audit.
 
-  Payload fields must already be sanitized before they are passed to this schema.
+  JSON fields contain only allowlisted shape and control metadata. Provider
+  request, response, and error bodies must never be persisted here.
   """
 
   use Ecto.Schema

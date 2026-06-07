@@ -166,7 +166,12 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
   """
   def complete_with_retries(%Request{} = request, llm_opts \\ [], opts \\ [])
       when is_list(llm_opts) do
-    max_attempts = Keyword.get(opts, :max_attempts) || AttemptRetryPolicy.max_attempts(llm_opts)
+    max_attempts =
+      case Keyword.fetch(opts, :max_attempts) do
+        {:ok, value} -> AttemptRetryPolicy.normalize_max_attempts(value)
+        :error -> AttemptRetryPolicy.max_attempts(llm_opts)
+      end
+
     do_complete_with_retries(request, llm_opts, opts, [], [], max_attempts)
   end
 

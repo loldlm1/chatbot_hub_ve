@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat.AnswerClaims
+  alias ChatbotHubVe.Chat.MoneyAmount
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.RAG.Citation
@@ -725,18 +726,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
 
   defp normalize_currency(_currency), do: nil
 
-  defp normalize_amount(amount) when is_binary(amount) do
-    amount
-    |> String.trim()
-    |> String.replace(",", ".")
-    |> Decimal.new()
-    |> Decimal.normalize()
-    |> Decimal.to_string(:normal)
-  rescue
-    Decimal.Error -> nil
-  end
-
-  defp normalize_amount(_amount), do: nil
+  defp normalize_amount(amount), do: MoneyAmount.normalize(amount)
 
   defp invalid_contract_error(message, contract_failure, metadata \\ %{}) do
     metadata =
