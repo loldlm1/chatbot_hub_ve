@@ -21,8 +21,8 @@
   zero observed retry CTA state, zero browser errors, and zero failed requests.
 - Safe backend correlation: 1 completed turn, 6 successful attempts, 0 retries,
   and empty attempt/runtime failure summaries.
-- Final audit and residual risks:
-  `docs/phase-50-sprint-13-quality-audit.md`.
+- Final audit and residual risks are recorded in the merged Sprint 13 report
+  below.
 
 ## Overview
 
@@ -1021,7 +1021,7 @@ contract or architecture change.
   - `ChatbotHubVe.AdminOperations.chat_session_audit/2`
   - `ChatbotHubVe.Operations.AssistantEvaluation.StagingAudit`
   - staging logs and attempt audit data
-  - `docs/phase-50-sprint-12-staging-qa.md`
+  - merged Sprint 12 staging QA report in this plan
 - **Description**: Inspect the QA session through tenant-scoped, allowlisted
   audit surfaces. Confirm the browser terminal state agrees with turn,
   workflow-step, LLM attempt, route fallback, and AgentMemory state.
@@ -1074,7 +1074,7 @@ contract or architecture change.
 ### Task 12.7: Record Go/No-Go For The Quality Audit
 
 - **Location**:
-  - `docs/phase-50-sprint-12-staging-qa.md`
+  - merged Sprint 12 staging QA report in this plan
   - `docs/deployment/staging-runbook.md`
 - **Description**: Record the deployed commit, rollback version, commands,
   compact browser results, safe backend proof, defects/fixes, provider request
@@ -1139,7 +1139,7 @@ deployment, rerun the real Rails widget smoke, and close the phase.
   - False positives and accepted residual risks are labeled.
   - Broad cleanup ideas without a concrete defect are deferred.
 - **Validation**:
-  - `docs/phase-50-sprint-13-quality-audit.md`
+  - merged Sprint 13 quality audit and closure report in this plan
   - primary-agent review of the independent audit findings
 
 ### Task 13.2: Triage And Implement Confirmed Audit Fixes
@@ -1348,3 +1348,360 @@ Move work to Phase 51 if any of these are discovered:
   provider-routing redesign, or multi-context architecture change. In that
   case, stop before Sprint 13 and revise this plan with a dedicated remediation
   Sprint; renumber the quality-audit Sprint if necessary.
+
+## Merged Sprint 12 Staging QA Report
+
+This section absorbs the former standalone Sprint 12 staging QA report so this
+archived plan remains the canonical Phase 50 implementation and closure record.
+
+**Date**: 2026-06-06
+
+**Decision**: GO for Sprint 13
+
+### Release
+
+- Rails storefront: `http://82.39.186.26:34159`
+- Chatbot Hub: `http://82.39.186.26:34160`
+- Tenant: `ten_g6PuNsp2Cjaz4cpT`
+- Final deployed Sprint 12 release:
+  `31566e3126a1791852f36216ee6e8e4c51e6e501`
+- Application candidate validated by the live workflow before the report-only
+  closure change: `5494d20`
+- Original rollback version:
+  `ba135b9704403ba01f58f3e4f87f868885897e81`
+- Intermediate QA release: `44daf49`
+- Deployment method: direct-port maintenance window with
+  `kamal app stop -d staging && kamal deploy -d staging`
+
+The final release migration command completed with `Migrations already up`.
+Hub `/up` returned healthy, Rails returned HTTP `200`, and the active
+`KAMAL_VERSION` matched the deployed candidate at each live QA run.
+
+### Preflight
+
+- `mix precommit`: 839 tests, 0 failures.
+- `npm --prefix assets run typecheck`: passed.
+- `mix assets.build`: passed.
+- Local mocked retry-state Playwright: 2 passed.
+- Semantic index: ready, with no active pending, failed, or local-hash chunks.
+- Active catalog: 126 products with complete price and reference-price
+  coverage.
+- Workflow contract: `planned_tool_answer`.
+- Prompt budget: `8k`.
+- Live response mode: `live_openrouter`.
+- Daily attempt count before Sprint 12 live QA: 0.
+
+### Browser QA
+
+Final non-live results:
+
+- Desktop storefront shell: passed.
+- Responsive storefront shell: 4 passed across desktop, tablet, phone, and
+  short-phone viewports.
+- Complete Chromium storefront suite: 4 passed, 1 intentionally skipped.
+- Post-fix storefront shell after redeploy: passed.
+
+The remote storefront shell test initially exhausted its global 30-second
+budget after the widget had already returned to the compact state. Sprint 12
+raised only that test's timeout to 60 seconds. Sequential reruns proved there
+was no close or resize defect.
+
+Final live workflow:
+
+- Playwright result: 1 passed in 27.5 seconds.
+- Session: `chat_sess_SayF6g0NHK7Oo_Sk5R_cmI-u`.
+- Turn: `chat_turn_gbTTQX1g3Gx9dNR6-F7h735H`.
+- Widget config statuses: HTTP `200`.
+- Session creation status: HTTP `201`.
+- Turn stream status: HTTP `200`.
+- Retry CTA observed at any time: `false`.
+- Final assistant message: non-empty.
+- Catalog recommendation cards: present.
+- Composer after completion: enabled.
+- Console errors: 0.
+- Page errors: 0.
+- Widget request failures: 0.
+
+The live test uses the low-privilege widget token already rendered by Rails. It
+does not require a token environment variable and does not serialize the token,
+authorization headers, response bodies, or assistant text into reports.
+
+### Defect And Fix
+
+The first concrete catalog workflow reproduced the shopper-visible retry state.
+The backend reached sufficient catalog evidence and a terminal final-answer
+decision, but OpenAI rejected the `assistant_answer` strict JSON schema before
+generation.
+
+Root cause:
+
+- `selected_products.items` declared `external_id` and `sku` properties under
+  `additionalProperties: false`.
+- The nested object did not include both properties in `required`.
+- OpenAI strict structured output validation rejected the schema with HTTP
+  `400`, so the final-answer attempt failed and the widget correctly exposed
+  its manual retry CTA.
+
+Bounded correction:
+
+- Both identity properties are required by the strict schema.
+- Each property accepts `string` or `null`, preserving the intended
+  external-ID-and/or-SKU contract.
+- Focused request-builder coverage proves the normalized OpenRouter schema
+  contains the nested required list and nullable types.
+- The live workflow prompt requires a concrete in-catalog product, price, and
+  rationale.
+- The Playwright test requires at least one rendered recommendation card, so a
+  clarification-only fast path cannot satisfy the full workflow smoke.
+
+No public API/SSE shape, widget protocol, route order, migration, dependency,
+or read-only commerce contract changed.
+
+### Backend Correlation
+
+The successful session completed one turn with `retry_count=0`:
+
+| Step | Attempt | Mode | Route | Status |
+| --- | ---: | --- | --- | --- |
+| Planner initial plan | 1208 | strict response format | `openrouter/openai/gpt-5.4-nano` | succeeded |
+| Native tool orchestration | 1209 | tool call | `openrouter/openai/gpt-5.4-nano` | succeeded |
+| Planner evidence review | 1210 | strict response format | `openrouter/openai/gpt-5.4-nano` | succeeded |
+| Final answer | 1211 | strict response format | `openrouter/openai/gpt-5.4-nano` | succeeded |
+
+Safe runtime proof:
+
+- Chat attempts: 4 succeeded, 0 failed.
+- Strict chat attempts: 3.
+- Strict attempts through `LLM.AttemptRuntime`: 3.
+- Tool-call attempts: 1.
+- Mixed-contract attempts: 0.
+- Route fallbacks and same-route retries: 0.
+- Native tool rounds: 1.
+- Tools: `search_catalog`, `get_product_context`, and `get_live_facts`.
+- Candidates found/matched: 5/5.
+- Failed tool results: 0.
+- Final presentation mode: `recommended`.
+- Public grounding citations: 1.
+- Unsupported product answers: 0.
+- Read-only mutation-claim signal: `false`.
+- Input/output tokens: 10,638 / 1,079.
+- Runtime failure summary: empty.
+
+AgentMemory proof:
+
+- Memory context was present.
+- Memory derivation and validation strict attempts succeeded through
+  `LLM.AttemptRuntime`.
+- Local summary work succeeded.
+- No AgentMemory attempt failed.
+
+### Safety And Budget
+
+- Final daily OpenRouter attempt count: 12.
+- The count includes the initial clarification-path QA, the failed schema
+  reproduction, and the successful post-fix rerun.
+- The active successful workflow used 4 provider attempts.
+- Sampled post-deploy logs reported zero error-level lines, crash indicators,
+  token-like values, authorization-like values, unsafe prompt/transcript/
+  reasoning keys, and raw provider body indicators.
+
+This report contains only public IDs, routes, statuses, counts, durations,
+token totals, and safe contract metadata. It excludes raw prompts, assistant
+answers, transcripts, provider payloads, headers, tokens, credentials, and
+hidden reasoning.
+
+### Sprint 12 Go/No-Go
+
+**GO for Sprint 13.**
+
+The final staging release was healthy, the real Rails widget completed a
+catalog-backed workflow, no retry CTA appeared during the successful cycle,
+the final response was grounded and read-only, backend state agreed with the
+browser, and no unresolved critical or high Sprint 12 issue remained.
+
+## Merged Sprint 13 Quality Audit And Closure Report
+
+This section absorbs the former standalone Sprint 13 quality audit so this
+archived plan contains the final findings, remediation, deployment, and closure
+evidence.
+
+**Date**: 2026-06-07
+
+**Status**: Complete
+
+**Decision**: GO
+
+### Scope
+
+The audit reviewed the Phase 50 prompt/runtime, AgentMemory, provider-attempt,
+evaluation, widget, browser-QA, migration, deployment, and reporting paths.
+Three independent reviews covered backend runtime and persistence, widget
+security and lifecycle state, and evaluation/deployment truthfulness. The
+primary review reproduced findings locally before accepting remediation.
+
+No critical finding was confirmed.
+
+### High Findings
+
+#### Provider bodies were retained after redaction
+
+**Impact**: `llm_attempt_io_audits` could retain semantic prompt, assistant,
+tool, or provider-error content even after credential and PII redaction. This
+violated the Phase 50 body-free audit contract.
+
+**Resolution**:
+
+- Provider request, response, and error JSON use explicit structural
+  projections only.
+- Persisted fields retain hashes, original byte counts, model/schema/tool
+  controls, role and choice counts, finish reasons, and numeric usage.
+- Prompt text, assistant output, tool arguments/results, hidden reasoning, and
+  provider error bodies are not persisted.
+- The forward migration clears legacy provider JSON bodies while retaining
+  dedicated correlation, status, token, cost, hash, and byte-count columns.
+
+#### Nested unsafe manifest fields could pass evaluation proof and migration
+
+**Impact**: The evaluation proof checked only shallow aliases, and the Sprint
+12 scrub removed only direct unsafe keys. Nested legacy content could remain
+while the report claimed hash-only persistence.
+
+**Resolution**:
+
+- Manifest proof recursively checks the complete manifest while preserving the
+  structural `layers` and layer `messages` containers.
+- Root manifest metadata uses an explicit allowlist.
+- The forward migration recursively removes unsafe aliases and credentials,
+  rebuilds layers/messages from explicit structural fields, and preserves
+  content hashes rather than content.
+- Cross-tenant manifest creation is rejected inside the context.
+
+#### Evaluation provider budgets understated the real workflow ceiling
+
+**Impact**: The evaluation planner budgeted two provider requests per turn even
+though a bounded planned workflow can use three planner decisions, three native
+tool rounds, and one final-answer request. Dry-runs and daily-limit checks could
+approve a run whose valid execution exceeded the declared ceiling.
+
+**Resolution**:
+
+- `Chat.Workflow` owns a conservative seven-request per-turn workflow ceiling.
+- Evaluation cases and corpora consume that shared ceiling.
+- Existing route/retry multipliers still apply after the workflow ceiling.
+- Regression tests cover standard, compaction, context, tool, tenant-route,
+  corpus, and CLI budget reports.
+
+#### Widget state and cross-window initialization races
+
+**Impact**: A delayed session snapshot could overwrite a completed retry,
+truncated SSE could look complete, and an unrelated window could attempt to
+initialize or rebind the frame. Live failure traces could also retain the
+storefront-rendered widget token.
+
+**Resolution**:
+
+- Active sends and retries abort and invalidate stale session refreshes.
+- Snapshot application is generation-, session-, and streaming-aware.
+- SSE EOF without a terminal `completed` event remains retryable.
+- Init and subsequent messages require the actual parent window, matching
+  origin, tenant, and immutable widget token.
+- Live widget QA disables screenshots, traces, and video.
+- Live QA waits through a settled-state interval before declaring the retry CTA
+  absent.
+
+### Medium Findings
+
+The following bounded findings were fixed:
+
+- Explicit lower retry caps are honored by `LLM.AttemptRuntime`; obsolete
+  chat-level `max_attempts: 1` overrides were removed so configured route and
+  response retries remain available.
+- Localized price claims normalize Spanish and English thousands/decimal
+  separators before grounding comparison. The first final staging workflow
+  exposed that a localized VES thousands value was being truncated to its
+  leading `4 VES`, causing two valid final answers to fail grounding.
+  `answer_claims_v2` accepts equivalent localized values without weakening
+  exact price validation.
+- Attempt inspector association preloads are tenant-scoped.
+- Attempt inspector workflow-step metadata uses an explicit operational
+  allowlist.
+- Runtime atom creation was removed from AgentMemory query planning.
+- Provably unreachable Phase 50 and admin helper clauses were removed after
+  Dialyzer confirmation.
+
+The following non-blocking items remain:
+
+- Ambiguous provider transport timeouts can still represent a provider-side
+  late success before an ordered fallback. Existing generation reconciliation
+  corrects accounting when a generation ID is available, but OpenRouter does
+  not provide a general request-reservation or cancellation guarantee for the
+  pre-response ambiguity. Owner: future provider-runtime reliability phase.
+- Evaluation token/cost labels focus on chat workflow requests and do not
+  separately attribute every asynchronous AgentMemory population job. Owner:
+  future evaluation-accounting refinement.
+- `mix quality.agent` still fails the repository-wide Doctor documentation
+  coverage threshold. Dependency, Sobelow, Credo, Dialyzer, test, typecheck,
+  browser, and xref gates pass; Doctor coverage is not a Phase 50 regression.
+
+### Local Validation
+
+- `mix precommit`: 847 tests, 0 failures.
+- `npm --prefix assets run typecheck`: passed.
+- `mix xref graph --format stats --label compile-connected`: 0 cycles.
+- `mix quality.credo`: passed with no issues.
+- `mix dialyzer`: 0 errors.
+- `mix quality.security`: passed.
+- `mix quality.deps`: no vulnerabilities.
+- Local retry-state Playwright: 5 passed.
+- Development migration: applied successfully.
+- `git diff --check`: passed.
+
+### Staging Closure
+
+The audited application candidate is active on staging:
+
+- Application release:
+  `29a4623664042bdd72243f51d98f1a41f1bc4f74`.
+- Sprint 12 rollback release:
+  `31566e3126a1791852f36216ee6e8e4c51e6e501`.
+- The Sprint 13 migration applied successfully during the first Sprint 13
+  deployment and remained up for the final candidate.
+- Hub `/up` returned healthy and the Rails storefront returned HTTP `200`.
+- Responsive storefront QA passed 10 checks with 10 project-specific checks
+  intentionally skipped.
+
+The first live run against the initial audited candidate failed safely after
+both final-answer attempts were rejected as unsupported `4 VES` price claims.
+Safe attempt metadata showed sufficient evidence, successful live facts, and
+the same truncated value on both attempts. The localized money parser fix was
+then added, fully revalidated, and deployed.
+
+The final opt-in Rails widget workflow passed in 30.8 seconds:
+
+- Public session ID: `chat_sess_7BPlhl2KBW5k4yDfmvREIwIb`.
+- Widget config responses: HTTP `200`.
+- Session creation: HTTP `201`.
+- Turn stream: HTTP `200`.
+- Retry CTA observed during the cycle: `false`.
+- Browser console errors, page errors, and failed widget requests: 0.
+- Screenshots, video, and traces were disabled for the live token-bearing
+  storefront frame.
+
+Safe backend correlation showed:
+
+- 1 completed turn with public status `completed`, retry count 0, and no error
+  type.
+- 6 provider requests, all succeeded: three planner, two tool orchestrator, and
+  one final-answer attempt.
+- 15,410 input tokens and 1,942 output tokens.
+- 1 recommendation-card response, 0 unsupported product answers, and first
+  useful answer on turn 1.
+- Empty attempt and runtime failure summaries.
+- Sampled staging logs contained no matched secret, authorization, prompt,
+  raw-message, provider-body, exception, or application-error patterns.
+
+### Sprint 13 Closure
+
+No critical finding remains. Confirmed high findings and bounded material
+medium findings are fixed. The residual items above are non-blocking and have
+explicit future ownership. Phase 50 is approved for closure and archival.

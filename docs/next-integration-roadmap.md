@@ -2214,6 +2214,26 @@ e-commerce contracts.
 - Sprint 12 release `31566e3126a1791852f36216ee6e8e4c51e6e501`
   remains the recorded rollback target.
 
+**Admin UI boundary and follow-up candidate:**
+
+- Phase 50 was backend-first, but not frontend-zero. It updated shared admin
+  audit rendering and tests while the existing session, turn, and attempt pages
+  exposed workflow-state timelines, safe prompt manifests, layer/message
+  formats, content hashes, source-token totals, context budgets, strict-schema
+  diagnostics, structured-output artifacts, provider usage, retries, and
+  AgentMemory summaries.
+- Phase 50 did not run a complete admin information-architecture or product-UX
+  redesign. The current screens remain dense technical audit pages with
+  repeated tables, safe JSON fallbacks, implementation-oriented labels,
+  limited cross-screen filtering/comparison, and incomplete responsive and
+  accessibility proof for the full operator workflow.
+- A dedicated next phase is justified for admin operations UX: consolidate the
+  session-to-turn-to-attempt hierarchy, create progressive disclosure for
+  prompt/runtime evidence, explain token and retry budgets in operator terms,
+  add failure triage and comparison workflows, remove duplicated diagnostics,
+  and validate all admin surfaces across desktop and mobile without exposing
+  raw prompts, secrets, or unsafe provider bodies.
+
 ## Phase Planning Rule
 
 Before implementing any phase, create a short phase plan with:

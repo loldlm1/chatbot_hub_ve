@@ -31,8 +31,8 @@ Current status:
   audited application release:
   `29a4623664042bdd72243f51d98f1a41f1bc4f74`. Sprint 12 rollback release:
   `31566e3126a1791852f36216ee6e8e4c51e6e501`.
-  See `docs/phase-50-sprint-12-staging-qa.md` and
-  `docs/phase-50-sprint-13-quality-audit.md`.
+  See the merged Sprint 12 and Sprint 13 reports in
+  `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
 
 ## Phase 50 Real Widget QA
 
