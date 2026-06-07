@@ -233,13 +233,17 @@ defmodule ChatbotHubVeWeb.CoreComponents do
 
   def input(%{type: "select"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
+    <div class="fieldset mb-2 min-w-0 max-w-full">
+      <label for={@id} class="min-w-0 max-w-full">
         <span :if={@label} class="label mb-1">{@label}</span>
         <select
           id={@id}
           name={@name}
-          class={[@class || "w-full select", @errors != [] && (@error_class || "select-error")]}
+          class={[
+            "min-w-0 max-w-full",
+            @class || "w-full select",
+            @errors != [] && (@error_class || "select-error")
+          ]}
           multiple={@multiple}
           {@rest}
         >
@@ -254,13 +258,14 @@ defmodule ChatbotHubVeWeb.CoreComponents do
 
   def input(%{type: "textarea"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
+    <div class="fieldset mb-2 min-w-0 max-w-full">
+      <label for={@id} class="min-w-0 max-w-full">
         <span :if={@label} class="label mb-1">{@label}</span>
         <textarea
           id={@id}
           name={@name}
           class={[
+            "min-w-0 max-w-full",
             @class || "w-full textarea",
             @errors != [] && (@error_class || "textarea-error")
           ]}
@@ -275,8 +280,8 @@ defmodule ChatbotHubVeWeb.CoreComponents do
   # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
+    <div class="fieldset mb-2 min-w-0 max-w-full">
+      <label for={@id} class="min-w-0 max-w-full">
         <span :if={@label} class="label mb-1">{@label}</span>
         <input
           type={@type}
@@ -284,6 +289,7 @@ defmodule ChatbotHubVeWeb.CoreComponents do
           id={@id}
           value={Phoenix.HTML.Form.normalize_value(@type, @value)}
           class={[
+            "min-w-0 max-w-full",
             @class || "w-full input",
             @errors != [] && (@error_class || "input-error")
           ]}

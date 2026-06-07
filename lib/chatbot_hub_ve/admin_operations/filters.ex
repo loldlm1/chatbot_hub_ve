@@ -19,8 +19,11 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
   @maximum_page_size 100
   @maximum_page 10_000
   @maximum_cursor_bytes 256
+  @maximum_token_count 10_000_000
+  @maximum_cost_micros 1_000_000_000
 
   @outcomes ~w(succeeded failed recovered active cancelled unknown)
+  @session_statuses ~w(active closed expired)
   @phases ~w(
     compaction
     planner
@@ -51,11 +54,17 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
 
   defstruct date_from: nil,
             date_to: nil,
+            session_public_id: nil,
+            session_status: nil,
             outcome: nil,
             phase: nil,
             route: nil,
             model: nil,
             diagnosis: nil,
+            min_tokens: nil,
+            max_tokens: nil,
+            min_cost_micros: nil,
+            max_cost_micros: nil,
             sort: "recent",
             cursor: nil,
             page: 1,
@@ -66,11 +75,17 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
   @type t :: %__MODULE__{
           date_from: Date.t() | nil,
           date_to: Date.t() | nil,
+          session_public_id: String.t() | nil,
+          session_status: String.t() | nil,
           outcome: String.t() | nil,
           phase: String.t() | nil,
           route: String.t() | nil,
           model: String.t() | nil,
           diagnosis: String.t() | nil,
+          min_tokens: non_neg_integer() | nil,
+          max_tokens: non_neg_integer() | nil,
+          min_cost_micros: non_neg_integer() | nil,
+          max_cost_micros: non_neg_integer() | nil,
           sort: String.t(),
           cursor: Cursor.t() | nil,
           page: pos_integer(),
@@ -85,11 +100,57 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
 
     {date_from, errors} = parse_date(params["from"], :date_from, %{})
     {date_to, errors} = parse_date(params["to"], :date_to, errors)
+    {session_public_id, errors} = parse_session_public_id(params["id"], errors)
+
+    {session_status, errors} =
+      parse_enum(params["status"], :session_status, @session_statuses, errors)
+
     {outcome, errors} = parse_enum(params["outcome"], :outcome, @outcomes, errors)
     {phase, errors} = parse_enum(params["phase"], :phase, @phases, errors)
     {route, errors} = parse_identifier(params["route"], :route, 220, errors)
     {model, errors} = parse_identifier(params["model"], :model, 160, errors)
     {diagnosis, errors} = parse_enum(params["diagnosis"], :diagnosis, @diagnoses, errors)
+
+    {min_tokens, errors} =
+      parse_integer(
+        params["min_tokens"],
+        :min_tokens,
+        0,
+        @maximum_token_count,
+        nil,
+        errors
+      )
+
+    {max_tokens, errors} =
+      parse_integer(
+        params["max_tokens"],
+        :max_tokens,
+        0,
+        @maximum_token_count,
+        nil,
+        errors
+      )
+
+    {min_cost_micros, errors} =
+      parse_integer(
+        params["min_cost_micros"],
+        :min_cost_micros,
+        0,
+        @maximum_cost_micros,
+        nil,
+        errors
+      )
+
+    {max_cost_micros, errors} =
+      parse_integer(
+        params["max_cost_micros"],
+        :max_cost_micros,
+        0,
+        @maximum_cost_micros,
+        nil,
+        errors
+      )
+
     {sort, errors} = parse_enum(params["sort"], :sort, @sorts, errors, "recent")
 
     {cursor, errors} = parse_cursor(params["cursor"], errors)
@@ -116,16 +177,32 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
 
     {return_to, errors} = parse_return_to(params["return_to"], errors)
     errors = validate_date_range(date_from, date_to, errors)
+    errors = validate_numeric_range(min_tokens, max_tokens, :max_tokens, errors)
+
+    errors =
+      validate_numeric_range(
+        min_cost_micros,
+        max_cost_micros,
+        :max_cost_micros,
+        errors
+      )
+
     errors = validate_cursor_sort(cursor, sort, errors)
 
     filters = %__MODULE__{
       date_from: date_from,
       date_to: date_to,
+      session_public_id: session_public_id,
+      session_status: session_status,
       outcome: outcome,
       phase: phase,
       route: route,
       model: model,
       diagnosis: diagnosis,
+      min_tokens: min_tokens,
+      max_tokens: max_tokens,
+      min_cost_micros: min_cost_micros,
+      max_cost_micros: max_cost_micros,
       sort: sort,
       cursor: cursor,
       page: if(cursor, do: 1, else: page),
@@ -157,11 +234,17 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
     Enum.any?([
       filters.date_from,
       filters.date_to,
+      filters.session_public_id,
+      filters.session_status,
       filters.outcome,
       filters.phase,
       filters.route,
       filters.model,
-      filters.diagnosis
+      filters.diagnosis,
+      filters.min_tokens,
+      filters.max_tokens,
+      filters.min_cost_micros,
+      filters.max_cost_micros
     ])
   end
 
@@ -175,11 +258,17 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
     %{}
     |> put_param("from", filters.date_from && Date.to_iso8601(filters.date_from))
     |> put_param("to", filters.date_to && Date.to_iso8601(filters.date_to))
+    |> put_param("id", filters.session_public_id)
+    |> put_param("status", filters.session_status)
     |> put_param("outcome", filters.outcome)
     |> put_param("phase", filters.phase)
     |> put_param("route", filters.route)
     |> put_param("model", filters.model)
     |> put_param("diagnosis", filters.diagnosis)
+    |> put_param("min_tokens", filters.min_tokens)
+    |> put_param("max_tokens", filters.max_tokens)
+    |> put_param("min_cost_micros", filters.min_cost_micros)
+    |> put_param("max_cost_micros", filters.max_cost_micros)
     |> put_param("sort", filters.sort)
     |> put_param("cursor", filters.cursor && encode_cursor(filters.cursor))
     |> put_param("page", filters.page)
@@ -269,6 +358,24 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
     {nil, add_error(errors, field, "must be a string")}
   end
 
+  defp parse_session_public_id(nil, errors), do: {nil, errors}
+  defp parse_session_public_id("", errors), do: {nil, errors}
+
+  defp parse_session_public_id(value, errors) when is_binary(value) do
+    normalized = String.trim(value)
+
+    if Regex.match?(~r/^chat_sess_[A-Za-z0-9_-]+$/, normalized) and
+         byte_size(normalized) <= 96 do
+      {normalized, errors}
+    else
+      {nil, add_error(errors, :session_public_id, "must be a valid chat session public ID")}
+    end
+  end
+
+  defp parse_session_public_id(_value, errors) do
+    {nil, add_error(errors, :session_public_id, "must be a valid chat session public ID")}
+  end
+
   defp parse_integer(nil, _field, _minimum, _maximum, default, errors),
     do: {default, errors}
 
@@ -354,6 +461,13 @@ defmodule ChatbotHubVe.AdminOperations.Filters do
   end
 
   defp validate_date_range(_date_from, _date_to, errors), do: errors
+
+  defp validate_numeric_range(minimum, maximum, field, errors)
+       when is_integer(minimum) and is_integer(maximum) and minimum > maximum do
+    add_error(errors, field, "must be greater than or equal to the minimum")
+  end
+
+  defp validate_numeric_range(_minimum, _maximum, _field, errors), do: errors
 
   defp validate_cursor_sort(%Cursor{}, sort, errors) when sort not in ["recent", "oldest"] do
     add_error(errors, :cursor, "is only supported with chronological sorting")

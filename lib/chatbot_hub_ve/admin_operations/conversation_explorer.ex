@@ -82,6 +82,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
 
     Session
     |> where([session], session.tenant_id == ^scope.tenant_id)
+    |> apply_session_filters(filters)
     |> join(:left, [session], turn_stats in subquery(turns),
       on:
         turn_stats.tenant_id == session.tenant_id and
@@ -103,6 +104,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
     |> apply_date_filters(filters)
     |> apply_attempt_presence_filter(filters)
     |> apply_outcome_filter(filters)
+    |> apply_metric_filters(filters)
     |> apply_cursor(filters)
     |> apply_sort(filters)
     |> apply_pagination(filters)
@@ -225,6 +227,16 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
     end)
   end
 
+  defp apply_session_filters(query, %Filters{} = filters) do
+    query
+    |> maybe_where(filters.session_public_id, fn query, public_id ->
+      where(query, [session], session.public_id == ^public_id)
+    end)
+    |> maybe_where(filters.session_status, fn query, status ->
+      where(query, [session], session.status == ^status)
+    end)
+  end
+
   defp apply_attempt_presence_filter(query, %Filters{} = filters) do
     if Filters.attempt_filters?(filters) do
       where(
@@ -287,6 +299,48 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
       fragment("COALESCE(?, 0) = 0", turn_stats.turn_count) and
         fragment("COALESCE(?, 0) = 0", attempt_stats.attempt_count)
     )
+  end
+
+  defp apply_metric_filters(query, %Filters{} = filters) do
+    query
+    |> maybe_where(filters.min_tokens, fn query, minimum ->
+      where(
+        query,
+        [_session, _turn_stats, attempt_stats],
+        fragment(
+          "COALESCE(?, 0) + COALESCE(?, 0) >= ?",
+          attempt_stats.input_tokens,
+          attempt_stats.output_tokens,
+          ^minimum
+        )
+      )
+    end)
+    |> maybe_where(filters.max_tokens, fn query, maximum ->
+      where(
+        query,
+        [_session, _turn_stats, attempt_stats],
+        fragment(
+          "COALESCE(?, 0) + COALESCE(?, 0) <= ?",
+          attempt_stats.input_tokens,
+          attempt_stats.output_tokens,
+          ^maximum
+        )
+      )
+    end)
+    |> maybe_where(filters.min_cost_micros, fn query, minimum ->
+      where(
+        query,
+        [_session, _turn_stats, attempt_stats],
+        fragment("COALESCE(?, 0) >= ?", attempt_stats.estimated_cost_micros, ^minimum)
+      )
+    end)
+    |> maybe_where(filters.max_cost_micros, fn query, maximum ->
+      where(
+        query,
+        [_session, _turn_stats, attempt_stats],
+        fragment("COALESCE(?, 0) <= ?", attempt_stats.estimated_cost_micros, ^maximum)
+      )
+    end)
   end
 
   defp apply_cursor(query, %Filters{cursor: nil}), do: query

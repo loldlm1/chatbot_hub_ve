@@ -114,7 +114,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.OnMount do
     end
   end
 
-  defp health("active"), do: %{label: "Operational", value: "healthy", tone: :success}
+  defp health("active"), do: %{label: "Active", value: "active", tone: :success}
   defp health("disabled"), do: %{label: "Disabled", value: "disabled", tone: :error}
   defp health(_status), do: %{label: "Needs review", value: "attention", tone: :warning}
 end

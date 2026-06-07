@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.Widget
 
   test "overview returns a named aggregate-only contract" do
     scope = scope_fixture()
@@ -41,12 +42,64 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     assert workspace.tenant_id == scope.tenant_id
     assert workspace.chat_activity.messages == 1
     assert workspace.coverage.raw_content == :excluded
+    assert Enum.any?(workspace.areas, &(&1.key == :configuration))
+    assert Enum.any?(workspace.areas, &(&1.state == :unknown))
+    assert workspace.overall_health == :unknown
     refute inspect(workspace) =~ "WORKSPACE_PRIVATE_MESSAGE"
     refute inspect(workspace) =~ "OTHER_PRIVATE_MESSAGE"
 
     assert_raise FunctionClauseError, fn ->
       AdminOperations.tenant_workspace(scope.tenant_id)
     end
+  end
+
+  test "tenant workspace reports configured health and bounded recent issues" do
+    scope = scope_fixture()
+    origin_fixture(scope)
+    _widget_key = widget_key_fixture(scope)
+    {:ok, _settings} = Widget.get_or_create_settings(scope)
+    session = chat_session_fixture(scope, metadata: %{"private" => "TENANT_OVERVIEW_PRIVATE"})
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "TENANT_OVERVIEW_PRIVATE_MESSAGE",
+               client_turn_id: "tenant_overview_issue",
+               enqueue?: false
+             )
+
+    failed =
+      attempt_fixture(scope, session, turn,
+        status: "failed",
+        model: "openai/gpt-oss-120b",
+        error_type: "timeout",
+        error_message: "TENANT_OVERVIEW_PRIVATE_PROVIDER_BODY",
+        input_tokens: 12,
+        output_tokens: 0,
+        estimated_cost_micros: 4
+      )
+
+    workspace = AdminOperations.tenant_workspace(scope)
+
+    assert workspace.data_state == :degraded
+    assert workspace.overall_health == :attention
+    assert Enum.find(workspace.areas, &(&1.key == :configuration)).state == :healthy
+    assert Enum.find(workspace.areas, &(&1.key == :widget)).state == :healthy
+    assert Enum.find(workspace.areas, &(&1.key == :llm)).state == :attention
+
+    assert [
+             %{
+               type: :llm_attempt,
+               id: attempt_id,
+               session_public_id: session_public_id,
+               detail: "timeout"
+             }
+             | _
+           ] = workspace.recent_issues
+
+    assert attempt_id == failed.id
+    assert session_public_id == session.public_id
+    refute inspect(workspace) =~ "TENANT_OVERVIEW_PRIVATE"
+    refute inspect(workspace) =~ "TENANT_OVERVIEW_PRIVATE_MESSAGE"
+    refute inspect(workspace) =~ "TENANT_OVERVIEW_PRIVATE_PROVIDER_BODY"
   end
 
   test "conversation explorer is tenant scoped, ordered, limited, and one query" do
@@ -176,6 +229,72 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     refute Map.has_key?(Map.from_struct(row), :session_id)
   end
 
+  test "conversation explorer filters exact safe IDs, statuses, tokens, and costs" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    matching = chat_session_fixture(scope)
+    excluded = chat_session_fixture(scope)
+    other = chat_session_fixture(other_scope)
+
+    {matching_turn, excluded_turn, other_turn} =
+      {
+        turn_fixture(scope, matching, "matching"),
+        turn_fixture(scope, excluded, "excluded"),
+        turn_fixture(other_scope, other, "other")
+      }
+
+    _matching_attempt =
+      attempt_fixture(scope, matching, matching_turn,
+        status: "succeeded",
+        model: "openai/gpt-oss-120b",
+        input_tokens: 70,
+        output_tokens: 30,
+        estimated_cost_micros: 50
+      )
+
+    _excluded_attempt =
+      attempt_fixture(scope, excluded, excluded_turn,
+        status: "succeeded",
+        model: "openai/gpt-oss-120b",
+        input_tokens: 10,
+        output_tokens: 5,
+        estimated_cost_micros: 5
+      )
+
+    _other_attempt =
+      attempt_fixture(other_scope, other, other_turn,
+        status: "succeeded",
+        model: "openai/gpt-oss-120b",
+        input_tokens: 80,
+        output_tokens: 40,
+        estimated_cost_micros: 70
+      )
+
+    set_session_status(matching, "closed")
+    set_session_status(excluded, "closed")
+    set_session_status(other, "closed")
+
+    filters =
+      Filters.parse!(%{
+        "id" => matching.public_id,
+        "status" => "closed",
+        "min_tokens" => "90",
+        "max_tokens" => "110",
+        "min_cost_micros" => "40",
+        "max_cost_micros" => "60"
+      })
+
+    assert %ConversationExplorer{rows: [row]} =
+             AdminOperations.conversation_explorer(scope, filters)
+
+    assert row.session_public_id == matching.public_id
+    assert row.session_status == "closed"
+    assert row.input_tokens + row.output_tokens == 100
+    assert row.estimated_cost_micros == 50
+    refute row.session_public_id == excluded.public_id
+    refute row.session_public_id == other.public_id
+  end
+
   test "conversation explorer distinguishes empty and filtered-empty states" do
     scope = scope_fixture()
 
@@ -196,6 +315,23 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     Session
     |> where([record], record.id == ^session.id)
     |> Repo.update_all(set: [last_seen_at: last_seen_at])
+  end
+
+  defp set_session_status(%Session{} = session, status) do
+    session
+    |> Session.update_changeset(%{status: status})
+    |> Repo.update!()
+  end
+
+  defp turn_fixture(scope, session, suffix) do
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "PRIVATE_#{suffix}",
+               client_turn_id:
+                 "conversation_explorer_#{suffix}_#{System.unique_integer([:positive])}",
+               enqueue?: false
+             )
+
+    turn
   end
 
   defp attempt_fixture(scope, session, turn, attrs) do

@@ -116,8 +116,8 @@ defmodule ChatbotHubVeWeb.Router do
         {ChatbotHubVeWeb.AdminAuth, :ensure_owner},
         {ChatbotHubVeWeb.Admin.TenantWorkspace.OnMount, :default}
       ] do
-      live "/tenants/:tenant_id", TenantsLive.Show, :overview
-      live "/tenants/:tenant_id/conversations", ActivityLive.Show, :conversations
+      live "/tenants/:tenant_id", TenantWorkspace.OverviewLive, :overview
+      live "/tenants/:tenant_id/conversations", ConversationsLive.Index, :conversations
 
       live "/tenants/:tenant_id/conversations/:session_id",
            ChatSessionsLive.Show,

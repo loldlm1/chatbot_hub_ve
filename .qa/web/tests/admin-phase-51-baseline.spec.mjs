@@ -120,7 +120,7 @@ async function verifyTenantWorkspace(page, path) {
   await expect(workspace).toBeVisible();
   await expect(workspace.getByText(TENANT_NAME, { exact: true })).toBeVisible();
   await expect(workspace.getByRole("button", { name: "Copy tenant public ID" })).toBeVisible();
-  await expect(workspace.getByText("Operational", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Active", { exact: true })).toBeVisible();
 
   const destinations = [
     ["Overview", tenantRoot],
@@ -179,6 +179,73 @@ async function verifyOperationsOverview(page, path, testInfo) {
   }
 }
 
+async function verifyTenantOverview(page, path) {
+  if (path !== `/admin/tenants/${TENANT_ID}`) return;
+
+  await expect(page.locator('[data-tenant-overall-health="attention"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Open a tenant workspace", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Health by operational area", exact: true })).toBeVisible();
+  await expect(page.locator('[data-workspace-destination="settings"]')).toHaveAttribute(
+    "href",
+    `/admin/tenants/${TENANT_ID}/settings`
+  );
+  await expect(page.getByText("Failed LLM attempt", { exact: true })).toBeVisible();
+}
+
+async function verifyConversationExplorer(page, path, testInfo) {
+  if (path !== `/admin/tenants/${TENANT_ID}/conversations`) return;
+
+  await expect(page.locator("[data-conversation-explorer]")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Conversation results", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Outcome", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Minimum tokens", { exact: true })).toBeVisible();
+
+  const viewport = page.viewportSize();
+  const conversationRecord =
+    viewport && viewport.width < 768
+      ? page.locator(`article[data-conversation-id="${SESSION_ID}"]`)
+      : page.locator(`tr[data-conversation-id="${SESSION_ID}"]`);
+
+  await expect(conversationRecord).toBeVisible();
+
+  const dimensions = await page.evaluate(() => {
+    const clientWidth = document.documentElement.clientWidth;
+    const overflowElements = [...document.querySelectorAll("body *")]
+      .map((element) => {
+        const bounds = element.getBoundingClientRect();
+
+        return {
+          tag: element.tagName.toLowerCase(),
+          id: element.id,
+          className: typeof element.className === "string" ? element.className : "",
+          left: Math.round(bounds.left),
+          right: Math.round(bounds.right),
+          width: Math.round(bounds.width)
+        };
+      })
+      .filter(({ left, right }) => left < -2 || right > clientWidth + 2)
+      .slice(0, 10);
+
+    return {
+      clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      overflowElements
+    };
+  });
+
+  expect(
+    dimensions.scrollWidth - dimensions.clientWidth,
+    JSON.stringify(dimensions.overflowElements)
+  ).toBeLessThanOrEqual(2);
+
+  if (["chromium", "phone"].includes(testInfo.project.name)) {
+    await testInfo.attach(`conversation-explorer-${testInfo.project.name}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png"
+    });
+  }
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
@@ -218,6 +285,8 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await verifyResponsiveShell(page, path);
     await verifyTenantWorkspace(page, path);
     await verifyOperationsOverview(page, path, testInfo);
+    await verifyTenantOverview(page, path);
+    await verifyConversationExplorer(page, path, testInfo);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);

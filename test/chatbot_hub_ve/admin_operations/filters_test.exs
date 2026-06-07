@@ -9,11 +9,17 @@ defmodule ChatbotHubVe.AdminOperations.FiltersTest do
              Filters.parse(%{
                "from" => "2026-05-01",
                "to" => "2026-05-31",
+               "id" => "chat_sess_abc123",
+               "status" => "closed",
                "outcome" => "Recovered",
                "phase" => "tool_orchestrator",
                "route" => "openrouter:preferred",
                "model" => "openai/gpt-oss-120b",
                "diagnosis" => "provider_timeout",
+               "min_tokens" => "100",
+               "max_tokens" => "500",
+               "min_cost_micros" => "10",
+               "max_cost_micros" => "900",
                "sort" => "oldest",
                "page" => "3",
                "page_size" => "50",
@@ -24,15 +30,23 @@ defmodule ChatbotHubVe.AdminOperations.FiltersTest do
 
     assert filters.date_from == ~D[2026-05-01]
     assert filters.date_to == ~D[2026-05-31]
+    assert filters.session_public_id == "chat_sess_abc123"
+    assert filters.session_status == "closed"
     assert filters.outcome == "recovered"
     assert filters.phase == "tool_orchestrator"
     assert filters.page == 3
     assert filters.page_size == 50
+    assert filters.min_tokens == 100
+    assert filters.max_cost_micros == 900
 
     params = Filters.to_query_params(filters)
 
     assert params["from"] == "2026-05-01"
+    assert params["id"] == "chat_sess_abc123"
+    assert params["status"] == "closed"
     assert params["outcome"] == "recovered"
+    assert params["min_tokens"] == "100"
+    assert params["max_cost_micros"] == "900"
     assert params["return_to"] == "/admin/tenants/tenant_123?tab=activity"
     refute Map.has_key?(params, "untrusted")
   end
@@ -41,24 +55,44 @@ defmodule ChatbotHubVe.AdminOperations.FiltersTest do
     assert {:error, filters, errors} =
              Filters.parse(%{
                "from" => "05/01/2026",
+               "id" => "../../private",
+               "status" => "destroyed",
                "outcome" => "drop table",
                "route" => "openrouter\nforged",
                "page" => "-2",
                "page_size" => "5000",
+               "min_tokens" => "-1",
+               "max_cost_micros" => "1000000001",
                "evidence_level" => "full",
                "cursor" => String.duplicate("a", 300)
              })
 
     assert filters.date_from == nil
+    assert filters.session_public_id == nil
+    assert filters.session_status == nil
     assert filters.outcome == nil
     assert filters.route == nil
     assert filters.page == 1
     assert filters.page_size == 25
+    assert filters.min_tokens == nil
+    assert filters.max_cost_micros == nil
     assert filters.evidence_level == "summary"
     assert filters.cursor == nil
 
     assert Map.keys(errors) |> Enum.sort() ==
-             [:cursor, :date_from, :evidence_level, :outcome, :page, :page_size, :route]
+             [
+               :cursor,
+               :date_from,
+               :evidence_level,
+               :max_cost_micros,
+               :min_tokens,
+               :outcome,
+               :page,
+               :page_size,
+               :route,
+               :session_public_id,
+               :session_status
+             ]
   end
 
   test "rejects inverted date ranges" do
@@ -67,6 +101,23 @@ defmodule ChatbotHubVe.AdminOperations.FiltersTest do
 
     assert filters.date_from == ~D[2026-05-31]
     assert filters.date_to == ~D[2026-05-01]
+  end
+
+  test "rejects inverted token and cost ranges" do
+    assert {:error, filters, errors} =
+             Filters.parse(%{
+               "min_tokens" => "500",
+               "max_tokens" => "100",
+               "min_cost_micros" => "900",
+               "max_cost_micros" => "10"
+             })
+
+    assert filters.min_tokens == 500
+    assert filters.max_tokens == 100
+    assert filters.min_cost_micros == 900
+    assert filters.max_cost_micros == 10
+    assert Map.has_key?(errors, :max_tokens)
+    assert Map.has_key?(errors, :max_cost_micros)
   end
 
   test "cursor state round trips and resets offset pagination" do

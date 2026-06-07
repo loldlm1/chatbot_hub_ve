@@ -170,7 +170,7 @@ defmodule ChatbotHubVeWeb.AdminComponentsTest do
           public_id: "tenant_pub_42",
           status: "active",
           tier: "starter",
-          health: %{label: "Operational", value: "healthy", tone: :success},
+          health: %{label: "Active", value: "active", tone: :success},
           section: :knowledge,
           sections: [
             %{

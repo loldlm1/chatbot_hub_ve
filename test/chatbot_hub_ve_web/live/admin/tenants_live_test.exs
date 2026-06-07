@@ -70,6 +70,17 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}")
 
+    assert html =~ "Open a tenant workspace"
+    assert html =~ "Health by operational area"
+    assert html =~ "Unknown means the system does not yet have enough evidence"
+    refute html =~ "Save tenant"
+    refute html =~ "Save widget experience"
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
+
     assert html =~ "Widget origins"
     assert html =~ "Widget experience"
     assert html =~ "LLM routing"
@@ -101,7 +112,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     assert render_submit(view, "add_origin", %{
              "origin" => %{"origin" => "https://new.example.com"}
@@ -128,7 +139,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     html =
       render_submit(view, "update_widget_experience", %{
@@ -172,7 +183,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     html =
       render_submit(view, "update_llm_routing", %{
@@ -242,7 +253,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     submitted_routes = "missing/provider-model\nopenrouter/openai/gpt-oss-120b"
 
@@ -276,7 +287,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     assert disabled.status == "disabled"
     assert html =~ "OpenRouter Models"
@@ -294,7 +305,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     html =
       render_submit(view, "update_assistant_profile", %{
@@ -331,7 +342,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/settings")
 
     assert html =~ "Widget diagnostics"
 

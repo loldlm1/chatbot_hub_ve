@@ -7,7 +7,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   alias ChatbotHubVe.Tenants
 
   @impl true
-  def mount(%{"tenant_id" => tenant_id, "session_id" => session_id}, _session, socket) do
+  def mount(%{"tenant_id" => tenant_id, "session_id" => session_id} = params, _session, socket) do
     tenant = Tenants.get_tenant!(tenant_id)
     scope = Tenants.scope_for_tenant(tenant)
 
@@ -17,7 +17,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
          socket
          |> assign(:page_title, "Chat Session Audit")
          |> assign(:tenant, tenant)
-         |> assign(:audit, audit)}
+         |> assign(:audit, audit)
+         |> assign(:return_to, return_path(tenant.id, params))}
 
       {:error, :not_found} ->
         raise Ecto.NoResultsError, queryable: ChatbotHubVe.Chat.Session
@@ -37,7 +38,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
       <.admin_header
         title="Chat session audit"
         subtitle={"#{@tenant.name} · #{@audit.session.id}"}
-        back={~p"/admin/tenants/#{@tenant.id}/conversations"}
+        back={@return_to}
       />
 
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -589,6 +590,22 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
     </Layouts.app>
     """
   end
+
+  defp return_path(tenant_id, %{"return_to" => return_to}) do
+    expected_prefix = "/admin/tenants/#{tenant_id}/conversations"
+
+    case ChatbotHubVe.AdminOperations.Filters.parse(%{"return_to" => return_to}) do
+      {:ok, %{return_to: path}} when is_binary(path) ->
+        if path == expected_prefix or String.starts_with?(path, expected_prefix <> "?"),
+          do: path,
+          else: expected_prefix
+
+      _other ->
+        expected_prefix
+    end
+  end
+
+  defp return_path(tenant_id, _params), do: ~p"/admin/tenants/#{tenant_id}/conversations"
 
   attr :label, :string, required: true
   attr :value, :string, default: nil

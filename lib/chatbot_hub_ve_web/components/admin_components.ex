@@ -106,7 +106,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   def filter_bar(assigns) do
     ~H"""
     <section
-      class="rounded-lg border border-base-300 bg-base-100 p-4"
+      class="min-w-0 max-w-full rounded-lg border border-base-300 bg-base-100 p-4"
       aria-labelledby={"#{@id}-title"}
     >
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -118,7 +118,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
           {render_slot(@actions)}
         </div>
       </div>
-      <div class="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="mt-4 grid min-w-0 max-w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {render_slot(@inner_block)}
       </div>
     </section>
@@ -1040,10 +1040,29 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp status_tone(value) do
     case to_string(value || "") do
-      value when value in ["active", "succeeded", "ready", "available", "healthy", "low"] ->
+      value
+      when value in [
+             "active",
+             "succeeded",
+             "ready",
+             "available",
+             "healthy",
+             "recovered",
+             "low"
+           ] ->
         :success
 
-      value when value in ["disabled", "deleted", "revoked", "failed", "discarded", "high"] ->
+      value
+      when value in [
+             "disabled",
+             "deleted",
+             "revoked",
+             "failed",
+             "critical",
+             "unrecovered",
+             "discarded",
+             "high"
+           ] ->
         :error
 
       value
@@ -1054,7 +1073,9 @@ defmodule ChatbotHubVeWeb.AdminComponents do
              "started",
              "retrying",
              "warning",
+             "attention",
              "degraded",
+             "mixed",
              "medium"
            ] ->
         :warning
