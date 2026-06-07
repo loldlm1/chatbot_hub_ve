@@ -67,6 +67,29 @@ structural projections only. Deterministic prompt contracts, tenant expertise
 text, raw provider bodies, hidden reasoning, and credentials must not be
 reconstructed from or exposed through those projections.
 
+Phase 51 diagnostic exports are owner-only and tenant-scoped. The export
+builder must receive `Tenants.Scope`, use versioned field allowlists, recursively
+reject prohibited keys and secret-shaped values, and enforce row, nesting,
+date-window, and byte caps before returning content. JSON exports contain
+operational summaries only; they do not export message text, transcripts,
+prompts, provider bodies, unrestricted metadata, reasoning, credentials, or
+tokens. Aggregate CSV must escape formula-leading cells before quoting.
+
+Download responses must use safe attachment filenames and content types, set
+`Cache-Control: no-store`, disable MIME sniffing, and avoid referrer leakage.
+The controller must record a content-free audit event before sending a
+successful export. Audit and logs may contain export kind, tenant scope, a
+canonical filter hash, row count, and result only. They must never contain the
+download body or a source map used to build it. Cross-tenant resources return a
+generic not-found response without evidence content.
+
+Attempt comparison and investigation return state are also security boundaries.
+Comparison receives only allowlisted operational fields and at most three
+tenant-owned attempts. Return targets must be relative internal admin paths
+from an explicit destination allowlist. External URLs, protocol-relative URLs,
+malformed values, and paths for another tenant must fall back to the canonical
+tenant workspace.
+
 ## Widget API Boundary
 
 - Direct widget API routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.

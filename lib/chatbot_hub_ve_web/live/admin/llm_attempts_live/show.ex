@@ -2,25 +2,71 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
+  import ChatbotHubVeWeb.AdminEvidenceComponents
 
+  alias ChatbotHubVe.AdminOperations.AttemptComparison
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
+  alias ChatbotHubVe.AdminOperations.ReturnPath
   alias ChatbotHubVe.Tenants
 
   @impl true
-  def mount(%{"tenant_id" => tenant_id, "attempt_id" => attempt_id}, _session, socket) do
+  def mount(%{"tenant_id" => tenant_id, "attempt_id" => attempt_id} = params, _session, socket) do
     tenant = Tenants.get_tenant!(tenant_id)
     scope = Tenants.scope_for_tenant(tenant)
 
     case LLMAttemptAudit.get(scope, attempt_id) do
       {:ok, audit} ->
+        return_to = ReturnPath.attempt(tenant.id, audit, params["return_to"])
+
         {:ok,
          socket
          |> assign(:page_title, "LLM Attempt Inspector")
          |> assign(:tenant, tenant)
-         |> assign(:audit, audit)}
+         |> assign(:audit, audit)
+         |> assign(:return_to, return_to)
+         |> assign(:comparison, AttemptComparison.from_attempt(audit, params["compare"]))}
 
       {:error, :not_found} ->
         raise Ecto.NoResultsError, queryable: ChatbotHubVe.LLM.Attempt
+    end
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply,
+     socket
+     |> assign(
+       :return_to,
+       ReturnPath.attempt(socket.assigns.tenant.id, socket.assigns.audit, params["return_to"])
+     )
+     |> assign(
+       :comparison,
+       AttemptComparison.from_attempt(socket.assigns.audit, params["compare"])
+     )}
+  end
+
+  @impl true
+  def handle_event("toggle_compare", %{"attempt_id" => attempt_id}, socket) do
+    case AttemptComparison.toggle(socket.assigns.comparison, attempt_id) do
+      {:ok, ids} ->
+        {:noreply,
+         push_patch(socket,
+           to:
+             attempt_path(
+               socket.assigns.tenant.id,
+               socket.assigns.audit.attempt.id,
+               socket.assigns.return_to,
+               ids
+             )
+         )}
+
+      {:error, :selection_limit} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Compare up to #{AttemptComparison.maximum_selection()} attempts."
+         )}
     end
   end
 
@@ -37,8 +83,18 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
       <.admin_header
         title="LLM attempt inspector"
         subtitle={"#{@tenant.name} · attempt #{@audit.attempt.id}"}
-        back={back_path(@tenant, @audit)}
-      />
+        back={@return_to}
+      >
+        <:actions>
+          <a
+            href={~p"/admin/tenants/#{@tenant.id}/exports/attempts/#{@audit.attempt.id}"}
+            download
+            class="btn btn-outline btn-sm"
+          >
+            <.icon name="hero-arrow-down-tray" class="size-4" /> Export safe JSON
+          </a>
+        </:actions>
+      </.admin_header>
 
       <section
         class="rounded-lg border border-base-300 bg-base-100 p-4"
@@ -89,6 +145,8 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
       </section>
 
       <.diagnosis :if={@audit.diagnosis} diagnosis={@audit.diagnosis} />
+
+      <.attempt_comparison comparison={@comparison} />
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-4">
@@ -408,10 +466,16 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
     """
   end
 
-  defp back_path(tenant, %{session: %{id: session_id}}) when is_binary(session_id),
-    do: ~p"/admin/tenants/#{tenant.id}/conversations/#{session_id}"
+  defp attempt_path(tenant_id, attempt_id, return_to, comparison_ids) do
+    query =
+      %{"return_to" => return_to}
+      |> maybe_put("compare", AttemptComparison.encode(comparison_ids))
 
-  defp back_path(tenant, _audit), do: ~p"/admin/tenants/#{tenant.id}/llm-operations"
+    ~p"/admin/tenants/#{tenant_id}/attempts/#{attempt_id}?#{query}"
+  end
+
+  defp maybe_put(params, _key, nil), do: params
+  defp maybe_put(params, key, value), do: Map.put(params, key, value)
 
   defp retry_rows(retry) do
     [

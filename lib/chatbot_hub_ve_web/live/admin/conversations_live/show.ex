@@ -4,13 +4,14 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Show do
   import ChatbotHubVeWeb.AdminComponents
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.AdminOperations.ReturnPath
   alias ChatbotHubVe.Tenants
 
   @impl true
   def mount(%{"tenant_id" => tenant_id, "session_id" => session_id} = params, _session, socket) do
     tenant = Tenants.get_tenant!(tenant_id)
     scope = Tenants.scope_for_tenant(tenant)
-    return_to = return_path(tenant.id, params)
+    return_to = ReturnPath.session(tenant.id, params["return_to"])
 
     case AdminOperations.session_workspace(scope, session_id, return_to: return_to) do
       {:ok, workspace} ->
@@ -40,7 +41,17 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Show do
         title="Session workspace"
         subtitle={"#{@tenant.name} · #{@workspace.session.id}"}
         back={@return_to}
-      />
+      >
+        <:actions>
+          <a
+            href={~p"/admin/tenants/#{@tenant.id}/exports/sessions/#{@workspace.session.id}"}
+            download
+            class="btn btn-outline btn-sm"
+          >
+            <.icon name="hero-arrow-down-tray" class="size-4" /> Export safe JSON
+          </a>
+        </:actions>
+      </.admin_header>
 
       <section
         class="rounded-lg border border-base-300 bg-base-100 p-4"
@@ -262,26 +273,12 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Show do
     """
   end
 
-  defp return_path(tenant_id, %{"return_to" => return_to}) do
-    list_path = ~p"/admin/tenants/#{tenant_id}/conversations"
-
-    if safe_return_to?(return_to, list_path), do: return_to, else: list_path
-  end
-
-  defp return_path(tenant_id, _params), do: ~p"/admin/tenants/#{tenant_id}/conversations"
-
   defp turn_path(tenant_id, session_id, turn_id, return_to) do
     current =
       ~p"/admin/tenants/#{tenant_id}/conversations/#{session_id}?#{%{return_to: return_to}}"
 
     ~p"/admin/tenants/#{tenant_id}/turns/#{turn_id}?#{%{return_to: current}}"
   end
-
-  defp safe_return_to?(path, expected_prefix) when is_binary(path) and byte_size(path) <= 512 do
-    path == expected_prefix or String.starts_with?(path, expected_prefix <> "?")
-  end
-
-  defp safe_return_to?(_path, _expected_prefix), do: false
 
   defp runtime_origin_label("hub_runtime_job"), do: "Hub runtime job"
   defp runtime_origin_label("hub_runtime_warning"), do: "Hub runtime warning"

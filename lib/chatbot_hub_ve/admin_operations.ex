@@ -704,6 +704,8 @@ defmodule ChatbotHubVe.AdminOperations do
       output_tokens: attempt.output_tokens,
       estimated_cost_micros: attempt.estimated_cost_micros,
       latency_ms: attempt.latency_ms,
+      wall_elapsed_ms: fragment("?->>?", attempt.metadata, "wall_elapsed_ms"),
+      provider_elapsed_ms: fragment("?->>?", attempt.metadata, "provider_elapsed_ms"),
       inserted_at: attempt.inserted_at
     })
     |> Repo.all()

@@ -507,6 +507,39 @@ so Phase 51 adds named `(tenant_id, inserted_at)` indexes for `llm_attempts` and
 The migration is additive and reversible; no data rewrite or backfill is
 required.
 
+### Sanitized Admin Export Boundary
+
+`ChatbotHubVe.AdminOperations.SanitizedExport` is the only Phase 51 diagnostic
+download builder. It accepts a trusted `Tenants.Scope` and emits versioned JSON
+for one scoped session, turn, or attempt, plus CSV for the current tenant
+analytics window. It projects explicit operational fields rather than
+serializing schemas, LiveView assigns, persistence metadata, or provider maps.
+Session and turn exports omit message text even when a redacted copy exists in
+the short-retention browser workspace.
+
+The builder recursively validates the projected document before encoding. It
+rejects prohibited keys and secret-shaped values, caps nesting at eight levels,
+caps aggregate list rows at 100, caps analytics dates at 31 inclusive UTC days,
+and caps output at 256 KiB. CSV cells beginning with formula operators are
+prefixed before standard quoting. A rejected document produces no partial
+download.
+
+Export controller routes are read-only owner-authenticated GETs under the
+tenant admin namespace. Successful responses use attachment filenames built
+from safe public IDs and UTC dates, disable caching and MIME sniffing, and write
+a content-free `admin.export` audit event before sending bytes. Audit metadata
+contains only export kind, tenant scope label, canonical filter hash, row count,
+and result. Export content is never persisted, logged, flashed, or copied into
+audit metadata.
+
+Attempt comparison uses a separate allowlisted projection for route, provider,
+model, outcome, wall/provider time, token count, cost, and deterministic
+diagnosis category. URL selection is limited to three tenant-owned sibling
+attempts. Nested investigation return targets are parsed as bounded internal
+admin paths and allowlisted by tenant and destination family; external,
+protocol-relative, malformed, and cross-tenant targets fall back to the
+canonical scoped workspace.
+
 Re-run the same plans against production-like cardinality before adding
 `(tenant_id, last_seen_at, id)` or `(tenant_id, inserted_at, id)` ordering
 indexes. Add one only when the measured plan shows material tenant-row

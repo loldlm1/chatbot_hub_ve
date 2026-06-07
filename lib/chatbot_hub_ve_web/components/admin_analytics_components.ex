@@ -10,6 +10,8 @@ defmodule ChatbotHubVeWeb.AdminAnalyticsComponents do
   attr :filter_errors, :map, default: %{}
   attr :reset_path, :string, required: true
   attr :tenant_options, :list, default: []
+  attr :return_to, :string, required: true
+  attr :export_path, :string, default: nil
 
   def analytics_workspace(assigns) do
     ~H"""
@@ -21,6 +23,14 @@ defmodule ChatbotHubVeWeb.AdminAnalyticsComponents do
           summary={window_label(@analytics.window)}
         >
           <:actions>
+            <a
+              :if={@export_path}
+              href={@export_path}
+              download
+              class="btn btn-outline btn-sm"
+            >
+              <.icon name="hero-arrow-down-tray" class="size-4" /> Export aggregate CSV
+            </a>
             <.link navigate={@reset_path} class="btn btn-ghost btn-sm">Reset</.link>
           </:actions>
           <.input field={@filter_form[:from]} type="date" label="From" />
@@ -256,7 +266,7 @@ defmodule ChatbotHubVeWeb.AdminAnalyticsComponents do
                   <td>{format_datetime(issue.occurred_at)}</td>
                   <td>
                     <.link
-                      navigate={"/admin/tenants/#{issue.tenant_id}/attempts/#{issue.attempt_id}"}
+                      navigate={attempt_path(issue, @return_to)}
                       class="btn btn-ghost btn-xs"
                     >
                       Investigate
@@ -361,6 +371,11 @@ defmodule ChatbotHubVeWeb.AdminAnalyticsComponents do
 
   defp diagnosis_label(%{diagnosis: %{label: label}}), do: label
   defp diagnosis_label(_issue), do: "Unknown failure"
+
+  defp attempt_path(issue, return_to) do
+    query = URI.encode_query(%{"return_to" => return_to})
+    "/admin/tenants/#{issue.tenant_id}/attempts/#{issue.attempt_id}?#{query}"
+  end
 
   defp format_percent(nil), do: "Unavailable"
   defp format_percent(%Decimal{} = value), do: "#{Decimal.to_string(value, :normal)}%"

@@ -101,6 +101,11 @@ defmodule ChatbotHubVeWeb.Router do
 
     delete "/logout", SessionController, :delete
 
+    get "/tenants/:tenant_id/exports/sessions/:session_id", ExportController, :session
+    get "/tenants/:tenant_id/exports/turns/:turn_id", ExportController, :turn
+    get "/tenants/:tenant_id/exports/attempts/:attempt_id", ExportController, :attempt
+    get "/tenants/:tenant_id/exports/analytics", ExportController, :analytics
+
     live_session :admin_global,
       on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_owner}] do
       live "/", OperationsLive.Index

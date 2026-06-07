@@ -2,8 +2,11 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
   use ChatbotHubVeWeb, :live_view
 
   import ChatbotHubVeWeb.AdminComponents
+  import ChatbotHubVeWeb.AdminEvidenceComponents
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.AdminOperations.AttemptComparison
+  alias ChatbotHubVe.AdminOperations.ReturnPath
   alias ChatbotHubVe.Tenants
 
   @impl true
@@ -13,15 +16,61 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
 
     case AdminOperations.turn_workspace(scope, turn_id) do
       {:ok, workspace} ->
+        return_to = ReturnPath.turn(tenant.id, workspace.session.id, params["return_to"])
+
         {:ok,
          socket
          |> assign(:page_title, "Turn Workspace")
          |> assign(:tenant, tenant)
          |> assign(:workspace, workspace)
-         |> assign(:return_to, return_path(tenant.id, workspace.session.id, params))}
+         |> assign(:return_to, return_to)
+         |> assign(:comparison, AttemptComparison.from_turn(workspace, params["compare"]))}
 
       {:error, :not_found} ->
         raise Ecto.NoResultsError, queryable: ChatbotHubVe.Chat.Turn
+    end
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    return_to =
+      ReturnPath.turn(
+        socket.assigns.tenant.id,
+        socket.assigns.workspace.session.id,
+        params["return_to"]
+      )
+
+    {:noreply,
+     socket
+     |> assign(:return_to, return_to)
+     |> assign(
+       :comparison,
+       AttemptComparison.from_turn(socket.assigns.workspace, params["compare"])
+     )}
+  end
+
+  @impl true
+  def handle_event("toggle_compare", %{"attempt_id" => attempt_id}, socket) do
+    case AttemptComparison.toggle(socket.assigns.comparison, attempt_id) do
+      {:ok, ids} ->
+        {:noreply,
+         push_patch(socket,
+           to:
+             turn_path(
+               socket.assigns.tenant.id,
+               socket.assigns.workspace.turn.id,
+               socket.assigns.return_to,
+               ids
+             )
+         )}
+
+      {:error, :selection_limit} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Compare up to #{AttemptComparison.maximum_selection()} attempts."
+         )}
     end
   end
 
@@ -39,7 +88,17 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
         title="Turn workspace"
         subtitle={"#{@tenant.name} · #{@workspace.turn.id}"}
         back={@return_to}
-      />
+      >
+        <:actions>
+          <a
+            href={~p"/admin/tenants/#{@tenant.id}/exports/turns/#{@workspace.turn.id}"}
+            download
+            class="btn btn-outline btn-sm"
+          >
+            <.icon name="hero-arrow-down-tray" class="size-4" /> Export safe JSON
+          </a>
+        </:actions>
+      </.admin_header>
 
       <section
         class="rounded-lg border border-base-300 bg-base-100 p-4"
@@ -121,7 +180,15 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
               </div>
               <.link
                 :if={event.attempt_id}
-                navigate={~p"/admin/tenants/#{@tenant.id}/attempts/#{event.attempt_id}"}
+                navigate={
+                  attempt_path(
+                    @tenant.id,
+                    event.attempt_id,
+                    @workspace.turn.id,
+                    @return_to,
+                    @comparison.selected_ids
+                  )
+                }
                 class="btn btn-ghost btn-sm"
               >
                 Attempt {event.attempt_id}
@@ -155,6 +222,8 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
           message="No durable workflow steps or provider attempts were retained for this turn."
         />
       </section>
+
+      <.attempt_comparison comparison={@comparison} />
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-4">
@@ -304,25 +373,23 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
     """
   end
 
-  defp return_path(tenant_id, session_id, %{"return_to" => return_to}) do
-    conversation_prefix = "/admin/tenants/#{tenant_id}/conversations"
+  defp turn_path(tenant_id, turn_id, return_to, comparison_ids) do
+    query =
+      %{"return_to" => return_to}
+      |> maybe_put("compare", AttemptComparison.encode(comparison_ids))
 
-    if safe_return_to?(return_to, conversation_prefix) do
-      return_to
-    else
-      ~p"/admin/tenants/#{tenant_id}/conversations/#{session_id}"
-    end
+    ~p"/admin/tenants/#{tenant_id}/turns/#{turn_id}?#{query}"
   end
 
-  defp return_path(tenant_id, session_id, _params),
-    do: ~p"/admin/tenants/#{tenant_id}/conversations/#{session_id}"
+  defp attempt_path(tenant_id, attempt_id, turn_id, return_to, comparison_ids) do
+    return_path = turn_path(tenant_id, turn_id, return_to, comparison_ids)
+    query = %{"return_to" => return_path}
 
-  defp safe_return_to?(path, expected_prefix) when is_binary(path) and byte_size(path) <= 512 do
-    path == expected_prefix or String.starts_with?(path, expected_prefix <> "?") or
-      String.starts_with?(path, expected_prefix <> "/")
+    ~p"/admin/tenants/#{tenant_id}/attempts/#{attempt_id}?#{query}"
   end
 
-  defp safe_return_to?(_path, _expected_prefix), do: false
+  defp maybe_put(params, _key, nil), do: params
+  defp maybe_put(params, key, value), do: Map.put(params, key, value)
 
   defp duration_ms(nil), do: "-"
   defp duration_ms(value), do: "#{value} ms"

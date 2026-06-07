@@ -65,6 +65,7 @@ defmodule ChatbotHubVeWeb.Admin.AnalyticsLive.Index do
         filter_form={@filter_form}
         filter_errors={@filter_errors}
         reset_path={~p"/admin/analytics"}
+        return_to={analytics_path(@filters)}
         tenant_options={@tenant_options}
       />
     </Layouts.app>

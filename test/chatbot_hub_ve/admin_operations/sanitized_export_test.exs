@@ -1,0 +1,145 @@
+defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
+  use ChatbotHubVe.DataCase, async: true
+
+  alias ChatbotHubVe.AdminOperations.SanitizedExport
+  alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Usage.Analytics.Filters
+
+  test "builds tenant-scoped diagnostic JSON without message or provider content" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    {session, turn, attempt} = failed_attempt_fixture(scope)
+
+    for {kind, export} <- [
+          session: SanitizedExport.session(scope, session.public_id),
+          turn: SanitizedExport.turn(scope, turn.public_id),
+          attempt: SanitizedExport.attempt(scope, attempt.id)
+        ] do
+      assert {:ok, result} = export
+      assert result.kind == Atom.to_string(kind)
+      assert result.scope == scope.tenant_public_id
+      assert result.row_count <= SanitizedExport.maximum_rows()
+      assert byte_size(result.content) <= SanitizedExport.maximum_bytes()
+      assert result.filename =~ scope.tenant_public_id
+      assert result.filename =~ ".json"
+
+      decoded = Jason.decode!(result.content)
+      assert decoded["contract"] == "chatbot_hub_ve_admin_export"
+      assert decoded["version"] == 1
+      assert decoded["tenant"]["public_id"] == scope.tenant_public_id
+      refute result.content =~ "EXPORT_PRIVATE_CUSTOMER_MESSAGE"
+      refute result.content =~ "EXPORT_PRIVATE_PROVIDER_BODY"
+      refute result.content =~ "chv_adm_private_token"
+    end
+
+    assert {:error, :not_found} = SanitizedExport.session(other_scope, session.public_id)
+    assert {:error, :not_found} = SanitizedExport.turn(other_scope, turn.public_id)
+    assert {:error, :not_found} = SanitizedExport.attempt(other_scope, attempt.id)
+  end
+
+  test "rejects prohibited keys, values, excessive nesting, rows, bytes, and dates" do
+    assert {:error, :prohibited_key} =
+             SanitizedExport.encode_document(%{"authorization" => "safe-looking"})
+
+    assert {:error, :prohibited_value} =
+             SanitizedExport.encode_document(%{"safe" => "chv_adm_private_token"})
+
+    nested =
+      Enum.reduce(1..(SanitizedExport.maximum_depth() + 1), "leaf", fn index, value ->
+        %{"level_#{index}" => value}
+      end)
+
+    assert {:error, :nesting_limit_exceeded} = SanitizedExport.encode_document(nested)
+
+    rows = Enum.map(1..(SanitizedExport.maximum_rows() + 1), &%{"id" => &1})
+    assert {:error, :row_limit_exceeded} = SanitizedExport.encode_document(%{"rows" => rows})
+
+    large_map =
+      Map.new(1..100, fn index ->
+        {"field_#{index}", String.duplicate("x", 2_000)}
+      end)
+
+    assert {:error, :byte_limit_exceeded} =
+             SanitizedExport.encode_document(%{"left" => large_map, "right" => large_map})
+
+    scope = scope_fixture()
+    filters = %{Filters.default() | date_from: ~D[2026-01-01], date_to: ~D[2026-06-07]}
+    assert {:error, :date_limit_exceeded} = SanitizedExport.analytics(scope, filters)
+  end
+
+  test "escapes CSV formula cells and enforces row caps" do
+    assert {:ok, csv, 4} =
+             SanitizedExport.encode_csv(
+               ["label"],
+               [
+                 %{"label" => "=SUM(1,1)"},
+                 %{"label" => "+cmd"},
+                 %{"label" => "-10"},
+                 %{"label" => "@formula"}
+               ]
+             )
+
+    assert csv =~ "\"'=SUM(1,1)\""
+    assert csv =~ "\"'+cmd\""
+    assert csv =~ "\"'-10\""
+    assert csv =~ "\"'@formula\""
+
+    rows =
+      Enum.map(1..(SanitizedExport.maximum_rows() + 1), fn index ->
+        %{"label" => index}
+      end)
+
+    assert {:error, :row_limit_exceeded} = SanitizedExport.encode_csv(["label"], rows)
+  end
+
+  defp failed_attempt_fixture(scope) do
+    session =
+      chat_session_fixture(scope,
+        metadata: %{
+          "private" => "EXPORT_PRIVATE_CUSTOMER_MESSAGE",
+          "token" => "chv_adm_private_token"
+        }
+      )
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "EXPORT_PRIVATE_CUSTOMER_MESSAGE",
+               client_turn_id: "sanitized-export-#{System.unique_integer([:positive])}",
+               enqueue?: false
+             )
+
+    assert {:ok, started} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "export-model",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "sanitized export"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => "answer",
+                 "route_id" => "openrouter:preferred",
+                 "provider_elapsed_ms" => 120,
+                 "failure_category" => "provider_timeout"
+               }
+             })
+
+    attempt =
+      started
+      |> Attempt.update_changeset(%{
+        status: "failed",
+        error_type: "timeout",
+        error_message: "EXPORT_PRIVATE_PROVIDER_BODY",
+        latency_ms: 150,
+        input_tokens: 20,
+        output_tokens: 0,
+        estimated_cost_micros: 5
+      })
+      |> Repo.update!()
+
+    {session, turn, attempt}
+  end
+end

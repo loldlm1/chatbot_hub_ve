@@ -189,7 +189,9 @@ async function verifyTenantOverview(page, path) {
     "href",
     `/admin/tenants/${TENANT_ID}/settings`
   );
-  await expect(page.getByText("Failed LLM attempt", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Failed LLM attempt", exact: true }).first()
+  ).toBeVisible();
 }
 
 async function verifyAnalytics(page, path) {
@@ -219,7 +221,10 @@ async function verifyAnalytics(page, path) {
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Investigate", exact: true }).first()
-  ).toHaveAttribute("href", `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`);
+  ).toHaveAttribute(
+    "href",
+    new RegExp(`^/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}\\?return_to=`)
+  );
 
   if (path === globalPath) {
     await expect(page.getByRole("combobox", { name: "Tenant", exact: true })).toBeVisible();

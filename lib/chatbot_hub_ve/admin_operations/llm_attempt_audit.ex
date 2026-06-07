@@ -281,6 +281,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
     |> order_by([row], asc: row.attempt_number, asc: row.id)
     |> Repo.all()
     |> Enum.map(&safe_attempt_row/1)
+    |> attach_sibling_diagnoses()
   end
 
   defp safe_attempt(%Attempt{} = attempt) do
@@ -765,17 +766,34 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       id: attempt.id,
       attempt_number: attempt.attempt_number,
       workflow_phase: metadata["workflow_phase"],
+      route_id: metadata["route_id"],
       provider: attempt.provider,
       model: attempt.model,
       status: attempt.status,
       error_type: attempt.error_type,
+      failure_category: metadata["failure_category"],
       contract_failure: metadata["contract_failure"],
       latency_ms: attempt.latency_ms,
+      wall_time_ms: metadata["wall_elapsed_ms"] || attempt.latency_ms,
+      provider_time_ms: metadata["provider_elapsed_ms"],
       inserted_at: attempt.inserted_at,
       total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0),
+      estimated_cost_micros: attempt.estimated_cost_micros || 0,
       provider_actual_cost_micros: attempt.provider_actual_cost_micros,
       usage_source: metadata["usage_source"] || fallback_usage_source(attempt)
     }
+  end
+
+  defp attach_sibling_diagnoses(rows) do
+    Enum.map(rows, fn row ->
+      recovered =
+        Enum.any?(rows, fn candidate ->
+          candidate.status == "succeeded" and later_attempt?(candidate, row)
+        end)
+
+      diagnosis = FailureDiagnosis.diagnose(row, recovered: recovered)
+      Map.put(row, :diagnosis, diagnosis && diagnosis.category)
+    end)
   end
 
   defp retry_or_fallback?(attempt) do

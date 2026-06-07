@@ -72,6 +72,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.LLMOperationsLive do
         filter_form={@filter_form}
         filter_errors={@filter_errors}
         reset_path={~p"/admin/tenants/#{@tenant.id}/llm-operations"}
+        return_to={analytics_path(@tenant.id, @filters)}
+        export_path={analytics_export_path(@tenant.id, @filters)}
       />
     </Layouts.app>
     """
@@ -86,4 +88,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.LLMOperationsLive do
 
   defp analytics_path(tenant_id, filters),
     do: ~p"/admin/tenants/#{tenant_id}/llm-operations?#{Filters.to_query_params(filters)}"
+
+  defp analytics_export_path(tenant_id, filters),
+    do: ~p"/admin/tenants/#{tenant_id}/exports/analytics?#{Filters.to_query_params(filters)}"
 end

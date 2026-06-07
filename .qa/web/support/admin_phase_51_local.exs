@@ -102,7 +102,7 @@ scope = Tenants.scope_for_tenant(tenant)
 {:ok, session} = Chat.start_session(scope, origin: "https://phase51-store.example.test")
 
 {:ok, %{turn: turn}} =
-  Chat.start_widget_turn(scope, session.public_id, "Synthetic local admin baseline question",
+  Chat.start_widget_turn(scope, session.public_id, "PHASE51_EVIDENCE_PRIVATE_CUSTOMER_TEXT",
     client_turn_id: "phase51_browser_baseline",
     enqueue?: false,
     metadata: %{"evaluation_runner" => "phase51_browser_baseline"}
@@ -122,7 +122,8 @@ scope = Tenants.scope_for_tenant(tenant)
       "execution_mode" => "synthetic_local",
       "route_id" => "fake/test",
       "provider_elapsed_ms" => 160,
-      "failure_category" => "provider_timeout"
+      "failure_category" => "provider_timeout",
+      "authorization" => "Bearer PHASE51_EVIDENCE_PRIVATE_AUTHORIZATION"
     }
   })
 
@@ -136,8 +137,41 @@ attempt =
     estimated_cost_micros: 12,
     provider_actual_cost_micros: 11,
     error_type: "timeout",
-    error_message: "Synthetic provider timeout"
+    error_message: "PHASE51_EVIDENCE_PRIVATE_PROVIDER_BODY"
   })
+  |> Repo.update!()
+
+{:ok, second_started_attempt} =
+  Attempts.create_started(scope, %{
+    chat_session_id: session.id,
+    user_message_id: turn.user_message_id,
+    provider: "fake",
+    model: "fake:comparison",
+    attempt_number: 2,
+    input_hash: :crypto.hash(:sha256, "phase51 evidence comparison"),
+    input_message_count: 1,
+    metadata: %{
+      "workflow_phase" => "answer",
+      "execution_mode" => "synthetic_local",
+      "route_id" => "fake/comparison",
+      "provider_elapsed_ms" => 140,
+      "failure_category" => "provider_timeout"
+    }
+  })
+
+second_attempt =
+  second_started_attempt
+  |> Attempt.update_changeset(%{
+    status: "failed",
+    latency_ms: 155,
+    input_tokens: 18,
+    output_tokens: 0,
+    estimated_cost_micros: 9,
+    provider_actual_cost_micros: 8,
+    error_type: "timeout",
+    error_message: "PHASE51_EVIDENCE_SECOND_PRIVATE_PROVIDER_BODY"
+  })
+  |> Ecto.Changeset.change(inserted_at: DateTime.add(attempt.inserted_at, -1, :second))
   |> Repo.update!()
 
 planner_hash = String.duplicate("e", 64)
@@ -192,10 +226,12 @@ env = [
   {"BASE_URL", "http://localhost:4002"},
   {"PLAYWRIGHT_RESPONSIVE", "true"},
   {"PHASE51_TENANT_ID", to_string(tenant.id)},
+  {"PHASE51_TENANT_PUBLIC_ID", tenant.public_id},
   {"PHASE51_TENANT_NAME", tenant.name},
   {"PHASE51_SESSION_ID", session.public_id},
   {"PHASE51_TURN_ID", turn.public_id},
   {"PHASE51_ATTEMPT_ID", to_string(attempt.id)},
+  {"PHASE51_SECOND_ATTEMPT_ID", to_string(second_attempt.id)},
   {"PHASE51_ADMIN_EMAIL", email},
   {"PHASE51_ADMIN_PASSWORD", password}
 ]
@@ -206,7 +242,12 @@ System.put_env("FORCE_COLOR", "0")
 {output, status} =
   System.cmd(
     "npx",
-    ["playwright", "test", "tests/admin-phase-51-baseline.spec.mjs"],
+    [
+      "playwright",
+      "test",
+      "tests/admin-phase-51-baseline.spec.mjs",
+      "tests/admin-evidence-tools.spec.mjs"
+    ],
     cd: Path.expand("..", __DIR__),
     env: env,
     stderr_to_stdout: true
