@@ -1,6 +1,7 @@
 defmodule ChatbotHubVeWeb.AdminComponents do
   use ChatbotHubVeWeb, :html
 
+  alias ChatbotHubVe.AdminOperations.PromptEvidence
   alias ChatbotHubVe.Audit.JSONSanitizer
 
   attr :title, :string, required: true
@@ -491,10 +492,19 @@ defmodule ChatbotHubVeWeb.AdminComponents do
           class="btn btn-ghost btn-xs"
           aria-label={"Copy #{@label}"}
           title={"Copy #{@label}"}
+          data-copy-control
           phx-click={JS.dispatch("chv:copy", detail: %{target: @id})}
         >
           <.icon name="hero-clipboard" class="size-4" /> Copy
         </button>
+        <span
+          :if={@copyable}
+          id={"#{@id}-copy-status"}
+          class="sr-only"
+          aria-live="polite"
+          aria-atomic="true"
+          data-copy-status-for={@id}
+        />
       </div>
       <pre id={@id} class="admin-code-viewer">{@safe_content}</pre>
     </section>
@@ -738,101 +748,163 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   def prompt_manifest_panel(assigns) do
     assigns =
       assigns
-      |> assign(:layers, prompt_manifest_layers(assigns.manifest))
-      |> assign(:format_label, prompt_manifest_format_label(assigns.manifest))
-      |> assign(:supporting_payload, prompt_manifest_supporting_payload(assigns.manifest))
+      |> assign(:evidence, PromptEvidence.ensure(assigns.manifest))
 
     ~H"""
-    <details class="rounded-md border border-base-300 bg-base-200/20 p-3 text-sm" open={@open}>
+    <details
+      class="rounded-md border border-base-300 bg-base-200/20 p-3 text-sm"
+      open={@open}
+      data-prompt-evidence={@evidence.id}
+    >
       <summary class="cursor-pointer">
         <span class="inline-flex min-w-0 flex-wrap items-center gap-2 align-middle">
-          <span class="font-semibold">{prompt_manifest_value(@manifest, :workflow_phase)}</span>
-          <span class="badge badge-sm badge-neutral">{@format_label}</span>
+          <span class="font-semibold">{@evidence.summary.workflow_phase}</span>
+          <span class={["badge badge-sm", prompt_format_badge_class(@evidence.summary.format_label)]}>
+            {@evidence.summary.format_label}
+          </span>
           <span class="text-xs text-base-content/60">
-            {prompt_manifest_value(@manifest, :input_message_count)} messages
+            {@evidence.summary.input_message_count} messages
           </span>
           <span class="font-mono text-xs text-base-content/60">
-            {prompt_manifest_value(@manifest, :input_token_estimate)} tokens
+            {@evidence.summary.input_token_estimate} tokens
+          </span>
+          <span class={["badge badge-sm", prompt_budget_state_class(@evidence.budget.state)]}>
+            {prompt_budget_state_label(@evidence.budget.state)}
           </span>
         </span>
       </summary>
 
-      <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <dt class="text-base-content/60">Attempt</dt>
-          <dd>{prompt_manifest_value(@manifest, :llm_attempt_id)}</dd>
-        </div>
-        <div>
-          <dt class="text-base-content/60">Prompt kind</dt>
-          <dd class="break-words">{prompt_manifest_metadata(@manifest, "prompt_kind")}</dd>
-        </div>
-        <div>
-          <dt class="text-base-content/60">Planner stage</dt>
-          <dd class="break-words">{prompt_manifest_metadata(@manifest, "planner_stage")}</dd>
-        </div>
-        <div>
-          <dt class="text-base-content/60">Variant</dt>
-          <dd class="break-words">{prompt_manifest_metadata(@manifest, "prompt_variant")}</dd>
-        </div>
+      <dl class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <.prompt_metric label="Attempt" value={@evidence.llm_attempt_id || "Unavailable"} />
+        <.prompt_metric label="Prompt kind" value={@evidence.summary.prompt_kind} />
+        <.prompt_metric label="Planner stage" value={@evidence.summary.planner_stage} />
+        <.prompt_metric label="Variant" value={@evidence.summary.prompt_variant} />
+        <.prompt_metric label="Selected layers" value={@evidence.summary.selected_layer_count} />
+        <.prompt_metric label="Omitted layers" value={@evidence.summary.omitted_layer_count} />
+        <.prompt_metric label="Source tokens" value={@evidence.summary.source_total_tokens} />
+        <.prompt_metric label="Registry" value={@evidence.summary.registry_version} />
       </dl>
 
-      <div :if={prompt_source_tokens(@manifest) != []} class="mt-3">
-        <p class="text-xs font-semibold uppercase text-base-content/60">Source tokens</p>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <span
-            :for={{name, tokens} <- prompt_source_tokens(@manifest)}
-            class="rounded-full border border-base-300 bg-base-100 px-2 py-1 font-mono text-xs"
-          >
-            {name}: {tokens}
+      <section class="mt-4 rounded-md border border-base-300 bg-base-100 p-3">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+              Budget utilization
+            </h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Source totals reconcile when source tokens, layer totals, and input estimate match.
+            </p>
+          </div>
+          <span class={["badge badge-sm", prompt_budget_state_class(@evidence.budget.state)]}>
+            {prompt_budget_state_label(@evidence.budget.state)}
           </span>
         </div>
-      </div>
+        <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <.prompt_metric
+            label="Input estimate"
+            value={"#{@evidence.budget.input_token_estimate} tokens"}
+          />
+          <.prompt_metric label="Layer total" value={"#{@evidence.budget.layer_total_tokens} tokens"} />
+          <.prompt_metric
+            label="Source total"
+            value={"#{@evidence.budget.source_total_tokens} tokens"}
+          />
+          <.prompt_metric label="Hard cap" value={prompt_budget_cap(@evidence.budget)} />
+        </dl>
+        <div
+          :if={@evidence.budget.utilization_percent}
+          class="mt-3"
+          role="meter"
+          aria-label="Prompt budget utilization"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={@evidence.budget.utilization_percent}
+        >
+          <div class="h-2 overflow-hidden rounded-full bg-base-300">
+            <div
+              class="h-full rounded-full bg-primary"
+              style={"width: #{@evidence.budget.utilization_percent}%"}
+            />
+          </div>
+          <p class="mt-1 text-xs text-base-content/60">
+            {@evidence.budget.utilization_percent}% of hard cap used.
+          </p>
+        </div>
+      </section>
+
+      <section :if={@evidence.diagnostics.source_tokens != []} class="mt-4">
+        <h3 class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+          Source tokens
+        </h3>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <span
+            :for={source <- @evidence.diagnostics.source_tokens}
+            class="rounded-full border border-base-300 bg-base-100 px-2 py-1 font-mono text-xs"
+          >
+            {source.name}: {source.tokens}
+          </span>
+        </div>
+      </section>
+
+      <section
+        :if={@evidence.omitted_layers != []}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3"
+      >
+        <h3 class="text-xs font-bold uppercase tracking-[0.08em] text-warning">
+          Omitted layers
+        </h3>
+        <ul class="mt-2 space-y-2 text-xs">
+          <li :for={layer <- @evidence.omitted_layers}>
+            <span class="font-semibold">{layer.name}</span>
+            <span class="text-base-content/65">
+              · {layer.token_estimate} tokens · {layer.explanation}
+            </span>
+          </li>
+        </ul>
+      </section>
 
       <div class="mt-4 space-y-3">
         <section
-          :for={{layer, layer_index} <- Enum.with_index(@layers)}
+          :for={{layer, layer_index} <- Enum.with_index(@evidence.layers)}
           class="rounded-md border border-base-300 bg-base-100 p-3"
         >
           <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
               <h3 class="break-words text-xs font-semibold uppercase text-base-content/60">
-                {prompt_layer_value(layer, "name")}
+                {layer.name}
               </h3>
               <p class="mt-1 text-xs text-base-content/60">
-                {length(prompt_layer_messages(layer))} messages · {prompt_layer_value(
-                  layer,
-                  "token_estimate"
-                )} tokens
+                {layer.message_count} messages · {layer.token_estimate} tokens · {layer.tier} · {layer.owner}
               </p>
             </div>
-            <span class="badge badge-sm badge-neutral">{prompt_layer_format_label(layer)}</span>
+            <span class={["badge badge-sm", prompt_format_badge_class(layer.format_label)]}>
+              {layer.format_label}
+            </span>
           </div>
 
           <div class="mt-3 space-y-2">
             <details
-              :for={{message, message_index} <- Enum.with_index(prompt_layer_messages(layer))}
+              :for={{message, message_index} <- Enum.with_index(layer.messages)}
               class="rounded-md bg-base-200/40"
               open
             >
-              <% format = prompt_message_format(message, layer) %>
-              <% message_payload = prompt_message_payload(message) %>
-              <% copy_id = prompt_message_copy_id(@id_prefix, @manifest, layer_index, message_index) %>
+              <% copy_id = prompt_message_copy_id(@id_prefix, @evidence, layer_index, message_index) %>
               <summary class="cursor-pointer px-3 py-2 text-xs">
                 <span class="inline-flex min-w-0 flex-wrap items-center gap-2 align-middle">
                   <span class="font-semibold uppercase text-base-content/60">
-                    {prompt_message_role(message)}
+                    {message.role}
                   </span>
-                  <span class={["badge badge-sm", prompt_format_badge_class(format)]}>
-                    {String.upcase(format)}
+                  <span class={["badge badge-sm", prompt_format_badge_class(message.format_label)]}>
+                    {message.format_label}
                   </span>
                   <span class="font-mono text-base-content/50">
-                    {prompt_message_tokens(message)} tokens
+                    {message.token_estimate} tokens
                   </span>
                   <span
-                    :if={prompt_message_hash(message) != "-"}
+                    :if={message.content_sha256_short != "unavailable"}
                     class="font-mono text-base-content/50"
                   >
-                    sha={prompt_message_hash(message)}
+                    sha={message.content_sha256_short}
                   </span>
                 </span>
               </summary>
@@ -841,35 +913,56 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                   <button
                     type="button"
                     class="btn btn-ghost btn-xs"
-                    aria-label={"Copy #{prompt_message_role(message)} prompt metadata"}
+                    aria-label={"Copy #{message.role} prompt evidence"}
+                    data-copy-control
                     phx-click={Phoenix.LiveView.JS.dispatch("chv:copy", detail: %{target: copy_id})}
                   >
                     Copy
                   </button>
+                  <span
+                    id={"#{copy_id}-copy-status"}
+                    class="sr-only"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    data-copy-status-for={copy_id}
+                  />
                 </div>
                 <pre
                   id={copy_id}
                   class="max-h-[28rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs leading-relaxed"
-                >{safe_json(message_payload)}</pre>
+                  data-safe-evidence-format={message.representation.format}
+                >{message.representation.content}</pre>
               </div>
             </details>
-            <p :if={prompt_layer_messages(layer) == []} class="text-xs text-base-content/60">
+            <p :if={layer.messages == []} class="text-xs text-base-content/60">
               No messages in this layer.
             </p>
           </div>
         </section>
-        <p :if={@layers == []} class="text-xs text-base-content/60">
+        <p :if={@evidence.layers == []} class="text-xs text-base-content/60">
           No prompt layers were recorded for this manifest.
         </p>
       </div>
 
-      <details :if={@supporting_payload != %{}} class="mt-4 rounded-md bg-base-100 p-3">
+      <details class="mt-4 rounded-md bg-base-100 p-3">
         <summary class="cursor-pointer text-xs font-semibold uppercase text-base-content/60">
-          Manifest metadata JSON
+          Raw safe prompt evidence metadata
         </summary>
-        <pre class="mt-3 max-h-80 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-200/40 p-3 text-xs">{safe_json(@supporting_payload)}</pre>
+        <pre class="mt-3 max-h-80 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-200/40 p-3 text-xs">{safe_json(@evidence.raw_safe_metadata)}</pre>
       </details>
     </details>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :any, required: true
+
+  defp prompt_metric(assigns) do
+    ~H"""
+    <div>
+      <dt class="text-base-content/60">{@label}</dt>
+      <dd class="break-words font-medium">{prompt_display(@value)}</dd>
+    </div>
     """
   end
 
@@ -958,163 +1051,40 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp workflow_snapshot_limitations(_snapshot), do: []
 
-  defp prompt_manifest_layers(manifest) do
-    manifest
-    |> prompt_manifest_value(:layers, [])
-    |> List.wrap()
-    |> Enum.filter(&is_map/1)
-  end
+  defp prompt_display(nil), do: "Unavailable"
+  defp prompt_display(""), do: "Unavailable"
+  defp prompt_display("unavailable"), do: "Unavailable"
 
-  defp prompt_manifest_format_label(manifest) do
-    formats =
-      manifest
-      |> prompt_manifest_layers()
-      |> Enum.map(&prompt_layer_format_label/1)
-      |> Enum.map(&String.downcase/1)
-      |> Enum.reject(&(&1 in ["", "empty"]))
-      |> Enum.uniq()
+  defp prompt_display(value) when is_atom(value),
+    do: value |> to_string() |> String.replace("_", " ")
 
-    case formats do
-      [] -> "EMPTY"
-      ["xml"] -> "XML"
-      ["json"] -> "JSON"
-      ["text"] -> "TEXT"
-      _formats -> "MIXED"
-    end
-  end
+  defp prompt_display(value), do: to_string(value)
 
-  defp prompt_layer_format_label(layer) do
-    formats =
-      [
-        prompt_layer_value(layer, "format", nil)
-        | layer
-          |> prompt_layer_messages()
-          |> Enum.map(&prompt_message_format(&1, layer))
-      ]
-      |> Enum.reject(&(&1 in [nil, "", "empty"]))
-      |> Enum.uniq()
+  defp prompt_budget_state_label(:reconciled), do: "Reconciled"
+  defp prompt_budget_state_label(:mismatch), do: "Mismatch"
+  defp prompt_budget_state_label(:unavailable), do: "Unavailable"
+  defp prompt_budget_state_label(value), do: prompt_display(value)
 
-    case formats do
-      [] -> "EMPTY"
-      ["xml"] -> "XML"
-      ["json"] -> "JSON"
-      ["json_schema"] -> "JSON"
-      ["text"] -> "TEXT"
-      _formats -> "MIXED"
-    end
-  end
+  defp prompt_budget_state_class(:reconciled), do: "badge-success"
+  defp prompt_budget_state_class(:mismatch), do: "badge-warning"
+  defp prompt_budget_state_class(:unavailable), do: "badge-ghost"
+  defp prompt_budget_state_class(_state), do: "badge-neutral"
 
-  defp prompt_source_tokens(manifest) do
-    manifest
-    |> prompt_manifest_value(:source_tokens, %{})
-    |> case do
-      tokens when is_map(tokens) ->
-        tokens
-        |> Enum.sort_by(fn {name, _tokens} -> to_string(name) end)
-        |> Enum.map(fn {name, tokens} -> {to_string(name), tokens} end)
+  defp prompt_budget_cap(%{hard_input_cap_tokens: nil}), do: "Unavailable"
+  defp prompt_budget_cap(%{hard_input_cap_tokens: cap}), do: "#{cap} tokens"
 
-      _other ->
-        []
-    end
-  end
-
-  defp prompt_manifest_supporting_payload(manifest) do
-    [
-      {"source_tokens", prompt_manifest_value(manifest, :source_tokens, %{})},
-      {"metadata", prompt_manifest_value(manifest, :metadata, %{})},
-      {"memory_snapshot", prompt_manifest_value(manifest, :memory_snapshot, %{})},
-      {"summary_snapshot", prompt_manifest_value(manifest, :summary_snapshot, %{})},
-      {"transcript_range", prompt_manifest_value(manifest, :transcript_range, %{})},
-      {"recall", prompt_manifest_value(manifest, :recall, %{})},
-      {"inserted_at", prompt_manifest_value(manifest, :inserted_at, nil)}
-    ]
-    |> Enum.reject(fn
-      {_key, nil} -> true
-      {_key, ""} -> true
-      {_key, value} when value == %{} -> true
-      {_key, value} when value == [] -> true
-      _entry -> false
-    end)
-    |> Map.new()
-  end
-
-  defp prompt_manifest_metadata(manifest, key) do
-    case prompt_manifest_value(manifest, :metadata, %{}) do
-      metadata when is_map(metadata) -> map_value(metadata, key, "-")
-      _other -> "-"
-    end
-  end
-
-  defp prompt_manifest_value(manifest, key, default \\ "-")
-
-  defp prompt_manifest_value(manifest, key, default) when is_map(manifest),
-    do: map_value(manifest, key, default)
-
-  defp prompt_manifest_value(_manifest, _key, default), do: default
-
-  defp prompt_layer_value(layer, key, default \\ "-")
-
-  defp prompt_layer_value(layer, key, default) when is_map(layer),
-    do: map_value(layer, key, default)
-
-  defp prompt_layer_value(_layer, _key, default), do: default
-
-  defp prompt_layer_messages(layer) when is_map(layer) do
-    layer
-    |> prompt_layer_value("messages", [])
-    |> List.wrap()
-    |> Enum.filter(&is_map/1)
-  end
-
-  defp prompt_layer_messages(_layer), do: []
-
-  defp prompt_message_role(message) when is_map(message),
-    do: map_value(message, "role", "message")
-
-  defp prompt_message_format(message, layer) do
-    case map_value(message, "format", prompt_layer_value(layer, "format", "")) do
-      format when is_binary(format) and format != "" -> format
-      _other -> "empty"
-    end
-  end
-
-  defp prompt_message_tokens(message) when is_map(message),
-    do: map_value(message, "token_estimate", 0)
-
-  defp prompt_message_hash(message) when is_map(message) do
-    message
-    |> map_value("content_sha256", "-")
-    |> case do
-      hash when is_binary(hash) -> String.slice(hash, 0, 12)
-      _other -> "-"
-    end
-  end
-
-  defp prompt_message_payload(message) when is_map(message) do
-    message
-    |> Map.drop(["content", :content])
-    |> Map.drop(["prompt", :prompt, "raw_content", :raw_content, "raw_prompt", :raw_prompt])
-  end
-
-  defp prompt_format_badge_class("xml"), do: "badge-info"
-  defp prompt_format_badge_class("json"), do: "badge-success"
-  defp prompt_format_badge_class("json_schema"), do: "badge-success"
-  defp prompt_format_badge_class("empty"), do: "badge-ghost"
+  defp prompt_format_badge_class("XML"), do: "badge-info"
+  defp prompt_format_badge_class("JSON"), do: "badge-success"
+  defp prompt_format_badge_class("TEXT"), do: "badge-neutral"
+  defp prompt_format_badge_class("Markdown"), do: "badge-neutral"
+  defp prompt_format_badge_class("MIXED"), do: "badge-warning"
+  defp prompt_format_badge_class("EMPTY"), do: "badge-ghost"
   defp prompt_format_badge_class(_format), do: "badge-neutral"
 
-  defp prompt_message_copy_id(id_prefix, manifest, layer_index, message_index) do
-    manifest_id =
-      manifest
-      |> prompt_manifest_value(:id, "unpersisted")
-      |> to_string()
-
-    [id_prefix, manifest_id, layer_index, message_index]
+  defp prompt_message_copy_id(id_prefix, evidence, layer_index, message_index) do
+    [id_prefix, Map.get(evidence, :id, "unpersisted"), layer_index, message_index]
     |> Enum.map(&dom_token/1)
     |> Enum.join("-")
-  end
-
-  defp map_value(map, key, default) when is_map(map) do
-    Map.get(map, key) || Map.get(map, to_string(key)) || default
   end
 
   defp dom_token(value) do

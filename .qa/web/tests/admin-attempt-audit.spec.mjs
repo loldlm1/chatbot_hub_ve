@@ -13,7 +13,7 @@ const EXPECTED_TEXTS = (
   .filter(Boolean);
 const EXPECTED_PROMPT_LAYER_TEXTS = (
   process.env.ATTEMPT_AUDIT_EXPECTED_PROMPT_LAYER_TEXTS ||
-  "planner_review_policy,content_sha256,sha="
+  "planner_review_policy,content_sha256,sha=,Budget utilization,Raw safe prompt evidence metadata"
 )
   .split(",")
   .map((text) => text.trim())
@@ -48,8 +48,7 @@ test("admin attempt inspector renders safe structures", async ({ page }) => {
     await expect(page.getByText(expectedLayerText).first()).toBeVisible();
   }
   await expect(page.getByText("XML").first()).toBeVisible();
-  await expect(page.getByText("JSON").first()).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Copy system prompt metadata/i }).first()
+    page.getByRole("button", { name: /Copy system prompt evidence/i }).first()
   ).toBeVisible();
 });

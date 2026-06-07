@@ -1,5 +1,6 @@
 alias ChatbotHubVe.Accounts
 alias ChatbotHubVe.Chat
+alias ChatbotHubVe.Chat.ContextManifests
 alias ChatbotHubVe.LLM.Attempt
 alias ChatbotHubVe.LLM.Attempts
 alias ChatbotHubVe.Repo
@@ -136,6 +137,54 @@ attempt =
     error_message: "Synthetic provider timeout"
   })
   |> Repo.update!()
+
+planner_hash = String.duplicate("e", 64)
+workflow_hash = String.duplicate("f", 64)
+
+{:ok, _manifest} =
+  ContextManifests.create_for_attempt(scope, attempt, %{
+    "input_token_estimate" => 40,
+    "source_tokens" => %{
+      "planner_contract" => 20,
+      "workflow_state" => 20
+    },
+    "metadata" => %{
+      "prompt_kind" => "planner",
+      "planner_stage" => "initial",
+      "prompt_window" => %{
+        "policy" => "phase_50_layer_window_v1",
+        "hard_input_cap_tokens" => 100,
+        "selected_message_count" => 2,
+        "omitted_count" => 0,
+        "omitted_token_estimate" => 0,
+        "omitted_layers" => []
+      }
+    },
+    "layers" => [
+      %{
+        "name" => "planner_contract",
+        "token_estimate" => 20,
+        "messages" => [
+          %{
+            "role" => "system",
+            "content_sha256" => planner_hash,
+            "token_estimate" => 20
+          }
+        ]
+      },
+      %{
+        "name" => "workflow_state",
+        "token_estimate" => 20,
+        "messages" => [
+          %{
+            "role" => "system",
+            "content_sha256" => workflow_hash,
+            "token_estimate" => 20
+          }
+        ]
+      }
+    ]
+  })
 
 env = [
   {"BASE_URL", "http://localhost:4002"},

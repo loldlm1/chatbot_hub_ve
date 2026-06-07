@@ -7,6 +7,8 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
   metadata into a deterministic timeline.
   """
 
+  alias ChatbotHubVe.AdminOperations.PromptEvidence
+
   @context_limit 24
 
   defstruct [
@@ -250,7 +252,7 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       structured_outputs: Map.get(audit, :structured_output_audits, []),
       provider_path_events: Map.get(audit, :provider_path_events, []),
       runtime_diagnostics: Map.get(audit, :runtime_diagnostics, []),
-      prompt_manifests: Map.get(audit, :context_manifests, []),
+      prompt_manifests: audit |> Map.get(:context_manifests, []) |> PromptEvidence.list(),
       workflow_state_snapshots: Map.get(audit, :workflow_state_snapshots, []),
       retrieval_traces: Map.get(audit, :retrieval_traces, []),
       current_summary: Map.get(audit, :current_summary),

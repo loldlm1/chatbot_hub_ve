@@ -79,11 +79,15 @@ window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
 const copyText = async text => {
-  if (!text) return
+  if (!text) throw new Error("empty copy target")
 
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text)
-    return
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch (_error) {
+      // Fall through to the textarea path for browser-test and locked-down admin contexts.
+    }
   }
 
   const textarea = document.createElement("textarea")
@@ -93,8 +97,29 @@ const copyText = async text => {
   textarea.style.top = "-1000px"
   document.body.appendChild(textarea)
   textarea.select()
-  document.execCommand("copy")
+  const copied = document.execCommand("copy")
   textarea.remove()
+
+  if (!copied) throw new Error("copy command rejected")
+}
+
+const copyStatusRegions = targetId =>
+  Array.from(document.querySelectorAll("[data-copy-status-for]"))
+    .filter(element => element.dataset.copyStatusFor === targetId)
+
+const announceCopyStatus = (source, targetId, message) => {
+  const localRegions = Array.from(
+    source?.closest?.("[data-copy-control]")?.querySelectorAll?.("[data-copy-status]") || []
+  )
+  const regions = [...localRegions, ...copyStatusRegions(targetId)]
+  const uniqueRegions = [...new Set(regions)]
+
+  uniqueRegions.forEach(region => {
+    region.textContent = ""
+    window.requestAnimationFrame(() => {
+      region.textContent = message
+    })
+  })
 }
 
 window.addEventListener("chv:copy", event => {
@@ -102,7 +127,9 @@ window.addEventListener("chv:copy", event => {
   const target = targetId ? document.getElementById(targetId) : null
   const text = target?.innerText || target?.textContent || ""
 
-  copyText(text).catch(() => {})
+  copyText(text)
+    .then(() => announceCopyStatus(event.target, targetId, "Copied safe evidence."))
+    .catch(() => announceCopyStatus(event.target, targetId, "Copy failed."))
 })
 
 window.addEventListener("change", event => {

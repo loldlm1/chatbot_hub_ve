@@ -120,7 +120,10 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
     assert fallback.terminal_reason == "route_exhausted"
     assert fallback.candidate == "primary/2/ordered"
 
-    assert workspace.diagnostics.prompt_manifests != []
+    assert [prompt_evidence] = workspace.diagnostics.prompt_manifests
+    assert prompt_evidence.evidence_contract == "prompt_evidence_v1"
+    assert prompt_evidence.summary.budget_state == :unavailable
+    assert prompt_evidence.raw_safe_metadata.raw_prompt_available? == false
     assert workspace.diagnostics.workflow_state_snapshots != []
     assert workspace.raw_safe_metadata.evidence_levels.raw_safe =~ "Sanitized JSON"
     refute inspect(workspace) =~ "PRIVATE_PROMPT_SHOULD_NOT_RENDER"

@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
 
   alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.AdminOperations.FailureDiagnosis
+  alias ChatbotHubVe.AdminOperations.PromptEvidence
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
@@ -701,7 +702,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
 
   defp prompt_references(audit) do
     %{
-      manifests: audit.context_manifests,
+      manifests: PromptEvidence.list(audit.context_manifests),
       structured_outputs: audit.structured_output_audits,
       workflow_state_snapshots: audit.workflow_state_snapshots,
       tool_loop_audits: audit.tool_loop_audits,

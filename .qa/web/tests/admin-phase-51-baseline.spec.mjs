@@ -279,6 +279,9 @@ async function verifyAttemptInspector(page, path) {
   await expect(page.getByText("Safe request structure", { exact: true })).toBeVisible();
   await expect(page.getByText("Safe response structure", { exact: true })).toBeVisible();
   await expect(page.getByText("Raw safe metadata", { exact: true })).toBeVisible();
+  await expect(page.getByText("Budget utilization", { exact: true })).toBeVisible();
+  await expect(page.getByText("Reconciled", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Raw safe prompt evidence metadata", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Provider request JSON", exact: true })
   ).toHaveCount(0);
@@ -286,6 +289,11 @@ async function verifyAttemptInspector(page, path) {
     page.getByRole("heading", { name: "Provider output JSON", exact: true })
   ).toHaveCount(0);
   await expect(page.getByText("Exact backend request body", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Copy system prompt evidence/i }).first().click();
+  await expect(
+    page.locator("span[data-copy-status-for]").filter({ hasText: "Copied safe evidence." }).first()
+  ).toHaveText("Copied safe evidence.");
 }
 
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
