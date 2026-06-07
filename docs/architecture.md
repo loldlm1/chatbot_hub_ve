@@ -430,6 +430,38 @@ configured as the expected embedding provider, active catalog chunks should not
 remain on `local:hash-v1`, pending, or failed before scarce OpenRouter live QA
 requests are spent.
 
+## Phase 51 Admin Query Baseline
+
+Admin operations list state is parsed through
+`ChatbotHubVe.AdminOperations.Filters`. It allowlists filter, sort, evidence,
+pagination, cursor, and internal return-path values. Tenant presentation reads
+require `Tenants.Scope`; `ConversationExplorer` applies the tenant predicate to
+sessions and each aggregate/event subquery before filtering, ordering, or
+limiting results. Its row contract contains identifiers, statuses, counts,
+latency, token, and cost aggregates only. It excludes messages, prompts,
+provider payloads, unrestricted metadata, anonymous references, and errors.
+
+On June 7, 2026, local `EXPLAIN (ANALYZE, BUFFERS)` checks used 14 sessions, 9
+turns, 11 attempts, 4 provider-path events, 6 workflow steps, and 25 usage
+events. The tenant-scoped conversation aggregate completed in 3.999 ms.
+Recent turns completed in 0.164 ms, recent attempts in 0.799 ms,
+provider-path events in 1.026 ms, workflow steps in 0.872 ms, usage events in
+0.811 ms, and bounded session export candidates in 0.135-0.190 ms.
+
+Existing tenant-leading indexes served sessions, attempts, provider-path
+events, workflow steps, and usage events. PostgreSQL chose sequential scans for
+the 9-row turns table in the recent and export checks; that is cheaper at the
+measured cardinality and does not justify another index. No Phase 51 index
+migration was added.
+
+Re-run the same plans against production-like cardinality before adding
+`(tenant_id, last_seen_at, id)` or `(tenant_id, inserted_at, id)` ordering
+indexes. Add one only when the measured plan shows material tenant-row
+filtering, sorting, or latency beyond the bounded admin target. A production
+index migration must review write amplification and disk space, use concurrent
+PostgreSQL index creation/removal when lock duration would affect live traffic,
+and provide a reversible `down/0` that drops only the named Phase 51 index.
+
 ## Tenant Scope Convention
 
 `ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
