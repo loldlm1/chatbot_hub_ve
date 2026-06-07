@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.AdminOperations.FailureDiagnosis
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
@@ -85,15 +86,28 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
     with {:ok, id} <- normalize_attempt_id(attempt_id),
          %Attempt{} = attempt <- attempt(scope, id) do
       attempt_ids = [attempt.id]
+      attempt_view = safe_attempt(attempt)
+      io_audit = io_audit(scope, attempt)
+      sibling_attempts = sibling_attempts(scope, attempt)
+      recovered = recovered_after?(attempt, sibling_attempts)
 
       {:ok,
        %{
-         attempt: safe_attempt(attempt),
+         attempt: attempt_view,
+         diagnosis:
+           FailureDiagnosis.diagnose(
+             Map.put(
+               attempt_view,
+               :provider_http_status,
+               io_audit && Map.get(io_audit, :provider_http_status)
+             ),
+             recovered: recovered
+           ),
          session: safe_session(attempt.chat_session),
          turn: safe_turn(turn_for_attempt(scope, attempt)),
          user_message: safe_message(attempt.user_message),
          assistant_message: safe_message(attempt.assistant_message),
-         io_audit: io_audit(scope, attempt),
+         io_audit: io_audit,
          context_manifests:
            scope
            |> ContextManifests.list_for_attempts(attempt_ids)
@@ -110,7 +124,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
          workflow_state_snapshots: WorkflowStateAudit.list_for_attempts(scope, attempt_ids),
          workflow_steps: workflow_steps(scope, attempt),
          retrieval_traces: retrieval_traces(scope, attempt),
-         sibling_attempts: sibling_attempts(scope, attempt)
+         sibling_attempts: sibling_attempts
        }}
     else
       {:error, :invalid_id} -> {:error, :not_found}
@@ -214,6 +228,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       ordered_route_exhausted: metadata["ordered_route_exhausted"],
       ordered_route_fallback_reason: metadata["ordered_route_fallback_reason"],
       terminal_failure_reason: metadata["terminal_failure_reason"],
+      response_retry_decision: metadata["response_retry_decision"],
       requested_model: requested_model(attempt),
       attempt_number: attempt.attempt_number,
       input_message_count: attempt.input_message_count,
@@ -247,6 +262,8 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       finish_reason: metadata["finish_reason"],
       contract_failure: metadata["contract_failure"],
       failure_category: metadata["failure_category"],
+      strict_schema_failure_category: metadata["strict_schema_failure_category"],
+      structured_output_requested: metadata["structured_output_requested"],
       response_parse_error: metadata["response_parse_error"],
       provider_correlation: metadata["provider_correlation"] || %{},
       openrouter: metadata["openrouter"] || %{},
@@ -271,10 +288,25 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       error_type: attempt.error_type,
       contract_failure: metadata["contract_failure"],
       latency_ms: attempt.latency_ms,
+      inserted_at: attempt.inserted_at,
       total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0),
       provider_actual_cost_micros: attempt.provider_actual_cost_micros,
       usage_source: metadata["usage_source"] || fallback_usage_source(attempt)
     }
+  end
+
+  defp recovered_after?(%Attempt{} = attempt, sibling_attempts) do
+    Enum.any?(sibling_attempts, fn sibling ->
+      sibling.status == "succeeded" and later_attempt?(sibling, attempt)
+    end)
+  end
+
+  defp later_attempt?(candidate, attempt) do
+    case DateTime.compare(candidate.inserted_at, attempt.inserted_at) do
+      :gt -> true
+      :eq -> candidate.id > attempt.id
+      :lt -> false
+    end
   end
 
   defp fallback_usage_source(%Attempt{provider_actual_cost_micros: cost})

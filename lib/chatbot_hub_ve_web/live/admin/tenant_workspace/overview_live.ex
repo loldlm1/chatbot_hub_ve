@@ -185,6 +185,9 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.OverviewLive do
                 Investigate
               </.link>
             </div>
+            <div :if={Map.get(issue, :diagnosis)} class="mt-3">
+              <.diagnosis diagnosis={Map.get(issue, :diagnosis)} compact />
+            </div>
           </li>
         </ul>
 

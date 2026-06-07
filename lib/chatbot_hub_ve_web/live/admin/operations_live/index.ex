@@ -425,6 +425,9 @@ defmodule ChatbotHubVeWeb.Admin.OperationsLive.Index do
                   </div>
                   <.status value={if event.recovered, do: "recovered", else: "failed"} compact />
                 </div>
+                <div :if={event.diagnosis} class="mt-3">
+                  <.diagnosis diagnosis={event.diagnosis} compact />
+                </div>
                 <div class="mt-2 flex flex-wrap gap-3 text-sm">
                   <.link
                     navigate={~p"/admin/tenants/#{event.tenant_id}/attempts/#{event.attempt_id}"}

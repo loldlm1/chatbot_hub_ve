@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.AdminOperations.FailureDiagnosis
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.AdminOperations.Filters.Cursor
   alias ChatbotHubVe.Chat.Session
@@ -27,6 +28,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
       :turn_count,
       :attempt_count,
       :failure_count,
+      :diagnosis,
       :last_activity_at,
       :average_latency_ms,
       :input_tokens,
@@ -77,6 +79,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
   @spec query(Scope.t(), Filters.t()) :: Ecto.Query.t()
   def query(%Scope{} = scope, %Filters{} = filters) do
     attempts = attempt_stats_query(scope)
+    latest_failures = latest_failure_query(scope)
     matching_attempts = matching_attempts_query(scope, filters)
     turns = turn_stats_query(scope)
 
@@ -101,6 +104,14 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
         matching_attempt.tenant_id == session.tenant_id and
           matching_attempt.chat_session_id == session.id
     )
+    |> join(
+      :left,
+      [session, _turn_stats, _attempt_stats, _matching_attempt],
+      latest_failure in subquery(latest_failures),
+      on:
+        latest_failure.tenant_id == session.tenant_id and
+          latest_failure.chat_session_id == session.id
+    )
     |> apply_date_filters(filters)
     |> apply_attempt_presence_filter(filters)
     |> apply_outcome_filter(filters)
@@ -108,7 +119,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
     |> apply_cursor(filters)
     |> apply_sort(filters)
     |> apply_pagination(filters)
-    |> select([session, turn_stats, attempt_stats, _matching_attempt], %{
+    |> select([session, turn_stats, attempt_stats, _matching_attempt, latest_failure], %{
       session_id: session.id,
       session_public_id: session.public_id,
       session_status: session.status,
@@ -123,7 +134,18 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
       average_latency_ms: attempt_stats.average_latency_ms,
       input_tokens: fragment("COALESCE(?, 0)", attempt_stats.input_tokens),
       output_tokens: fragment("COALESCE(?, 0)", attempt_stats.output_tokens),
-      estimated_cost_micros: fragment("COALESCE(?, 0)", attempt_stats.estimated_cost_micros)
+      estimated_cost_micros: fragment("COALESCE(?, 0)", attempt_stats.estimated_cost_micros),
+      failure_status: latest_failure.status,
+      failure_error_type: latest_failure.error_type,
+      failure_category: latest_failure.failure_category,
+      contract_failure: latest_failure.contract_failure,
+      strict_schema_failure_category: latest_failure.strict_schema_failure_category,
+      failure_workflow_phase: latest_failure.workflow_phase,
+      response_retry_decision: latest_failure.response_retry_decision,
+      ordered_route_exhausted: latest_failure.ordered_route_exhausted,
+      terminal_failure_reason: latest_failure.terminal_failure_reason,
+      provider_correlation: latest_failure.provider_correlation,
+      failure_recovered: latest_failure.recovered
     })
   end
 
@@ -162,6 +184,57 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
       input_tokens: sum(attempt.input_tokens),
       output_tokens: sum(attempt.output_tokens),
       estimated_cost_micros: sum(attempt.estimated_cost_micros)
+    })
+  end
+
+  defp latest_failure_query(%Scope{} = scope) do
+    Attempt
+    |> where([attempt], attempt.tenant_id == ^scope.tenant_id and attempt.status == "failed")
+    |> order_by(
+      [attempt],
+      asc: attempt.tenant_id,
+      asc: attempt.chat_session_id,
+      desc: attempt.inserted_at,
+      desc: attempt.id
+    )
+    |> distinct([attempt], [attempt.tenant_id, attempt.chat_session_id])
+    |> select([attempt], %{
+      tenant_id: attempt.tenant_id,
+      chat_session_id: attempt.chat_session_id,
+      status: attempt.status,
+      error_type: attempt.error_type,
+      failure_category: fragment("?->>'failure_category'", attempt.metadata),
+      contract_failure: fragment("?->>'contract_failure'", attempt.metadata),
+      strict_schema_failure_category:
+        fragment("?->>'strict_schema_failure_category'", attempt.metadata),
+      workflow_phase: fragment("?->>'workflow_phase'", attempt.metadata),
+      response_retry_decision: fragment("?->>'response_retry_decision'", attempt.metadata),
+      ordered_route_exhausted: fragment("?->>'ordered_route_exhausted'", attempt.metadata),
+      terminal_failure_reason: fragment("?->>'terminal_failure_reason'", attempt.metadata),
+      provider_correlation: fragment("?->'provider_correlation'", attempt.metadata),
+      recovered:
+        fragment(
+          """
+          EXISTS (
+            SELECT 1
+            FROM llm_attempts AS recovery
+            WHERE recovery.tenant_id = ?
+              AND recovery.chat_session_id = ?
+              AND recovery.user_message_id = ?
+              AND recovery.status = 'succeeded'
+              AND (
+                recovery.inserted_at > ?
+                OR (recovery.inserted_at = ? AND recovery.id > ?)
+              )
+          )
+          """,
+          attempt.tenant_id,
+          attempt.chat_session_id,
+          attempt.user_message_id,
+          attempt.inserted_at,
+          attempt.inserted_at,
+          attempt.id
+        )
     })
   end
 
@@ -434,7 +507,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
 
   defp to_row(row) do
     failure_count = row.failed_turn_count + row.failed_attempt_count
-    recovered = row.failed_attempt_count > 0 and row.succeeded_attempt_count > 0
+    recovered = row.failure_recovered || false
 
     %Row{
       session_public_id: row.session_public_id,
@@ -444,6 +517,22 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
       turn_count: row.turn_count,
       attempt_count: row.attempt_count,
       failure_count: failure_count,
+      diagnosis:
+        FailureDiagnosis.diagnose(
+          %{
+            status: row.failure_status,
+            error_type: row.failure_error_type,
+            failure_category: row.failure_category,
+            contract_failure: row.contract_failure,
+            strict_schema_failure_category: row.strict_schema_failure_category,
+            workflow_phase: row.failure_workflow_phase,
+            response_retry_decision: row.response_retry_decision,
+            ordered_route_exhausted: row.ordered_route_exhausted,
+            terminal_failure_reason: row.terminal_failure_reason,
+            provider_correlation: row.provider_correlation
+          },
+          recovered: recovered
+        ),
       last_activity_at: row.last_activity_at,
       average_latency_ms: normalize_average(row.average_latency_ms),
       input_tokens: row.input_tokens,

@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.AdminOperations do
   import Ecto.Query
 
   alias ChatbotHubVe.AdminOperations.ConversationExplorer
+  alias ChatbotHubVe.AdminOperations.FailureDiagnosis
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.AdminOperations.OperationsOverview
   alias ChatbotHubVe.AdminOperations.OperationsOverview.Filters, as: OperationsFilters
@@ -370,6 +371,7 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps_for_turn(scope, turn),
            workflow_state_snapshots: WorkflowStateAudit.list_for_turn(scope, turn),
            attempts: attempts,
+           primary_diagnosis: FailureDiagnosis.primary(Enum.map(attempts, & &1.diagnosis)),
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
            provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
@@ -444,6 +446,7 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps,
            workflow_state_snapshots: WorkflowStateAudit.list_for_attempts(scope, attempt_ids),
            attempts: attempts,
+           primary_diagnosis: FailureDiagnosis.primary(Enum.map(attempts, & &1.diagnosis)),
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
            provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
@@ -629,6 +632,10 @@ defmodule ChatbotHubVe.AdminOperations do
       llm_response_retry_remaining:
         fragment("?->>?", attempt.metadata, "llm_response_retry_remaining"),
       response_retry_decision: fragment("?->>?", attempt.metadata, "response_retry_decision"),
+      ordered_route_exhausted: fragment("?->>?", attempt.metadata, "ordered_route_exhausted"),
+      ordered_route_fallback_reason:
+        fragment("?->>?", attempt.metadata, "ordered_route_fallback_reason"),
+      terminal_failure_reason: fragment("?->>?", attempt.metadata, "terminal_failure_reason"),
       reasoning_preserved: fragment("?->>?", attempt.metadata, "reasoning_preserved"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       openrouter: fragment("?->?", attempt.metadata, "openrouter"),
@@ -638,6 +645,8 @@ defmodule ChatbotHubVe.AdminOperations do
       error_type: attempt.error_type,
       failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
       contract_failure: fragment("?->>?", attempt.metadata, "contract_failure"),
+      strict_schema_failure_category:
+        fragment("?->>?", attempt.metadata, "strict_schema_failure_category"),
       planner_output_length: fragment("?->>?", attempt.metadata, "planner_output_length"),
       planner_output_sha256: fragment("?->>?", attempt.metadata, "planner_output_sha256"),
       planner_output_excerpt_redacted:
@@ -664,6 +673,7 @@ defmodule ChatbotHubVe.AdminOperations do
       structured_output_schema_bytes:
         fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
       response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      diagnosis_group_id: attempt.user_message_id,
       tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
       provider_require_parameters:
         fragment("?->>?", attempt.metadata, "provider_require_parameters"),
@@ -681,6 +691,7 @@ defmodule ChatbotHubVe.AdminOperations do
       inserted_at: attempt.inserted_at
     })
     |> Repo.all()
+    |> attach_attempt_diagnoses()
   end
 
   defp workflow_steps_for_session(%Scope{} = scope, %Session{} = session) do
@@ -1299,6 +1310,10 @@ defmodule ChatbotHubVe.AdminOperations do
       llm_response_retry_remaining:
         fragment("?->>?", attempt.metadata, "llm_response_retry_remaining"),
       response_retry_decision: fragment("?->>?", attempt.metadata, "response_retry_decision"),
+      ordered_route_exhausted: fragment("?->>?", attempt.metadata, "ordered_route_exhausted"),
+      ordered_route_fallback_reason:
+        fragment("?->>?", attempt.metadata, "ordered_route_fallback_reason"),
+      terminal_failure_reason: fragment("?->>?", attempt.metadata, "terminal_failure_reason"),
       reasoning_preserved: fragment("?->>?", attempt.metadata, "reasoning_preserved"),
       provider_correlation: fragment("?->?", attempt.metadata, "provider_correlation"),
       openrouter: fragment("?->?", attempt.metadata, "openrouter"),
@@ -1308,6 +1323,8 @@ defmodule ChatbotHubVe.AdminOperations do
       error_type: attempt.error_type,
       failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
       contract_failure: fragment("?->>?", attempt.metadata, "contract_failure"),
+      strict_schema_failure_category:
+        fragment("?->>?", attempt.metadata, "strict_schema_failure_category"),
       planner_output_length: fragment("?->>?", attempt.metadata, "planner_output_length"),
       planner_output_sha256: fragment("?->>?", attempt.metadata, "planner_output_sha256"),
       planner_output_excerpt_redacted:
@@ -1334,6 +1351,7 @@ defmodule ChatbotHubVe.AdminOperations do
       structured_output_schema_bytes:
         fragment("?->>?", attempt.metadata, "structured_output_schema_bytes"),
       response_format_sent: fragment("?->>?", attempt.metadata, "response_format_sent"),
+      diagnosis_group_id: attempt.user_message_id,
       tools_sent: fragment("?->>?", attempt.metadata, "tools_sent"),
       provider_require_parameters:
         fragment("?->>?", attempt.metadata, "provider_require_parameters"),
@@ -1351,6 +1369,29 @@ defmodule ChatbotHubVe.AdminOperations do
       inserted_at: attempt.inserted_at
     })
     |> Repo.all()
+    |> attach_attempt_diagnoses()
+  end
+
+  defp attach_attempt_diagnoses(attempts) do
+    Enum.map(attempts, fn attempt ->
+      recovered =
+        Enum.any?(attempts, fn candidate ->
+          candidate.diagnosis_group_id == attempt.diagnosis_group_id and
+            candidate.status == "succeeded" and later_attempt?(candidate, attempt)
+        end)
+
+      attempt
+      |> Map.put(:diagnosis, FailureDiagnosis.diagnose(attempt, recovered: recovered))
+      |> Map.delete(:diagnosis_group_id)
+    end)
+  end
+
+  defp later_attempt?(candidate, attempt) do
+    case DateTime.compare(candidate.inserted_at, attempt.inserted_at) do
+      :gt -> true
+      :eq -> candidate.id > attempt.id
+      :lt -> false
+    end
   end
 
   defp retrieval_traces_for_turn(%Scope{} = scope, %Turn{} = turn) do

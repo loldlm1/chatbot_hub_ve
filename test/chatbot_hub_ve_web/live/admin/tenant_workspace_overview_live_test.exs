@@ -62,6 +62,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.OverviewLiveTest do
     assert html =~ ~p"/admin/tenants/#{tenant.id}/attempts/#{attempt.id}"
     assert has_element?(view, ~s([data-health-area="configuration"] [data-status="healthy"]))
     assert has_element?(view, ~s([data-health-area="llm"] [data-status="attention"]))
+
+    assert has_element?(
+             view,
+             ~s([data-diagnosis-category="provider_timeout"][data-diagnosis-recovery="unrecovered"])
+           )
+
+    assert html =~ "Advisory only"
     refute html =~ to_string(other_attempt.id)
     refute html =~ "OVERVIEW_LIVE_PRIVATE_MESSAGE"
     refute html =~ "OVERVIEW_LIVE_PRIVATE_PROVIDER_BODY"

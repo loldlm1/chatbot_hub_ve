@@ -59,6 +59,8 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
         />
       </div>
 
+      <.diagnosis :if={@audit.diagnosis} diagnosis={@audit.diagnosis} />
+
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">
         <div class="mb-3 flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
           <div>

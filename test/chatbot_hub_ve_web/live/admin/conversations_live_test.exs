@@ -44,6 +44,13 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
     assert html =~ "Conversation results"
     assert html =~ "Estimated cost"
     assert has_element?(view, ~s([data-conversation-id="#{session.public_id}"]))
+
+    assert has_element?(
+             view,
+             ~s([data-diagnosis-category="provider_timeout"][data-diagnosis-recovery="unrecovered"])
+           )
+
+    assert html =~ "Advisory only"
     refute html =~ other_session.public_id
     refute html =~ "CONVERSATION_LIVE_PRIVATE_MESSAGE"
     refute html =~ "CONVERSATION_LIVE_PRIVATE_PROVIDER_BODY"

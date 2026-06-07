@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.ConversationExplorer
   alias ChatbotHubVe.AdminOperations.Filters
+  alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
   alias ChatbotHubVe.AdminOperations.OperationsOverview
   alias ChatbotHubVe.AdminOperations.TenantWorkspace
   alias ChatbotHubVe.Chat
@@ -216,6 +217,9 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     assert row.turn_count == 1
     assert row.attempt_count == 2
     assert row.failure_count == 1
+    assert row.diagnosis.category == "provider_timeout"
+    assert row.diagnosis.recovery_state == :recovered
+    assert row.diagnosis.severity == :warning
     assert row.average_latency_ms == 100
     assert row.input_tokens == 41
     assert row.output_tokens == 10
@@ -227,6 +231,74 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     refute Map.has_key?(Map.from_struct(row), :metadata)
     refute Map.has_key?(Map.from_struct(row), :error_message)
     refute Map.has_key?(Map.from_struct(row), :session_id)
+  end
+
+  test "diagnosis category and sibling recovery agree across operations read models" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope, metadata: %{"private" => "DIAGNOSIS_SESSION_PRIVATE"})
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "DIAGNOSIS_CUSTOMER_PRIVATE",
+               client_turn_id: "diagnosis_cross_surface",
+               enqueue?: false
+             )
+
+    failed =
+      attempt_fixture(scope, session, turn,
+        status: "failed",
+        model: "openai/gpt-oss-120b",
+        error_type: "timeout",
+        error_message: "DIAGNOSIS_PROVIDER_PRIVATE",
+        metadata: %{
+          "workflow_phase" => "planner",
+          "provider_correlation" => %{"provider_request_id" => "PRIVATE_PROVIDER_ID"}
+        }
+      )
+
+    _succeeded =
+      attempt_fixture(scope, session, turn,
+        status: "succeeded",
+        model: "openai/gpt-oss-120b",
+        metadata: %{"workflow_phase" => "planner"}
+      )
+
+    overview = AdminOperations.dashboard_summary()
+    event = Enum.find(overview.recent_events, &(&1.attempt_id == failed.id))
+    workspace = AdminOperations.tenant_workspace(scope)
+    issue = Enum.find(workspace.recent_issues, &(&1.id == failed.id))
+
+    explorer =
+      AdminOperations.conversation_explorer(
+        scope,
+        Filters.parse!(%{"id" => session.public_id})
+      )
+
+    assert [row] = explorer.rows
+    assert {:ok, session_audit} = AdminOperations.chat_session_audit(scope, session.public_id)
+    assert {:ok, turn_audit} = AdminOperations.turn_audit(scope, turn.public_id)
+    assert {:ok, attempt_audit} = LLMAttemptAudit.get(scope, failed.id)
+
+    diagnoses = [
+      event.diagnosis,
+      issue.diagnosis,
+      row.diagnosis,
+      session_audit.primary_diagnosis,
+      turn_audit.primary_diagnosis,
+      attempt_audit.diagnosis
+    ]
+
+    assert Enum.all?(diagnoses, &(&1.category == "provider_timeout"))
+    assert Enum.all?(diagnoses, &(&1.recovery_state == :recovered))
+    assert Enum.all?(diagnoses, &(&1.severity == :warning))
+    assert diagnoses |> Enum.map(& &1.evidence) |> Enum.uniq() |> length() == 1
+    assert "attempt.error_type" in hd(diagnoses).evidence
+    assert "attempt.siblings.status" in hd(diagnoses).evidence
+
+    safe_dump = inspect(diagnoses)
+    refute safe_dump =~ "DIAGNOSIS_SESSION_PRIVATE"
+    refute safe_dump =~ "DIAGNOSIS_CUSTOMER_PRIVATE"
+    refute safe_dump =~ "DIAGNOSIS_PROVIDER_PRIVATE"
+    refute safe_dump =~ "PRIVATE_PROVIDER_ID"
   end
 
   test "conversation explorer filters exact safe IDs, statuses, tokens, and costs" do

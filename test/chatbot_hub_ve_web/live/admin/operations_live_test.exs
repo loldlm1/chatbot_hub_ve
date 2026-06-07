@@ -40,6 +40,14 @@ defmodule ChatbotHubVeWeb.Admin.OperationsLiveTest do
     assert html =~ ~p"/admin/tenants/#{scope.tenant_id}/conversations/#{session.public_id}"
     assert has_element?(view, ~s([data-overall-health="critical"]))
     assert has_element?(view, ~s([data-tenant-id="#{scope.tenant_id}"]))
+
+    assert has_element?(
+             view,
+             ~s([data-diagnosis-category="provider_timeout"][data-diagnosis-recovery="unrecovered"])
+           )
+
+    assert html =~ "Advisory only"
+    assert html =~ "attempt.error_type"
     refute html =~ "LIVEVIEW_PRIVATE_MESSAGE"
     refute html =~ "LIVEVIEW_PRIVATE_PROVIDER_BODY"
   end

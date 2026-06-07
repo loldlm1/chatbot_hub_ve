@@ -55,6 +55,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
         />
       </div>
 
+      <.diagnosis :if={@audit.primary_diagnosis} diagnosis={@audit.primary_diagnosis} />
+
       <div class="grid gap-4 lg:grid-cols-4">
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Session</h2>

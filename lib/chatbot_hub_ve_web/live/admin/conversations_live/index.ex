@@ -265,6 +265,9 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Index do
                 </dd>
               </div>
             </dl>
+            <div :if={row.diagnosis} class="mt-4">
+              <.diagnosis diagnosis={row.diagnosis} compact />
+            </div>
             <.link
               navigate={detail_path(@tenant.id, row, @filters)}
               class="btn btn-outline btn-sm mt-4 w-full"
@@ -275,7 +278,7 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Index do
         </div>
 
         <div class="mt-4 hidden max-w-full overflow-x-auto rounded-lg border border-base-300 bg-base-100 md:block">
-          <table class="table table-sm min-w-[72rem]">
+          <table class="table table-sm min-w-[92rem]">
             <thead>
               <tr>
                 <th>Session</th>
@@ -284,6 +287,7 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Index do
                 <th>Turns</th>
                 <th>Attempts</th>
                 <th>Failures</th>
+                <th>Diagnosis</th>
                 <th>Latency</th>
                 <th>Tokens</th>
                 <th>Estimated cost</th>
@@ -301,6 +305,10 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Index do
                 <td>{row.turn_count}</td>
                 <td>{row.attempt_count}</td>
                 <td>{row.failure_count}</td>
+                <td class="w-80">
+                  <.diagnosis :if={row.diagnosis} diagnosis={row.diagnosis} compact />
+                  <span :if={!row.diagnosis} class="text-xs text-base-content/55">No failure</span>
+                </td>
                 <td>{format_latency(row.average_latency_ms)}</td>
                 <td>{format_integer(total_tokens(row))}</td>
                 <td>{format_money_micros(row.estimated_cost_micros)}</td>

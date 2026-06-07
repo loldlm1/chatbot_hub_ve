@@ -82,11 +82,21 @@ defmodule ChatbotHubVeWeb.AdminComponentsTest do
 
     diagnosis =
       render_component(&AdminComponents.diagnosis/1,
-        category: "provider_timeout",
-        label: "Provider timeout",
-        severity: "high",
-        recovery_state: "recovered",
-        message: "A later route completed the request."
+        diagnosis: %{
+          version: "failure_diagnosis_v1",
+          rule_id: :provider_timeout,
+          category: "provider_timeout",
+          label: "Provider timeout",
+          severity: :warning,
+          recovery_state: :recovered,
+          summary: "A later route completed the request.",
+          evidence: ["attempt.error_type", "attempt.siblings.status"],
+          next_action: %{
+            title: "Review path latency",
+            message: "Compare route timing before changing timeout policy."
+          }
+        },
+        compact: true
       )
 
     recommendation =
@@ -108,6 +118,16 @@ defmodule ChatbotHubVeWeb.AdminComponentsTest do
     assert evidence =~ "Raw safe"
     assert diagnosis =~ "Provider timeout"
     assert diagnosis =~ "Recovery: Recovered"
+    assert diagnosis =~ ~s(data-diagnosis-category="provider_timeout")
+    assert diagnosis =~ ~s(data-diagnosis-recovery="recovered")
+    assert diagnosis =~ ~s(data-diagnosis-compact="true")
+    assert diagnosis =~ "failure_diagnosis_v1"
+    assert diagnosis =~ "attempt.error_type"
+    assert diagnosis =~ "attempt.siblings.status"
+    assert diagnosis =~ "Advisory only"
+    assert diagnosis =~ "Review path latency"
+    refute diagnosis =~ "<button"
+    refute diagnosis =~ " href="
     assert recommendation =~ "Review route latency"
     assert pagination =~ ~s(aria-label="Attempts pagination")
     assert pagination =~ ~s(aria-disabled="true")

@@ -246,6 +246,30 @@ async function verifyConversationExplorer(page, path, testInfo) {
   }
 }
 
+async function verifyFailureDiagnosis(page, path) {
+  const diagnosisPaths = new Set([
+    "/admin",
+    `/admin/tenants/${TENANT_ID}`,
+    `/admin/tenants/${TENANT_ID}/conversations`,
+    `/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`,
+    `/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`,
+    `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`
+  ]);
+
+  if (!diagnosisPaths.has(path)) return;
+
+  const diagnosis = page
+    .locator(
+      '[data-diagnosis-category="provider_timeout"][data-diagnosis-recovery="unrecovered"]:visible'
+    )
+    .first();
+
+  await expect(diagnosis).toBeVisible();
+  await expect(diagnosis.getByText("Advisory only", { exact: true })).toBeVisible();
+  await expect(diagnosis.getByText("attempt.error_type", { exact: true })).toBeVisible();
+  await expect(diagnosis.locator("a, button")).toHaveCount(0);
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
@@ -287,6 +311,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await verifyOperationsOverview(page, path, testInfo);
     await verifyTenantOverview(page, path);
     await verifyConversationExplorer(page, path, testInfo);
+    await verifyFailureDiagnosis(page, path);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);

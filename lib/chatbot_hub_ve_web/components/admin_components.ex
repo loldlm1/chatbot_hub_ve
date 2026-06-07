@@ -280,24 +280,135 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     """
   end
 
-  attr :category, :string, required: true
-  attr :label, :string, required: true
-  attr :severity, :string, default: "unknown"
-  attr :recovery_state, :string, default: nil
+  attr :diagnosis, :any, default: nil
+  attr :category, :string, default: nil
+  attr :label, :string, default: nil
+  attr :severity, :any, default: "unknown"
+  attr :recovery_state, :any, default: nil
   attr :message, :string, default: nil
+  attr :summary, :string, default: nil
+  attr :next_action, :any, default: nil
+  attr :evidence, :list, default: []
+  attr :version, :string, default: nil
+  attr :rule_id, :any, default: nil
+  attr :compact, :boolean, default: false
 
   def diagnosis(assigns) do
+    diagnosis = assigns.diagnosis || %{}
+    next_action = presentation_value(diagnosis, :next_action, assigns.next_action) || %{}
+
+    assigns =
+      assigns
+      |> assign(
+        :diagnosis_category,
+        presentation_value(diagnosis, :category, assigns.category) || "unknown"
+      )
+      |> assign(
+        :diagnosis_label,
+        presentation_value(diagnosis, :label, assigns.label) || "Unknown failure"
+      )
+      |> assign(
+        :diagnosis_severity,
+        presentation_value(diagnosis, :severity, assigns.severity) || "unknown"
+      )
+      |> assign(
+        :diagnosis_recovery_state,
+        presentation_value(diagnosis, :recovery_state, assigns.recovery_state)
+      )
+      |> assign(
+        :diagnosis_summary,
+        presentation_value(diagnosis, :summary, assigns.summary || assigns.message)
+      )
+      |> assign(
+        :diagnosis_evidence,
+        presentation_value(diagnosis, :evidence, assigns.evidence) || []
+      )
+      |> assign(
+        :diagnosis_version,
+        presentation_value(diagnosis, :version, assigns.version)
+      )
+      |> assign(:diagnosis_rule_id, presentation_value(diagnosis, :rule_id, assigns.rule_id))
+      |> assign(:next_action_title, presentation_value(next_action, :title))
+      |> assign(:next_action_message, presentation_value(next_action, :message))
+
     ~H"""
-    <section class="rounded-lg border border-base-300 bg-base-100 p-4" aria-label="Diagnosis">
+    <section
+      class={[
+        "min-w-0 rounded-lg border border-base-300 bg-base-100",
+        @compact && "p-3",
+        !@compact && "p-4"
+      ]}
+      aria-label="Diagnosis"
+      data-diagnosis-category={@diagnosis_category}
+      data-diagnosis-recovery={to_string(@diagnosis_recovery_state || "unknown")}
+      data-diagnosis-version={@diagnosis_version}
+      data-diagnosis-compact={to_string(@compact)}
+    >
       <div class="flex flex-wrap items-center gap-2">
-        <.status value={@severity} />
-        <span :if={@recovery_state} class="text-xs font-semibold text-base-content/65">
-          Recovery: {humanize_status(@recovery_state)}
+        <.status value={@diagnosis_severity} compact={@compact} />
+        <span
+          :if={@diagnosis_recovery_state}
+          class="text-xs font-semibold text-base-content/65"
+        >
+          Recovery: {humanize_status(@diagnosis_recovery_state)}
         </span>
       </div>
-      <h3 class="mt-3 font-semibold">{@label}</h3>
-      <p class="admin-technical-value mt-1 text-xs text-base-content/55">{@category}</p>
-      <p :if={@message} class="mt-3 text-sm leading-6 text-base-content/70">{@message}</p>
+      <h3 class={["font-semibold", @compact && "mt-2 text-sm", !@compact && "mt-3"]}>
+        {@diagnosis_label}
+      </h3>
+      <p class="admin-technical-value mt-1 text-xs text-base-content/55">
+        {@diagnosis_category}<span :if={@diagnosis_version}> · {@diagnosis_version}</span>
+        <span :if={@diagnosis_rule_id}>
+          · {to_string(@diagnosis_rule_id)}
+        </span>
+      </p>
+      <p
+        :if={@diagnosis_summary}
+        class={[
+          "text-base-content/70",
+          @compact && "mt-2 text-xs leading-5",
+          !@compact && "mt-3 text-sm leading-6"
+        ]}
+      >
+        {@diagnosis_summary}
+      </p>
+      <div :if={@diagnosis_evidence != []} class={[@compact && "mt-2", !@compact && "mt-3"]}>
+        <p class="text-[0.6875rem] font-bold uppercase tracking-[0.08em] text-base-content/55">
+          Evidence fields
+        </p>
+        <ul class="mt-1.5 flex min-w-0 flex-wrap gap-1.5" aria-label="Diagnosis evidence fields">
+          <li
+            :for={field <- @diagnosis_evidence}
+            class="admin-technical-value max-w-full rounded-md bg-base-200 px-2 py-1 text-[0.6875rem] text-base-content/70"
+          >
+            {field}
+          </li>
+        </ul>
+      </div>
+      <aside
+        :if={@next_action_title || @next_action_message}
+        class={[
+          "rounded-md border border-info/25 bg-info/5",
+          @compact && "mt-2 p-2.5",
+          !@compact && "mt-3 p-3"
+        ]}
+        aria-label="Advisory next action"
+      >
+        <p class="text-[0.6875rem] font-bold uppercase tracking-[0.08em] text-info">
+          Advisory only
+        </p>
+        <p :if={@next_action_title} class="mt-1 text-sm font-semibold">{@next_action_title}</p>
+        <p
+          :if={@next_action_message}
+          class={[
+            "text-base-content/70",
+            @compact && "mt-1 text-xs leading-5",
+            !@compact && "mt-1 text-sm leading-6"
+          ]}
+        >
+          {@next_action_message}
+        </p>
+      </aside>
     </section>
     """
   end

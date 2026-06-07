@@ -494,6 +494,39 @@ schema calls and audits `plugins_sent`, `plugin_ids`, and
 `response_healing_requested` so live comparisons can measure whether malformed
 envelopes drop without hiding semantic failures or adding unacceptable latency.
 
+### Phase 51 Deterministic Operator Diagnosis
+
+Phase 51 derives `failure_diagnosis_v1` at read time instead of persisting a
+second failure label. The ordered rules consume only allowlisted operational
+evidence: attempt status and error type, broad failure and contract categories,
+strict-schema category, workflow phase, retry/fallback decision, route
+exhaustion, safe provider HTTP status, and whether a later sibling attempt
+succeeded.
+
+The canonical operator categories are:
+
+- `authorization_or_configuration`
+- `provider_rate_limit`
+- `provider_timeout`
+- `provider_transport`
+- `structured_contract`
+- `grounding_validation`
+- `route_exhausted`
+- `tool_or_live_fact`
+- `memory_or_context`
+- `cancelled_or_superseded`
+- `unknown`
+
+Rule precedence is versioned in
+`ChatbotHubVe.AdminOperations.FailureDiagnosis`. More specific deterministic
+validators and workflow boundaries take precedence over generic provider or
+route outcomes. Recovered failures retain their underlying category but use
+advisory severity and explicitly state that a later stored attempt succeeded.
+Operator evidence lists name matching safe fields only; they never copy field
+values, error messages, provider bodies, prompts, credentials, or customer
+content. Recommended next actions are investigative guidance and do not execute
+runtime mutations.
+
 Phase 45 Sprint 8 adds a paid strict-schema route matrix runner:
 
 ```bash

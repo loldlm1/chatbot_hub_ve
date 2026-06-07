@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.AdminOperations.OperationsOverview do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.AdminOperations.FailureDiagnosis
   alias ChatbotHubVe.AdminOperations.OperationsOverview.Filters
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.Catalog.ProductDocument
@@ -406,7 +407,9 @@ defmodule ChatbotHubVe.AdminOperations.OperationsOverview do
       |> where([attempt], attempt.status == "failed")
       |> join(:inner, [attempt], tenant in Tenant, on: tenant.id == attempt.tenant_id)
       |> join(:inner, [attempt, _tenant], session in Session,
-        on: session.id == attempt.chat_session_id
+        on:
+          session.tenant_id == attempt.tenant_id and
+            session.id == attempt.chat_session_id
       )
       |> order_by([attempt], desc: attempt.inserted_at, desc: attempt.id)
       |> limit(^@recent_limit)
@@ -419,33 +422,71 @@ defmodule ChatbotHubVe.AdminOperations.OperationsOverview do
         workflow_phase: fragment("coalesce(?->>'workflow_phase', 'unknown')", attempt.metadata),
         route_id: fragment("?->>'route_id'", attempt.metadata),
         model: attempt.model,
+        status: attempt.status,
         error_type: attempt.error_type,
+        failure_category: fragment("?->>'failure_category'", attempt.metadata),
+        contract_failure: fragment("?->>'contract_failure'", attempt.metadata),
+        strict_schema_failure_category:
+          fragment("?->>'strict_schema_failure_category'", attempt.metadata),
+        response_retry_decision: fragment("?->>'response_retry_decision'", attempt.metadata),
+        ordered_route_exhausted: fragment("?->>'ordered_route_exhausted'", attempt.metadata),
+        terminal_failure_reason: fragment("?->>'terminal_failure_reason'", attempt.metadata),
+        provider_correlation: fragment("?->'provider_correlation'", attempt.metadata),
+        user_message_id: attempt.user_message_id,
         inserted_at: attempt.inserted_at
       })
       |> Repo.all()
 
-    recovered_session_ids =
-      events
-      |> Enum.map(& &1.session_public_id)
-      |> recovery_session_ids(filters)
+    recovery_attempts = recovery_attempts(events, filters)
 
     Enum.map(events, fn event ->
-      Map.put(event, :recovered, MapSet.member?(recovered_session_ids, event.session_public_id))
+      recovered = recovered_after?(event, recovery_attempts)
+
+      event
+      |> Map.put(:recovered, recovered)
+      |> Map.put(:diagnosis, FailureDiagnosis.diagnose(event, recovered: recovered))
+      |> Map.delete(:user_message_id)
     end)
   end
 
-  defp recovery_session_ids([], _filters), do: MapSet.new()
+  defp recovery_attempts([], _filters), do: []
 
-  defp recovery_session_ids(session_public_ids, filters) do
-    filters
-    |> base_attempt_query()
+  defp recovery_attempts(events, _filters) do
+    session_public_ids = Enum.map(events, & &1.session_public_id)
+    tenant_ids = Enum.map(events, & &1.tenant_id)
+
+    Attempt
     |> where([attempt], attempt.status == "succeeded")
-    |> join(:inner, [attempt], session in Session, on: session.id == attempt.chat_session_id)
+    |> where([attempt], attempt.tenant_id in ^tenant_ids)
+    |> join(:inner, [attempt], session in Session,
+      on:
+        session.tenant_id == attempt.tenant_id and
+          session.id == attempt.chat_session_id
+    )
     |> where([_attempt, session], session.public_id in ^session_public_ids)
-    |> select([_attempt, session], session.public_id)
-    |> distinct(true)
+    |> select([attempt, session], %{
+      attempt_id: attempt.id,
+      session_public_id: session.public_id,
+      user_message_id: attempt.user_message_id,
+      inserted_at: attempt.inserted_at
+    })
     |> Repo.all()
-    |> MapSet.new()
+  end
+
+  defp recovered_after?(event, recovery_attempts) do
+    Enum.any?(recovery_attempts, fn recovery ->
+      recovery.session_public_id == event.session_public_id and
+        recovery.user_message_id == event.user_message_id and
+        later_attempt?(recovery, event)
+    end)
+  end
+
+  defp later_attempt?(candidate, event) do
+    case DateTime.compare(candidate.inserted_at, event.inserted_at) do
+      :gt -> true
+      :eq -> candidate.attempt_id > event.attempt_id
+      :lt -> false
+    end
   end
 
   defp queue_state do

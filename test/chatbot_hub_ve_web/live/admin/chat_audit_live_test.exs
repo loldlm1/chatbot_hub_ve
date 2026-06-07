@@ -232,6 +232,9 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "search_products"
     assert html =~ "1 planned tool"
     assert html =~ "Sanitized tool plan"
+    assert html =~ ~s(data-diagnosis-category="structured_contract")
+    assert html =~ ~s(data-diagnosis-recovery="unrecovered")
+    assert html =~ "Advisory only"
     refute html =~ "secret prompt"
     refute html =~ "secret-token"
     refute html =~ "ana@example.com"
@@ -353,6 +356,55 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
+    assert html =~ ~s(data-diagnosis-category="structured_contract")
+    assert html =~ ~s(data-diagnosis-recovery="unrecovered")
+    assert html =~ "Advisory only"
+  end
+
+  test "failed attempt audit renders deterministic advisory diagnosis", %{conn: conn} do
+    operator = operator_fixture()
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "PRIVATE_ATTEMPT_DIAGNOSIS",
+               client_turn_id: "attempt_diagnosis_turn",
+               enqueue?: false
+             )
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "attempt diagnosis"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "answer", "route_id" => "openrouter/test"}
+             })
+
+    assert {:ok, failed_attempt} =
+             Attempts.mark_failed(
+               scope,
+               attempt,
+               LLMError.timeout("PRIVATE_PROVIDER_DIAGNOSIS_BODY")
+             )
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/attempts/#{failed_attempt.id}")
+
+    assert has_element?(
+             view,
+             ~s([data-diagnosis-category="provider_timeout"][data-diagnosis-recovery="unrecovered"])
+           )
+
+    assert html =~ "Advisory only"
+    assert html =~ "Review path latency"
+    assert html =~ "attempt.error_type"
+    refute html =~ "PRIVATE_PROVIDER_DIAGNOSIS_BODY"
   end
 
   test "attempt audit route renders sanitized provider request and response JSON", %{conn: conn} do

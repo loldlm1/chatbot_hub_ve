@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.AdminOperations.TenantWorkspace do
   import Ecto.Query
 
   alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.AdminOperations.FailureDiagnosis
   alias ChatbotHubVe.ApiKeys.ApiKey
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Catalog.SyncRun
@@ -282,13 +283,28 @@ defmodule ChatbotHubVe.AdminOperations.TenantWorkspace do
       |> select([attempt, session], %{
         type: :llm_attempt,
         id: attempt.id,
+        attempt_id: attempt.id,
+        chat_session_id: attempt.chat_session_id,
+        user_message_id: attempt.user_message_id,
         session_public_id: session.public_id,
         title: "Failed LLM attempt",
         detail: attempt.error_type,
+        status_value: attempt.status,
+        error_type: attempt.error_type,
+        failure_category: fragment("?->>'failure_category'", attempt.metadata),
+        contract_failure: fragment("?->>'contract_failure'", attempt.metadata),
+        strict_schema_failure_category:
+          fragment("?->>'strict_schema_failure_category'", attempt.metadata),
+        workflow_phase: fragment("?->>'workflow_phase'", attempt.metadata),
+        response_retry_decision: fragment("?->>'response_retry_decision'", attempt.metadata),
+        ordered_route_exhausted: fragment("?->>'ordered_route_exhausted'", attempt.metadata),
+        terminal_failure_reason: fragment("?->>'terminal_failure_reason'", attempt.metadata),
+        provider_correlation: fragment("?->'provider_correlation'", attempt.metadata),
         occurred_at: attempt.inserted_at,
         status: :attention
       })
       |> Repo.all()
+      |> attach_issue_diagnoses(tenant_id)
 
     failed_syncs =
       SyncRun
@@ -309,6 +325,76 @@ defmodule ChatbotHubVe.AdminOperations.TenantWorkspace do
     (failed_attempts ++ failed_syncs)
     |> Enum.sort_by(& &1.occurred_at, {:desc, DateTime})
     |> Enum.take(5)
+  end
+
+  defp attach_issue_diagnoses([], _tenant_id), do: []
+
+  defp attach_issue_diagnoses(issues, tenant_id) do
+    session_ids = Enum.map(issues, & &1.chat_session_id)
+
+    recovery_attempts =
+      Attempt
+      |> where(
+        [attempt],
+        attempt.tenant_id == ^tenant_id and attempt.status == "succeeded" and
+          attempt.chat_session_id in ^session_ids
+      )
+      |> select([attempt], %{
+        attempt_id: attempt.id,
+        chat_session_id: attempt.chat_session_id,
+        user_message_id: attempt.user_message_id,
+        inserted_at: attempt.inserted_at
+      })
+      |> Repo.all()
+
+    Enum.map(issues, fn issue ->
+      recovered =
+        Enum.any?(recovery_attempts, fn recovery ->
+          recovery.chat_session_id == issue.chat_session_id and
+            recovery.user_message_id == issue.user_message_id and
+            later_attempt?(recovery, issue)
+        end)
+
+      diagnosis_evidence = %{
+        status: issue.status_value,
+        error_type: issue.error_type,
+        failure_category: issue.failure_category,
+        contract_failure: issue.contract_failure,
+        strict_schema_failure_category: issue.strict_schema_failure_category,
+        workflow_phase: issue.workflow_phase,
+        response_retry_decision: issue.response_retry_decision,
+        ordered_route_exhausted: issue.ordered_route_exhausted,
+        terminal_failure_reason: issue.terminal_failure_reason,
+        provider_correlation: issue.provider_correlation
+      }
+
+      issue
+      |> Map.put(:recovered, recovered)
+      |> Map.put(:diagnosis, FailureDiagnosis.diagnose(diagnosis_evidence, recovered: recovered))
+      |> Map.drop([
+        :attempt_id,
+        :chat_session_id,
+        :user_message_id,
+        :status_value,
+        :error_type,
+        :failure_category,
+        :contract_failure,
+        :strict_schema_failure_category,
+        :workflow_phase,
+        :response_retry_decision,
+        :ordered_route_exhausted,
+        :terminal_failure_reason,
+        :provider_correlation
+      ])
+    end)
+  end
+
+  defp later_attempt?(candidate, issue) do
+    case DateTime.compare(candidate.inserted_at, issue.occurred_at) do
+      :gt -> true
+      :eq -> candidate.attempt_id > issue.attempt_id
+      :lt -> false
+    end
   end
 
   defp overall_health(areas) do
