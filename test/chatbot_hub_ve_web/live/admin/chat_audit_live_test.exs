@@ -203,25 +203,20 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}")
 
-    assert html =~ "Runtime"
-    assert html =~ "Visible turn"
+    assert html =~ "Turn workspace"
+    assert html =~ "What happened in this turn"
     assert html =~ "Provider requests"
-    assert html =~ "Retry"
-    assert html =~ "30000 ms"
-    assert html =~ "contract=invalid_json"
-    assert html =~ "structured=strict"
-    assert html =~ "schema=assistant_turn_plan@ffffffffffff"
-    assert html =~ "response_format=true"
-    assert html =~ "tools=false"
-    assert html =~ "reasoning=medium/hidden"
-    assert html =~ "pos=3"
-    assert html =~ "sha=abcdef123456"
-    assert html =~ "El plan visible no era JSON."
+    assert html =~ "Workflow timeline"
+    assert html =~ "Retry and fallback"
+    assert html =~ "Strict schema"
+    assert html =~ "Native tool loop"
+    assert html =~ "Hub runtime"
+    assert html =~ "Prompt, workflow, and structured evidence"
+    assert html =~ "Raw safe turn metadata"
+    assert html =~ "invalid_json"
+    assert html =~ "assistant_turn_plan@ffffffffffff"
+    assert html =~ "response_format_sent"
     assert html =~ "planned_tool_answer"
-    assert html =~ "planner -&gt; tool orchestrator -&gt; answer"
-    assert html =~ "One shopper-visible turn can contain planner"
-    assert html =~ "tool orchestration, and final-answer phases"
-    assert html =~ "Workflow state"
     assert html =~ "Final answer"
     assert html =~ "cccccccccccc"
     assert html =~ "answered"
@@ -229,9 +224,6 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
-    assert html =~ "search_products"
-    assert html =~ "1 planned tool"
-    assert html =~ "Sanitized tool plan"
     assert html =~ ~s(data-diagnosis-category="structured_contract")
     assert html =~ ~s(data-diagnosis-recovery="unrecovered")
     assert html =~ "Advisory only"
@@ -342,20 +334,16 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/conversations/#{session.public_id}")
 
-    assert html =~ "Runtime"
+    assert html =~ "Session workspace"
+    assert html =~ "What happened in this conversation"
     assert html =~ "Visible turns"
-    assert html =~ "planned_tool_answer"
-    assert html =~ "planner -&gt; tool orchestrator -&gt; answer"
-    assert html =~ "shopper-visible widget turns"
-    assert html =~ "contract=invalid_json"
-    assert html =~ "structured=strict"
-    assert html =~ "schema=assistant_turn_plan@eeeeeeeeeeee"
-    assert html =~ "pos=7"
-    assert html =~ "sha=123456abcdef"
-    assert html =~ "Salida del proveedor no JSON."
+    assert html =~ "Retained conversation context"
+    assert html =~ "Memory and runtime summary"
+    assert html =~ "Raw safe session metadata"
     assert html =~ "widget_turn"
     assert html =~ "1000"
     assert html =~ "8k"
+    assert html =~ "/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}"
     assert html =~ ~s(data-diagnosis-category="structured_contract")
     assert html =~ ~s(data-diagnosis-recovery="unrecovered")
     assert html =~ "Advisory only"
@@ -585,7 +573,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/conversations/#{session.public_id}")
 
-    assert session_html =~ "/admin/tenants/#{scope.tenant_id}/attempts/#{attempt.id}"
+    assert session_html =~ "/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}"
+
+    {:ok, _view, turn_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}")
+
+    assert turn_html =~ "/admin/tenants/#{scope.tenant_id}/attempts/#{attempt.id}"
 
     {:ok, _view, html} =
       conn

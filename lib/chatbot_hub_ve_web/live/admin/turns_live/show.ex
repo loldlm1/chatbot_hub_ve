@@ -1,0 +1,329 @@
+defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
+  use ChatbotHubVeWeb, :live_view
+
+  import ChatbotHubVeWeb.AdminComponents
+
+  alias ChatbotHubVe.AdminOperations
+  alias ChatbotHubVe.Tenants
+
+  @impl true
+  def mount(%{"tenant_id" => tenant_id, "turn_id" => turn_id} = params, _session, socket) do
+    tenant = Tenants.get_tenant!(tenant_id)
+    scope = Tenants.scope_for_tenant(tenant)
+
+    case AdminOperations.turn_workspace(scope, turn_id) do
+      {:ok, workspace} ->
+        {:ok,
+         socket
+         |> assign(:page_title, "Turn Workspace")
+         |> assign(:tenant, tenant)
+         |> assign(:workspace, workspace)
+         |> assign(:return_to, return_path(tenant.id, workspace.session.id, params))}
+
+      {:error, :not_found} ->
+        raise Ecto.NoResultsError, queryable: ChatbotHubVe.Chat.Turn
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
+      section={:admin}
+    >
+      <.admin_header
+        title="Turn workspace"
+        subtitle={"#{@tenant.name} · #{@workspace.turn.id}"}
+        back={@return_to}
+      />
+
+      <section
+        class="rounded-lg border border-base-300 bg-base-100 p-4"
+        aria-labelledby="turn-summary-title"
+        data-turn-workspace={@workspace.turn.id}
+      >
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+              Summary
+            </p>
+            <h2 id="turn-summary-title" class="mt-1 font-semibold">
+              What happened in this turn
+            </h2>
+            <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+              This view starts with outcome and workflow timeline before lower-level metadata.
+              Retry and fallback events are shown as evidence, not as a hard-coded final answer.
+            </p>
+          </div>
+          <.status value={@workspace.summary.outcome} />
+        </div>
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <.metric label="Provider requests" value={@workspace.summary.provider_requests} />
+          <.metric label="Workflow events" value={@workspace.summary.workflow_events} />
+          <.metric label="Total tokens" value={@workspace.summary.total_tokens} />
+          <.metric
+            label="Estimated cost"
+            value={format_money_micros(@workspace.summary.estimated_cost_micros)}
+          />
+          <.metric
+            label="Modes"
+            value={"#{@workspace.summary.strict_schema_events} strict / #{@workspace.summary.tool_call_events} tool"}
+          />
+        </div>
+      </section>
+
+      <.diagnosis :if={@workspace.primary_diagnosis} diagnosis={@workspace.primary_diagnosis} />
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+              Timeline
+            </p>
+            <h2 class="mt-1 font-semibold">Workflow timeline</h2>
+            <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+              Deterministic order by workflow step, then unstepped attempts. Wall time and
+              provider time remain separate when both are available.
+            </p>
+          </div>
+          <.evidence_level level="diagnostics" />
+        </div>
+
+        <ol class="mt-4 space-y-3">
+          <li
+            :for={event <- @workspace.timeline}
+            class="rounded-md border border-base-300 bg-base-200/25 p-3"
+            data-workflow-event={event.index}
+            data-workflow-mode={event.mode}
+          >
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded-full bg-base-300 px-2 py-0.5 text-xs font-semibold">
+                    #{event.index}
+                  </span>
+                  <h3 class="font-semibold">{event.title}</h3>
+                  <.status value={event.status || "unknown"} compact />
+                  <.status value={event.mode} compact />
+                </div>
+                <p class="mt-2 text-sm leading-6 text-base-content/70">
+                  {event.detail || "No additional safe detail recorded."}
+                </p>
+                <p class="mt-1 text-xs text-base-content/55">
+                  Phase {event.phase || "-"} · Route {event.route_id || "-"} · Model {event.model ||
+                    "-"}
+                </p>
+              </div>
+              <.link
+                :if={event.attempt_id}
+                navigate={~p"/admin/tenants/#{@tenant.id}/attempts/#{event.attempt_id}"}
+                class="btn btn-ghost btn-sm"
+              >
+                Attempt {event.attempt_id}
+              </.link>
+            </div>
+            <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt class="text-base-content/60">Wall time</dt>
+                <dd>{duration_ms(event.wall_elapsed_ms)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Provider time</dt>
+                <dd>{duration_ms(event.provider_elapsed_ms)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Fallback latency</dt>
+                <dd>{duration_ms(event.latency_ms)}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Tokens</dt>
+                <dd>{event.tokens || 0}</dd>
+              </div>
+            </dl>
+          </li>
+        </ol>
+
+        <.state_panel
+          :if={@workspace.timeline == []}
+          kind={:empty}
+          title="No workflow timeline"
+          message="No durable workflow steps or provider attempts were retained for this turn."
+        />
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-4">
+          <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+            Diagnostics
+          </p>
+          <h2 class="mt-1 font-semibold">Route, schema, tool, and runtime evidence</h2>
+          <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+            These panels contain allowlisted diagnostic summaries only. They are linked to raw-safe
+            metadata below for deep inspection.
+          </p>
+        </div>
+
+        <div class="grid gap-4 lg:grid-cols-2">
+          <.diagnostic_panel
+            title="Retry and fallback"
+            empty="No retry or fallback evidence recorded."
+            rows={@workspace.diagnostics.retry_fallback}
+          />
+          <.diagnostic_panel
+            title="Strict schema"
+            empty="No structured-output evidence recorded."
+            rows={@workspace.diagnostics.strict_schema}
+          />
+          <.diagnostic_panel
+            title="Native tool loop"
+            empty="No native tool-loop audit recorded."
+            rows={@workspace.diagnostics.tool_calls}
+          />
+          <.diagnostic_panel
+            title="Hub runtime"
+            empty="No Hub runtime diagnostics for this turn."
+            rows={@workspace.diagnostics.runtime_diagnostics}
+          />
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+              Bounded context
+            </p>
+            <h2 class="mt-1 font-semibold">Linked sanitized context</h2>
+            <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+              {@workspace.redacted_context.copy}
+            </p>
+          </div>
+          <.evidence_level level="raw_safe" />
+        </div>
+
+        <div class="mt-4 space-y-2">
+          <article
+            :for={message <- @workspace.redacted_context.messages}
+            class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+          >
+            <div class="mb-1 flex items-center justify-between gap-2 text-xs text-base-content/60">
+              <span>{message.sequence} · {message.role}</span>
+              <span>{format_datetime(message.inserted_at)}</span>
+            </div>
+            <p class="whitespace-pre-wrap">{message.content_redacted}</p>
+          </article>
+          <p :if={@workspace.redacted_context.messages == []} class="text-sm text-base-content/60">
+            No retained redacted messages are linked to this turn.
+          </p>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-3">
+          <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+            Response
+          </p>
+          <h2 class="mt-1 font-semibold">Assistant response</h2>
+        </div>
+        <div
+          :if={@workspace.assistant_response}
+          class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+        >
+          <div class="mb-1 flex items-center justify-between gap-2 text-xs text-base-content/60">
+            <span>
+              {@workspace.assistant_response.sequence} · {@workspace.assistant_response.role}
+            </span>
+            <span>{format_datetime(@workspace.assistant_response.inserted_at)}</span>
+          </div>
+          <p class="whitespace-pre-wrap">{@workspace.assistant_response.content_redacted}</p>
+        </div>
+        <p :if={!@workspace.assistant_response} class="text-sm text-base-content/60">
+          No assistant response was stored for this turn.
+        </p>
+      </section>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="mb-4">
+          <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+            Safe evidence
+          </p>
+          <h2 class="mt-1 font-semibold">Prompt, workflow, and structured evidence</h2>
+          <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+            Deep links are allowlisted and bounded. Prompt manifests expose safe structural
+            metadata, not prompt text.
+          </p>
+        </div>
+
+        <div class="space-y-4">
+          <.workflow_state_timeline
+            snapshots={@workspace.diagnostics.workflow_state_snapshots}
+            tenant_id={@tenant.id}
+          />
+          <.prompt_manifest_panel
+            :for={manifest <- @workspace.diagnostics.prompt_manifests}
+            manifest={manifest}
+            id_prefix={"turn-workspace-#{@workspace.turn.id}-manifest"}
+          />
+          <p :if={@workspace.diagnostics.prompt_manifests == []} class="text-sm text-base-content/60">
+            No prompt manifest was captured for this turn.
+          </p>
+        </div>
+      </section>
+
+      <.safe_code_viewer
+        id="turn-workspace-raw-safe"
+        label="Raw safe turn metadata"
+        content={@workspace.raw_safe_metadata}
+        format={:json}
+      />
+    </Layouts.app>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :empty, :string, required: true
+  attr :rows, :list, required: true
+
+  defp diagnostic_panel(assigns) do
+    ~H"""
+    <section class="rounded-md border border-base-300 bg-base-200/25 p-3">
+      <h3 class="font-semibold">{@title}</h3>
+      <div class="mt-3 space-y-2">
+        <pre
+          :for={row <- @rows}
+          class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs"
+        >{safe_json(row)}</pre>
+        <p :if={@rows == []} class="text-sm text-base-content/60">{@empty}</p>
+      </div>
+    </section>
+    """
+  end
+
+  defp return_path(tenant_id, session_id, %{"return_to" => return_to}) do
+    conversation_prefix = "/admin/tenants/#{tenant_id}/conversations"
+
+    if safe_return_to?(return_to, conversation_prefix) do
+      return_to
+    else
+      ~p"/admin/tenants/#{tenant_id}/conversations/#{session_id}"
+    end
+  end
+
+  defp return_path(tenant_id, session_id, _params),
+    do: ~p"/admin/tenants/#{tenant_id}/conversations/#{session_id}"
+
+  defp safe_return_to?(path, expected_prefix) when is_binary(path) and byte_size(path) <= 512 do
+    path == expected_prefix or String.starts_with?(path, expected_prefix <> "?") or
+      String.starts_with?(path, expected_prefix <> "/")
+  end
+
+  defp safe_return_to?(_path, _expected_prefix), do: false
+
+  defp duration_ms(nil), do: "-"
+  defp duration_ms(value), do: "#{value} ms"
+end

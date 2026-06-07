@@ -135,8 +135,8 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
              })
 
     scoped_routes = [
-      {~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}", "Chat session audit"},
-      {~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}", "Chat turn audit"},
+      {~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}", "Session workspace"},
+      {~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}", "Turn workspace"},
       {~p"/admin/tenants/#{tenant.id}/attempts/#{attempt.id}", "LLM attempt audit"}
     ]
 

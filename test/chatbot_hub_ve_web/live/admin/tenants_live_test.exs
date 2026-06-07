@@ -398,13 +398,13 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}")
 
-    assert audit_html =~ "Chat turn audit"
+    assert audit_html =~ "Turn workspace"
     assert audit_html =~ "Assistant response"
     assert audit_html =~ "Linked sanitized context"
-    assert audit_html =~ "Exact safe prompt manifests"
-    assert audit_html =~ "Structured output JSON"
-    assert audit_html =~ "Planner and workflow steps"
-    assert audit_html =~ "Hub runtime diagnostics"
+    assert audit_html =~ "Prompt, workflow, and structured evidence"
+    assert audit_html =~ "Strict schema"
+    assert audit_html =~ "Workflow timeline"
+    assert audit_html =~ "Hub runtime"
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"
   end
@@ -499,17 +499,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}")
 
-    assert session_html =~ "Chat session audit"
+    assert session_html =~ "Session workspace"
     assert session_html =~ "Context budget"
-    assert session_html =~ "Retained transcript"
-    assert session_html =~ "AgentMemory context"
-    assert session_html =~ "Hub runtime diagnostics"
-    assert session_html =~ "Structured output JSON"
-    assert session_html =~ "Context policy"
-    assert session_html =~ "AgentMemory summaries"
-    assert session_html =~ "Source range"
-    assert session_html =~ "agent_memory_context_assembler_v1"
-    assert session_html =~ "current_state"
+    assert session_html =~ "Retained conversation context"
+    assert session_html =~ "Memory and runtime summary"
+    assert session_html =~ "Raw safe session metadata"
+    assert session_html =~ "Full transcript export"
+    assert session_html =~ "Unavailable"
+    assert session_html =~ "Resumen [EMAIL]"
     assert session_html =~ "8k"
     assert session_html =~ "[EMAIL]"
     refute session_html =~ "ana@example.com"

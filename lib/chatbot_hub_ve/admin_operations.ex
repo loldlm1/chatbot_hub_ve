@@ -6,7 +6,9 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.AdminOperations.OperationsOverview
   alias ChatbotHubVe.AdminOperations.OperationsOverview.Filters, as: OperationsFilters
+  alias ChatbotHubVe.AdminOperations.SessionWorkspace
   alias ChatbotHubVe.AdminOperations.TenantWorkspace
+  alias ChatbotHubVe.AdminOperations.TurnWorkspace
   alias ChatbotHubVe.AdminOperations.WorkflowStateAudit
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Conclusion, as: AgentMemoryConclusion
@@ -393,6 +395,13 @@ defmodule ChatbotHubVe.AdminOperations do
 
   def turn_audit(%Scope{}, _turn_public_id), do: {:error, :not_found}
 
+  def turn_workspace(%Scope{} = scope, turn_public_id, opts \\ [])
+      when is_binary(turn_public_id) and is_list(opts) do
+    with {:ok, audit} <- turn_audit(scope, turn_public_id) do
+      {:ok, TurnWorkspace.from_audit(audit, opts)}
+    end
+  end
+
   def recent_chat_sessions(%Scope{} = scope, limit \\ @recent_limit) do
     Session
     |> where([session], session.tenant_id == ^scope.tenant_id)
@@ -463,6 +472,13 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   def chat_session_audit(%Scope{}, _session_public_id), do: {:error, :not_found}
+
+  def session_workspace(%Scope{} = scope, session_public_id, opts \\ [])
+      when is_binary(session_public_id) and is_list(opts) do
+    with {:ok, audit} <- chat_session_audit(scope, session_public_id) do
+      {:ok, SessionWorkspace.from_audit(audit, opts)}
+    end
+  end
 
   defp scoped_count_by(schema, %Scope{} = scope, field) do
     schema

@@ -1,0 +1,191 @@
+defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
+  use ExUnit.Case, async: true
+
+  alias ChatbotHubVe.AdminOperations.TurnWorkspace
+
+  test "normalizes workflow events deterministically and preserves distinct evidence modes" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    audit = %{
+      turn: %{id: "chv_turn_test", status: "completed", public_status: "answered"},
+      session: %{id: "chv_session_test", status: "active", origin: "https://store.example.test"},
+      usage: %{input_tokens: 40, output_tokens: 9, estimated_cost_micros: 777},
+      assistant_message: %{sequence: 2, role: "assistant", content_redacted: "safe answer"},
+      context_messages: [
+        %{sequence: 1, role: "user", content_redacted: "safe user message", inserted_at: now}
+      ],
+      private_prompt: "PRIVATE_PROMPT_SHOULD_NOT_RENDER",
+      attempts: [
+        attempt(30,
+          attempt_number: 3,
+          status: "failed",
+          workflow_phase: "answer",
+          response_retry_decision: "retry_next_route",
+          ordered_route_exhausted: true,
+          ordered_route_fallback_reason: "provider_timeout",
+          terminal_failure_reason: "route_exhausted",
+          route_candidate_role: "primary",
+          route_candidate_index: "2",
+          route_candidate_provider_strategy: "ordered",
+          inserted_at: DateTime.add(now, 3, :second)
+        ),
+        attempt(20,
+          attempt_number: 2,
+          status: "succeeded",
+          workflow_phase: "tool_orchestrator",
+          tools_sent: true,
+          wall_elapsed_ms: 900,
+          provider_elapsed_ms: 650,
+          latency_ms: 700,
+          inserted_at: DateTime.add(now, 2, :second)
+        ),
+        attempt(10,
+          attempt_number: 1,
+          status: "failed",
+          workflow_phase: "planner",
+          structured_output_requested: true,
+          structured_output_strict: true,
+          structured_output_schema_name: "assistant_turn_plan",
+          structured_output_schema_sha256: String.duplicate("a", 64),
+          contract_failure: "invalid_json",
+          response_format_sent: true,
+          wall_elapsed_ms: 300,
+          provider_elapsed_ms: 210,
+          latency_ms: 250,
+          inserted_at: DateTime.add(now, 1, :second)
+        )
+      ],
+      workflow_steps: [
+        %{
+          step_index: 2,
+          stage: "tool",
+          status: "succeeded",
+          attempt_id: 20,
+          metadata: %{"workflow_contract" => "planned_tool_answer"},
+          latency_ms: 701,
+          inserted_at: DateTime.add(now, 2, :second)
+        },
+        %{
+          step_index: 1,
+          stage: "planner",
+          status: "failed",
+          attempt_id: 10,
+          metadata: %{"workflow_contract" => "planned_tool_answer"},
+          latency_ms: 251,
+          inserted_at: DateTime.add(now, 1, :second)
+        }
+      ],
+      tool_loop_audits: [%{llm_attempt_id: 20, status: "succeeded"}],
+      structured_output_audits: [%{llm_attempt_id: 10, status: "failed"}],
+      provider_path_events: [],
+      runtime_diagnostics: [],
+      context_manifests: [%{llm_attempt_id: 10, workflow_phase: "planner"}],
+      workflow_state_snapshots: [%{phase: "planner", phase_index: 1}],
+      retrieval_traces: [],
+      rendered_grounding: %{},
+      current_summary: %{content_redacted: "safe memory summary"}
+    }
+
+    workspace = TurnWorkspace.from_audit(audit)
+
+    assert Enum.map(workspace.timeline, & &1.attempt_id) == [10, 20, 30]
+    assert Enum.map(workspace.timeline, & &1.index) == [1, 2, 3]
+
+    assert Enum.map(workspace.timeline, & &1.mode) == [
+             :strict_schema,
+             :tool_call,
+             :retry_or_fallback
+           ]
+
+    [strict_event, tool_event, retry_event] = workspace.timeline
+    assert strict_event.wall_elapsed_ms == 300
+    assert strict_event.provider_elapsed_ms == 210
+    assert strict_event.latency_ms == 251
+    assert tool_event.wall_elapsed_ms == 900
+    assert tool_event.provider_elapsed_ms == 650
+    assert retry_event.detail =~ "route_exhausted"
+
+    assert workspace.summary.workflow_events == 3
+    assert workspace.summary.strict_schema_events == 1
+    assert workspace.summary.tool_call_events == 1
+    assert workspace.summary.failed_attempts == 2
+
+    assert [strict_schema] = workspace.diagnostics.strict_schema
+    assert strict_schema.schema == "assistant_turn_plan@aaaaaaaaaaaa"
+    assert strict_schema.strict == true
+    assert strict_schema.contract_failure == "invalid_json"
+
+    assert [fallback] = workspace.diagnostics.retry_fallback
+    assert fallback.fallback_reason == "provider_timeout"
+    assert fallback.terminal_reason == "route_exhausted"
+    assert fallback.candidate == "primary/2/ordered"
+
+    assert workspace.diagnostics.prompt_manifests != []
+    assert workspace.diagnostics.workflow_state_snapshots != []
+    assert workspace.raw_safe_metadata.evidence_levels.raw_safe =~ "Sanitized JSON"
+    refute inspect(workspace) =~ "PRIVATE_PROMPT_SHOULD_NOT_RENDER"
+  end
+
+  test "keeps sparse missing-step attempts visible without implying a final answer" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    workspace =
+      TurnWorkspace.from_audit(%{
+        turn: %{id: "chv_turn_sparse", status: "failed", public_status: "failed"},
+        session: %{id: "chv_session_sparse", status: "active"},
+        attempts: [
+          attempt(1,
+            status: "failed",
+            workflow_phase: "answer",
+            attempt_number: 1,
+            response_retry_decision: "retry_same_route",
+            inserted_at: now
+          )
+        ],
+        workflow_steps: [],
+        usage: %{},
+        context_messages: [],
+        runtime_diagnostics: []
+      })
+
+    assert [%{kind: :llm_attempt, mode: :retry_or_fallback, attempt_id: 1}] = workspace.timeline
+    assert workspace.assistant_response == nil
+    assert workspace.summary.outcome == :needs_review
+    assert workspace.redacted_context.full_transcript_exported? == false
+  end
+
+  defp attempt(id, attrs) do
+    defaults = %{
+      id: id,
+      provider: "openrouter",
+      model: "openai/test",
+      workflow_phase: "answer",
+      workflow_contract: nil,
+      route_id: "openrouter/test",
+      route_candidate_role: nil,
+      route_candidate_index: nil,
+      route_candidate_provider_strategy: nil,
+      response_retry_decision: nil,
+      ordered_route_exhausted: nil,
+      ordered_route_fallback_reason: nil,
+      terminal_failure_reason: nil,
+      structured_output_requested: nil,
+      structured_output_strict: nil,
+      structured_output_schema_name: nil,
+      structured_output_schema_sha256: nil,
+      contract_failure: nil,
+      failure_category: nil,
+      error_type: nil,
+      tools_sent: nil,
+      status: "succeeded",
+      attempt_number: id,
+      input_tokens: 5,
+      output_tokens: 2,
+      estimated_cost_micros: 10,
+      latency_ms: 50,
+      inserted_at: ~U[2026-06-07 12:00:00Z]
+    }
+
+    Map.merge(defaults, Map.new(attrs))
+  end
+end

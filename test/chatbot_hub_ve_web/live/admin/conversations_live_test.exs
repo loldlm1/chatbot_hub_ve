@@ -149,6 +149,7 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
     tenant = tenant_fixture(name: "Return Path Tenant")
     scope = Tenants.scope_for_tenant(tenant)
     {session, _attempt} = failed_attempt_fixture(scope, "RETURN_PATH_PRIVATE_MESSAGE")
+    [turn] = Chat.list_recent_turns(scope, session, limit: 1)
 
     filters = Filters.parse!(%{"outcome" => "failed", "sort" => "oldest", "page_size" => "10"})
     return_to = ~p"/admin/tenants/#{tenant.id}/conversations?#{Filters.to_query_params(filters)}"
@@ -162,6 +163,21 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
       |> live(detail_path)
 
     assert has_element?(view, ~s(a[href="#{return_to}"]), "Back")
+
+    current_detail =
+      ~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}?#{%{return_to: return_to}}"
+
+    turn_detail =
+      ~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}?#{%{return_to: current_detail}}"
+
+    assert has_element?(view, ~s(a[href="#{turn_detail}"]), "Open turn")
+
+    {:ok, turn_view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(turn_detail)
+
+    assert has_element?(turn_view, ~s(a[href="#{current_detail}"]), "Back")
 
     other_tenant = tenant_fixture()
 

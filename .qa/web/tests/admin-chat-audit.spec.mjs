@@ -5,7 +5,7 @@ const TENANT_ID = process.env.CHAT_AUDIT_TENANT_ID;
 const SESSION_ID = process.env.CHAT_AUDIT_SESSION_ID;
 const TURN_ID = process.env.CHAT_AUDIT_TURN_ID;
 
-test("admin chat audit renders sanitized transcript and exact manifests", async ({ page }) => {
+test("admin chat workspaces render sanitized context and safe evidence", async ({ page }) => {
   test.skip(!TENANT_ID || !SESSION_ID || !TURN_ID, "chat audit identifiers are required");
 
   await page.goto(`${BASE_URL}/admin/login`, { waitUntil: "domcontentloaded" });
@@ -16,13 +16,16 @@ test("admin chat audit renders sanitized transcript and exact manifests", async 
   await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`, {
     waitUntil: "domcontentloaded"
   });
-  await expect(page.getByRole("heading", { name: "Stored sanitized transcript" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "AgentMemory context" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "AgentMemory summaries" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Session workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Retained conversation context" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Memory and runtime summary" })).toBeVisible();
+  await expect(page.getByText("Full transcript export")).toBeVisible();
 
   await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`, {
     waitUntil: "domcontentloaded"
   });
-  await expect(page.getByText("Exact safe prompt manifests")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Turn workspace" })).toBeVisible();
+  await expect(page.getByText("Prompt, workflow, and structured evidence")).toBeVisible();
   await expect(page.getByText("Linked sanitized context")).toBeVisible();
+  await expect(page.getByText("Raw safe turn metadata")).toBeVisible();
 });
