@@ -29,7 +29,7 @@ const pages = [
   [() => `/admin/tenants/${TENANT_ID}/settings`, () => TENANT_NAME],
   [() => `/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`, "Session workspace"],
   [() => `/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`, "Turn workspace"],
-  [() => `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`, "LLM attempt audit"],
+  [() => `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`, "LLM attempt inspector"],
   ["/admin/runtime/models", "OpenRouter models"],
   ["/admin/economics", "Economics calculator"],
   ["/admin/system/jobs", "Oban jobs"]
@@ -270,6 +270,24 @@ async function verifyFailureDiagnosis(page, path) {
   await expect(diagnosis.locator("a, button")).toHaveCount(0);
 }
 
+async function verifyAttemptInspector(page, path) {
+  if (path !== `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`) return;
+
+  await expect(
+    page.getByRole("heading", { name: "Outcome, route, retry, and timing", exact: true })
+  ).toBeVisible();
+  await expect(page.getByText("Safe request structure", { exact: true })).toBeVisible();
+  await expect(page.getByText("Safe response structure", { exact: true })).toBeVisible();
+  await expect(page.getByText("Raw safe metadata", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Provider request JSON", exact: true })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Provider output JSON", exact: true })
+  ).toHaveCount(0);
+  await expect(page.getByText("Exact backend request body", { exact: true })).toHaveCount(0);
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
@@ -312,6 +330,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await verifyTenantOverview(page, path);
     await verifyConversationExplorer(page, path, testInfo);
     await verifyFailureDiagnosis(page, path);
+    await verifyAttemptInspector(page, path);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);

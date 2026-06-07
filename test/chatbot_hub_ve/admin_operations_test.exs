@@ -682,7 +682,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert session_audit.runtime_failure_summary == %{"hub_runtime_job" => 1}
   end
 
-  test "LLM attempt audit is tenant scoped and returns attempt I/O artifacts" do
+  test "LLM attempt inspector is tenant scoped and returns safe structural I/O" do
     scope = scope_fixture()
     other_scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -734,6 +734,22 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.attempt.provider_output_tokens_per_second == 205.13
     assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
     refute Map.has_key?(audit.io_audit.request_json_redacted, "messages")
+    assert audit.summary.phase == "planner"
+    assert audit.summary.mode == :retry_or_fallback
+    assert audit.summary.route.label == "2 of 3"
+    assert audit.summary.retry.route_retry_index == 1
+    assert audit.summary.retry.route_retry_budget == 1
+    assert audit.summary.retry.fallback_reason == "missing_message_content"
+    assert audit.summary.timings.wall_elapsed_ms == 8_000
+    assert audit.summary.timings.provider_elapsed_ms == 7_800
+    assert audit.safe_structural_io.request.label == "Safe request structure"
+    assert audit.safe_structural_io.request.available? == true
+    assert audit.safe_structural_io.request.raw_provider_body_available? == false
+    assert audit.safe_structural_io.response.state == :unavailable
+    assert audit.safe_structural_io.raw_provider_body_available? == false
+    assert audit.raw_safe_metadata.raw_provider_body_available? == false
+    assert :response_structure in audit.diagnostics.unavailable_fields
+    assert :provider_http_status in audit.diagnostics.unavailable_fields
 
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end

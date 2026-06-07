@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.AttemptIOAudits do
   @moduledoc """
-  Stores seven-day sanitized provider request/response snapshots for LLM attempts.
+  Stores seven-day sanitized provider request/response structural projections for
+  LLM attempts.
   """
 
   import Ecto.Query
@@ -25,7 +26,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
   ]
 
   @doc """
-  Captures the provider request body that is about to be sent.
+  Captures the provider request structure that is about to be sent.
   """
   def capture_request(scope, attempt, request_body, attrs \\ %{})
 
@@ -55,8 +56,8 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
   def capture_request(_scope, _attempt, _request_body, _attrs), do: {:ok, nil}
 
   @doc """
-  Captures a provider success body. The attempt can still fail later if the hub
-  cannot normalize or validate the body.
+  Captures a provider success structure. The attempt can still fail later if the
+  hub cannot normalize or validate the response.
   """
   def capture_response(scope, attempt, response_body, attrs \\ %{})
 
@@ -76,7 +77,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
   def capture_response(_scope, _attempt, _response_body, _attrs), do: {:ok, nil}
 
   @doc """
-  Captures a provider HTTP/transport/error body.
+  Captures a provider HTTP/transport/error structure.
   """
   def capture_error(scope, attempt, error_body, attrs \\ %{})
 
@@ -319,6 +320,7 @@ defmodule ChatbotHubVe.LLM.AttemptIOAudits do
       input_tokens: audit.input_tokens,
       output_tokens: audit.output_tokens,
       estimated_cost_micros: audit.estimated_cost_micros,
+      retention_policy: audit.retention_policy,
       metadata: audit.metadata || %{},
       expires_at: audit.expires_at,
       inserted_at: audit.inserted_at,

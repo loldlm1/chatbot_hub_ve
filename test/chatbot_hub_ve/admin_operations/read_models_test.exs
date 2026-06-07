@@ -293,12 +293,16 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     assert diagnoses |> Enum.map(& &1.evidence) |> Enum.uniq() |> length() == 1
     assert "attempt.error_type" in hd(diagnoses).evidence
     assert "attempt.siblings.status" in hd(diagnoses).evidence
+    assert attempt_audit.summary.healing.recovered? == true
+    assert attempt_audit.summary.healing.succeeded_after? == true
+    assert attempt_audit.raw_safe_metadata.raw_provider_body_available? == false
 
     safe_dump = inspect(diagnoses)
     refute safe_dump =~ "DIAGNOSIS_SESSION_PRIVATE"
     refute safe_dump =~ "DIAGNOSIS_CUSTOMER_PRIVATE"
     refute safe_dump =~ "DIAGNOSIS_PROVIDER_PRIVATE"
     refute safe_dump =~ "PRIVATE_PROVIDER_ID"
+    refute inspect(attempt_audit) =~ "PRIVATE_PROVIDER_ID"
   end
 
   test "conversation explorer filters exact safe IDs, statuses, tokens, and costs" do

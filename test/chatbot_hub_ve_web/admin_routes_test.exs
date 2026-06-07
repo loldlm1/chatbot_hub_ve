@@ -47,7 +47,7 @@ defmodule ChatbotHubVeWeb.AdminRoutesTest do
       {~p"/admin/tenants/#{tenant_id}/conversations", "Conversations"},
       {~p"/admin/tenants/#{tenant_id}/conversations/#{session.public_id}", "Session workspace"},
       {~p"/admin/tenants/#{tenant_id}/turns/#{turn.public_id}", "Turn workspace"},
-      {~p"/admin/tenants/#{tenant_id}/attempts/#{attempt.id}", "LLM attempt audit"},
+      {~p"/admin/tenants/#{tenant_id}/attempts/#{attempt.id}", "LLM attempt inspector"},
       {~p"/admin/tenants/#{tenant_id}/llm-operations", "LLM operations"},
       {~p"/admin/tenants/#{tenant_id}/knowledge/catalog", "Catalog"},
       {~p"/admin/tenants/#{tenant_id}/knowledge/catalog/#{product.id}", "Canonical Product"},

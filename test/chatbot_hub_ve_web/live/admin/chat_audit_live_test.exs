@@ -395,7 +395,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     refute html =~ "PRIVATE_PROVIDER_DIAGNOSIS_BODY"
   end
 
-  test "attempt audit route renders sanitized provider request and response JSON", %{conn: conn} do
+  test "attempt inspector route renders safe request and response structures", %{conn: conn} do
     operator = operator_fixture()
     scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -587,7 +587,8 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/attempts/#{attempt.id}")
 
-    assert html =~ "LLM attempt audit"
+    assert html =~ "LLM attempt inspector"
+    assert html =~ "Outcome, route, retry, and timing"
     assert html =~ "Usage source"
     assert html =~ "OpenRouter response usage"
     assert html =~ "Provider actual"
@@ -595,15 +596,18 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "0.123456"
     assert html =~ "Cache tokens"
     assert html =~ "2 / 3"
-    assert html =~ "Provider request JSON"
-    assert html =~ "Provider output JSON"
-    assert html =~ "deepinfra/bf16"
+    assert html =~ "Safe request structure"
+    assert html =~ "Safe response structure"
+    assert html =~ "Raw safe metadata"
+    refute html =~ "Provider request JSON"
+    refute html =~ "Provider output JSON"
+    refute html =~ "Exact backend request body"
     assert html =~ "&quot;message_count&quot;: 1"
     assert html =~ "&quot;choice_count&quot;: 1"
     refute html =~ "ana@example.com"
     refute html =~ "[EMAIL]"
     assert html =~ "gen_attempt_io"
-    assert html =~ "Prompt manifest and structured audits"
+    assert html =~ "Prompt references and structured evidence"
     assert html =~ "planner_review_policy"
     assert html =~ "workflow_state: 58"
     assert html =~ "evidence_review"
@@ -616,7 +620,6 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "&quot;content_sha256&quot;"
     assert html =~ "&quot;format&quot;: &quot;json&quot;"
     assert html =~ "Manifest metadata JSON"
-    assert html =~ "Workflow state"
     assert html =~ "Tool orchestrator"
     assert html =~ "dddddddddddd"
     assert html =~ "tool_assessment"

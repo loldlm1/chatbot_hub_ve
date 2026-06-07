@@ -6,7 +6,7 @@ const ATTEMPT_ID = process.env.ATTEMPT_AUDIT_ATTEMPT_ID;
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "qa-admin@example.test";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "valid-password-123";
 const EXPECTED_TEXTS = (
-  process.env.ATTEMPT_AUDIT_EXPECTED_TEXTS || "deepinfra/bf16,[EMAIL],gen_browser_qa"
+  process.env.ATTEMPT_AUDIT_EXPECTED_TEXTS || "[EMAIL],gen_browser_qa"
 )
   .split(",")
   .map((text) => text.trim())
@@ -19,7 +19,7 @@ const EXPECTED_PROMPT_LAYER_TEXTS = (
   .map((text) => text.trim())
   .filter(Boolean);
 
-test("admin attempt audit renders sanitized provider I/O", async ({ page }) => {
+test("admin attempt inspector renders safe structures", async ({ page }) => {
   test.skip(!TENANT_ID || !ATTEMPT_ID, "attempt audit identifiers are required");
 
   await page.goto(`${BASE_URL}/admin/login`, { waitUntil: "domcontentloaded" });
@@ -31,14 +31,18 @@ test("admin attempt audit renders sanitized provider I/O", async ({ page }) => {
     waitUntil: "domcontentloaded"
   });
 
-  await expect(page.getByRole("heading", { name: "LLM attempt audit" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Provider request JSON" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Provider output JSON" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "LLM attempt inspector" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Outcome, route, retry, and timing" })).toBeVisible();
+  await expect(page.getByText("Safe request structure")).toBeVisible();
+  await expect(page.getByText("Safe response structure")).toBeVisible();
+  await expect(page.getByText("Raw safe metadata")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Provider request JSON" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Provider output JSON" })).toHaveCount(0);
   for (const expectedText of EXPECTED_TEXTS) {
     await expect(page.getByText(expectedText).first()).toBeVisible();
   }
   await expect(
-    page.getByRole("heading", { name: "Prompt manifest and structured audits" })
+    page.getByRole("heading", { name: "Prompt references and structured evidence" })
   ).toBeVisible();
   for (const expectedLayerText of EXPECTED_PROMPT_LAYER_TEXTS) {
     await expect(page.getByText(expectedLayerText).first()).toBeVisible();
