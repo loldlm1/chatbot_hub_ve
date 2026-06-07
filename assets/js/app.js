@@ -105,6 +105,21 @@ window.addEventListener("chv:copy", event => {
   copyText(text).catch(() => {})
 })
 
+window.addEventListener("change", event => {
+  const select = event.target.closest?.("[data-admin-tenant-section-select]")
+  if (!select) return
+
+  const tenantRoot = select.dataset.tenantRoot
+  const destination = new URL(select.value, window.location.origin)
+  const tenantPath = tenantRoot && new URL(tenantRoot, window.location.origin).pathname
+  const staysInTenant = tenantPath &&
+    (destination.pathname === tenantPath || destination.pathname.startsWith(`${tenantPath}/`))
+
+  if (destination.origin === window.location.origin && staysInTenant) {
+    window.location.assign(`${destination.pathname}${destination.search}${destination.hash}`)
+  }
+})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

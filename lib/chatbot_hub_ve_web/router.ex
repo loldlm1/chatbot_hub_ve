@@ -101,25 +101,60 @@ defmodule ChatbotHubVeWeb.Router do
 
     delete "/logout", SessionController, :delete
 
-    live_session :admin,
+    live_session :admin_global,
       on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_owner}] do
       live "/", DashboardLive
-      live "/economics", EconomicsLive.Index
       live "/tenants", TenantsLive.Index
-      live "/tenants/:id", TenantsLive.Show
-      live "/tenants/:tenant_id/api-keys", ApiKeysLive.Index
-      live "/tenants/:tenant_id/connections", ConnectionsLive.Index
-      live "/tenants/:tenant_id/catalog", CatalogLive.Index
-      live "/tenants/:tenant_id/catalog/:product_id", CatalogLive.Show
-      live "/tenants/:tenant_id/sync-runs", SyncRunsLive.Index
-      live "/tenants/:tenant_id/rag", RagLive.Index
-      live "/tenants/:tenant_id/activity", ActivityLive.Show
-      live "/tenants/:tenant_id/chat-sessions/:session_id", ChatSessionsLive.Show
-      live "/tenants/:tenant_id/chat-turns/:turn_id", ChatTurnsLive.Show
-      live "/tenants/:tenant_id/llm-attempts/:attempt_id", LLMAttemptsLive.Show
-      live "/jobs", JobsLive.Index
-      live "/openrouter-models", OpenRouterModelsLive.Index
+      live "/analytics", AnalyticsLive.Index
+      live "/economics", EconomicsLive.Index
+      live "/runtime/models", OpenRouterModelsLive.Index
+      live "/system/jobs", JobsLive.Index
     end
+
+    live_session :admin_tenant,
+      on_mount: [
+        {ChatbotHubVeWeb.AdminAuth, :ensure_owner},
+        {ChatbotHubVeWeb.Admin.TenantWorkspace.OnMount, :default}
+      ] do
+      live "/tenants/:tenant_id", TenantsLive.Show, :overview
+      live "/tenants/:tenant_id/conversations", ActivityLive.Show, :conversations
+
+      live "/tenants/:tenant_id/conversations/:session_id",
+           ChatSessionsLive.Show,
+           :conversation
+
+      live "/tenants/:tenant_id/turns/:turn_id", ChatTurnsLive.Show, :turn
+      live "/tenants/:tenant_id/attempts/:attempt_id", LLMAttemptsLive.Show, :attempt
+      live "/tenants/:tenant_id/llm-operations", ActivityLive.Show, :llm_operations
+      live "/tenants/:tenant_id/knowledge/catalog", CatalogLive.Index, :catalog
+
+      live "/tenants/:tenant_id/knowledge/catalog/:product_id",
+           CatalogLive.Show,
+           :catalog_product
+
+      live "/tenants/:tenant_id/knowledge/rag", RagLive.Index, :rag
+
+      live "/tenants/:tenant_id/integrations/connections",
+           ConnectionsLive.Index,
+           :connections
+
+      live "/tenants/:tenant_id/integrations/sync-runs", SyncRunsLive.Index, :sync_runs
+      live "/tenants/:tenant_id/settings", TenantsLive.Show, :settings
+      live "/tenants/:tenant_id/settings/api-keys", ApiKeysLive.Index, :api_keys
+    end
+
+    get "/openrouter-models", LegacyRouteController, :models
+    get "/jobs", LegacyRouteController, :jobs
+    get "/tenants/:tenant_id/activity", LegacyRouteController, :activity
+    get "/tenants/:tenant_id/chat-sessions/:session_id", LegacyRouteController, :session
+    get "/tenants/:tenant_id/chat-turns/:turn_id", LegacyRouteController, :turn
+    get "/tenants/:tenant_id/llm-attempts/:attempt_id", LegacyRouteController, :attempt
+    get "/tenants/:tenant_id/catalog", LegacyRouteController, :catalog
+    get "/tenants/:tenant_id/catalog/:product_id", LegacyRouteController, :catalog_product
+    get "/tenants/:tenant_id/rag", LegacyRouteController, :rag
+    get "/tenants/:tenant_id/connections", LegacyRouteController, :connections
+    get "/tenants/:tenant_id/sync-runs", LegacyRouteController, :sync_runs
+    get "/tenants/:tenant_id/api-keys", LegacyRouteController, :api_keys
   end
 
   scope "/api/v1", ChatbotHubVeWeb.Api.V1, as: :api_v1 do

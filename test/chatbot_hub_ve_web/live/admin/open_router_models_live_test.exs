@@ -12,7 +12,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
 
   test "redirects unauthenticated live access", %{conn: conn} do
     assert {:error, {:redirect, %{to: "/admin/login"}}} =
-             live(conn, ~p"/admin/openrouter-models")
+             live(conn, ~p"/admin/runtime/models")
   end
 
   test "lists validated models by default and filters non-validated states", %{conn: conn} do
@@ -26,7 +26,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     assert html =~ "OpenRouter models"
     assert html =~ "openrouter/openai/gpt-oss-120b"
@@ -43,7 +43,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
       {:ok, _view, html} =
         conn
         |> log_in_operator(operator)
-        |> live(~p"/admin/openrouter-models?status=#{status}")
+        |> live(~p"/admin/runtime/models?status=#{status}")
 
       assert html =~ model.model_id
     end
@@ -64,7 +64,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models?status=validation_failed")
+      |> live(~p"/admin/runtime/models?status=validation_failed")
 
     assert html =~ "No compatible endpoints."
     assert html =~ "metadata_no_compatible_endpoints"
@@ -115,7 +115,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     assert html =~ "Provider ranking"
     assert html =~ "1/2 eligible"
@@ -135,7 +135,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     html =
       render_submit(view, "create_model", %{
@@ -179,7 +179,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     html =
       render_submit(view, "create_model", %{
@@ -206,7 +206,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models?status=validation_failed")
+      |> live(~p"/admin/runtime/models?status=validation_failed")
 
     assert html =~ failed.model_id
     assert html =~ "Retry"
@@ -222,7 +222,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models?status=discarded")
+      |> live(~p"/admin/runtime/models?status=discarded")
 
     assert html =~ discarded.model_id
     refute html =~ "Retry"
@@ -238,7 +238,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     assert render_click(view, "disable_model", %{"id" => validated.id}) =~
              "Model disabled for tenant routing."
@@ -248,7 +248,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models?status=validation_failed")
+      |> live(~p"/admin/runtime/models?status=validation_failed")
 
     assert render_click(view, "discard_model", %{"id" => failed.id}) =~ "Model discarded."
     refute OpenRouterModel.route_id(failed) in OpenRouterCatalog.tenant_selectable_route_ids()
@@ -261,7 +261,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     {:ok, view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/openrouter-models")
+      |> live(~p"/admin/runtime/models")
 
     assert html =~ "Global default route order"
 

@@ -31,12 +31,13 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header
         title="Chat turn audit"
         subtitle={"#{@tenant.name} · #{@audit.turn.id}"}
-        back={~p"/admin/tenants/#{@tenant.id}/chat-sessions/#{@audit.session.id}"}
+        back={~p"/admin/tenants/#{@tenant.id}/conversations/#{@audit.session.id}"}
       />
 
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -432,7 +433,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatTurnsLive.Show do
               <tr :for={attempt <- @audit.attempts}>
                 <td>
                   <.link
-                    navigate={~p"/admin/tenants/#{@tenant.id}/llm-attempts/#{attempt.id}"}
+                    navigate={~p"/admin/tenants/#{@tenant.id}/attempts/#{attempt.id}"}
                     class="link link-primary"
                   >
                     {attempt.id}

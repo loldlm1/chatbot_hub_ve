@@ -32,6 +32,7 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header
@@ -344,9 +345,9 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
   end
 
   defp back_path(tenant, %{session: %{id: session_id}}) when is_binary(session_id),
-    do: ~p"/admin/tenants/#{tenant.id}/chat-sessions/#{session_id}"
+    do: ~p"/admin/tenants/#{tenant.id}/conversations/#{session_id}"
 
-  defp back_path(tenant, _audit), do: ~p"/admin/tenants/#{tenant.id}/activity"
+  defp back_path(tenant, _audit), do: ~p"/admin/tenants/#{tenant.id}/llm-operations"
 
   defp io_payload(nil, _field), do: %{}
   defp io_payload(%{} = audit, field), do: Map.get(audit, field, %{}) || %{}

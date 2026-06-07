@@ -39,7 +39,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/catalog")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/knowledge/catalog")
 
     assert html =~ "Visible Product"
     assert html =~ "VES 1310.40"
@@ -50,7 +50,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/catalog/#{product.id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/knowledge/catalog/#{product.id}")
 
     assert html =~ "Source status"
     assert html =~ "Price reference"
@@ -75,7 +75,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/rag")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/knowledge/rag")
 
     assert html =~ "Embedding status"
 
@@ -97,9 +97,9 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/activity")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
-    assert html =~ "Activity summary"
+    assert html =~ "LLM operations"
     assert html =~ "Messages"
     refute html =~ "private customer message"
   end
@@ -127,7 +127,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/activity")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
     assert html =~ "Integration events"
     assert html =~ "catalog.product_updated"
@@ -148,7 +148,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/jobs")
+      |> live(~p"/admin/system/jobs")
 
     assert html =~ "Oban jobs"
     assert html =~ "catalog"

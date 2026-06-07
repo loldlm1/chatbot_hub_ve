@@ -160,4 +160,42 @@ defmodule ChatbotHubVeWeb.AdminComponentsTest do
       assert state =~ "Presentation-safe state details."
     end
   end
+
+  test "tenant workspace navigation exposes safe identity and same-tenant sections" do
+    html =
+      render_component(&AdminComponents.tenant_workspace_nav/1,
+        workspace: %{
+          tenant_id: 42,
+          name: "Tenant Workspace",
+          public_id: "tenant_pub_42",
+          status: "active",
+          tier: "starter",
+          health: %{label: "Operational", value: "healthy", tone: :success},
+          section: :knowledge,
+          sections: [
+            %{
+              key: :overview,
+              label: "Overview",
+              icon: "hero-rectangle-group",
+              href: "/admin/tenants/42"
+            },
+            %{
+              key: :knowledge,
+              label: "Knowledge",
+              icon: "hero-circle-stack",
+              href: "/admin/tenants/42/knowledge/catalog"
+            }
+          ]
+        }
+      )
+
+    assert html =~ "Tenant Workspace"
+    assert html =~ "tenant_pub_42"
+    assert html =~ ~s(aria-label="Copy tenant public ID")
+    assert html =~ ~s(data-tenant-root="/admin/tenants/42")
+    assert html =~ ~s(value="/admin/tenants/42/knowledge/catalog")
+    assert html =~ ~s(aria-current="page")
+    refute html =~ "raw_credential"
+    refute html =~ "token"
+  end
 end

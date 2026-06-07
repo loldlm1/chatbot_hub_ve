@@ -139,6 +139,7 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header title="API keys" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"} />

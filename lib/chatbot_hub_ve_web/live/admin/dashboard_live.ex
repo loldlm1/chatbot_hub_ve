@@ -56,7 +56,7 @@ defmodule ChatbotHubVeWeb.Admin.DashboardLive do
         <section class="rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Oban jobs</h2>
           <.count_table rows={Map.new(@summary.jobs, &{"#{&1.queue}:#{&1.state}", &1.count})} />
-          <.link navigate={~p"/admin/jobs"} class="mt-3 inline-block text-sm text-primary">
+          <.link navigate={~p"/admin/system/jobs"} class="mt-3 inline-block text-sm text-primary">
             Open jobs
           </.link>
         </section>

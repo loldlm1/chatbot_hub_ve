@@ -12,21 +12,36 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
 
   @protected_paths [
     "/admin",
+    "/admin/analytics",
     "/admin/economics",
     "/admin/tenants",
     "/admin/tenants/1",
+    "/admin/tenants/1/conversations",
+    "/admin/tenants/1/settings",
+    "/admin/tenants/1/settings/api-keys",
+    "/admin/tenants/1/integrations/connections",
+    "/admin/tenants/1/knowledge/catalog",
+    "/admin/tenants/1/knowledge/catalog/1",
+    "/admin/tenants/1/integrations/sync-runs",
+    "/admin/tenants/1/knowledge/rag",
+    "/admin/tenants/1/llm-operations",
+    "/admin/tenants/1/conversations/chv_session",
+    "/admin/tenants/1/turns/chv_turn",
+    "/admin/tenants/1/attempts/1",
+    "/admin/system/jobs",
+    "/admin/runtime/models",
+    "/admin/jobs",
+    "/admin/openrouter-models",
+    "/admin/tenants/1/activity",
     "/admin/tenants/1/api-keys",
     "/admin/tenants/1/connections",
     "/admin/tenants/1/catalog",
     "/admin/tenants/1/catalog/1",
     "/admin/tenants/1/sync-runs",
     "/admin/tenants/1/rag",
-    "/admin/tenants/1/activity",
     "/admin/tenants/1/chat-sessions/chv_session",
     "/admin/tenants/1/chat-turns/chv_turn",
-    "/admin/tenants/1/llm-attempts/1",
-    "/admin/jobs",
-    "/admin/openrouter-models"
+    "/admin/tenants/1/llm-attempts/1"
   ]
 
   test "every protected admin GET redirects an unauthenticated operator to login" do
@@ -120,9 +135,9 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
              })
 
     scoped_routes = [
-      {~p"/admin/tenants/#{tenant.id}/chat-sessions/#{session.public_id}", "Chat session audit"},
-      {~p"/admin/tenants/#{tenant.id}/chat-turns/#{turn.public_id}", "Chat turn audit"},
-      {~p"/admin/tenants/#{tenant.id}/llm-attempts/#{attempt.id}", "LLM attempt audit"}
+      {~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}", "Chat session audit"},
+      {~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}", "Chat turn audit"},
+      {~p"/admin/tenants/#{tenant.id}/attempts/#{attempt.id}", "LLM attempt audit"}
     ]
 
     for {path, heading} <- scoped_routes do
@@ -135,9 +150,9 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
     end
 
     cross_tenant_routes = [
-      ~p"/admin/tenants/#{other_tenant.id}/chat-sessions/#{session.public_id}",
-      ~p"/admin/tenants/#{other_tenant.id}/chat-turns/#{turn.public_id}",
-      ~p"/admin/tenants/#{other_tenant.id}/llm-attempts/#{attempt.id}"
+      ~p"/admin/tenants/#{other_tenant.id}/conversations/#{session.public_id}",
+      ~p"/admin/tenants/#{other_tenant.id}/turns/#{turn.public_id}",
+      ~p"/admin/tenants/#{other_tenant.id}/attempts/#{attempt.id}"
     ]
 
     for path <- cross_tenant_routes do

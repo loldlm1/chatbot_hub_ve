@@ -20,21 +20,28 @@ const requiredFixture = {
 
 const pages = [
   ["/admin", "Operations dashboard"],
+  ["/admin/analytics", "Analytics"],
   [() => `/admin/tenants/${TENANT_ID}`, () => TENANT_NAME],
-  [() => `/admin/tenants/${TENANT_ID}/chat-sessions/${SESSION_ID}`, "Chat session audit"],
-  [() => `/admin/tenants/${TENANT_ID}/chat-turns/${TURN_ID}`, "Chat turn audit"],
-  [() => `/admin/tenants/${TENANT_ID}/llm-attempts/${ATTEMPT_ID}`, "LLM attempt audit"],
-  ["/admin/openrouter-models", "OpenRouter models"],
+  [() => `/admin/tenants/${TENANT_ID}/conversations`, "Conversations"],
+  [() => `/admin/tenants/${TENANT_ID}/llm-operations`, "LLM operations"],
+  [() => `/admin/tenants/${TENANT_ID}/knowledge/catalog`, "Catalog"],
+  [() => `/admin/tenants/${TENANT_ID}/integrations/connections`, "E-commerce connections"],
+  [() => `/admin/tenants/${TENANT_ID}/settings`, () => TENANT_NAME],
+  [() => `/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`, "Chat session audit"],
+  [() => `/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`, "Chat turn audit"],
+  [() => `/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`, "LLM attempt audit"],
+  ["/admin/runtime/models", "OpenRouter models"],
   ["/admin/economics", "Economics calculator"],
-  ["/admin/jobs", "Oban jobs"]
+  ["/admin/system/jobs", "Oban jobs"]
 ];
 
 const primaryDestinations = [
   ["Overview", "/admin"],
   ["Tenants", "/admin/tenants"],
+  ["Analytics", "/admin/analytics"],
   ["Economics", "/admin/economics"],
-  ["OpenRouter models", "/admin/openrouter-models"],
-  ["Jobs", "/admin/jobs"]
+  ["OpenRouter models", "/admin/runtime/models"],
+  ["Jobs", "/admin/system/jobs"]
 ];
 
 function fixtureIsComplete() {
@@ -62,9 +69,10 @@ async function measureDocumentOverflow(page, path) {
 
 function currentPrimaryLabel(path) {
   if (path.startsWith("/admin/tenants")) return "Tenants";
+  if (path === "/admin/analytics") return "Analytics";
   if (path === "/admin/economics") return "Economics";
-  if (path === "/admin/openrouter-models") return "OpenRouter models";
-  if (path === "/admin/jobs") return "Jobs";
+  if (path === "/admin/runtime/models") return "OpenRouter models";
+  if (path === "/admin/system/jobs") return "Jobs";
   return "Overview";
 }
 
@@ -101,7 +109,51 @@ async function verifyResponsiveShell(page, path) {
   }
 }
 
+async function verifyTenantWorkspace(page, path) {
+  if (!path.startsWith(`/admin/tenants/${TENANT_ID}`)) return;
+
+  const tenantRoot = `/admin/tenants/${TENANT_ID}`;
+  const workspace = page.locator(`[data-tenant-workspace="${TENANT_ID}"]`);
+  const viewport = page.viewportSize();
+  const mobile = viewport && viewport.width < 1024;
+
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByText(TENANT_NAME, { exact: true })).toBeVisible();
+  await expect(workspace.getByRole("button", { name: "Copy tenant public ID" })).toBeVisible();
+  await expect(workspace.getByText("Operational", { exact: true })).toBeVisible();
+
+  const destinations = [
+    ["Overview", tenantRoot],
+    ["Conversations", `${tenantRoot}/conversations`],
+    ["LLM Operations", `${tenantRoot}/llm-operations`],
+    ["Knowledge", `${tenantRoot}/knowledge/catalog`],
+    ["Integrations", `${tenantRoot}/integrations/connections`],
+    ["Settings", `${tenantRoot}/settings`]
+  ];
+
+  if (mobile) {
+    const selector = workspace.getByLabel("Workspace section", { exact: true });
+    await expect(selector).toBeVisible();
+
+    for (const [label, href] of destinations) {
+      const option = selector.locator(`option[value="${href}"]`);
+      await expect(option).toHaveText(label);
+    }
+  } else {
+    const navigation = workspace.getByRole("navigation", { name: "Tenant workspace sections" });
+    await expect(navigation).toBeVisible();
+
+    for (const [label, href] of destinations) {
+      const link = navigation.getByRole("link", { name: label, exact: true });
+      await expect(link).toHaveAttribute("href", href);
+    }
+
+    await expect(workspace.locator('a[aria-current="page"]')).toHaveCount(1);
+  }
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
 
   const browserErrors = [];
@@ -137,6 +189,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await verifyResponsiveShell(page, path);
+    await verifyTenantWorkspace(page, path);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);
@@ -146,6 +199,16 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     type: "known-document-overflow",
     description: JSON.stringify(documentOverflows)
   });
+
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 1024) {
+    const tenantRoot = `/admin/tenants/${TENANT_ID}`;
+    await page.goto(tenantRoot, { waitUntil: "domcontentloaded" });
+    await page
+      .getByLabel("Workspace section", { exact: true })
+      .selectOption(`${tenantRoot}/llm-operations`);
+    await expect(page).toHaveURL(`${tenantRoot}/llm-operations`);
+  }
 
   expect(browserErrors, browserErrors.join("\n")).toEqual([]);
   expect(failedRequests, failedRequests.join("\n")).toEqual([]);

@@ -11,7 +11,7 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
     {:ok, view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/api-keys")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/settings/api-keys")
 
     refute html =~ "raw-token"
 
@@ -34,7 +34,7 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/api-keys")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/settings/api-keys")
 
     refute html =~ raw_token
 
@@ -51,7 +51,7 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(owner)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/api-keys")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/settings/api-keys")
 
     assert render_click(view, "rotate_key", %{"id" => api_key.id}) =~ "chv_int_"
     assert render_click(view, "revoke_key", %{"id" => api_key.id}) =~ "Token revoked"

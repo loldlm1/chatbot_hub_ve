@@ -52,14 +52,21 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header title="Catalog" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"}>
         <:actions>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/sync-runs"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/sync-runs"}
+            class="btn btn-outline btn-sm"
+          >
             Sync runs
           </.link>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/rag"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/knowledge/rag"}
+            class="btn btn-outline btn-sm"
+          >
             RAG
           </.link>
         </:actions>
@@ -109,7 +116,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Index do
               <td><.badge value={product.embedding_status} /></td>
               <td class="text-right">
                 <.link
-                  navigate={~p"/admin/tenants/#{@tenant.id}/catalog/#{product.id}"}
+                  navigate={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog/#{product.id}"}
                   class="btn btn-ghost btn-xs"
                 >
                   Open

@@ -201,7 +201,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-turns/#{turn.public_id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}")
 
     assert html =~ "Runtime"
     assert html =~ "Visible turn"
@@ -337,7 +337,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-sessions/#{session.public_id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/conversations/#{session.public_id}")
 
     assert html =~ "Runtime"
     assert html =~ "Visible turns"
@@ -531,14 +531,14 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     {:ok, _view, session_html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-sessions/#{session.public_id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/conversations/#{session.public_id}")
 
-    assert session_html =~ "/admin/tenants/#{scope.tenant_id}/llm-attempts/#{attempt.id}"
+    assert session_html =~ "/admin/tenants/#{scope.tenant_id}/attempts/#{attempt.id}"
 
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-attempts/#{attempt.id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/attempts/#{attempt.id}")
 
     assert html =~ "LLM attempt audit"
     assert html =~ "Usage source"
@@ -661,7 +661,7 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     {:ok, _view, html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/chat-turns/#{turn.public_id}")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}")
 
     assert html =~ "planner_only"
     assert html =~ "skipped"

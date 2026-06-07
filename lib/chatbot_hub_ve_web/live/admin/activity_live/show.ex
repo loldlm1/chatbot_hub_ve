@@ -14,7 +14,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
 
     {:ok,
      socket
-     |> assign(:page_title, "Tenant Activity")
+     |> assign(:page_title, activity_title(Map.get(socket.assigns, :live_action)))
      |> assign(:tenant, tenant)
      |> assign(:activity, AdminOperations.activity_summary(scope))
      |> assign(:provider_path_statistics, ProviderPathEvents.recent_statistics(scope, limit: 12))}
@@ -27,10 +27,11 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header
-        title="Activity summary"
+        title={activity_title(@live_action)}
         subtitle={@tenant.name}
         back={~p"/admin/tenants/#{@tenant.id}"}
       />
@@ -254,7 +255,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 <tr :for={row <- @activity.recent_chat_sessions}>
                   <td>
                     <.link
-                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-sessions/#{row.session.id}"}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/conversations/#{row.session.id}"}
                       class="link link-primary"
                     >
                       {row.session.id}
@@ -299,7 +300,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 <tr :for={turn <- @activity.recent_chat_turns}>
                   <td>
                     <.link
-                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{turn.id}"}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/turns/#{turn.id}"}
                       class="link link-primary"
                     >
                       {turn.id}
@@ -344,7 +345,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 <tr :for={attempt <- @activity.recent_llm_attempts}>
                   <td>
                     <.link
-                      navigate={~p"/admin/tenants/#{@tenant.id}/llm-attempts/#{attempt.id}"}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/attempts/#{attempt.id}"}
                       class="link link-primary"
                     >
                       {attempt.id}
@@ -353,7 +354,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                   <td>
                     <.link
                       :if={attempt.turn_id}
-                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{attempt.turn_id}"}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/turns/#{attempt.turn_id}"}
                       class="link link-primary"
                     >
                       {attempt.turn_id}
@@ -440,7 +441,7 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
                 <tr :for={step <- @activity.recent_workflow_steps}>
                   <td>
                     <.link
-                      navigate={~p"/admin/tenants/#{@tenant.id}/chat-turns/#{step.turn_id}"}
+                      navigate={~p"/admin/tenants/#{@tenant.id}/turns/#{step.turn_id}"}
                       class="link link-primary"
                     >
                       {step.turn_id}
@@ -504,6 +505,10 @@ defmodule ChatbotHubVeWeb.Admin.ActivityLive.Show do
     </Layouts.app>
     """
   end
+
+  defp activity_title(:conversations), do: "Conversations"
+  defp activity_title(:llm_operations), do: "LLM operations"
+  defp activity_title(_action), do: "Tenant activity"
 
   defp count_total(counts) when is_map(counts), do: counts |> Map.values() |> Enum.sum()
   defp count_total(_counts), do: 0

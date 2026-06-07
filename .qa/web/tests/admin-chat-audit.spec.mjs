@@ -13,14 +13,14 @@ test("admin chat audit renders sanitized transcript and exact manifests", async 
   await page.getByLabel("Password").fill("valid-password-123");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/chat-sessions/${SESSION_ID}`, {
+  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/conversations/${SESSION_ID}`, {
     waitUntil: "domcontentloaded"
   });
   await expect(page.getByRole("heading", { name: "Stored sanitized transcript" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "AgentMemory context" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "AgentMemory summaries" })).toBeVisible();
 
-  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/chat-turns/${TURN_ID}`, {
+  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`, {
     waitUntil: "domcontentloaded"
   });
   await expect(page.getByText("Exact safe prompt manifests")).toBeVisible();

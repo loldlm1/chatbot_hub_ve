@@ -399,6 +399,92 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     page_header(assigns)
   end
 
+  attr :workspace, :map, required: true
+
+  def tenant_workspace_nav(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :public_id_target,
+        "tenant-workspace-public-id-#{assigns.workspace.tenant_id}"
+      )
+
+    ~H"""
+    <section
+      class="tenant-workspace"
+      aria-labelledby="tenant-workspace-title"
+      data-tenant-workspace={@workspace.tenant_id}
+    >
+      <div class="tenant-workspace__identity">
+        <div class="min-w-0">
+          <p class="tenant-workspace__eyebrow">Tenant workspace</p>
+          <p id="tenant-workspace-title" class="tenant-workspace__name">
+            {@workspace.name}
+          </p>
+          <div class="tenant-workspace__public-id">
+            <span id={@public_id_target} class="admin-technical-value">
+              {@workspace.public_id}
+            </span>
+            <button
+              type="button"
+              class="tenant-workspace__copy"
+              aria-label="Copy tenant public ID"
+              title="Copy tenant public ID"
+              phx-click={JS.dispatch("chv:copy", detail: %{target: @public_id_target})}
+            >
+              <.icon name="hero-clipboard" class="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div class="tenant-workspace__signals" aria-label="Tenant health">
+          <.status value={@workspace.status} label={"Status: #{@workspace.status}"} compact />
+          <.status value={@workspace.tier} label={"Tier: #{@workspace.tier}"} tone={:neutral} compact />
+          <.status
+            value={@workspace.health.value}
+            label={@workspace.health.label}
+            tone={@workspace.health.tone}
+            compact
+          />
+        </div>
+      </div>
+
+      <nav class="tenant-workspace__nav" aria-label="Tenant workspace sections">
+        <.link
+          :for={item <- @workspace.sections}
+          navigate={item.href}
+          class={[
+            "tenant-workspace__link",
+            item.key == @workspace.section && "tenant-workspace__link--current"
+          ]}
+          aria-current={item.key == @workspace.section && "page"}
+        >
+          <.icon name={item.icon} class="size-4 shrink-0" />
+          <span>{item.label}</span>
+        </.link>
+      </nav>
+
+      <div class="tenant-workspace__mobile">
+        <label for={"tenant-workspace-section-#{@workspace.tenant_id}"}>Workspace section</label>
+        <select
+          id={"tenant-workspace-section-#{@workspace.tenant_id}"}
+          class="select select-bordered w-full"
+          data-admin-tenant-section-select
+          data-tenant-root={~p"/admin/tenants/#{@workspace.tenant_id}"}
+        >
+          <option
+            :for={item <- @workspace.sections}
+            value={item.href}
+            selected={item.key == @workspace.section}
+          >
+            {item.label}
+          </option>
+        </select>
+      </div>
+    </section>
+    """
+  end
+
   attr :label, :string, required: true
   attr :value, :any, required: true
   attr :href, :string, default: nil
@@ -466,7 +552,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
             <.badge value={snapshot.evidence_status || "unknown"} />
             <.link
               :if={@tenant_id && snapshot.llm_attempt_id}
-              navigate={~p"/admin/tenants/#{@tenant_id}/llm-attempts/#{snapshot.llm_attempt_id}"}
+              navigate={~p"/admin/tenants/#{@tenant_id}/attempts/#{snapshot.llm_attempt_id}"}
               class="link link-primary"
             >
               attempt {snapshot.llm_attempt_id}

@@ -377,7 +377,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, _activity_view, activity_html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}/activity")
+      |> live(~p"/admin/tenants/#{tenant.id}/llm-operations")
 
     assert activity_html =~ "Recent chat turns"
     assert activity_html =~ turn.public_id
@@ -385,7 +385,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, _audit_view, audit_html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}/chat-turns/#{turn.public_id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}")
 
     assert audit_html =~ "Chat turn audit"
     assert audit_html =~ "Assistant response"
@@ -437,7 +437,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, _activity_view, activity_html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}/activity")
+      |> live(~p"/admin/tenants/#{tenant.id}/llm-operations")
 
     assert activity_html =~ "AgentMemory"
     assert activity_html =~ "Memory sessions"
@@ -486,7 +486,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     {:ok, _session_view, session_html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{tenant.id}/chat-sessions/#{session.public_id}")
+      |> live(~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}")
 
     assert session_html =~ "Chat session audit"
     assert session_html =~ "Context budget"

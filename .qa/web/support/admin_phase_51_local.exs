@@ -13,6 +13,44 @@ Logger.configure(level: :warning)
 
 project_root = Path.expand("../../..", __DIR__)
 
+defmodule Phase51BrowserEndpoint do
+  def ensure_started!(port) do
+    unless available?(port) do
+      {:ok, _server} =
+        Plug.Cowboy.http(ChatbotHubVeWeb.Endpoint, [],
+          ip: {127, 0, 0, 1},
+          port: port
+        )
+    end
+
+    wait!(port)
+  end
+
+  defp available?(port) do
+    case :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 200) do
+      {:ok, socket} ->
+        :gen_tcp.close(socket)
+        true
+
+      {:error, _reason} ->
+        false
+    end
+  end
+
+  defp wait!(port, attempts \\ 40)
+
+  defp wait!(_port, 0), do: Mix.raise("Phase 51 browser endpoint did not start.")
+
+  defp wait!(port, attempts) do
+    if available?(port) do
+      :ok
+    else
+      Process.sleep(100)
+      wait!(port, attempts - 1)
+    end
+  end
+end
+
 for relative_path <- ["assets/css/app.css.gz", "assets/js/app.js.gz"],
     static_root <- [
       Path.join(project_root, "priv/static"),
@@ -32,8 +70,10 @@ endpoint_config =
 Application.put_env(:chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
 
 {:ok, _apps} = Application.ensure_all_started(:chatbot_hub_ve)
+Phase51BrowserEndpoint.ensure_started!(4002)
+
 :ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
-:ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo)
+:ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo, ownership_timeout: 300_000)
 :ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, {:shared, self()})
 
 email = "phase51-owner@example.test"

@@ -175,6 +175,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header

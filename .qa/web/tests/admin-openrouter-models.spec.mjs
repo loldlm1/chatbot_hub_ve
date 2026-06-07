@@ -14,7 +14,7 @@ async function signIn(page) {
 }
 
 async function openModels(page) {
-  await page.goto(`${BASE_URL}/admin/openrouter-models`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE_URL}/admin/runtime/models`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.liveSocket?.isConnected?.(), null, {
     timeout: 15_000
   });

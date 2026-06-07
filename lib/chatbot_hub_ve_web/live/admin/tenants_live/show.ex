@@ -16,9 +16,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
   alias ChatbotHubVeWeb.AdminAudit
+  alias ChatbotHubVeWeb.Admin.TenantWorkspace.OnMount, as: TenantWorkspace
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"tenant_id" => id}, _session, socket) do
     tenant = Tenants.get_tenant!(id)
 
     {:ok,
@@ -52,6 +53,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
            socket
            |> put_flash(:info, "Tenant updated.")
            |> assign(:tenant, tenant)
+           |> assign(
+             :tenant_workspace,
+             TenantWorkspace.presentation(tenant, socket.assigns.tenant_workspace.section)
+           )
            |> assign(:scope, Tenants.scope_for_tenant(tenant))
            |> assign(:settings_json, safe_json(tenant.settings || %{}))
            |> assign(:tenant_form, to_form(Tenants.change_tenant(tenant)))
@@ -498,26 +503,39 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header title={@tenant.name} subtitle={@tenant.public_id} back={~p"/admin/tenants"}>
         <:actions>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/settings/api-keys"}
+            class="btn btn-outline btn-sm"
+          >
             API keys
           </.link>
           <.link
-            navigate={~p"/admin/tenants/#{@tenant.id}/connections"}
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/connections"}
             class="btn btn-outline btn-sm"
           >
             Connections
           </.link>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/catalog"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
+            class="btn btn-outline btn-sm"
+          >
             Catalog
           </.link>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/rag"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/knowledge/rag"}
+            class="btn btn-outline btn-sm"
+          >
             RAG
           </.link>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/activity"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/llm-operations"}
+            class="btn btn-outline btn-sm"
+          >
             Activity
           </.link>
         </:actions>
@@ -527,22 +545,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
         <.stat
           label="Catalog products"
           value={total_count(@summary.catalog_products)}
-          href={~p"/admin/tenants/#{@tenant.id}/catalog"}
+          href={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
         />
         <.stat
           label="RAG chunks"
           value={total_count(@summary.rag_chunks)}
-          href={~p"/admin/tenants/#{@tenant.id}/rag"}
+          href={~p"/admin/tenants/#{@tenant.id}/knowledge/rag"}
         />
         <.stat
           label="API keys"
           value={total_count(@summary.api_keys)}
-          href={~p"/admin/tenants/#{@tenant.id}/api-keys"}
+          href={~p"/admin/tenants/#{@tenant.id}/settings/api-keys"}
         />
         <.stat
           label="Connections"
           value={total_count(@summary.connections)}
-          href={~p"/admin/tenants/#{@tenant.id}/connections"}
+          href={~p"/admin/tenants/#{@tenant.id}/integrations/connections"}
         />
       </div>
 
@@ -618,7 +636,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               Follow this order to connect a storefront without exposing server credentials.
             </p>
           </div>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/sync-runs"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/sync-runs"}
+            class="btn btn-outline btn-sm"
+          >
             Sync runs
           </.link>
         </div>
@@ -629,28 +650,28 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             <p class="mt-1 text-sm font-semibold">Allow storefront domains</p>
           </a>
           <.link
-            navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"}
+            navigate={~p"/admin/tenants/#{@tenant.id}/settings/api-keys"}
             class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
           >
             <p class="text-xs font-semibold uppercase text-base-content/60">2. Widget token</p>
             <p class="mt-1 text-sm font-semibold">Copy one-time token</p>
           </.link>
           <.link
-            navigate={~p"/admin/tenants/#{@tenant.id}/connections"}
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/connections"}
             class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
           >
             <p class="text-xs font-semibold uppercase text-base-content/60">3. Connection</p>
             <p class="mt-1 text-sm font-semibold">Use runtime env var</p>
           </.link>
           <.link
-            navigate={~p"/admin/tenants/#{@tenant.id}/sync-runs"}
+            navigate={~p"/admin/tenants/#{@tenant.id}/integrations/sync-runs"}
             class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
           >
             <p class="text-xs font-semibold uppercase text-base-content/60">4. Catalog sync</p>
             <p class="mt-1 text-sm font-semibold">Import derived products</p>
           </.link>
           <.link
-            navigate={~p"/admin/tenants/#{@tenant.id}/rag"}
+            navigate={~p"/admin/tenants/#{@tenant.id}/knowledge/rag"}
             class="rounded-lg border border-base-300 p-3 hover:bg-base-200/60"
           >
             <p class="text-xs font-semibold uppercase text-base-content/60">5. RAG check</p>
@@ -745,7 +766,10 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               Configure the tenant storefront widget, preview it, and copy the install snippet.
             </p>
           </div>
-          <.link navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"} class="btn btn-outline btn-sm">
+          <.link
+            navigate={~p"/admin/tenants/#{@tenant.id}/settings/api-keys"}
+            class="btn btn-outline btn-sm"
+          >
             Widget tokens
           </.link>
         </div>
@@ -1058,7 +1082,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               </select>
               <span class="mt-1 text-xs text-base-content/60">
                 Global model admission and default ordering are managed on
-                <.link navigate={~p"/admin/openrouter-models"} class="link link-hover">
+                <.link navigate={~p"/admin/runtime/models"} class="link link-hover">
                   OpenRouter Models
                 </.link>
                 .

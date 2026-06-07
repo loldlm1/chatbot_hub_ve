@@ -66,12 +66,13 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header
         title="Catalog sync runs"
         subtitle={@tenant.name}
-        back={~p"/admin/tenants/#{@tenant.id}/catalog"}
+        back={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
       />
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">

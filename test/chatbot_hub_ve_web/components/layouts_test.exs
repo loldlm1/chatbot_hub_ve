@@ -33,15 +33,16 @@ defmodule ChatbotHubVeWeb.LayoutsTest do
     html =
       render_component(&Harness.admin_shell/1,
         operator: operator,
-        current_path: "/admin/jobs"
+        current_path: "/admin/system/jobs"
       )
 
     for destination <- [
           ~s(href="/admin"),
           ~s(href="/admin/tenants"),
+          ~s(href="/admin/analytics"),
           ~s(href="/admin/economics"),
-          ~s(href="/admin/openrouter-models"),
-          ~s(href="/admin/jobs")
+          ~s(href="/admin/runtime/models"),
+          ~s(href="/admin/system/jobs")
         ] do
       assert count_occurrences(html, destination) >= 2
     end
@@ -60,7 +61,7 @@ defmodule ChatbotHubVeWeb.LayoutsTest do
     html =
       render_component(&Harness.admin_shell/1,
         operator: %{email: "owner@example.test"},
-        current_path: "/admin/tenants/42/llm-attempts/123"
+        current_path: "/admin/tenants/42/attempts/123"
       )
 
     assert html =~ "Attempt audit"

@@ -34,6 +34,7 @@ defmodule ChatbotHubVeWeb.Layouts do
   attr :current_operator, :any, default: nil
   attr :section, :atom, default: nil
   attr :current_path, :string, default: nil
+  attr :tenant_workspace, :map, default: nil
 
   slot :inner_block, required: true
 
@@ -152,6 +153,11 @@ defmodule ChatbotHubVeWeb.Layouts do
               </li>
             </ol>
           </nav>
+
+          <ChatbotHubVeWeb.AdminComponents.tenant_workspace_nav
+            :if={@tenant_workspace}
+            workspace={@tenant_workspace}
+          />
 
           <div class="admin-content">
             {render_slot(@inner_block)}
@@ -306,14 +312,20 @@ defmodule ChatbotHubVeWeb.Layouts do
         icon: "hero-building-storefront",
         match: :prefix
       },
+      %{
+        label: "Analytics",
+        href: "/admin/analytics",
+        icon: "hero-presentation-chart-line",
+        match: :exact
+      },
       %{label: "Economics", href: "/admin/economics", icon: "hero-chart-bar", match: :exact},
       %{
         label: "OpenRouter models",
-        href: "/admin/openrouter-models",
+        href: "/admin/runtime/models",
         icon: "hero-cpu-chip",
         match: :exact
       },
-      %{label: "Jobs", href: "/admin/jobs", icon: "hero-queue-list", match: :exact}
+      %{label: "Jobs", href: "/admin/system/jobs", icon: "hero-queue-list", match: :exact}
     ]
   end
 
@@ -362,15 +374,17 @@ defmodule ChatbotHubVeWeb.Layouts do
 
   defp tenant_breadcrumb_label(path) do
     cond do
-      String.contains?(path, "/api-keys") -> "API keys"
-      String.contains?(path, "/connections") -> "Connections"
-      String.contains?(path, "/catalog") -> "Catalog"
-      String.contains?(path, "/sync-runs") -> "Sync runs"
-      String.contains?(path, "/rag") -> "RAG operations"
-      String.contains?(path, "/activity") -> "Activity"
-      String.contains?(path, "/chat-sessions") -> "Conversation audit"
-      String.contains?(path, "/chat-turns") -> "Turn audit"
-      String.contains?(path, "/llm-attempts") -> "Attempt audit"
+      String.contains?(path, "/settings/api-keys") -> "API keys"
+      String.contains?(path, "/settings") -> "Settings"
+      String.contains?(path, "/integrations/connections") -> "Connections"
+      String.contains?(path, "/integrations/sync-runs") -> "Sync runs"
+      String.contains?(path, "/knowledge/catalog") -> "Catalog"
+      String.contains?(path, "/knowledge/rag") -> "RAG operations"
+      String.contains?(path, "/llm-operations") -> "LLM operations"
+      String.contains?(path, "/conversations/") -> "Conversation audit"
+      String.ends_with?(path, "/conversations") -> "Conversations"
+      String.contains?(path, "/turns/") -> "Turn audit"
+      String.contains?(path, "/attempts/") -> "Attempt audit"
       true -> "Tenant workspace"
     end
   end

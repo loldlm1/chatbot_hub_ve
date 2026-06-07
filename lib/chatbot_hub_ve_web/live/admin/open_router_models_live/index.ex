@@ -66,7 +66,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
          |> put_flash(:info, flash)
          |> assign(:model_form, new_model_form())
          |> assign(:status_filter, model.status)
-         |> push_patch(to: ~p"/admin/openrouter-models?status=#{model.status}")
+         |> push_patch(to: ~p"/admin/runtime/models?status=#{model.status}")
          |> load_models()}
 
       {:error, %Ecto.Changeset{} = changeset} ->
@@ -489,7 +489,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
           <div class="flex flex-wrap gap-2">
             <.link
               :for={{label, value} <- status_filter_options()}
-              patch={~p"/admin/openrouter-models?status=#{value}"}
+              patch={~p"/admin/runtime/models?status=#{value}"}
               class={filter_class(@status_filter, value)}
             >
               {label}

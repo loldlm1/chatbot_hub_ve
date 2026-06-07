@@ -26,7 +26,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
       {:ok,
        socket
        |> put_flash(:error, "Product not found.")
-       |> push_navigate(to: ~p"/admin/tenants/#{tenant.id}/catalog")}
+       |> push_navigate(to: ~p"/admin/tenants/#{tenant.id}/knowledge/catalog")}
     end
   end
 
@@ -37,12 +37,13 @@ defmodule ChatbotHubVeWeb.Admin.CatalogLive.Show do
       flash={@flash}
       current_operator={@current_operator}
       current_path={@current_path}
+      tenant_workspace={@tenant_workspace}
       section={:admin}
     >
       <.admin_header
         title={@product.name}
         subtitle={@product.external_id}
-        back={~p"/admin/tenants/#{@tenant.id}/catalog"}
+        back={~p"/admin/tenants/#{@tenant.id}/knowledge/catalog"}
       />
 
       <div class="grid gap-4 lg:grid-cols-2">

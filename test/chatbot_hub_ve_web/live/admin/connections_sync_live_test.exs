@@ -13,7 +13,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/connections")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/integrations/connections")
 
     html =
       render_submit(view, "create_connection", %{
@@ -49,7 +49,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
     {:ok, view, _html} =
       conn
       |> log_in_operator(operator)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/sync-runs")
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/integrations/sync-runs")
 
     assert render_submit(view, "sync_now", %{"sync" => %{"connection_setting_id" => setting.id}}) =~
              "Catalog sync job enqueued"

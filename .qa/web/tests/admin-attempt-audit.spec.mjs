@@ -27,7 +27,7 @@ test("admin attempt audit renders sanitized provider I/O", async ({ page }) => {
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/llm-attempts/${ATTEMPT_ID}`, {
+  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/attempts/${ATTEMPT_ID}`, {
     waitUntil: "domcontentloaded"
   });
 
