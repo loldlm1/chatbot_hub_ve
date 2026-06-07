@@ -6,7 +6,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
   test "creates connection settings with encrypted credential without rendering raw token", %{
     conn: conn
   } do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     scope = scope_fixture()
     raw_token = "test-liveview-ecommerce-token"
 
@@ -42,7 +42,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsSyncLiveTest do
   end
 
   test "sync now enqueues known worker when encrypted credential exists", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     scope = scope_fixture()
     setting = connection_setting_fixture(scope, raw_credential: "test-liveview-sync-token")
 

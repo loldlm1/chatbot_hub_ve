@@ -7,7 +7,6 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
   alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.OpenRouterValidationReport
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @status_filters [
     {"Validated", "validated"},
@@ -43,49 +42,43 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
   end
 
   def handle_event("create_model", %{"model" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      attrs = clean_model_attrs(attrs)
-      normalized_model_id = attrs["model_id"]
-      existed? = model_exists?(normalized_model_id)
+    attrs = clean_model_attrs(attrs)
+    normalized_model_id = attrs["model_id"]
+    existed? = model_exists?(normalized_model_id)
 
-      case OpenRouterCatalog.add_model(normalized_model_id, attrs) do
-        {:ok, %OpenRouterModel{} = model} ->
-          unless existed? do
-            AdminAudit.record_socket(socket, "admin.openrouter_model.add",
-              target_type: "open_router_model",
-              target_id: model.id,
-              metadata: %{model_id: model.model_id, status: model.status}
-            )
-          end
+    case OpenRouterCatalog.add_model(normalized_model_id, attrs) do
+      {:ok, %OpenRouterModel{} = model} ->
+        unless existed? do
+          AdminAudit.record_socket(socket, "admin.openrouter_model.add",
+            target_type: "open_router_model",
+            target_id: model.id,
+            metadata: %{model_id: model.model_id, status: model.status}
+          )
+        end
 
-          flash =
-            if existed?,
-              do: "Model already exists with state #{status_label(model.status)}.",
-              else: "Model queued for validation."
+        flash =
+          if existed?,
+            do: "Model already exists with state #{status_label(model.status)}.",
+            else: "Model queued for validation."
 
-          {:noreply,
-           socket
-           |> put_flash(:info, flash)
-           |> assign(:model_form, new_model_form())
-           |> assign(:status_filter, model.status)
-           |> push_patch(to: ~p"/admin/openrouter-models?status=#{model.status}")
-           |> load_models()}
+        {:noreply,
+         socket
+         |> put_flash(:info, flash)
+         |> assign(:model_form, new_model_form())
+         |> assign(:status_filter, model.status)
+         |> push_patch(to: ~p"/admin/openrouter-models?status=#{model.status}")
+         |> load_models()}
 
-        {:error, %Ecto.Changeset{} = changeset} ->
-          {:noreply, assign(socket, :model_form, to_form(changeset, as: :model))}
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :model_form, to_form(changeset, as: :model))}
 
-        {:error, _reason} ->
-          {:noreply, put_flash(socket, :error, "Model could not be added.")}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Model could not be added.")}
     end
   end
 
   def handle_event("retry_model", %{"id" => id}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, id} <- parse_id(id),
+    with {:ok, id} <- parse_id(id),
          {:ok, %OpenRouterModel{} = model} <- fetch_model(id),
          true <- retryable?(model),
          {:ok, _job} <- OpenRouterCatalog.enqueue_validation(model) do
@@ -100,17 +93,13 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
        |> put_flash(:info, "Validation retry enqueued.")
        |> load_models()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       _reason ->
         {:noreply, put_flash(socket, :error, "Model is not eligible for retry.")}
     end
   end
 
   def handle_event("disable_model", %{"id" => id}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, id} <- parse_id(id),
+    with {:ok, id} <- parse_id(id),
          {:ok, %OpenRouterModel{} = model} <- OpenRouterCatalog.disable_model(id) do
       AdminAudit.record_socket(socket, "admin.openrouter_model.disable",
         target_type: "open_router_model",
@@ -123,17 +112,13 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
        |> put_flash(:info, "Model disabled for tenant routing.")
        |> load_models()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       _reason ->
         {:noreply, put_flash(socket, :error, "Model could not be disabled.")}
     end
   end
 
   def handle_event("discard_model", %{"id" => id}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, id} <- parse_id(id),
+    with {:ok, id} <- parse_id(id),
          {:ok, %OpenRouterModel{} = model} <- OpenRouterCatalog.discard_model(id) do
       AdminAudit.record_socket(socket, "admin.openrouter_model.discard",
         target_type: "open_router_model",
@@ -146,17 +131,13 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
        |> put_flash(:info, "Model discarded.")
        |> load_models()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       _reason ->
         {:noreply, put_flash(socket, :error, "Model could not be discarded.")}
     end
   end
 
   def handle_event("move_model", %{"id" => id, "direction" => direction}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, id} <- parse_id(id),
+    with {:ok, id} <- parse_id(id),
          {:ok, ordered_ids} <- move_order(socket.assigns.validated_order, id, direction),
          {:ok, reordered} <- OpenRouterCatalog.reorder_validated_models(ordered_ids) do
       moved_model = Enum.find(reordered, &(&1.id == id))
@@ -176,9 +157,6 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
        |> put_flash(:info, "Global OpenRouter order updated.")
        |> load_models()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       _reason ->
         {:noreply, put_flash(socket, :error, "Model order could not be changed.")}
     end
@@ -207,10 +185,6 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
       provider_endpoint_count: length(endpoints),
       eligible_provider_endpoint_count: Enum.count(endpoints, & &1.eligible)
     }
-  end
-
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
   end
 
   defp clean_model_attrs(attrs) when is_map(attrs) do
@@ -431,30 +405,17 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
               label="Model id"
               placeholder="openai/gpt-oss-120b"
               autocomplete="off"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:label]}
               label="Label"
               placeholder="Optional display label"
               autocomplete="off"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
-            <button
-              :if={AdminAuth.can_mutate?(@current_operator)}
-              type="submit"
-              class="btn btn-primary mt-6"
-            >
+            <button type="submit" class="btn btn-primary mt-6">
               Add
             </button>
           </.form>
-
-          <div
-            :if={!AdminAuth.can_mutate?(@current_operator)}
-            class="mt-4 rounded-lg border border-base-300 bg-base-200/70 p-3 text-sm text-base-content/70"
-          >
-            Viewer role can inspect model validation state but cannot mutate the catalog.
-          </div>
         </div>
 
         <div
@@ -487,7 +448,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
                   phx-click="move_model"
                   phx-value-id={model.id}
                   phx-value-direction="up"
-                  disabled={index == 0 or !AdminAuth.can_mutate?(@current_operator)}
+                  disabled={index == 0}
                 >
                   <.icon name="hero-arrow-up" class="size-4" />
                 </button>
@@ -499,9 +460,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
                   phx-click="move_model"
                   phx-value-id={model.id}
                   phx-value-direction="down"
-                  disabled={
-                    index == length(@validated_order) - 1 or !AdminAuth.can_mutate?(@current_operator)
-                  }
+                  disabled={index == length(@validated_order) - 1}
                 >
                   <.icon name="hero-arrow-down" class="size-4" />
                 </button>
@@ -717,7 +676,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
               <td class="min-w-40 text-right">
                 <div class="flex flex-wrap justify-end gap-2">
                   <button
-                    :if={AdminAuth.can_mutate?(@current_operator) && retryable?(row.model)}
+                    :if={retryable?(row.model)}
                     type="button"
                     class="btn btn-outline btn-xs"
                     phx-click="retry_model"
@@ -726,7 +685,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
                     Retry
                   </button>
                   <button
-                    :if={AdminAuth.can_mutate?(@current_operator) && disableable?(row.model)}
+                    :if={disableable?(row.model)}
                     type="button"
                     class="btn btn-outline btn-xs"
                     phx-click="disable_model"
@@ -735,7 +694,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLive.Index do
                     Disable
                   </button>
                   <button
-                    :if={AdminAuth.can_mutate?(@current_operator) && discardable?(row.model)}
+                    :if={discardable?(row.model)}
                     type="button"
                     class="btn btn-ghost btn-xs text-error"
                     phx-click="discard_model"

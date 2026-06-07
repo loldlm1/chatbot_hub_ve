@@ -8,7 +8,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Widget
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(_params, _session, socket) do
@@ -30,8 +29,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
   end
 
   def handle_event("create_tenant", %{"tenant" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, tenant} <- Tenants.create_tenant(clean_tenant_attrs(attrs)),
+    with {:ok, tenant} <- Tenants.create_tenant(clean_tenant_attrs(attrs)),
          {:ok, _settings} <- Widget.get_or_create_settings(Tenants.scope_for_tenant(tenant)) do
       AdminAudit.record_socket(socket, "admin.tenant.create",
         tenant_id: tenant.id,
@@ -45,9 +43,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
        |> put_flash(:info, "Tenant created. Add origins, keys, and connection settings next.")
        |> push_navigate(to: ~p"/admin/tenants/#{tenant.id}")}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       {:error, changeset} ->
         {:noreply, assign(socket, :tenant_form, to_form(changeset, as: :tenant))}
     end
@@ -55,10 +50,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
 
   defp load_tenants(socket) do
     assign(socket, :rows, AdminOperations.list_tenant_rows(Map.to_list(socket.assigns.filters)))
-  end
-
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
   end
 
   defp clean_tenant_attrs(attrs) do
@@ -103,7 +94,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
 
           <.form
             :let={f}
-            :if={AdminAuth.can_mutate?(@current_operator)}
             for={@tenant_form}
             phx-change="validate_tenant"
             phx-submit="create_tenant"
@@ -124,13 +114,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
             />
             <button type="submit" class="btn btn-primary mt-6">Create</button>
           </.form>
-
-          <div
-            :if={!AdminAuth.can_mutate?(@current_operator)}
-            class="mt-4 rounded-lg border border-base-300 bg-base-200/70 p-3 text-sm text-base-content/70"
-          >
-            Viewer role can inspect tenants but cannot create or update them.
-          </div>
         </div>
 
         <div class="rounded-lg border border-base-300 bg-base-100 p-4">

@@ -1,7 +1,8 @@
 defmodule ChatbotHubVeWeb.Admin.SessionControllerTest do
-  use ChatbotHubVeWeb.ConnCase, async: true
+  use ChatbotHubVeWeb.ConnCase, async: false
 
   alias ChatbotHubVe.Audit
+  alias ChatbotHubVe.Repo
 
   test "GET /admin redirects unauthenticated operators to login", %{conn: conn} do
     conn = get(conn, ~p"/admin")
@@ -33,5 +34,38 @@ defmodule ChatbotHubVeWeb.Admin.SessionControllerTest do
       })
 
     assert html_response(conn, 200) =~ "Invalid email or password"
+  end
+
+  test "legacy non-owner login uses the same generic error", %{conn: conn} do
+    operator = operator_fixture(password: "valid-password-123")
+    set_legacy_role!(operator, "admin")
+
+    conn =
+      post(conn, ~p"/admin/login", %{
+        "operator" => %{
+          "email" => operator.email,
+          "password" => "valid-password-123"
+        }
+      })
+
+    assert html_response(conn, 200) =~ "Invalid email or password"
+    refute get_session(conn, :operator_token)
+    assert Audit.list_events(accounts_user_id: operator.id, action: "admin.login") == []
+  end
+
+  defp set_legacy_role!(operator, role) do
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "ALTER TABLE accounts_users DROP CONSTRAINT accounts_users_role_check",
+      [],
+      log: false
+    )
+
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "UPDATE accounts_users SET role = $1 WHERE id = $2",
+      [role, operator.id],
+      log: false
+    )
   end
 end

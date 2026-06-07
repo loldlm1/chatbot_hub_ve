@@ -7,7 +7,6 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
   alias ChatbotHubVe.Ecommerce
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(%{"tenant_id" => tenant_id}, _session, socket) do
@@ -28,8 +27,7 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
         %{"sync" => %{"connection_setting_id" => connection_setting_id}},
         socket
       ) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, _job} <-
+    with {:ok, _job} <-
            AdminOperations.enqueue_catalog_sync(socket.assigns.scope, connection_setting_id) do
       AdminAudit.record_socket(socket, "admin.catalog_sync.enqueue",
         tenant_id: socket.assigns.tenant.id,
@@ -39,9 +37,6 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
 
       {:noreply, socket |> put_flash(:info, "Catalog sync job enqueued.") |> load_sync_data()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue sync.")}
-
       {:error, :missing_credential} ->
         {:noreply,
          put_flash(
@@ -62,10 +57,6 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
       Ecommerce.list_connection_settings(socket.assigns.scope, status: "active")
     )
     |> assign(:sync_runs, AdminOperations.list_sync_runs(socket.assigns.scope))
-  end
-
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
   end
 
   @impl true
@@ -95,7 +86,7 @@ defmodule ChatbotHubVeWeb.Admin.SyncRunsLive.Index do
           <button
             type="submit"
             class="btn btn-primary btn-sm"
-            disabled={!AdminAuth.can_mutate?(@current_operator) || @connections == []}
+            disabled={@connections == []}
           >
             Enqueue sync
           </button>

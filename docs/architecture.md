@@ -442,6 +442,9 @@ Browser widget access combines `tenant_public_id`, a browser-safe widget token, 
 
 `ChatbotHubVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.
 
-`ChatbotHubVe.Accounts` owns internal hub operator authentication for `/admin`. Operator accounts are not tenant accounts. The first version uses email/password login, hashed passwords through `bcrypt_elixir`, hashed browser session tokens, and global roles: `owner`, `admin`, and `viewer`.
+`ChatbotHubVe.Accounts` owns internal hub operator authentication for `/admin`.
+Operator accounts are not tenant accounts. Authentication uses email/password
+login, hashed passwords through `bcrypt_elixir`, hashed browser session tokens,
+and a server-enforced global `owner` role.
 
 `ChatbotHubVe.Audit` stores sanitized operator events for login/logout and sensitive admin mutations. Audit metadata is compact and redacts or drops token, password, prompt, transcript, provider payload, and credential-like keys.

@@ -1,10 +1,14 @@
 defmodule ChatbotHubVeWeb.AdminAuthTest do
-  use ChatbotHubVeWeb.ConnCase, async: true
+  use ChatbotHubVeWeb.ConnCase, async: false
 
   alias ChatbotHubVe.Accounts
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants
+  alias ChatbotHubVeWeb.AdminAuth
+  alias ChatbotHubVeWeb.Endpoint
+  alias ChatbotHubVeWeb.Router
 
   @protected_paths [
     "/admin",
@@ -34,22 +38,43 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
     end
   end
 
-  test "active owner, admin, and viewer roles can currently mount the dashboard" do
-    for role <- ~w(owner admin viewer) do
-      operator = operator_fixture(role: role)
+  test "an active owner can mount the dashboard" do
+    operator = operator_fixture()
 
-      {:ok, _view, html} =
-        build_conn()
-        |> log_in_operator(operator)
-        |> live(~p"/admin")
+    {:ok, _view, html} =
+      build_conn()
+      |> log_in_operator(operator)
+      |> live(~p"/admin")
 
-      assert html =~ "Operations dashboard"
-      assert html =~ role
-    end
+    assert html =~ "Operations dashboard"
+    assert html =~ operator.email
+    refute html =~ " · owner"
+  end
+
+  test "a stale non-owner session is denied by HTTP and LiveView owner policies" do
+    operator = operator_fixture()
+    token = Accounts.generate_user_session_token(operator)
+    set_legacy_role!(operator, "viewer")
+
+    conn =
+      build_conn()
+      |> init_test_session(%{})
+      |> put_session(:operator_token, token)
+      |> get(~p"/admin")
+
+    assert redirected_to(conn) == ~p"/admin/login"
+
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+             "You must log in to access admin operations."
+
+    socket = %Phoenix.LiveView.Socket{endpoint: Endpoint, router: Router}
+
+    assert {:halt, _socket} =
+             AdminAuth.on_mount(:ensure_owner, %{}, %{"operator_token" => token}, socket)
   end
 
   test "a disabled operator cannot continue using an existing session" do
-    operator = operator_fixture(role: "owner")
+    operator = operator_fixture()
     conn = log_in_operator(build_conn(), operator)
     assert {:ok, _operator} = Accounts.disable_user(operator)
 
@@ -59,7 +84,7 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
   end
 
   test "an authenticated owner receives not found for an unknown tenant" do
-    operator = operator_fixture(role: "owner")
+    operator = operator_fixture()
 
     assert_raise Ecto.NoResultsError, fn ->
       build_conn()
@@ -69,7 +94,7 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
   end
 
   test "session, turn, and attempt resources cannot cross tenant scope" do
-    operator = operator_fixture(role: "owner")
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Scoped Admin Tenant")
     other_tenant = tenant_fixture(name: "Other Admin Tenant")
     scope = Tenants.scope_for_tenant(tenant)
@@ -122,5 +147,21 @@ defmodule ChatbotHubVeWeb.AdminAuthTest do
         |> live(path)
       end
     end
+  end
+
+  defp set_legacy_role!(operator, role) do
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "ALTER TABLE accounts_users DROP CONSTRAINT accounts_users_role_check",
+      [],
+      log: false
+    )
+
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "UPDATE accounts_users SET role = $1 WHERE id = $2",
+      [role, operator.id],
+      log: false
+    )
   end
 end

@@ -8,7 +8,6 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
   alias ChatbotHubVe.Usage.Pricing
   alias ChatbotHubVe.Usage.PricingScenario
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(_params, _session, socket) do
@@ -41,8 +40,7 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
   end
 
   def handle_event("save_scenario", %{"calculator" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket),
-         attrs <- scenario_attrs(attrs),
+    with attrs <- scenario_attrs(attrs),
          {:ok, scenario} <- persist_scenario(socket.assigns.selected_scenario, attrs) do
       AdminAudit.record_socket(socket, "admin.pricing_scenario.save",
         target_type: "usage_pricing_scenario",
@@ -60,9 +58,6 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
        |> assign(:selected_scenario, scenario)
        |> load_workspace(workspace_attrs(scenario))}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply,
          socket
@@ -172,10 +167,6 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
 
   defp scenario_changeset(%PricingScenario{} = scenario, attrs),
     do: Usage.change_pricing_scenario(scenario, scenario_attrs(attrs))
-
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
-  end
 
   defp truthy?(value), do: value in [true, "true", "on", "1"]
 

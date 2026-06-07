@@ -7,7 +7,6 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(%{"tenant_id" => tenant_id}, _session, socket) do
@@ -24,8 +23,8 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
 
   @impl true
   def handle_event("reindex_product", %{"reindex" => %{"product_id" => product_id}}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, _job} <- AdminOperations.enqueue_product_reindex(socket.assigns.scope, product_id) do
+    with {:ok, _job} <-
+           AdminOperations.enqueue_product_reindex(socket.assigns.scope, product_id) do
       AdminAudit.record_socket(socket, "admin.rag_reindex.product",
         tenant_id: socket.assigns.tenant.id,
         target_type: "catalog_product",
@@ -34,9 +33,6 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
 
       {:noreply, socket |> put_flash(:info, "Product reindex job enqueued.") |> load_rag_data()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue reindex jobs.")}
-
       {:error, :not_found} ->
         {:noreply, put_flash(socket, :error, "Product not found.")}
 
@@ -46,8 +42,7 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
   end
 
   def handle_event("reindex_tenant", _params, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, count} <- AdminOperations.enqueue_tenant_reindex(socket.assigns.scope) do
+    with {:ok, count} <- AdminOperations.enqueue_tenant_reindex(socket.assigns.scope) do
       AdminAudit.record_socket(socket, "admin.rag_reindex.tenant",
         tenant_id: socket.assigns.tenant.id,
         target_type: "tenant",
@@ -58,9 +53,6 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
       {:noreply,
        socket |> put_flash(:info, "#{count} product reindex jobs enqueued.") |> load_rag_data()}
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot enqueue reindex jobs.")}
-
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Could not enqueue tenant reindex jobs.")}
     end
@@ -72,21 +64,13 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
     |> assign(:products, Catalog.list_products(socket.assigns.scope, catalog_status: "active"))
   end
 
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
       <.admin_header title="RAG index" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"}>
         <:actions>
-          <button
-            class="btn btn-primary btn-sm"
-            phx-click="reindex_tenant"
-            disabled={!AdminAuth.can_mutate?(@current_operator)}
-          >
+          <button class="btn btn-primary btn-sm" phx-click="reindex_tenant">
             Reindex tenant
           </button>
         </:actions>
@@ -168,7 +152,7 @@ defmodule ChatbotHubVeWeb.Admin.RagLive.Index do
           <button
             type="submit"
             class="btn btn-primary btn-sm"
-            disabled={!AdminAuth.can_mutate?(@current_operator) || @products == []}
+            disabled={@products == []}
           >
             Enqueue
           </button>

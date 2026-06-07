@@ -129,8 +129,8 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
     refute html =~ "RAW_PROVIDER_BODY"
   end
 
-  test "admin adds a model and duplicate submit keeps one catalog row", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner adds a model and duplicate submit keeps one catalog row", %{conn: conn} do
+    operator = operator_fixture()
 
     {:ok, view, _html} =
       conn
@@ -174,7 +174,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
   end
 
   test "create form rejects provider-prefixed route ids", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
 
     {:ok, view, _html} =
       conn
@@ -193,7 +193,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
   test "retry action is visible only for retryable failed models and enqueues validation", %{
     conn: conn
   } do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
 
     failed =
       failed_model!("example/retry-ui",
@@ -229,7 +229,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
   end
 
   test "disable and discard actions hide models from tenant-selectable routing", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     validated = validated_model!("example/disable-route-ui")
     failed = failed_model!("example/discard-route-ui")
 
@@ -255,7 +255,7 @@ defmodule ChatbotHubVeWeb.Admin.OpenRouterModelsLiveTest do
   end
 
   test "reorder controls persist global default order and write audit event", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     [first, second | _rest] = OpenRouterCatalog.validated_models()
 
     {:ok, view, html} =

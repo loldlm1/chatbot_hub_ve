@@ -3,8 +3,8 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
 
   alias ChatbotHubVe.Usage
 
-  test "admin can open the global economics calculator and save a scenario", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can open the global economics calculator and save a scenario", %{conn: conn} do
+    operator = operator_fixture()
 
     {:ok, view, html} =
       conn
@@ -47,34 +47,5 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLiveTest do
              scenario.name == scenario_name and scenario.input_micros_per_million == 100_000 and
                scenario.output_micros_per_million == 200_000
            end)
-  end
-
-  test "viewer can inspect but cannot save pricing scenarios", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-
-    {:ok, view, _html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/economics")
-
-    html =
-      render_submit(view, "save_scenario", %{
-        "calculator" => %{
-          "name" => "Viewer Scenario",
-          "provider" => "viewer",
-          "model" => "viewer-model",
-          "currency" => "USD",
-          "input_price_per_million" => "0.00001",
-          "output_price_per_million" => "0.00001",
-          "margin_benefit_percent" => "50",
-          "mean_input_tokens" => "1",
-          "mean_output_tokens" => "1",
-          "total_messages" => "1",
-          "active" => "true"
-        }
-      })
-
-    assert html =~ "Viewer role cannot mutate admin data."
-    refute Enum.any?(Usage.list_pricing_scenarios(), &(&1.name == "Viewer Scenario"))
   end
 end

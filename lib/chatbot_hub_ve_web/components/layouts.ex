@@ -59,7 +59,7 @@ defmodule ChatbotHubVeWeb.Layouts do
 
         <div class="ml-auto flex shrink-0 items-center gap-2">
           <span :if={@current_operator} class="hidden text-xs text-base-content/60 sm:inline">
-            {@current_operator.email} · {@current_operator.role}
+            {@current_operator.email}
           </span>
           <.theme_toggle />
           <.form :if={@current_operator} for={%{}} action={~p"/admin/logout"} method="delete">

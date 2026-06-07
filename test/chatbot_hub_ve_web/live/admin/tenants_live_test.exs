@@ -8,8 +8,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVe.Widget
 
-  test "admin creates a tenant with default widget settings and audit event", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner creates a tenant with default widget settings and audit event", %{conn: conn} do
+    operator = operator_fixture()
 
     {:ok, view, html} =
       conn
@@ -35,7 +35,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
   end
 
   test "tenant creation validates input", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
 
     {:ok, view, _html} =
       conn
@@ -48,25 +48,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
       })
 
     assert html =~ "can&#39;t be blank" or html =~ "can't be blank"
-    assert Tenants.list_tenants() == []
-  end
-
-  test "viewer cannot create tenants", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-
-    {:ok, view, html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/tenants")
-
-    assert html =~ "Viewer role can inspect tenants"
-
-    html =
-      render_submit(view, "create_tenant", %{
-        "tenant" => %{"name" => "Viewer Store", "status" => "active", "tier" => "starter"}
-      })
-
-    assert html =~ "Viewer role cannot mutate"
     assert Tenants.list_tenants() == []
   end
 
@@ -113,31 +94,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute html =~ "OpenRouter fallback models"
   end
 
-  test "viewer can read but cannot mutate tenant details", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-    tenant = tenant_fixture(name: "Read Only Store")
-
-    {:ok, view, _html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/tenants/#{tenant.id}")
-
-    html =
-      render_submit(view, "update_tenant", %{
-        "tenant" => %{
-          "name" => "Changed",
-          "status" => "disabled",
-          "tier" => "starter",
-          "settings_json" => "{}"
-        }
-      })
-
-    assert html =~ "Viewer role cannot mutate"
-    assert Tenants.get_tenant!(tenant.id).name == "Read Only Store"
-  end
-
-  test "admin can add and disable origins with audit events", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can add and disable origins with audit events", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture()
 
     {:ok, view, _html} =
@@ -162,8 +120,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert "admin.tenant_origin.disable" in actions
   end
 
-  test "admin can update widget experience with audit event", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can update widget experience with audit event", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Widget Store")
     scope = Tenants.scope_for_tenant(tenant)
 
@@ -206,8 +164,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute inspect(event.metadata) =~ "cdn.example.com"
   end
 
-  test "admin can update LLM routing with audit event", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can update LLM routing with audit event", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Routing Store")
     scope = Tenants.scope_for_tenant(tenant)
 
@@ -274,8 +232,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute Map.has_key?(event.metadata, "openrouter_fallback_provider_strategy")
   end
 
-  test "admin sees invalid LLM route errors with submitted textarea preserved", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner sees invalid LLM route errors with submitted textarea preserved", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Invalid Route Store")
     scope = Tenants.scope_for_tenant(tenant)
     {:ok, settings} = Widget.get_or_create_settings(scope)
@@ -300,8 +258,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     assert settings.live_llm_routes == original_routes
   end
 
-  test "admin sees dynamic route admission copy and disabled selected routes", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner sees dynamic route admission copy and disabled selected routes", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Disabled Route Store")
     scope = Tenants.scope_for_tenant(tenant)
     route_id = validated_route!("example/tenant-disabled-route-ui")
@@ -328,8 +286,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute html =~ "#{disabled.label} - #{route_id}"
   end
 
-  test "admin can update structured assistant expertise with safe audit metadata", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can update structured assistant expertise with safe audit metadata", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Expertise Store")
     scope = Tenants.scope_for_tenant(tenant)
 
@@ -363,8 +321,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute inspect(event.metadata) =~ "Ferreteria"
   end
 
-  test "admin can diagnose widget installs without storing the raw token", %{conn: conn} do
-    operator = admin_operator_fixture()
+  test "owner can diagnose widget installs without storing the raw token", %{conn: conn} do
+    operator = operator_fixture()
     tenant = tenant_fixture(name: "Diagnostic Store")
     scope = Tenants.scope_for_tenant(tenant)
     origin_fixture(scope, origin: "https://store.example.com")
@@ -396,50 +354,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     refute Map.has_key?(event.metadata, "token_prefix")
     refute inspect(event.metadata) =~ raw_token
     refute inspect(event.metadata) =~ api_key.token_prefix
-  end
-
-  test "viewer cannot update widget settings", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-    tenant = tenant_fixture(name: "Viewer Widget Store")
-
-    {:ok, view, _html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/tenants/#{tenant.id}")
-
-    html =
-      render_submit(view, "update_widget_experience", %{
-        "widget" => %{"launcher_label" => "Changed"}
-      })
-
-    assert html =~ "Viewer role cannot mutate"
-
-    html =
-      render_submit(view, "update_llm_routing", %{
-        "widget" => %{"live_llm_routes" => "openrouter/openai/gpt-oss-120b"}
-      })
-
-    assert html =~ "Viewer role cannot mutate"
-  end
-
-  test "viewer cannot run widget diagnostics", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-    tenant = tenant_fixture(name: "Viewer Diagnostic Store")
-
-    {:ok, view, _html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/tenants/#{tenant.id}")
-
-    html =
-      render_submit(view, "diagnose_widget", %{
-        "diagnostic" => %{
-          "origin" => "https://store.example.com",
-          "widget_token" => "chv_wgt_hidden"
-        }
-      })
-
-    assert html =~ "Viewer role cannot run widget diagnostics"
   end
 
   test "admin opens chat turn audit from tenant activity without raw transcript leakage", %{

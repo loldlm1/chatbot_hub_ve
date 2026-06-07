@@ -24,12 +24,4 @@ defmodule ChatbotHubVe.AccountsFixtures do
 
     operator
   end
-
-  def admin_operator_fixture(attrs \\ %{}) do
-    operator_fixture(Enum.into(attrs, %{role: "admin"}))
-  end
-
-  def viewer_operator_fixture(attrs \\ %{}) do
-    operator_fixture(Enum.into(attrs, %{role: "viewer"}))
-  end
 end

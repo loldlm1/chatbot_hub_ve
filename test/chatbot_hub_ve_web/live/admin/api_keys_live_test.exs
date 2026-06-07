@@ -5,7 +5,7 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
   alias ChatbotHubVe.Audit
 
   test "creates a widget token with one-time reveal and does not render digests", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     scope = scope_fixture()
 
     {:ok, view, html} =
@@ -43,26 +43,8 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLiveTest do
     refute inspect(event.metadata) =~ api_key.token_digest
   end
 
-  test "viewer cannot create tokens", %{conn: conn} do
-    viewer = viewer_operator_fixture()
-    scope = scope_fixture()
-
-    {:ok, view, _html} =
-      conn
-      |> log_in_operator(viewer)
-      |> live(~p"/admin/tenants/#{scope.tenant_id}/api-keys")
-
-    html =
-      render_submit(view, "create_key", %{
-        "key" => %{"token_type" => "widget", "name" => "Widget", "scopes" => "widget:chat"}
-      })
-
-    assert html =~ "This role cannot create"
-    assert ApiKeys.list_keys(scope) == []
-  end
-
   test "owner can rotate and revoke integration tokens", %{conn: conn} do
-    owner = operator_fixture(role: "owner")
+    owner = operator_fixture()
     scope = scope_fixture()
     %{api_key: api_key} = integration_key_fixture(scope)
 

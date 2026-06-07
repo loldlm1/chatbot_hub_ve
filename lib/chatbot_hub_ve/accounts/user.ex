@@ -5,7 +5,7 @@ defmodule ChatbotHubVe.Accounts.User do
 
   alias ChatbotHubVe.Accounts.UserToken
 
-  @roles ~w(owner admin viewer)
+  @roles ~w(owner)
   @statuses ~w(active disabled)
 
   @derive {Inspect, except: [:hashed_password]}
@@ -13,7 +13,7 @@ defmodule ChatbotHubVe.Accounts.User do
     field :email, :string
     field :password, :string, virtual: true, redact: true
     field :hashed_password, :string, redact: true
-    field :role, :string, default: "viewer"
+    field :role, :string, default: "owner"
     field :status, :string, default: "active"
     field :activated_at, :utc_datetime
     field :last_login_at, :utc_datetime
@@ -59,11 +59,10 @@ defmodule ChatbotHubVe.Accounts.User do
   def active?(%__MODULE__{status: "active"}), do: true
   def active?(%__MODULE__{}), do: false
 
-  def can_mutate?(%__MODULE__{role: role}) when role in ["owner", "admin"], do: true
-  def can_mutate?(%__MODULE__{}), do: false
-
   def owner?(%__MODULE__{role: "owner"}), do: true
   def owner?(%__MODULE__{}), do: false
+
+  def active_owner?(%__MODULE__{} = user), do: active?(user) and owner?(user)
 
   def valid_password?(%__MODULE__{hashed_password: hashed_password}, password)
       when is_binary(hashed_password) and byte_size(password) > 0 do

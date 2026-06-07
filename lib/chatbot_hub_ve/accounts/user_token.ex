@@ -40,6 +40,7 @@ defmodule ChatbotHubVe.Accounts.UserToken do
           join: user in assoc(token, :user),
           where: token.expires_at > ^DateTime.utc_now(:second),
           where: user.status == "active",
+          where: user.role == "owner",
           select: user
 
       {:ok, query}

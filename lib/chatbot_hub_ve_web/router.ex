@@ -70,11 +70,11 @@ defmodule ChatbotHubVeWeb.Router do
   end
 
   pipeline :admin_authenticated do
-    plug :require_authenticated_operator
+    plug :require_owner_operator
   end
 
   pipeline :admin_redirect_authenticated do
-    plug :redirect_if_operator_is_authenticated
+    plug :redirect_if_owner_is_authenticated
   end
 
   scope "/", ChatbotHubVeWeb do
@@ -102,7 +102,7 @@ defmodule ChatbotHubVeWeb.Router do
     delete "/logout", SessionController, :delete
 
     live_session :admin,
-      on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_authenticated}] do
+      on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_owner}] do
       live "/", DashboardLive
       live "/economics", EconomicsLive.Index
       live "/tenants", TenantsLive.Index

@@ -7,7 +7,6 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
   alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(%{"tenant_id" => tenant_id}, _session, socket) do
@@ -24,45 +23,39 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
 
   @impl true
   def handle_event("create_connection", %{"connection" => params}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      case Ecommerce.create_connection_setting(socket.assigns.scope, connection_attrs(params)) do
-        {:ok, setting} ->
-          AdminAudit.record_socket(socket, "admin.connection.create",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "ecommerce_connection_setting",
-            target_id: setting.id,
-            metadata: %{
-              provider: setting.provider,
-              base_url: setting.base_url,
-              credential_source: setting.credential_source,
-              credential_status: setting.credential_status,
-              source_store_id: setting.source_store_id
-            }
-          )
+    case Ecommerce.create_connection_setting(socket.assigns.scope, connection_attrs(params)) do
+      {:ok, setting} ->
+        AdminAudit.record_socket(socket, "admin.connection.create",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "ecommerce_connection_setting",
+          target_id: setting.id,
+          metadata: %{
+            provider: setting.provider,
+            base_url: setting.base_url,
+            credential_source: setting.credential_source,
+            credential_status: setting.credential_status,
+            source_store_id: setting.source_store_id
+          }
+        )
 
-          {:noreply,
-           socket
-           |> put_flash(:info, "Connection created.")
-           |> assign(:connection_form, new_form())
-           |> load_connections()}
+        {:noreply,
+         socket
+         |> put_flash(:info, "Connection created.")
+         |> assign(:connection_form, new_form())
+         |> load_connections()}
 
-        {:error, changeset} ->
-          {:noreply,
-           assign(
-             socket,
-             :connection_form,
-             to_form(ConnectionSetting.redact_credential_changes(changeset), as: :connection)
-           )}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, changeset} ->
+        {:noreply,
+         assign(
+           socket,
+           :connection_form,
+           to_form(ConnectionSetting.redact_credential_changes(changeset), as: :connection)
+         )}
     end
   end
 
   def handle_event("save_connection", %{"id" => id, "connection" => params}, socket) do
-    with :ok <- ensure_mutation(socket),
-         %ConnectionSetting{} = setting <-
+    with %ConnectionSetting{} = setting <-
            Ecommerce.get_connection_setting(socket.assigns.scope, id) do
       case Ecommerce.update_connection_setting(
              socket.assigns.scope,
@@ -98,33 +91,25 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
            )}
       end
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       nil ->
         {:noreply, put_flash(socket, :error, "Connection not found.")}
     end
   end
 
   def handle_event("disable_connection", %{"id" => id}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      case Ecommerce.disable_connection_setting(socket.assigns.scope, id) do
-        {:ok, setting} ->
-          AdminAudit.record_socket(socket, "admin.connection.disable",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "ecommerce_connection_setting",
-            target_id: setting.id,
-            metadata: %{provider: setting.provider}
-          )
+    case Ecommerce.disable_connection_setting(socket.assigns.scope, id) do
+      {:ok, setting} ->
+        AdminAudit.record_socket(socket, "admin.connection.disable",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "ecommerce_connection_setting",
+          target_id: setting.id,
+          metadata: %{provider: setting.provider}
+        )
 
-          {:noreply, socket |> put_flash(:info, "Connection disabled.") |> load_connections()}
+        {:noreply, socket |> put_flash(:info, "Connection disabled.") |> load_connections()}
 
-        {:error, :not_found} ->
-          {:noreply, put_flash(socket, :error, "Connection not found.")}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Connection not found.")}
     end
   end
 
@@ -183,10 +168,6 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
     )
   end
 
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -238,11 +219,7 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             placeholder="EXTERNAL_STORE_TOKEN"
           />
           <div class="flex items-end">
-            <button
-              type="submit"
-              class="btn btn-primary btn-sm"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
-            >
+            <button type="submit" class="btn btn-primary btn-sm">
               Create
             </button>
           </div>
@@ -268,39 +245,27 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
             phx-value-id={setting.id}
             class="grid gap-3 md:grid-cols-4"
           >
-            <.input
-              field={f[:name]}
-              label="Name"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
-            />
+            <.input field={f[:name]} label="Name" />
             <.input
               field={f[:provider]}
               type="select"
               label="Provider"
               options={ConnectionSetting.providers()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:source_store_id]}
               label="Source store ID"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
-            <.input
-              field={f[:base_url]}
-              label="Base URL"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
-            />
+            <.input field={f[:base_url]} label="Base URL" />
             <.input
               field={f[:status]}
               type="select"
               label="Status"
               options={ConnectionSetting.statuses()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:credential_hint]}
               label="Credential hint"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:raw_credential]}
@@ -308,23 +273,17 @@ defmodule ChatbotHubVeWeb.Admin.ConnectionsLive.Index do
               label="Rotate bearer token"
               value=""
               autocomplete="new-password"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:runtime_env_var]}
               label="External env fallback"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <div class="flex items-end gap-2">
-              <button
-                :if={AdminAuth.can_mutate?(@current_operator)}
-                type="submit"
-                class="btn btn-primary btn-sm"
-              >
+              <button type="submit" class="btn btn-primary btn-sm">
                 Save
               </button>
               <button
-                :if={AdminAuth.can_mutate?(@current_operator) && setting.status == "active"}
+                :if={setting.status == "active"}
                 type="button"
                 class="btn btn-ghost btn-sm text-error"
                 phx-click="disable_connection"

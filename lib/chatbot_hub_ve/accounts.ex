@@ -49,6 +49,10 @@ defmodule ChatbotHubVe.Accounts do
             Bcrypt.no_user_verify()
             {:error, :disabled}
 
+          not User.owner?(user) ->
+            Bcrypt.no_user_verify()
+            {:error, :invalid_credentials}
+
           User.valid_password?(user, password) ->
             {:ok, user}
 
@@ -98,12 +102,6 @@ defmodule ChatbotHubVe.Accounts do
     user
     |> User.last_login_changeset(%{last_login_at: DateTime.utc_now(:second)})
     |> Repo.update()
-  end
-
-  def count_owners do
-    User
-    |> where([user], user.role == "owner")
-    |> Repo.aggregate(:count, :id)
   end
 
   defp filter_users(query, opts) do

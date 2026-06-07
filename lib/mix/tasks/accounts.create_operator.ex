@@ -8,7 +8,7 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
   @moduledoc """
   Creates or updates an internal hub operator account.
 
-      mix accounts.create_operator --email owner@example.com --password "long-password" --role owner
+      mix accounts.create_operator --email owner@example.com --password "long-password"
 
   Environment fallback:
 
@@ -20,15 +20,15 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
   @impl Mix.Task
   def run(args) do
     Mix.Task.run("app.start")
+    reject_role_configuration!(args)
 
     {opts, _argv, _invalid} =
       OptionParser.parse(args,
-        strict: [email: :string, password: :string, role: :string, status: :string]
+        strict: [email: :string, password: :string, status: :string]
       )
 
     email = option_or_env(opts, :email, "ADMIN_EMAIL")
     password = option_or_env(opts, :password, "ADMIN_PASSWORD")
-    role = option_or_env(opts, :role, "ADMIN_ROLE")
     status = option_or_env(opts, :status, "ADMIN_STATUS")
 
     require_value!(email, "--email or ADMIN_EMAIL")
@@ -36,41 +36,43 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
 
     case Accounts.get_user_by_email(email) do
       nil ->
-        create_operator(email, password, role || default_role(), status || "active")
+        create_operator(email, password, status || "active")
 
       operator ->
-        update_operator(operator, email, password, role, status)
+        update_operator(operator, email, password, status)
     end
   end
 
-  defp create_operator(email, password, role, status) do
-    case Accounts.create_user(%{email: email, password: password, role: role, status: status}) do
+  defp create_operator(email, password, status) do
+    case Accounts.create_user(%{email: email, password: password, role: "owner", status: status}) do
       {:ok, operator} ->
-        Mix.shell().info("Created #{operator.role} operator #{operator.email}.")
+        Mix.shell().info("Created owner operator #{operator.email}.")
 
       {:error, changeset} ->
         Mix.raise("Could not create operator: #{inspect(changeset.errors)}")
     end
   end
 
-  defp update_operator(operator, email, password, role, status) do
+  defp update_operator(operator, email, password, status) do
     attrs =
-      %{email: email}
-      |> maybe_put(:role, role)
+      %{email: email, role: "owner"}
       |> maybe_put(:status, status)
 
     with {:ok, operator} <-
            Accounts.update_user(operator, attrs),
          {:ok, operator} <- Accounts.update_user_password(operator, password) do
-      Mix.shell().info("Updated #{operator.role} operator #{operator.email}.")
+      Mix.shell().info("Updated owner operator #{operator.email}.")
     else
       {:error, changeset} ->
         Mix.raise("Could not update operator: #{inspect(changeset.errors)}")
     end
   end
 
-  defp default_role do
-    if Accounts.count_owners() == 0, do: "owner", else: "admin"
+  defp reject_role_configuration!(args) do
+    if Enum.any?(args, &(&1 == "--role" or String.starts_with?(&1, "--role="))) or
+         present?(System.get_env("ADMIN_ROLE")) do
+      Mix.raise("Operator roles are owner-only; remove --role and ADMIN_ROLE.")
+    end
   end
 
   defp option_or_env(opts, key, env_key) do
@@ -83,4 +85,6 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
 
   defp require_value!(value, _label) when is_binary(value) and value != "", do: :ok
   defp require_value!(_value, label), do: Mix.raise("Missing #{label}.")
+
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
 end

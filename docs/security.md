@@ -39,12 +39,14 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 ## Admin Operations
 
 - `Accounts` users are internal hub operators, not tenant customer accounts.
-- Admin roles are global for now: `owner`, `admin`, and `viewer`.
+- Admin access is global and owner-only. The account changeset and database
+  constraint reject deprecated `admin` and `viewer` roles.
 - Admin session tokens are random, hashed before storage, expiring, and deleted on logout.
-- Disabled operators cannot authenticate or keep using existing sessions because session lookup requires an active account.
-- The `/admin` LiveView surface must use authenticated live sessions and tenant-aware context calls.
-- Viewer operators can read safe summaries but cannot mutate tenants, origins, connection settings, tokens, sync, or RAG jobs.
-- Owner/admin mutations must write audit events with sanitized metadata.
+- Disabled or non-owner operators cannot authenticate or keep using existing
+  sessions because login and session lookup require an active owner.
+- The `/admin` LiveView surface must use owner-only authenticated live sessions
+  and tenant-aware context calls.
+- Owner mutations must write audit events with sanitized metadata.
 - Raw generated API keys may be rendered only in the immediate creation or rotation response. They must not be persisted, flashed, placed in URLs, stored in sessions, logged, audited, or shown again after remount/navigation.
 - Integration/admin token creation in the browser is owner-only and is treated as a one-time operator secret handoff for server-to-server use, not a widget exposure.
 - Admin operational summaries must not render full long-lived transcripts, raw prompts, provider payloads, e-commerce credentials, token digests, or raw tokens.
@@ -55,10 +57,9 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
   raw unsanitized customer text.
 
 The complete pre-Phase 51 authorization, tenant-boundary, mutation, and evidence
-inventory is in `docs/admin-phase-51-contract-baseline.md`. That baseline
-documents current `owner`/`admin`/`viewer` access for characterization only;
-Sprint 2 is responsible for replacing it with server-enforced owner-only
-access.
+inventory is in `docs/admin-phase-51-contract-baseline.md`. That document is a
+historical characterization baseline; Phase 51 Sprint 2 replaced its
+multi-role access with server-enforced owner-only access.
 
 Phase 51 must also correct current evidence labels that imply an exact provider
 body or raw prompt preview. Sanitized attempt I/O and prompt manifests are safe

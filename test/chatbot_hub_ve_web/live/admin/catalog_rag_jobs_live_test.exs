@@ -61,7 +61,7 @@ defmodule ChatbotHubVeWeb.Admin.CatalogRagJobsLiveTest do
   end
 
   test "rag status can enqueue product and tenant reindex for mutating operators", %{conn: conn} do
-    operator = admin_operator_fixture()
+    operator = operator_fixture()
     scope = scope_fixture()
     setting = connection_setting_fixture(scope)
 

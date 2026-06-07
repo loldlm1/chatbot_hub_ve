@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.AccountsTest do
-  use ChatbotHubVe.DataCase, async: true
+  use ChatbotHubVe.DataCase, async: false
 
   alias ChatbotHubVe.Accounts
   alias ChatbotHubVe.Accounts.User
@@ -7,9 +7,10 @@ defmodule ChatbotHubVe.AccountsTest do
   describe "operators" do
     test "creates and authenticates internal operators" do
       password = valid_operator_password()
-      operator = operator_fixture(email: "OWNER@Example.COM", password: password, role: "owner")
+      operator = operator_fixture(email: "OWNER@Example.COM", password: password)
 
       assert operator.email == "owner@example.com"
+      assert operator.role == "owner"
       refute operator.hashed_password == password
       refute inspect(operator) =~ operator.hashed_password
 
@@ -20,7 +21,7 @@ defmodule ChatbotHubVe.AccountsTest do
                Accounts.authenticate_user("owner@example.com", "bad-password")
     end
 
-    test "validates roles, statuses, password length, and email uniqueness" do
+    test "validates owner-only roles, statuses, password length, and email uniqueness" do
       operator_fixture(email: "dupe@example.com")
 
       assert {:error, changeset} =
@@ -33,6 +34,29 @@ defmodule ChatbotHubVe.AccountsTest do
 
       assert "should be at least 12 character(s)" in errors_on(changeset).password
       assert "is invalid" in errors_on(changeset).role
+    end
+
+    test "rejects a legacy non-owner even with valid credentials" do
+      operator = operator_fixture()
+      set_legacy_role!(operator, "viewer")
+
+      assert {:error, :invalid_credentials} =
+               Accounts.authenticate_user(operator.email, valid_operator_password())
+    end
+
+    test "database constraint rejects non-owner roles" do
+      operator = operator_fixture()
+
+      assert {:error,
+              %Postgrex.Error{
+                postgres: %{constraint: "accounts_users_role_check"}
+              }} =
+               Ecto.Adapters.SQL.query(
+                 Repo,
+                 "UPDATE accounts_users SET role = 'admin' WHERE id = $1",
+                 [operator.id],
+                 log: false
+               )
     end
 
     test "disabled operators cannot authenticate or use existing sessions" do
@@ -63,5 +87,21 @@ defmodule ChatbotHubVe.AccountsTest do
       assert :ok = Accounts.delete_user_session_token(token)
       refute Accounts.get_user_by_session_token(token)
     end
+  end
+
+  defp set_legacy_role!(operator, role) do
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "ALTER TABLE accounts_users DROP CONSTRAINT accounts_users_role_check",
+      [],
+      log: false
+    )
+
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "UPDATE accounts_users SET role = $1 WHERE id = $2",
+      [role, operator.id],
+      log: false
+    )
   end
 end

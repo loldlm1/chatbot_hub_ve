@@ -32,13 +32,13 @@ printf 'export TOKEN_DIGEST_SECRET="%s"\n' "$(mix phx.gen.secret)" >> .envrc
 direnv allow
 ```
 
-Create the first internal operator before opening `/admin`. For new operators, if no owner exists, the task defaults to `owner`; after that, new operators default to `admin` unless a role is passed. The password is never printed.
+Create an internal owner operator before opening `/admin`. Admin access is
+owner-only, and the password is never printed.
 
 ```bash
 mix accounts.create_operator \
   --email owner@example.com \
-  --password "$(openssl rand -base64 24)" \
-  --role owner
+  --password "$(openssl rand -base64 24)"
 ```
 
 You can also use direnv-backed variables:
@@ -47,7 +47,9 @@ You can also use direnv-backed variables:
 ADMIN_EMAIL=owner@example.com ADMIN_PASSWORD="change-this-long-password" mix accounts.create_operator
 ```
 
-For an existing operator, the same task rotates the password and preserves the current role/status unless `--role`, `--status`, `ADMIN_ROLE`, or `ADMIN_STATUS` is explicitly provided.
+For an existing operator, the same task rotates the password, enforces the
+`owner` role, and preserves the current status unless `--status` or
+`ADMIN_STATUS` is explicitly provided. `--role` and `ADMIN_ROLE` are rejected.
 
 Assets are built with the npm-managed Tailwind CLI configured in `assets/package.json`. This avoids relying on the Phoenix standalone Tailwind binary on Ubuntu machines where that binary may fail with CPU instruction incompatibilities. `mix setup` runs `npm install` through `mix assets.setup`; production builds should run the same Mix asset aliases in an environment with Node/npm available, or build assets in CI before release packaging.
 
@@ -134,7 +136,7 @@ The generated `mix precommit` alias runs compile, unused dependency checks, form
 - Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
 - The embeddable storefront widget is loaded through a small script and hub-hosted iframe so storefront CSS cannot break widget UI.
 - Integration/admin tokens are server-to-server only and must never be sent to the browser.
-- The internal admin UI is available at `/admin` for owner/admin/viewer operators.
+- The internal admin UI is available at `/admin` for active owner operators.
 - API/widget/integration/admin tokens are stored only as HMAC-SHA256 digests. Raw generated tokens are shown only once.
 - Sensitive operator actions write audit events with sanitized metadata.
 - The first e-commerce contract is read-only: catalog, policies, and live facts.

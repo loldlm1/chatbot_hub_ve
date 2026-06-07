@@ -1333,7 +1333,6 @@ tmp_env="$(mktemp)"
 chmod 600 "$tmp_env"
 printf 'ADMIN_EMAIL=%s\n' "$ADMIN_EMAIL" >> "$tmp_env"
 printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD" >> "$tmp_env"
-printf 'ADMIN_ROLE=%s\n' "${ADMIN_ROLE:-owner}" >> "$tmp_env"
 
 remote_tmp="$(ssh admin@82.39.186.26 'mktemp')"
 scp "$tmp_env" "admin@82.39.186.26:$remote_tmp"
@@ -1361,9 +1360,10 @@ ssh admin@82.39.186.26 "
 "
 ```
 
-Before running this, provide `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_ROLE`
-through a safe shell environment. Do not persist the admin password in Kamal app
-secrets; pass it only for this one release eval command.
+Before running this, provide `ADMIN_EMAIL` and `ADMIN_PASSWORD` through a safe
+shell environment. Operators are always created or updated as owners;
+`ADMIN_ROLE` is rejected. Do not persist the admin password in Kamal app secrets;
+pass it only for this one release eval command.
 
 Do not use `kamal app exec --reuse` for this operator bootstrap until the
 release helper is changed to avoid starting the full Phoenix endpoint. The

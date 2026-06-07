@@ -25,18 +25,18 @@ defmodule ChatbotHubVe.Release do
 
     email = System.get_env("ADMIN_EMAIL")
     password = System.get_env("ADMIN_PASSWORD")
-    role = System.get_env("ADMIN_ROLE")
     status = System.get_env("ADMIN_STATUS")
 
     require_env!(email, "ADMIN_EMAIL")
     require_env!(password, "ADMIN_PASSWORD")
+    reject_role_configuration!()
 
     case Accounts.get_user_by_email(email) do
       nil ->
-        create_operator(email, password, role || default_role(), status || "active")
+        create_operator(email, password, status || "active")
 
       operator ->
-        update_operator(operator, email, password, role, status)
+        update_operator(operator, email, password, status)
     end
   end
 
@@ -50,33 +50,34 @@ defmodule ChatbotHubVe.Release do
     Application.ensure_loaded(@app)
   end
 
-  defp create_operator(email, password, role, status) do
-    case Accounts.create_user(%{email: email, password: password, role: role, status: status}) do
+  defp create_operator(email, password, status) do
+    case Accounts.create_user(%{email: email, password: password, role: "owner", status: status}) do
       {:ok, operator} ->
-        IO.puts("Created #{operator.role} operator #{operator.email}.")
+        IO.puts("Created owner operator #{operator.email}.")
 
       {:error, changeset} ->
         raise "Could not create operator: #{inspect(changeset.errors)}"
     end
   end
 
-  defp update_operator(operator, email, password, role, status) do
+  defp update_operator(operator, email, password, status) do
     attrs =
-      %{email: email}
-      |> maybe_put(:role, role)
+      %{email: email, role: "owner"}
       |> maybe_put(:status, status)
 
     with {:ok, operator} <- Accounts.update_user(operator, attrs),
          {:ok, operator} <- Accounts.update_user_password(operator, password) do
-      IO.puts("Updated #{operator.role} operator #{operator.email}.")
+      IO.puts("Updated owner operator #{operator.email}.")
     else
       {:error, changeset} ->
         raise "Could not update operator: #{inspect(changeset.errors)}"
     end
   end
 
-  defp default_role do
-    if Accounts.count_owners() == 0, do: "owner", else: "admin"
+  defp reject_role_configuration! do
+    if present?(System.get_env("ADMIN_ROLE")) do
+      raise "Operator roles are owner-only; remove ADMIN_ROLE."
+    end
   end
 
   defp maybe_put(attrs, _key, nil), do: attrs
@@ -85,4 +86,6 @@ defmodule ChatbotHubVe.Release do
 
   defp require_env!(value, _name) when is_binary(value) and value != "", do: :ok
   defp require_env!(_value, name), do: raise("Missing #{name}.")
+
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
 end

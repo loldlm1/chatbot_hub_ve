@@ -16,7 +16,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   alias ChatbotHubVe.Widget
   alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
   alias ChatbotHubVeWeb.AdminAudit
-  alias ChatbotHubVeWeb.AdminAuth
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -37,8 +36,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
 
   @impl true
   def handle_event("update_tenant", %{"tenant" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket),
-         {:ok, settings} <- parse_json_map(Map.get(attrs, "settings_json", "{}")) do
+    with {:ok, settings} <- parse_json_map(Map.get(attrs, "settings_json", "{}")) do
       attrs = attrs |> Map.take(["name", "status", "tier"]) |> Map.put("settings", settings)
 
       case Tenants.update_tenant(socket.assigns.tenant, attrs) do
@@ -63,210 +61,176 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
           {:noreply, assign(socket, :tenant_form, to_form(changeset))}
       end
     else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
-
       {:error, _json_reason} ->
         {:noreply, put_flash(socket, :error, "Settings must be a JSON object.")}
     end
   end
 
   def handle_event("add_origin", %{"origin" => %{"origin" => origin}}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      case Tenants.add_origin(socket.assigns.scope, %{origin: origin}) do
-        {:ok, tenant_origin} ->
-          AdminAudit.record_socket(socket, "admin.tenant_origin.add",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "tenant_origin",
-            target_id: tenant_origin.id,
-            metadata: %{origin: tenant_origin.origin}
-          )
+    case Tenants.add_origin(socket.assigns.scope, %{origin: origin}) do
+      {:ok, tenant_origin} ->
+        AdminAudit.record_socket(socket, "admin.tenant_origin.add",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "tenant_origin",
+          target_id: tenant_origin.id,
+          metadata: %{origin: tenant_origin.origin}
+        )
 
-          {:noreply, socket |> put_flash(:info, "Origin added.") |> load_tenant_data()}
+        {:noreply, socket |> put_flash(:info, "Origin added.") |> load_tenant_data()}
 
-        {:error, changeset} ->
-          {:noreply, assign(socket, :origin_form, to_form(changeset))}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, changeset} ->
+        {:noreply, assign(socket, :origin_form, to_form(changeset))}
     end
   end
 
   def handle_event("disable_origin", %{"id" => id}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      case Tenants.disable_origin(socket.assigns.scope, id) do
-        {:ok, origin} ->
-          AdminAudit.record_socket(socket, "admin.tenant_origin.disable",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "tenant_origin",
-            target_id: origin.id,
-            metadata: %{origin: origin.origin}
-          )
+    case Tenants.disable_origin(socket.assigns.scope, id) do
+      {:ok, origin} ->
+        AdminAudit.record_socket(socket, "admin.tenant_origin.disable",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "tenant_origin",
+          target_id: origin.id,
+          metadata: %{origin: origin.origin}
+        )
 
-          {:noreply, socket |> put_flash(:info, "Origin disabled.") |> load_tenant_data()}
+        {:noreply, socket |> put_flash(:info, "Origin disabled.") |> load_tenant_data()}
 
-        {:error, :not_found} ->
-          {:noreply, put_flash(socket, :error, "Origin not found.")}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Origin not found.")}
     end
   end
 
   def handle_event("update_widget_experience", %{"widget" => submitted_attrs}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      attrs = normalize_widget_experience_attrs(submitted_attrs)
+    attrs = normalize_widget_experience_attrs(submitted_attrs)
 
-      case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
-        {:ok, settings} ->
-          AdminAudit.record_socket(socket, "admin.widget_experience.update",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "widget_settings",
-            target_id: settings.id,
-            metadata: %{
-              enabled: settings.enabled,
-              position: settings.position,
-              primary_color: settings.primary_color,
-              locale: settings.locale,
-              tone: settings.tone,
-              suggestion_count: length(settings.suggested_prompts || [])
-            }
-          )
+    case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
+      {:ok, settings} ->
+        AdminAudit.record_socket(socket, "admin.widget_experience.update",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "widget_settings",
+          target_id: settings.id,
+          metadata: %{
+            enabled: settings.enabled,
+            position: settings.position,
+            primary_color: settings.primary_color,
+            locale: settings.locale,
+            tone: settings.tone,
+            suggestion_count: length(settings.suggested_prompts || [])
+          }
+        )
 
-          {:noreply,
-           socket |> put_flash(:info, "Widget experience updated.") |> load_tenant_data()}
+        {:noreply, socket |> put_flash(:info, "Widget experience updated.") |> load_tenant_data()}
 
-        {:error, changeset} ->
-          {:noreply,
-           socket
-           |> assign(:widget_form, to_form(changeset, as: :widget))
-           |> assign(:widget_prompts_text, textarea_text(submitted_attrs["suggested_prompts"]))}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, changeset} ->
+        {:noreply,
+         socket
+         |> assign(:widget_form, to_form(changeset, as: :widget))
+         |> assign(:widget_prompts_text, textarea_text(submitted_attrs["suggested_prompts"]))}
     end
   end
 
   def handle_event("update_llm_routing", %{"widget" => submitted_attrs}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      attrs = normalize_llm_routing_attrs(submitted_attrs)
+    attrs = normalize_llm_routing_attrs(submitted_attrs)
 
-      case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
-        {:ok, settings} ->
-          AdminAudit.record_socket(socket, "admin.llm_routing.update",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "widget_settings",
-            target_id: settings.id,
-            metadata: %{
-              llm_mode: settings.llm_mode,
-              workflow_contract: settings.workflow_contract,
-              live_llm_routes: settings.live_llm_routes,
-              ordered_route_count: length(settings.live_llm_routes || []),
-              openrouter_provider_strategy: settings.openrouter_provider_strategy,
-              planner_reasoning_effort: settings.planner_reasoning_effort,
-              final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
-              final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
-              llm_retry_budget: settings.llm_response_retry_budget,
-              live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
-              context_budget_mode: settings.prompt_budget_mode
-            }
-          )
+    case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
+      {:ok, settings} ->
+        AdminAudit.record_socket(socket, "admin.llm_routing.update",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "widget_settings",
+          target_id: settings.id,
+          metadata: %{
+            llm_mode: settings.llm_mode,
+            workflow_contract: settings.workflow_contract,
+            live_llm_routes: settings.live_llm_routes,
+            ordered_route_count: length(settings.live_llm_routes || []),
+            openrouter_provider_strategy: settings.openrouter_provider_strategy,
+            planner_reasoning_effort: settings.planner_reasoning_effort,
+            final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
+            final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
+            llm_retry_budget: settings.llm_response_retry_budget,
+            live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
+            context_budget_mode: settings.prompt_budget_mode
+          }
+        )
 
-          {:noreply, socket |> put_flash(:info, "LLM routing updated.") |> load_tenant_data()}
+        {:noreply, socket |> put_flash(:info, "LLM routing updated.") |> load_tenant_data()}
 
-        {:error, changeset} ->
-          {:noreply,
-           socket
-           |> assign(:widget_form, to_form(changeset, as: :widget))
-           |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))
-           |> assign_widget_route_states(parse_routes(submitted_attrs["live_llm_routes"]))}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, changeset} ->
+        {:noreply,
+         socket
+         |> assign(:widget_form, to_form(changeset, as: :widget))
+         |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))
+         |> assign_widget_route_states(parse_routes(submitted_attrs["live_llm_routes"]))}
     end
   end
 
   def handle_event("update_assistant_profile", %{"assistant_profile" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      attrs = normalize_assistant_profile_attrs(attrs)
+    attrs = normalize_assistant_profile_attrs(attrs)
 
-      case Tenants.update_assistant_profile(
-             socket.assigns.scope,
-             socket.assigns.assistant_profile,
-             attrs
-           ) do
-        {:ok, profile} ->
-          profile_warnings = TenantExpertise.warnings(profile)
+    case Tenants.update_assistant_profile(
+           socket.assigns.scope,
+           socket.assigns.assistant_profile,
+           attrs
+         ) do
+      {:ok, profile} ->
+        profile_warnings = TenantExpertise.warnings(profile)
 
-          AdminAudit.record_socket(socket, "admin.assistant_profile.update",
-            tenant_id: socket.assigns.tenant.id,
-            target_type: "tenant_assistant_profile",
-            target_id: profile.id,
-            metadata: %{
-              enabled: profile.enabled,
-              store_domain_present: present?(profile.store_domain),
-              job_count: length(profile.jobs_to_be_done || []),
-              selection_dimension_count: length(profile.selection_dimensions || []),
-              niche_boundary_count: length(profile.niche_boundaries || []),
-              warning_count: length(profile_warnings),
-              warning_codes: Enum.map(profile_warnings, & &1.code)
-            }
-          )
+        AdminAudit.record_socket(socket, "admin.assistant_profile.update",
+          tenant_id: socket.assigns.tenant.id,
+          target_type: "tenant_assistant_profile",
+          target_id: profile.id,
+          metadata: %{
+            enabled: profile.enabled,
+            store_domain_present: present?(profile.store_domain),
+            job_count: length(profile.jobs_to_be_done || []),
+            selection_dimension_count: length(profile.selection_dimensions || []),
+            niche_boundary_count: length(profile.niche_boundaries || []),
+            warning_count: length(profile_warnings),
+            warning_codes: Enum.map(profile_warnings, & &1.code)
+          }
+        )
 
-          {:noreply,
-           socket
-           |> put_flash(:info, "Assistant expertise updated.")
-           |> load_tenant_data()}
+        {:noreply,
+         socket
+         |> put_flash(:info, "Assistant expertise updated.")
+         |> load_tenant_data()}
 
-        {:error, changeset} ->
-          {:noreply,
-           socket
-           |> assign(:assistant_profile_form, to_form(changeset, as: :assistant_profile))
-           |> assign_profile_texts(attrs)}
-      end
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot mutate admin data.")}
+      {:error, changeset} ->
+        {:noreply,
+         socket
+         |> assign(:assistant_profile_form, to_form(changeset, as: :assistant_profile))
+         |> assign_profile_texts(attrs)}
     end
   end
 
   def handle_event("diagnose_widget", %{"diagnostic" => attrs}, socket) do
-    with :ok <- ensure_mutation(socket) do
-      origin = Map.get(attrs, "origin", "")
-      widget_token = Map.get(attrs, "widget_token", "")
+    origin = Map.get(attrs, "origin", "")
+    widget_token = Map.get(attrs, "widget_token", "")
 
-      result =
-        ApiKeys.diagnose_widget_token(
-          socket.assigns.tenant.public_id,
-          widget_token,
-          origin,
-          ["widget:chat"]
-        )
-
-      AdminAudit.record_socket(socket, "admin.widget_install.diagnose",
-        tenant_id: socket.assigns.tenant.id,
-        target_type: "tenant",
-        target_id: socket.assigns.tenant.id,
-        metadata: %{
-          status: result.status,
-          reason: result.reason,
-          origin: result.normalized_origin,
-          token_type: result.token_type
-        }
+    result =
+      ApiKeys.diagnose_widget_token(
+        socket.assigns.tenant.public_id,
+        widget_token,
+        origin,
+        ["widget:chat"]
       )
 
-      {:noreply,
-       socket
-       |> assign(:widget_diagnostic_form, widget_diagnostic_form(origin))
-       |> assign(:widget_diagnostic_result, result)}
-    else
-      {:error, :forbidden} ->
-        {:noreply, put_flash(socket, :error, "Viewer role cannot run widget diagnostics.")}
-    end
+    AdminAudit.record_socket(socket, "admin.widget_install.diagnose",
+      tenant_id: socket.assigns.tenant.id,
+      target_type: "tenant",
+      target_id: socket.assigns.tenant.id,
+      metadata: %{
+        status: result.status,
+        reason: result.reason,
+        origin: result.normalized_origin,
+        token_type: result.token_type
+      }
+    )
+
+    {:noreply,
+     socket
+     |> assign(:widget_diagnostic_form, widget_diagnostic_form(origin))
+     |> assign(:widget_diagnostic_result, result)}
   end
 
   defp load_tenant_data(socket) do
@@ -295,10 +259,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
     |> assign(:effective_prompt_budget_mode, Widget.effective_prompt_budget_mode(widget_settings))
     |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
     |> assign(:widget_preview_version, System.unique_integer([:positive]))
-  end
-
-  defp ensure_mutation(socket) do
-    if AdminAuth.can_mutate?(socket), do: :ok, else: {:error, :forbidden}
   end
 
   defp normalize_widget_experience_attrs(attrs) do
@@ -701,32 +661,27 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             <.input
               field={f[:name]}
               label="Name"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:status]}
               type="select"
               label="Status"
               options={Tenant.statuses()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:tier]}
               type="select"
               label="Tier"
               options={Tenant.tiers()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <label class="form-control">
               <span class="label-text">Settings JSON</span>
               <textarea
                 name="tenant[settings_json]"
                 class="textarea textarea-bordered min-h-32 font-mono text-xs"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               >{@settings_json}</textarea>
             </label>
             <button
-              :if={AdminAuth.can_mutate?(@current_operator)}
               type="submit"
               class="btn btn-primary btn-sm"
             >
@@ -742,10 +697,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               field={f[:origin]}
               label="Origin"
               placeholder="https://store.example.com"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <button
-              :if={AdminAuth.can_mutate?(@current_operator)}
               type="submit"
               class="btn btn-primary mt-6"
             >
@@ -760,7 +713,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 <td><.badge value={origin.status} /></td>
                 <td class="text-right">
                   <button
-                    :if={AdminAuth.can_mutate?(@current_operator) && origin.status == "active"}
+                    :if={origin.status == "active"}
                     class="btn btn-ghost btn-xs"
                     phx-click="disable_origin"
                     phx-value-id={origin.id}
@@ -804,26 +757,22 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 field={f[:enabled]}
                 type="checkbox"
                 label="Widget enabled"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:position]}
                 type="select"
                 label="Position"
                 options={widget_position_options()}
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:primary_color]}
                 type="color"
                 label="Primary color"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:launcher_label]}
                 label="Launcher label"
                 maxlength="48"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:welcome_message]}
@@ -831,33 +780,28 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 label="Welcome message"
                 rows="3"
                 maxlength="220"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:input_placeholder]}
                 label="Input placeholder"
                 maxlength="80"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:locale]}
                 label="Locale"
                 placeholder="es-VE"
                 maxlength="16"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:tone]}
                 label="Tone"
                 maxlength="80"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <.input
                 field={f[:avatar_url]}
                 type="url"
                 label="Avatar URL"
                 placeholder="https://cdn.example.com/avatar.png"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               />
               <label class="fieldset mb-2 md:col-span-2">
                 <span class="label mb-1">Suggested prompts</span>
@@ -865,13 +809,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   name="widget[suggested_prompts]"
                   class="textarea min-h-28 w-full"
                   maxlength="360"
-                  disabled={!AdminAuth.can_mutate?(@current_operator)}
                 >{@widget_prompts_text}</textarea>
                 <span class="mt-1 text-xs text-base-content/60">
                   One prompt per line, up to four prompts.
                 </span>
               </label>
-              <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+              <div class="md:col-span-2">
                 <button type="submit" class="btn btn-primary btn-sm">
                   Save widget experience
                 </button>
@@ -914,7 +857,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   type="url"
                   label="Storefront origin"
                   placeholder="https://store.example.com"
-                  disabled={!AdminAuth.can_mutate?(@current_operator)}
                 />
                 <.input
                   field={f[:widget_token]}
@@ -922,10 +864,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   label="Widget token"
                   placeholder="chv_wgt_..."
                   autocomplete="off"
-                  disabled={!AdminAuth.can_mutate?(@current_operator)}
                 />
                 <button
-                  :if={AdminAuth.can_mutate?(@current_operator)}
                   type="submit"
                   class="btn btn-outline mt-6"
                 >
@@ -1007,7 +947,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               type="select"
               label="Response mode"
               options={widget_llm_mode_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <div class="rounded-lg border border-base-300 bg-base-200/50 p-3">
               <p class="text-xs font-semibold uppercase text-base-content/60">Workflow</p>
@@ -1018,7 +957,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               type="select"
               label="Context budget"
               options={widget_prompt_budget_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:live_llm_daily_attempt_limit]}
@@ -1027,42 +965,36 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               min="1"
               max="1000"
               step="1"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:planner_reasoning_effort]}
               type="select"
               label="Planner reasoning"
               options={widget_reasoning_effort_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:final_answer_reasoning_min_effort]}
               type="select"
               label="Final min reasoning"
               options={widget_reasoning_effort_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:final_answer_reasoning_max_effort]}
               type="select"
               label="Final max reasoning"
               options={widget_reasoning_effort_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:openrouter_provider_strategy]}
               type="select"
               label="OpenRouter provider policy"
               options={widget_openrouter_provider_strategy_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <.input
               field={f[:llm_response_retry_budget]}
               type="select"
               label="LLM retry budget"
               options={widget_llm_response_retry_budget_options()}
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             />
             <label class="fieldset mb-2 md:col-span-2">
               <% route_errors = form_field_errors(f, :live_llm_routes) %>
@@ -1074,7 +1006,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                   route_errors != [] && "textarea-error"
                 ]}
                 maxlength="800"
-                disabled={!AdminAuth.can_mutate?(@current_operator)}
               >{@widget_routes_text}</textarea>
               <span class="mt-1 text-xs text-base-content/60">
                 One explicit route id per line. First route is primary; later routes run only after the previous route exhausts its retry budget.
@@ -1128,7 +1059,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
                 .
               </span>
             </label>
-            <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+            <div class="md:col-span-2">
               <button type="submit" class="btn btn-primary btn-sm">
                 Save LLM routing
               </button>
@@ -1199,14 +1130,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             field={f[:enabled]}
             type="checkbox"
             label="Expertise enabled"
-            disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <.input
             field={f[:store_domain]}
             label="Store domain"
             placeholder="Ferreteria, herramientas y mejoras del hogar"
             maxlength="120"
-            disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <label class="fieldset mb-2">
             <span class="label mb-1">Customer segments</span>
@@ -1214,7 +1143,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[customer_segments]"
               class="textarea min-h-24 w-full"
               placeholder="hogares con poca experiencia tecnica&#10;contratistas y maestros de obra&#10;personal de mantenimiento"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_customer_segments_text}</textarea>
           </label>
           <label class="fieldset mb-2">
@@ -1223,7 +1151,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[jobs_to_be_done]"
               class="textarea min-h-24 w-full"
               placeholder="reparar fugas o piezas rotas&#10;instalar, fijar, cortar, pintar o sellar&#10;elegir herramientas o consumibles compatibles"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_jobs_to_be_done_text}</textarea>
           </label>
           <label class="fieldset mb-2">
@@ -1232,7 +1159,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[language_guidance]"
               class="textarea min-h-24 w-full"
               placeholder="tolerar errores ortograficos y venezolanismos&#10;interpretar terminos tecnicos incompletos como datos de compatibilidad a confirmar"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_language_guidance_text}</textarea>
           </label>
           <label class="fieldset mb-2">
@@ -1241,7 +1167,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[selection_dimensions]"
               class="textarea min-h-24 w-full"
               placeholder="medida&#10;material&#10;compatibilidad&#10;uso interior/exterior&#10;frecuencia de uso"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_selection_dimensions_text}</textarea>
           </label>
           <label class="fieldset mb-2">
@@ -1250,7 +1175,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[disambiguation_policy]"
               class="textarea min-h-24 w-full"
               placeholder="preguntar solo cuando el dato faltante cambie la recomendacion&#10;si hay alternativa segura, mostrarla con el dato que falta confirmar"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_disambiguation_policy_text}</textarea>
           </label>
           <label class="fieldset mb-2">
@@ -1259,7 +1183,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               name="assistant_profile[niche_boundaries]"
               class="textarea min-h-24 w-full"
               placeholder="no inferir compatibilidad electrica, presion, carga o medida exacta sin evidencia&#10;no convertir recomendaciones en instrucciones tecnicas peligrosas"
-              disabled={!AdminAuth.can_mutate?(@current_operator)}
             >{@assistant_niche_boundaries_text}</textarea>
           </label>
           <.input
@@ -1268,7 +1191,6 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
             label="Operator notes"
             rows="4"
             maxlength="600"
-            disabled={!AdminAuth.can_mutate?(@current_operator)}
           />
           <div class="rounded-lg border border-base-300 bg-base-200/60 p-3 text-sm text-base-content/70">
             Use store decision guidance here. Keep exact product names, SKUs, prices, stock,
@@ -1285,7 +1207,7 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
               </li>
             </ul>
           </div>
-          <div :if={AdminAuth.can_mutate?(@current_operator)} class="md:col-span-2">
+          <div class="md:col-span-2">
             <button type="submit" class="btn btn-primary btn-sm">
               Save expertise
             </button>
