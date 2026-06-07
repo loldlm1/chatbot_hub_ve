@@ -18,7 +18,12 @@ defmodule ChatbotHubVeWeb.Admin.DashboardLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header
         title="Operations dashboard"
         subtitle="Safe hub-wide summaries without transcript or secret exposure"

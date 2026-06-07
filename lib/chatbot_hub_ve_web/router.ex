@@ -10,7 +10,7 @@ defmodule ChatbotHubVeWeb.Router do
         "base-uri 'self'",
         "form-action 'self'",
         "frame-ancestors 'self'",
-        "script-src 'self' 'unsafe-inline'",
+        "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: https:",
         "font-src 'self' data:",

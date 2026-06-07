@@ -79,7 +79,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header title="Tenants" subtitle="Hub tenant records and widget origins" />
 
       <section class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">

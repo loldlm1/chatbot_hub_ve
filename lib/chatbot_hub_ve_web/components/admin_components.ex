@@ -5,28 +5,398 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   attr :title, :string, required: true
   attr :subtitle, :string, default: nil
+  attr :eyebrow, :string, default: nil
+  attr :back, :string, default: nil
+  slot :metadata
+  slot :actions
+
+  def page_header(assigns) do
+    ~H"""
+    <header class="flex min-w-0 flex-col gap-4 border-b border-base-300 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div class="min-w-0">
+        <.link
+          :if={@back}
+          navigate={@back}
+          class="mb-2 inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-base-content/70 hover:text-base-content"
+        >
+          <.icon name="hero-arrow-left" class="size-4" /> Back
+        </.link>
+        <p :if={@eyebrow} class="text-xs font-bold uppercase tracking-[0.12em] text-primary">
+          {@eyebrow}
+        </p>
+        <h1 class="admin-technical-value mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+          {@title}
+        </h1>
+        <p :if={@subtitle} class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+          {@subtitle}
+        </p>
+        <div :if={@metadata != []} class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          {render_slot(@metadata)}
+        </div>
+      </div>
+      <div :if={@actions != []} class="flex shrink-0 flex-wrap items-center gap-2">
+        {render_slot(@actions)}
+      </div>
+    </header>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :any, required: true
+  attr :detail, :string, default: nil
+  attr :href, :string, default: nil
+  attr :status, :string, default: nil
+
+  def metric(assigns) do
+    ~H"""
+    <article class="min-w-0 rounded-lg border border-base-300 bg-base-100 p-4 shadow-sm">
+      <div class="flex min-w-0 items-start justify-between gap-3">
+        <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">{@label}</p>
+        <.status :if={@status} value={@status} compact />
+      </div>
+      <p class="admin-technical-value mt-2 text-2xl font-semibold tracking-tight">{@value}</p>
+      <p :if={@detail} class="mt-1 text-xs leading-5 text-base-content/65">{@detail}</p>
+      <.link
+        :if={@href}
+        navigate={@href}
+        class="mt-3 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-primary"
+      >
+        Open <.icon name="hero-arrow-right" class="size-4" />
+      </.link>
+    </article>
+    """
+  end
+
+  attr :value, :any, required: true
+  attr :label, :string, default: nil
+  attr :tone, :atom, default: nil
+  attr :compact, :boolean, default: false
+
+  def status(assigns) do
+    assigns =
+      assigns
+      |> assign(:display_label, assigns.label || humanize_status(assigns.value))
+      |> assign(:status_tone, assigns.tone || status_tone(assigns.value))
+
+    ~H"""
+    <span
+      class={[
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border font-semibold",
+        @compact && "px-2 py-0.5 text-[0.6875rem]",
+        !@compact && "min-h-7 px-2.5 py-1 text-xs",
+        status_tone_class(@status_tone)
+      ]}
+      data-status={to_string(@value || "unknown")}
+    >
+      <span
+        class={["size-1.5 shrink-0 rounded-full", status_dot_class(@status_tone)]}
+        aria-hidden="true"
+      />
+      <span class="truncate">{@display_label}</span>
+    </span>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, default: "Filters"
+  attr :summary, :string, default: nil
+  slot :inner_block, required: true
+  slot :actions
+
+  def filter_bar(assigns) do
+    ~H"""
+    <section
+      class="rounded-lg border border-base-300 bg-base-100 p-4"
+      aria-labelledby={"#{@id}-title"}
+    >
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 id={"#{@id}-title"} class="text-sm font-semibold">{@title}</h2>
+          <p :if={@summary} class="mt-0.5 text-xs text-base-content/60">{@summary}</p>
+        </div>
+        <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
+          {render_slot(@actions)}
+        </div>
+      </div>
+      <div class="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {render_slot(@inner_block)}
+      </div>
+    </section>
+    """
+  end
+
+  attr :page, :integer, required: true
+  attr :page_size, :integer, required: true
+  attr :previous, :string, default: nil
+  attr :next, :string, default: nil
+  attr :label, :string, default: "Results"
+
+  def pagination(assigns) do
+    ~H"""
+    <nav
+      class="flex flex-col gap-3 border-t border-base-300 pt-4 sm:flex-row sm:items-center sm:justify-between"
+      aria-label={"#{@label} pagination"}
+    >
+      <p class="text-xs text-base-content/60">
+        Page <span class="font-semibold text-base-content">{@page}</span>
+        · up to <span class="font-semibold text-base-content">{@page_size}</span>
+        records
+      </p>
+      <div class="flex items-center gap-2">
+        <.link
+          :if={@previous}
+          navigate={@previous}
+          class="btn btn-outline btn-sm"
+          aria-label={"Previous #{@label} page"}
+        >
+          <.icon name="hero-chevron-left" class="size-4" /> Previous
+        </.link>
+        <span :if={!@previous} class="btn btn-outline btn-sm btn-disabled" aria-disabled="true">
+          <.icon name="hero-chevron-left" class="size-4" /> Previous
+        </span>
+        <.link
+          :if={@next}
+          navigate={@next}
+          class="btn btn-outline btn-sm"
+          aria-label={"Next #{@label} page"}
+        >
+          Next <.icon name="hero-chevron-right" class="size-4" />
+        </.link>
+        <span :if={!@next} class="btn btn-outline btn-sm btn-disabled" aria-disabled="true">
+          Next <.icon name="hero-chevron-right" class="size-4" />
+        </span>
+      </div>
+    </nav>
+    """
+  end
+
+  attr :rows, :list, required: true
+  attr :empty_title, :string, default: "No records"
+  attr :empty_message, :string, default: "No records match the current view."
+
+  def record_list(assigns) do
+    ~H"""
+    <ul
+      :if={@rows != []}
+      class="divide-y divide-base-300 rounded-lg border border-base-300 bg-base-100"
+    >
+      <li :for={row <- @rows} class="min-w-0 p-4">
+        <article class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <p class="admin-technical-value font-semibold">{presentation_value(row, :title, "-")}</p>
+            <p
+              :if={presentation_value(row, :subtitle)}
+              class="admin-technical-value mt-1 text-xs text-base-content/60"
+            >
+              {presentation_value(row, :subtitle)}
+            </p>
+            <dl
+              :if={presentation_value(row, :metadata, []) != []}
+              class="mt-3 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-xs"
+            >
+              <div :for={{label, value} <- presentation_value(row, :metadata, [])} class="min-w-0">
+                <dt class="text-base-content/55">{label}</dt>
+                <dd class="admin-technical-value mt-0.5 font-medium">{value}</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <.status
+              :if={presentation_value(row, :status)}
+              value={presentation_value(row, :status)}
+              compact
+            />
+            <.link
+              :if={presentation_value(row, :href)}
+              navigate={presentation_value(row, :href)}
+              class="btn btn-ghost btn-sm"
+            >
+              Open <span class="sr-only">{presentation_value(row, :title, "record")}</span>
+            </.link>
+          </div>
+        </article>
+      </li>
+    </ul>
+    <.state_panel :if={@rows == []} kind={:empty} title={@empty_title} message={@empty_message} />
+    """
+  end
+
+  attr :items, :list, required: true
+  attr :empty_message, :string, default: "No timeline events are available."
+
+  def timeline(assigns) do
+    ~H"""
+    <ol :if={@items != []} class="relative ml-2 border-l border-base-300">
+      <li :for={item <- @items} class="relative min-w-0 pb-6 pl-6 last:pb-0">
+        <span
+          class="absolute -left-[0.42rem] top-1.5 size-3 rounded-full border-2 border-base-100 bg-primary"
+          aria-hidden="true"
+        />
+        <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <h3 class="admin-technical-value text-sm font-semibold">
+              {presentation_value(item, :title, "Event")}
+            </h3>
+            <p
+              :if={presentation_value(item, :description)}
+              class="mt-1 text-sm leading-6 text-base-content/70"
+            >
+              {presentation_value(item, :description)}
+            </p>
+          </div>
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <.status
+              :if={presentation_value(item, :status)}
+              value={presentation_value(item, :status)}
+              compact
+            />
+            <time
+              :if={presentation_value(item, :timestamp)}
+              class="text-xs text-base-content/55"
+            >
+              {presentation_value(item, :timestamp)}
+            </time>
+          </div>
+        </div>
+      </li>
+    </ol>
+    <p :if={@items == []} class="text-sm text-base-content/60">{@empty_message}</p>
+    """
+  end
+
+  attr :level, :string, required: true
+
+  def evidence_level(assigns) do
+    assigns = assign(assigns, :evidence, evidence_presentation(assigns.level))
+
+    ~H"""
+    <span
+      class="inline-flex items-center gap-1.5 rounded-md border border-base-300 bg-base-100 px-2 py-1 text-xs font-semibold"
+      title={@evidence.description}
+    >
+      <.icon name={@evidence.icon} class="size-4" />
+      {@evidence.label}
+    </span>
+    """
+  end
+
+  attr :category, :string, required: true
+  attr :label, :string, required: true
+  attr :severity, :string, default: "unknown"
+  attr :recovery_state, :string, default: nil
+  attr :message, :string, default: nil
+
+  def diagnosis(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" aria-label="Diagnosis">
+      <div class="flex flex-wrap items-center gap-2">
+        <.status value={@severity} />
+        <span :if={@recovery_state} class="text-xs font-semibold text-base-content/65">
+          Recovery: {humanize_status(@recovery_state)}
+        </span>
+      </div>
+      <h3 class="mt-3 font-semibold">{@label}</h3>
+      <p class="admin-technical-value mt-1 text-xs text-base-content/55">{@category}</p>
+      <p :if={@message} class="mt-3 text-sm leading-6 text-base-content/70">{@message}</p>
+    </section>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :message, :string, required: true
+  attr :tone, :atom, values: [:neutral, :info, :warning], default: :info
+  attr :href, :string, default: nil
+  attr :action_label, :string, default: "Review"
+
+  def recommendation(assigns) do
+    ~H"""
+    <aside class={["rounded-lg border p-4", recommendation_class(@tone)]} aria-label="Recommendation">
+      <div class="flex items-start gap-3">
+        <.icon name="hero-light-bulb" class="mt-0.5 size-5 shrink-0" />
+        <div class="min-w-0">
+          <h3 class="font-semibold">{@title}</h3>
+          <p class="mt-1 text-sm leading-6">{@message}</p>
+          <.link
+            :if={@href}
+            navigate={@href}
+            class="mt-3 inline-flex min-h-10 items-center text-sm font-semibold underline"
+          >
+            {@action_label}
+          </.link>
+        </div>
+      </div>
+    </aside>
+    """
+  end
+
+  attr :kind, :atom, values: [:loading, :empty, :warning, :failure, :degraded], required: true
+  attr :title, :string, required: true
+  attr :message, :string, required: true
+  slot :actions
+
+  def state_panel(assigns) do
+    assigns = assign(assigns, :state, state_presentation(assigns.kind))
+
+    ~H"""
+    <section
+      class={["rounded-lg border p-6 text-center", @state.class]}
+      role={if @kind in [:warning, :failure, :degraded], do: "status"}
+      aria-live={if @kind == :loading, do: "polite"}
+    >
+      <.icon
+        name={@state.icon}
+        class={["mx-auto size-6", @kind == :loading && "motion-safe:animate-spin"]}
+      />
+      <h3 class="mt-3 font-semibold">{@title}</h3>
+      <p class="mx-auto mt-1 max-w-xl text-sm leading-6 text-base-content/70">{@message}</p>
+      <div :if={@actions != []} class="mt-4 flex flex-wrap justify-center gap-2">
+        {render_slot(@actions)}
+      </div>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :content, :any, required: true
+  attr :format, :atom, values: [:text, :json], default: :text
+  attr :copyable, :boolean, default: true
+
+  def safe_code_viewer(assigns) do
+    assigns = assign(assigns, :safe_content, safe_code_content(assigns.content, assigns.format))
+
+    ~H"""
+    <section class="min-w-0" aria-labelledby={"#{@id}-label"}>
+      <div class="mb-2 flex items-center justify-between gap-3">
+        <h3
+          id={"#{@id}-label"}
+          class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60"
+        >
+          {@label}
+        </h3>
+        <button
+          :if={@copyable}
+          type="button"
+          class="btn btn-ghost btn-xs"
+          aria-label={"Copy #{@label}"}
+          title={"Copy #{@label}"}
+          phx-click={JS.dispatch("chv:copy", detail: %{target: @id})}
+        >
+          <.icon name="hero-clipboard" class="size-4" /> Copy
+        </button>
+      </div>
+      <pre id={@id} class="admin-code-viewer">{@safe_content}</pre>
+    </section>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :subtitle, :string, default: nil
   attr :back, :string, default: nil
   slot :actions
 
   def admin_header(assigns) do
-    ~H"""
-    <div class="flex flex-col gap-3 border-b border-base-300 pb-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <.link
-          :if={@back}
-          navigate={@back}
-          class="text-sm text-base-content/60 hover:text-base-content"
-        >
-          Back
-        </.link>
-        <h1 class="text-2xl font-semibold">{@title}</h1>
-        <p :if={@subtitle} class="text-sm text-base-content/60">{@subtitle}</p>
-      </div>
-      <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
-        {render_slot(@actions)}
-      </div>
-    </div>
-    """
+    page_header(assigns)
   end
 
   attr :label, :string, required: true
@@ -34,21 +404,20 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   attr :href, :string, default: nil
 
   def stat(assigns) do
-    ~H"""
-    <div class="rounded-lg border border-base-300 bg-base-100 p-4">
-      <p class="text-xs font-semibold uppercase text-base-content/60">{@label}</p>
-      <p class="mt-2 text-2xl font-semibold">{@value}</p>
-      <.link :if={@href} navigate={@href} class="mt-2 inline-block text-sm text-primary">Open</.link>
-    </div>
-    """
+    assigns
+    |> assign(:detail, nil)
+    |> assign(:status, nil)
+    |> metric()
   end
 
   attr :value, :any, required: true
 
   def badge(assigns) do
-    ~H"""
-    <span class={["badge badge-sm", badge_class(@value)]}>{to_string(@value || "unknown")}</span>
-    """
+    assigns
+    |> assign(:label, nil)
+    |> assign(:tone, nil)
+    |> assign(:compact, true)
+    |> status()
   end
 
   attr :rows, :list, required: true
@@ -562,19 +931,132 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     end
   end
 
-  defp badge_class(value) do
+  defp presentation_value(map, key, default \\ nil)
+
+  defp presentation_value(map, key, default) when is_map(map) do
+    case Map.fetch(map, key) do
+      {:ok, nil} -> Map.get(map, to_string(key), default)
+      {:ok, value} -> value
+      :error -> Map.get(map, to_string(key), default)
+    end
+  end
+
+  defp presentation_value(_map, _key, default), do: default
+
+  defp humanize_status(nil), do: "Unknown"
+
+  defp humanize_status(value) do
+    value
+    |> to_string()
+    |> String.replace("_", " ")
+    |> String.capitalize()
+  end
+
+  defp status_tone(value) do
     case to_string(value || "") do
-      value when value in ["active", "succeeded", "ready", "available"] ->
-        "badge-success"
+      value when value in ["active", "succeeded", "ready", "available", "healthy", "low"] ->
+        :success
 
-      value when value in ["disabled", "deleted", "revoked", "failed", "discarded"] ->
-        "badge-error"
+      value when value in ["disabled", "deleted", "revoked", "failed", "discarded", "high"] ->
+        :error
 
-      value when value in ["pending", "running", "retryable", "started", "retrying"] ->
-        "badge-warning"
+      value
+      when value in [
+             "pending",
+             "running",
+             "retryable",
+             "started",
+             "retrying",
+             "warning",
+             "degraded",
+             "medium"
+           ] ->
+        :warning
+
+      value when value in ["info", "diagnostics", "raw_safe"] ->
+        :info
 
       _value ->
-        "badge-neutral"
+        :neutral
+    end
+  end
+
+  defp status_tone_class(:success),
+    do: "border-success/35 bg-success/10 text-base-content"
+
+  defp status_tone_class(:warning),
+    do: "border-warning/45 bg-warning/10 text-base-content"
+
+  defp status_tone_class(:error), do: "border-error/40 bg-error/10 text-base-content"
+  defp status_tone_class(:info), do: "border-info/40 bg-info/10 text-base-content"
+  defp status_tone_class(:neutral), do: "border-base-300 bg-base-200 text-base-content/75"
+  defp status_tone_class(_tone), do: status_tone_class(:neutral)
+
+  defp status_dot_class(:success), do: "bg-success"
+  defp status_dot_class(:warning), do: "bg-warning"
+  defp status_dot_class(:error), do: "bg-error"
+  defp status_dot_class(:info), do: "bg-info"
+  defp status_dot_class(:neutral), do: "bg-base-content/45"
+  defp status_dot_class(_tone), do: status_dot_class(:neutral)
+
+  defp evidence_presentation("diagnostics") do
+    %{
+      label: "Diagnostics",
+      description: "Sanitized operational diagnostics and evidence references.",
+      icon: "hero-magnifying-glass"
+    }
+  end
+
+  defp evidence_presentation("raw_safe") do
+    %{
+      label: "Raw safe",
+      description: "Recursively sanitized metadata with prohibited content removed.",
+      icon: "hero-code-bracket"
+    }
+  end
+
+  defp evidence_presentation(_level) do
+    %{
+      label: "Summary",
+      description: "Aggregate and presentation-safe operational summary.",
+      icon: "hero-chart-bar"
+    }
+  end
+
+  defp recommendation_class(:warning),
+    do: "border-warning/40 bg-warning/10 text-base-content"
+
+  defp recommendation_class(:neutral), do: "border-base-300 bg-base-100 text-base-content"
+  defp recommendation_class(:info), do: "border-info/35 bg-info/10 text-base-content"
+
+  defp state_presentation(:loading) do
+    %{icon: "hero-arrow-path", class: "border-info/35 bg-info/5"}
+  end
+
+  defp state_presentation(:warning) do
+    %{icon: "hero-exclamation-triangle", class: "border-warning/45 bg-warning/10"}
+  end
+
+  defp state_presentation(:failure) do
+    %{icon: "hero-x-circle", class: "border-error/45 bg-error/10"}
+  end
+
+  defp state_presentation(:degraded) do
+    %{icon: "hero-signal-slash", class: "border-warning/45 bg-warning/10"}
+  end
+
+  defp state_presentation(:empty) do
+    %{icon: "hero-inbox", class: "border-base-300 bg-base-100"}
+  end
+
+  defp safe_code_content(content, :json), do: safe_json(content)
+
+  defp safe_code_content(content, :text) do
+    content
+    |> JSONSanitizer.sanitize()
+    |> case do
+      value when is_binary(value) -> value
+      value -> inspect(value, pretty: true, limit: 200)
     end
   end
 end

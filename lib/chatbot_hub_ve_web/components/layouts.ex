@@ -33,46 +33,147 @@ defmodule ChatbotHubVeWeb.Layouts do
 
   attr :current_operator, :any, default: nil
   attr :section, :atom, default: nil
+  attr :current_path, :string, default: nil
 
   slot :inner_block, required: true
 
   def app(assigns) do
+    assigns =
+      assigns
+      |> assign(:admin_navigation, admin_navigation())
+      |> assign(:breadcrumbs, admin_breadcrumbs(assigns.current_path))
+
     ~H"""
-    <header :if={@section in [:admin, :admin_login]} class="border-b border-base-300 bg-base-100">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:gap-4 sm:px-6 lg:px-8">
-        <a href={~p"/admin"} class="flex shrink-0 items-center gap-2 font-semibold">
-          <img src={~p"/images/logo.svg"} width="28" />
-          <span>Chatbot Hub Admin</span>
-        </a>
+    <a :if={@section == :admin} href="#admin-main" class="admin-skip-link">
+      Skip to operations content
+    </a>
 
-        <nav
-          :if={@section == :admin}
-          class="order-3 flex w-full min-w-0 flex-wrap items-center gap-1 text-sm sm:order-none sm:w-auto sm:flex-1"
-        >
-          <.link navigate={~p"/admin/economics"} class="btn btn-ghost btn-sm">Economics</.link>
-          <.link navigate={~p"/admin/tenants"} class="btn btn-ghost btn-sm">Tenants</.link>
-          <.link navigate={~p"/admin/openrouter-models"} class="btn btn-ghost btn-sm">
-            OpenRouter Models
+    <div :if={@section == :admin} class="admin-shell">
+      <header class="admin-topbar">
+        <div class="admin-topbar__inner">
+          <.link navigate={~p"/admin"} class="admin-brand" aria-label="Chatbot Hub operations home">
+            <span class="admin-brand__mark" aria-hidden="true">
+              <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
+            </span>
+            <span class="min-w-0">
+              <span class="admin-brand__name">Chatbot Hub</span>
+              <span class="admin-brand__context">Operations console</span>
+            </span>
           </.link>
-          <.link navigate={~p"/admin/jobs"} class="btn btn-ghost btn-sm">Jobs</.link>
-        </nav>
 
-        <div class="ml-auto flex shrink-0 items-center gap-2">
-          <span :if={@current_operator} class="hidden text-xs text-base-content/60 sm:inline">
-            {@current_operator.email}
-          </span>
-          <.theme_toggle />
-          <.form :if={@current_operator} for={%{}} action={~p"/admin/logout"} method="delete">
-            <button type="submit" class="btn btn-outline btn-sm">Logout</button>
-          </.form>
+          <div class="admin-topbar__controls">
+            <div :if={@current_operator} class="admin-owner hidden md:block">
+              <span class="admin-owner__label">Signed in as owner</span>
+              <span class="admin-owner__email">{@current_operator.email}</span>
+            </div>
+            <.theme_toggle />
+            <.form
+              :if={@current_operator}
+              for={%{}}
+              action={~p"/admin/logout"}
+              method="delete"
+              class="hidden lg:block"
+            >
+              <button type="submit" class="btn btn-outline btn-sm">Sign out</button>
+            </.form>
+
+            <details class="admin-mobile-menu lg:hidden">
+              <summary class="admin-mobile-menu__trigger">
+                <.icon name="hero-bars-3" class="size-5" />
+                <span>Menu</span>
+              </summary>
+              <div class="admin-mobile-menu__panel">
+                <nav aria-label="Admin primary" data-admin-nav="mobile">
+                  <ul class="admin-nav-list">
+                    <li :for={item <- @admin_navigation}>
+                      <.link
+                        navigate={item.href}
+                        class={admin_nav_class(@current_path, item)}
+                        aria-current={admin_aria_current(@current_path, item)}
+                      >
+                        <.icon name={item.icon} class="size-5 shrink-0" />
+                        <span>{item.label}</span>
+                      </.link>
+                    </li>
+                  </ul>
+                </nav>
+                <div :if={@current_operator} class="admin-mobile-menu__session">
+                  <div class="min-w-0">
+                    <span class="admin-owner__label">Owner session</span>
+                    <span class="admin-owner__email">{@current_operator.email}</span>
+                  </div>
+                  <.form for={%{}} action={~p"/admin/logout"} method="delete">
+                    <button type="submit" class="btn btn-outline btn-sm">Sign out</button>
+                  </.form>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
+      </header>
+
+      <div class="admin-shell__grid">
+        <aside class="admin-sidebar" aria-label="Admin workspace">
+          <div>
+            <p class="admin-nav-label">Workspace</p>
+            <nav aria-label="Admin primary" data-admin-nav="desktop">
+              <ul class="admin-nav-list">
+                <li :for={item <- @admin_navigation}>
+                  <.link
+                    navigate={item.href}
+                    class={admin_nav_class(@current_path, item)}
+                    aria-current={admin_aria_current(@current_path, item)}
+                  >
+                    <.icon name={item.icon} class="size-5 shrink-0" />
+                    <span>{item.label}</span>
+                  </.link>
+                </li>
+              </ul>
+            </nav>
+          </div>
+
+          <div class="admin-sidebar__note">
+            <.icon name="hero-shield-check" class="size-4 shrink-0" />
+            <p>Owner-only workspace. Browser views exclude credentials and raw provider payloads.</p>
+          </div>
+        </aside>
+
+        <main id="admin-main" class="admin-main" tabindex="-1">
+          <nav aria-label="Breadcrumb" class="admin-breadcrumbs">
+            <ol>
+              <li :for={{item, index} <- Enum.with_index(@breadcrumbs)}>
+                <.link :if={item.href} navigate={item.href}>{item.label}</.link>
+                <span :if={!item.href} aria-current="page">{item.label}</span>
+                <.icon
+                  :if={index < length(@breadcrumbs) - 1}
+                  name="hero-chevron-right"
+                  class="size-3.5"
+                />
+              </li>
+            </ol>
+          </nav>
+
+          <div class="admin-content">
+            {render_slot(@inner_block)}
+          </div>
+        </main>
       </div>
+    </div>
+
+    <header :if={@section == :admin_login} class="admin-login-header">
+      <.link navigate={~p"/admin/login"} class="admin-brand">
+        <span class="admin-brand__mark" aria-hidden="true">
+          <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
+        </span>
+        <span class="admin-brand__name">Chatbot Hub Operations</span>
+      </.link>
+      <.theme_toggle />
     </header>
 
     <header :if={@section not in [:admin, :admin_login]} class="navbar px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
         <a href="/" class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
+          <img src={~p"/images/logo.svg"} width="36" height="36" alt="" />
           <span class="text-sm font-semibold">v{Application.spec(:phoenix, :vsn)}</span>
         </a>
       </div>
@@ -96,12 +197,8 @@ defmodule ChatbotHubVeWeb.Layouts do
       </div>
     </header>
 
-    <main class={
-      if @section == :admin, do: "px-4 py-6 sm:px-6 lg:px-8", else: "px-4 py-20 sm:px-6 lg:px-8"
-    }>
-      <div class={
-        if @section == :admin, do: "mx-auto max-w-7xl space-y-6", else: "mx-auto max-w-2xl space-y-4"
-      }>
+    <main :if={@section != :admin} class="px-4 py-12 sm:px-6 sm:py-20 lg:px-8">
+      <div class="mx-auto max-w-2xl space-y-4">
         {render_slot(@inner_block)}
       </div>
     </main>
@@ -160,33 +257,121 @@ defmodule ChatbotHubVeWeb.Layouts do
   """
   def theme_toggle(assigns) do
     ~H"""
-    <div class="card relative flex flex-row items-center border-2 border-base-300 bg-base-300 rounded-full">
-      <div class="absolute w-1/3 h-full rounded-full border-1 border-base-200 bg-base-100 brightness-200 left-0 [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 transition-[left]" />
-
+    <div class="admin-theme-toggle" role="group" aria-label="Color theme">
       <button
-        class="flex p-2 cursor-pointer w-1/3"
+        type="button"
+        class="admin-theme-toggle__button"
+        aria-label="Use system color theme"
+        aria-pressed="false"
+        title="System theme"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
       >
-        <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-computer-desktop-micro" class="size-4" />
       </button>
 
       <button
-        class="flex p-2 cursor-pointer w-1/3"
+        type="button"
+        class="admin-theme-toggle__button"
+        aria-label="Use light color theme"
+        aria-pressed="false"
+        title="Light theme"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="light"
       >
-        <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-sun-micro" class="size-4" />
       </button>
 
       <button
-        class="flex p-2 cursor-pointer w-1/3"
+        type="button"
+        class="admin-theme-toggle__button"
+        aria-label="Use dark color theme"
+        aria-pressed="false"
+        title="Dark theme"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="dark"
       >
-        <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-moon-micro" class="size-4" />
       </button>
     </div>
     """
+  end
+
+  defp admin_navigation do
+    [
+      %{label: "Overview", href: "/admin", icon: "hero-rectangle-group", match: :exact},
+      %{
+        label: "Tenants",
+        href: "/admin/tenants",
+        icon: "hero-building-storefront",
+        match: :prefix
+      },
+      %{label: "Economics", href: "/admin/economics", icon: "hero-chart-bar", match: :exact},
+      %{
+        label: "OpenRouter models",
+        href: "/admin/openrouter-models",
+        icon: "hero-cpu-chip",
+        match: :exact
+      },
+      %{label: "Jobs", href: "/admin/jobs", icon: "hero-queue-list", match: :exact}
+    ]
+  end
+
+  defp admin_nav_class(current_path, item) do
+    ["admin-nav-link", admin_path_current?(current_path, item) && "admin-nav-link--current"]
+  end
+
+  defp admin_aria_current(current_path, item) do
+    if admin_path_current?(current_path, item), do: "page"
+  end
+
+  defp admin_path_current?(current_path, %{href: href, match: :exact}), do: current_path == href
+
+  defp admin_path_current?(current_path, %{href: href, match: :prefix})
+       when is_binary(current_path) do
+    current_path == href or String.starts_with?(current_path, href <> "/")
+  end
+
+  defp admin_path_current?(_current_path, _item), do: false
+
+  defp admin_breadcrumbs(nil), do: [%{label: "Operations", href: nil}]
+  defp admin_breadcrumbs("/admin"), do: [%{label: "Overview", href: nil}]
+
+  defp admin_breadcrumbs("/admin/tenants"),
+    do: [%{label: "Overview", href: "/admin"}, %{label: "Tenants", href: nil}]
+
+  defp admin_breadcrumbs("/admin/tenants/" <> tenant_path) do
+    [
+      %{label: "Overview", href: "/admin"},
+      %{label: "Tenants", href: "/admin/tenants"},
+      %{label: tenant_breadcrumb_label(tenant_path), href: nil}
+    ]
+  end
+
+  defp admin_breadcrumbs(path) do
+    label =
+      admin_navigation()
+      |> Enum.find(&(&1.href == path))
+      |> case do
+        nil -> "Operations"
+        item -> item.label
+      end
+
+    [%{label: "Overview", href: "/admin"}, %{label: label, href: nil}]
+  end
+
+  defp tenant_breadcrumb_label(path) do
+    cond do
+      String.contains?(path, "/api-keys") -> "API keys"
+      String.contains?(path, "/connections") -> "Connections"
+      String.contains?(path, "/catalog") -> "Catalog"
+      String.contains?(path, "/sync-runs") -> "Sync runs"
+      String.contains?(path, "/rag") -> "RAG operations"
+      String.contains?(path, "/activity") -> "Activity"
+      String.contains?(path, "/chat-sessions") -> "Conversation audit"
+      String.contains?(path, "/chat-turns") -> "Turn audit"
+      String.contains?(path, "/llm-attempts") -> "Attempt audit"
+      true -> "Tenant workspace"
+    end
   end
 end

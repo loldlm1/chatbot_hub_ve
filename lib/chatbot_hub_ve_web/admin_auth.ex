@@ -66,15 +66,21 @@ defmodule ChatbotHubVeWeb.AdminAuth do
   end
 
   def on_mount(:ensure_owner, _params, session, socket) do
-    Phoenix.Component.assign_new(socket, :current_operator, fn ->
-      if token = session["operator_token"] do
-        Accounts.get_user_by_session_token(token)
-      end
+    socket
+    |> Phoenix.Component.assign_new(:current_operator, fn ->
+      if token = session["operator_token"], do: Accounts.get_user_by_session_token(token)
     end)
     |> case do
       %{assigns: %{current_operator: operator}} = socket ->
         if owner_operator?(operator) do
-          {:cont, socket}
+          {:cont,
+           socket
+           |> Phoenix.Component.assign(:current_path, "/admin")
+           |> Phoenix.LiveView.attach_hook(
+             :admin_shell_current_path,
+             :handle_params,
+             &assign_admin_path/3
+           )}
         else
           {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/admin/login")}
         end
@@ -86,6 +92,10 @@ defmodule ChatbotHubVeWeb.AdminAuth do
 
   defp owner_operator?(%User{} = operator), do: User.active_owner?(operator)
   defp owner_operator?(_operator), do: false
+
+  defp assign_admin_path(_params, uri, socket) do
+    {:cont, Phoenix.Component.assign(socket, :current_path, URI.parse(uri).path || "/admin")}
+  end
 
   defp ensure_operator_token(conn) do
     if token = get_session(conn, @session_key) do

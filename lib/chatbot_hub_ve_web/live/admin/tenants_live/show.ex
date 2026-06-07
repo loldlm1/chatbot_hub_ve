@@ -494,7 +494,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header title={@tenant.name} subtitle={@tenant.public_id} back={~p"/admin/tenants"}>
         <:actions>
           <.link navigate={~p"/admin/tenants/#{@tenant.id}/api-keys"} class="btn btn-outline btn-sm">

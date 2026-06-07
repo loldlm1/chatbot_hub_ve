@@ -29,6 +29,14 @@ const pages = [
   ["/admin/jobs", "Oban jobs"]
 ];
 
+const primaryDestinations = [
+  ["Overview", "/admin"],
+  ["Tenants", "/admin/tenants"],
+  ["Economics", "/admin/economics"],
+  ["OpenRouter models", "/admin/openrouter-models"],
+  ["Jobs", "/admin/jobs"]
+];
+
 function fixtureIsComplete() {
   return Object.values(requiredFixture).every((value) => value);
 }
@@ -50,6 +58,47 @@ async function measureDocumentOverflow(page, path) {
   ).toBeLessThanOrEqual(dimensions.clientWidth * 2);
 
   return { path, overflow };
+}
+
+function currentPrimaryLabel(path) {
+  if (path.startsWith("/admin/tenants")) return "Tenants";
+  if (path === "/admin/economics") return "Economics";
+  if (path === "/admin/openrouter-models") return "OpenRouter models";
+  if (path === "/admin/jobs") return "Jobs";
+  return "Overview";
+}
+
+async function verifyResponsiveShell(page, path) {
+  const viewport = page.viewportSize();
+  const mobile = viewport && viewport.width < 1024;
+  const nav = page.locator(`[data-admin-nav="${mobile ? "mobile" : "desktop"}"]`);
+
+  if (mobile) {
+    const trigger = page.locator("details.admin-mobile-menu > summary");
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+  }
+
+  await expect(nav).toBeVisible();
+
+  for (const [label, href] of primaryDestinations) {
+    const link = nav.getByRole("link", { name: label, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", href);
+  }
+
+  await expect(
+    nav.getByRole("link", { name: currentPrimaryLabel(path), exact: true })
+  ).toHaveAttribute("aria-current", "page");
+
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toBeVisible();
+
+  if (mobile) {
+    await expect(page.getByText("Owner session", { exact: true })).toBeVisible();
+  } else {
+    await expect(page.getByText("Signed in as owner", { exact: true })).toBeVisible();
+  }
 }
 
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
@@ -87,7 +136,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-    await expect(page.getByRole("navigation")).toBeVisible();
+    await verifyResponsiveShell(page, path);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);

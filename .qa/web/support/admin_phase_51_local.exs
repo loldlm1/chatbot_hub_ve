@@ -11,6 +11,16 @@ end
 {:ok, _logger_apps} = Application.ensure_all_started(:logger)
 Logger.configure(level: :warning)
 
+project_root = Path.expand("../../..", __DIR__)
+
+for relative_path <- ["assets/css/app.css.gz", "assets/js/app.js.gz"],
+    static_root <- [
+      Path.join(project_root, "priv/static"),
+      Application.app_dir(:chatbot_hub_ve, "priv/static")
+    ] do
+  _ignored = File.rm(Path.join(static_root, relative_path))
+end
+
 endpoint_config =
   :chatbot_hub_ve
   |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)

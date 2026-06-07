@@ -135,7 +135,12 @@ defmodule ChatbotHubVeWeb.Admin.ApiKeysLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header title="API keys" subtitle={@tenant.name} back={~p"/admin/tenants/#{@tenant.id}"} />
 
       <div :if={@revealed_token} class="rounded-lg border border-warning bg-warning/10 p-4">

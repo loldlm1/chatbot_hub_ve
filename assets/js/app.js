@@ -25,6 +25,47 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/chatbot_hub_ve"
 import topbar from "../vendor/topbar"
 
+const themeStorageKey = "phx:theme"
+const supportedThemes = new Set(["system", "light", "dark"])
+
+const currentTheme = () => {
+  const storedTheme = localStorage.getItem(themeStorageKey)
+  return supportedThemes.has(storedTheme) ? storedTheme : "system"
+}
+
+const updateThemeControls = theme => {
+  document.querySelectorAll("[data-phx-theme]").forEach(control => {
+    control.setAttribute("aria-pressed", String(control.dataset.phxTheme === theme))
+  })
+}
+
+const setTheme = value => {
+  const theme = supportedThemes.has(value) ? value : "system"
+
+  if (theme === "system") {
+    localStorage.removeItem(themeStorageKey)
+    document.documentElement.removeAttribute("data-theme")
+  } else {
+    localStorage.setItem(themeStorageKey, theme)
+    document.documentElement.setAttribute("data-theme", theme)
+  }
+
+  updateThemeControls(theme)
+}
+
+setTheme(currentTheme())
+
+window.addEventListener("storage", event => {
+  if (event.key === themeStorageKey) setTheme(event.newValue || "system")
+})
+
+window.addEventListener("phx:set-theme", event => {
+  const control = event.target.closest("[data-phx-theme]")
+  setTheme(control?.dataset.phxTheme || "system")
+})
+
+window.addEventListener("phx:page-loading-stop", () => updateThemeControls(currentTheme()))
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,

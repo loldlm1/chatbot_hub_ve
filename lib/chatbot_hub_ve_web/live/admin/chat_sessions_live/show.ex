@@ -27,7 +27,12 @@ defmodule ChatbotHubVeWeb.Admin.ChatSessionsLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header
         title="Chat session audit"
         subtitle={"#{@tenant.name} · #{@audit.session.id}"}

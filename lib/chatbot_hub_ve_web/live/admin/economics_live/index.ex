@@ -173,7 +173,12 @@ defmodule ChatbotHubVeWeb.Admin.EconomicsLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header
         title="Economics calculator"
         subtitle="Global pricing scenarios and completed-turn cost modeling"

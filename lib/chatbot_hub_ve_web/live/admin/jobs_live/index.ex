@@ -27,7 +27,12 @@ defmodule ChatbotHubVeWeb.Admin.JobsLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_operator={@current_operator} section={:admin}>
+    <Layouts.app
+      flash={@flash}
+      current_operator={@current_operator}
+      current_path={@current_path}
+      section={:admin}
+    >
       <.admin_header title="Oban jobs" subtitle="Read-only queue and failure summary">
         <:actions>
           <button class="btn btn-outline btn-sm" phx-click="refresh">Refresh</button>
