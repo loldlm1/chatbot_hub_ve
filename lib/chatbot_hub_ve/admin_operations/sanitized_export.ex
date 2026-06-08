@@ -160,9 +160,16 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :total_tokens,
           :estimated_cost_micros,
           :average_latency_ms,
+          :provider_attempt_failures,
           :failed_attempts,
+          :workflow_step_failures,
+          :runtime_worker_failures,
+          :backend_watchdog_timeouts,
+          :cancelled_turns,
+          :user_visible_turn_failures,
           :failure_categories,
-          :runtime_diagnostic_count
+          :runtime_diagnostic_count,
+          :outcome_reason
         ]),
       "diagnosis" => diagnosis(workspace.primary_diagnosis),
       "turns" =>
@@ -203,11 +210,18 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :output_tokens,
           :total_tokens,
           :estimated_cost_micros,
+          :provider_attempt_failures,
           :failed_attempts,
+          :workflow_step_failures,
+          :runtime_worker_failures,
+          :backend_watchdog_timeouts,
+          :cancelled_turns,
+          :user_visible_turn_failures,
           :workflow_events,
           :strict_schema_events,
           :tool_call_events,
-          :runtime_diagnostic_count
+          :runtime_diagnostic_count,
+          :outcome_reason
         ]),
       "diagnosis" => diagnosis(workspace.primary_diagnosis),
       "timeline" => Enum.map(workspace.timeline, &timeline_export_row/1)

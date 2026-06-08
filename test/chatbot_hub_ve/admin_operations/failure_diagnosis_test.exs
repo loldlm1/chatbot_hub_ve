@@ -35,6 +35,31 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
        workflow_phase: "memory_validation",
        contract_failure: "memory_validation_rejected"
      }},
+    {"backend_watchdog_timeout",
+     %{
+       origin: "hub_turn_lifecycle",
+       state: "failed",
+       error_type: "timeout",
+       failure_category: "backend_turn_deadline",
+       timeout_layer: "backend_watchdog"
+     }},
+    {"runtime_worker_crash",
+     %{
+       origin: "hub_runtime_job",
+       worker: "ChatbotHubVe.Chat.Workers.TurnWorker",
+       job_id: 123,
+       turn_id: "chat_turn_safe",
+       state: "discarded",
+       latest_error: "** (CaseClauseError) no case clause matching"
+     }},
+    {"workflow_step_failed",
+     %{
+       origin: "hub_workflow_step",
+       turn_id: "chat_turn_safe",
+       stage: "answer",
+       state: "failed",
+       error_type: "invalid_response"
+     }},
     {"cancelled_or_superseded", %{status: "failed", error_type: "stream_aborted"}},
     {"unknown", %{status: "failed"}}
   ]
@@ -48,7 +73,8 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
       assert diagnosis.recovery_state == :unrecovered
       assert diagnosis.next_action.title != ""
       assert diagnosis.next_action.message != ""
-      assert Enum.all?(diagnosis.evidence, &String.starts_with?(&1, "attempt."))
+      evidence_prefix = if Map.has_key?(evidence, :origin), do: "runtime.", else: "attempt."
+      assert Enum.all?(diagnosis.evidence, &String.starts_with?(&1, evidence_prefix))
     end
   end
 
@@ -94,6 +120,9 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
 
     assert FailureDiagnosis.rule_order() == [
              :cancelled_or_superseded,
+             :backend_watchdog_timeout,
+             :runtime_worker_crash,
+             :workflow_step_failed,
              :authorization_or_configuration,
              :grounding_validation,
              :tool_or_live_fact,

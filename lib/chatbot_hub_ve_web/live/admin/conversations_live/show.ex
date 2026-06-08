@@ -88,6 +88,41 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Show do
             detail="Redacted messages"
           />
         </div>
+
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <.metric
+            label="Failed turns"
+            value={@workspace.overview.user_visible_turn_failures}
+            detail="User-visible terminal failures"
+          />
+          <.metric
+            label="Provider attempt failures"
+            value={@workspace.overview.provider_attempt_failures}
+            detail="Failed or retrying LLM attempts"
+          />
+          <.metric
+            label="Workflow step failures"
+            value={@workspace.overview.workflow_step_failures}
+            detail="Durable workflow-step failures"
+          />
+          <.metric
+            label="Runtime worker failures"
+            value={@workspace.overview.runtime_worker_failures}
+            detail="Discarded or retryable Hub workers"
+          />
+          <.metric
+            label="Watchdog timeouts"
+            value={@workspace.overview.backend_watchdog_timeouts}
+            detail="Backend turn deadline failures"
+          />
+        </div>
+
+        <p
+          :if={@workspace.overview.outcome_reason}
+          class="mt-3 text-sm leading-6 text-base-content/70"
+        >
+          Review reason: <span class="font-semibold">{@workspace.overview.outcome_reason}</span>
+        </p>
       </section>
 
       <.diagnosis :if={@workspace.primary_diagnosis} diagnosis={@workspace.primary_diagnosis} />

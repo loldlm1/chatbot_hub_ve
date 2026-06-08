@@ -361,7 +361,8 @@ defmodule ChatbotHubVe.AdminOperations do
       %Turn{} = turn ->
         attempts = attempts_for_turn(scope, turn)
         attempt_ids = Enum.map(attempts, & &1.id)
-        runtime_diagnostics = runtime_diagnostics_for_turn(scope, turn)
+        workflow_steps = workflow_steps_for_turn(scope, turn)
+        runtime_diagnostics = runtime_diagnostics_for_turn(scope, turn, workflow_steps)
 
         {:ok,
          %{
@@ -370,10 +371,10 @@ defmodule ChatbotHubVe.AdminOperations do
            context_messages: turn_context_messages(scope, turn),
            assistant_message: safe_message(turn.assistant_message),
            current_summary: current_session_summary(scope, turn.session),
-           workflow_steps: workflow_steps_for_turn(scope, turn),
+           workflow_steps: workflow_steps,
            workflow_state_snapshots: WorkflowStateAudit.list_for_turn(scope, turn),
            attempts: attempts,
-           primary_diagnosis: FailureDiagnosis.primary(Enum.map(attempts, & &1.diagnosis)),
+           primary_diagnosis: primary_diagnosis(attempts, runtime_diagnostics),
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
            provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
@@ -434,7 +435,10 @@ defmodule ChatbotHubVe.AdminOperations do
         attempt_ids = Enum.map(attempts, & &1.id)
         traces = retrieval_traces_for_session(scope, session)
         workflow_steps = workflow_steps_for_session(scope, session)
-        runtime_diagnostics = runtime_diagnostics_for_session(scope, session)
+
+        runtime_diagnostics =
+          runtime_diagnostics_for_session(scope, session, turns, workflow_steps)
+
         prompt_budget = prompt_budget_for_session(session, attempts)
 
         {:ok,
@@ -455,7 +459,7 @@ defmodule ChatbotHubVe.AdminOperations do
            workflow_steps: workflow_steps,
            workflow_state_snapshots: WorkflowStateAudit.list_for_attempts(scope, attempt_ids),
            attempts: attempts,
-           primary_diagnosis: FailureDiagnosis.primary(Enum.map(attempts, & &1.diagnosis)),
+           primary_diagnosis: primary_diagnosis(attempts, runtime_diagnostics),
            structured_output_audits: StructuredOutputAudits.list_for_attempts(scope, attempt_ids),
            tool_loop_audits: ToolLoopAudits.list_for_attempts(scope, attempt_ids),
            provider_path_events: ProviderPathEvents.list_for_attempts(scope, attempt_ids),
@@ -1077,11 +1081,24 @@ defmodule ChatbotHubVe.AdminOperations do
     }
   end
 
-  defp runtime_diagnostics_for_turn(%Scope{} = scope, %Turn{} = turn) do
-    runtime_warning_rows([turn]) ++ runtime_job_rows(scope, [turn])
+  defp primary_diagnosis(attempts, runtime_diagnostics) do
+    FailureDiagnosis.primary(
+      Enum.map(attempts, & &1.diagnosis) ++ Enum.map(runtime_diagnostics, & &1.diagnosis)
+    )
   end
 
-  defp runtime_diagnostics_for_session(%Scope{} = scope, %Session{} = session) do
+  defp runtime_diagnostics_for_turn(%Scope{} = scope, %Turn{} = turn, workflow_steps) do
+    [turn]
+    |> runtime_diagnostic_rows(scope, workflow_steps)
+    |> attach_runtime_diagnoses()
+  end
+
+  defp runtime_diagnostics_for_session(
+         %Scope{} = scope,
+         %Session{} = session,
+         safe_turns,
+         workflow_steps
+       ) do
     turns =
       Turn
       |> where([turn], turn.tenant_id == ^scope.tenant_id)
@@ -1089,7 +1106,85 @@ defmodule ChatbotHubVe.AdminOperations do
       |> order_by([turn], asc: turn.inserted_at, asc: turn.id)
       |> Repo.all()
 
-    runtime_warning_rows(turns) ++ runtime_job_rows(scope, turns)
+    turn_public_ids = MapSet.new(Enum.map(safe_turns, & &1.id))
+
+    turns
+    |> Enum.filter(&MapSet.member?(turn_public_ids, &1.public_id))
+    |> runtime_diagnostic_rows(scope, workflow_steps)
+    |> attach_runtime_diagnoses()
+  end
+
+  defp runtime_diagnostic_rows(turns, %Scope{} = scope, workflow_steps) do
+    runtime_turn_rows(turns) ++
+      workflow_step_runtime_rows(workflow_steps) ++
+      runtime_warning_rows(turns) ++
+      runtime_job_rows(scope, turns)
+  end
+
+  defp runtime_turn_rows(turns) do
+    turns
+    |> Enum.filter(&runtime_failed_turn?/1)
+    |> Enum.map(fn turn ->
+      metadata = turn.metadata || %{}
+
+      %{
+        origin: "hub_turn_lifecycle",
+        turn_id: turn.public_id,
+        worker:
+          if(metadata["timeout_layer"] == "backend_watchdog", do: inspect(TurnDeadlineWorker)),
+        job_id: nil,
+        state: turn.status,
+        attempt: nil,
+        max_attempts: nil,
+        inserted_at: turn.completed_at || turn.updated_at || turn.inserted_at,
+        attempted_at: turn.completed_at || turn.updated_at || turn.inserted_at,
+        latest_error: nil,
+        error_type: safe_error_text(turn.error_type),
+        failure_category: safe_error_text(metadata["failure_category"]),
+        timeout_layer: safe_error_text(metadata["timeout_layer"]),
+        stage: "turn_lifecycle"
+      }
+    end)
+  end
+
+  defp runtime_failed_turn?(%Turn{status: "failed", metadata: metadata}) do
+    metadata = metadata || %{}
+
+    metadata["failure_category"] == "backend_turn_deadline" or
+      metadata["timeout_layer"] == "backend_watchdog"
+  end
+
+  defp runtime_failed_turn?(%Turn{}), do: false
+
+  defp workflow_step_runtime_rows(workflow_steps) do
+    workflow_steps
+    |> Enum.filter(&(&1.status == "failed"))
+    |> Enum.map(fn step ->
+      metadata = Map.get(step, :metadata, %{}) || %{}
+
+      %{
+        origin: "hub_workflow_step",
+        turn_id: step.turn_id,
+        worker: nil,
+        job_id: nil,
+        state: step.status,
+        attempt: nil,
+        max_attempts: nil,
+        inserted_at: Map.get(step, :inserted_at),
+        attempted_at: Map.get(step, :inserted_at),
+        latest_error: safe_error_text(metadata["reason"] || metadata["contract_failure"]),
+        error_type: safe_error_text(metadata["error_type"]),
+        failure_category: safe_error_text(metadata["failure_category"]),
+        timeout_layer: nil,
+        stage: safe_error_text(step.stage)
+      }
+    end)
+  end
+
+  defp attach_runtime_diagnoses(rows) do
+    Enum.map(rows, fn row ->
+      Map.put(row, :diagnosis, FailureDiagnosis.diagnose(row, recovered: false))
+    end)
   end
 
   defp runtime_warning_rows(turns) do
@@ -1112,6 +1207,8 @@ defmodule ChatbotHubVe.AdminOperations do
           attempted_at: turn.completed_at || turn.updated_at || turn.inserted_at,
           latest_error: safe_error_text(warning["message"]),
           error_type: safe_error_text(warning["error_type"]),
+          failure_category: safe_error_text(warning["failure_category"]),
+          timeout_layer: safe_error_text(warning["timeout_layer"]),
           stage: safe_error_text(warning["stage"])
         }
       end)
@@ -1150,6 +1247,8 @@ defmodule ChatbotHubVe.AdminOperations do
           attempted_at: job.attempted_at,
           latest_error: latest_error["error"],
           error_type: nil,
+          failure_category: nil,
+          timeout_layer: nil,
           stage: nil
         }
       end)
@@ -1281,6 +1380,7 @@ defmodule ChatbotHubVe.AdminOperations do
     |> where([step], step.chat_turn_id == ^turn.id)
     |> order_by([step], asc: step.step_index, asc: step.id)
     |> select([step, attempt], %{
+      turn_id: ^turn.public_id,
       step_index: step.step_index,
       stage: step.stage,
       status: step.status,

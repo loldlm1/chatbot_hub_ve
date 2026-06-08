@@ -157,6 +157,62 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
     assert workspace.redacted_context.full_transcript_exported? == false
   end
 
+  test "splits provider, workflow, runtime, watchdog, and visible turn failures" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    workspace =
+      TurnWorkspace.from_audit(%{
+        turn: %{id: "chv_turn_runtime", status: "failed", public_status: "failed"},
+        session: %{id: "chv_session_runtime", status: "active"},
+        primary_diagnosis: %{category: "runtime_worker_crash"},
+        attempts: [
+          attempt(1,
+            status: "succeeded",
+            workflow_phase: "planner",
+            attempt_number: 1,
+            inserted_at: now
+          )
+        ],
+        workflow_steps: [
+          %{
+            step_index: 1,
+            stage: "planner",
+            status: "failed",
+            attempt_id: 1,
+            metadata: %{"error_type" => "invalid_response"},
+            inserted_at: now
+          }
+        ],
+        usage: %{provider_requests: 1, input_tokens: 10, output_tokens: 3},
+        context_messages: [],
+        runtime_diagnostics: [
+          %{
+            origin: "hub_runtime_job",
+            state: "discarded",
+            diagnosis: %{category: "runtime_worker_crash"}
+          },
+          %{
+            origin: "hub_turn_lifecycle",
+            state: "failed",
+            failure_category: "backend_turn_deadline",
+            timeout_layer: "backend_watchdog",
+            diagnosis: %{category: "backend_watchdog_timeout"}
+          }
+        ]
+      })
+
+    assert workspace.summary.outcome == :needs_review
+    assert workspace.summary.outcome_reason == "runtime_worker_crash"
+    assert workspace.summary.provider_requests == 1
+    assert workspace.summary.provider_attempt_failures == 0
+    assert workspace.summary.failed_attempts == 0
+    assert workspace.summary.workflow_step_failures == 1
+    assert workspace.summary.runtime_worker_failures == 1
+    assert workspace.summary.backend_watchdog_timeouts == 1
+    assert workspace.summary.user_visible_turn_failures == 1
+    assert workspace.summary.cancelled_turns == 0
+  end
+
   defp attempt(id, attrs) do
     defaults = %{
       id: id,

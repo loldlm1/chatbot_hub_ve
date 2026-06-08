@@ -134,6 +134,41 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
             value={"#{@workspace.summary.strict_schema_events} strict / #{@workspace.summary.tool_call_events} tool"}
           />
         </div>
+
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <.metric
+            label="Failed turn"
+            value={@workspace.summary.user_visible_turn_failures}
+            detail="User-visible terminal failure"
+          />
+          <.metric
+            label="Provider attempt failures"
+            value={@workspace.summary.provider_attempt_failures}
+            detail="Failed or retrying LLM attempts"
+          />
+          <.metric
+            label="Workflow step failures"
+            value={@workspace.summary.workflow_step_failures}
+            detail="Durable workflow-step failures"
+          />
+          <.metric
+            label="Runtime worker failures"
+            value={@workspace.summary.runtime_worker_failures}
+            detail="Discarded or retryable Hub workers"
+          />
+          <.metric
+            label="Watchdog timeouts"
+            value={@workspace.summary.backend_watchdog_timeouts}
+            detail="Backend turn deadline failures"
+          />
+        </div>
+
+        <p
+          :if={@workspace.summary.outcome_reason}
+          class="mt-3 text-sm leading-6 text-base-content/70"
+        >
+          Review reason: <span class="font-semibold">{@workspace.summary.outcome_reason}</span>
+        </p>
       </section>
 
       <.diagnosis :if={@workspace.primary_diagnosis} diagnosis={@workspace.primary_diagnosis} />

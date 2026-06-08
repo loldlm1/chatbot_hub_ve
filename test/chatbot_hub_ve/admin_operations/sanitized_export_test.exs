@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
 
   alias ChatbotHubVe.AdminOperations.SanitizedExport
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.Repo
@@ -68,6 +69,32 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
     scope = scope_fixture()
     filters = %{Filters.default() | date_from: ~D[2026-01-01], date_to: ~D[2026-06-07]}
     assert {:error, :date_limit_exceeded} = SanitizedExport.analytics(scope, filters)
+  end
+
+  test "exports runtime, workflow, provider, and visible turn failure counts separately" do
+    scope = scope_fixture()
+    {session, turn, _attempt} = runtime_worker_failed_turn_fixture(scope)
+
+    assert {:ok, session_export} = SanitizedExport.session(scope, session.public_id)
+    session_summary = session_export.content |> Jason.decode!() |> get_in(["resource", "summary"])
+
+    assert session_summary["provider_attempt_failures"] == 0
+    assert session_summary["failed_attempts"] == 0
+    assert session_summary["runtime_worker_failures"] == 1
+    assert session_summary["user_visible_turn_failures"] == 1
+    assert session_summary["outcome_reason"] == "runtime_worker_crash"
+
+    assert {:ok, turn_export} = SanitizedExport.turn(scope, turn.public_id)
+    turn_summary = turn_export.content |> Jason.decode!() |> get_in(["resource", "summary"])
+
+    assert turn_summary["provider_attempt_failures"] == 0
+    assert turn_summary["failed_attempts"] == 0
+    assert turn_summary["runtime_worker_failures"] == 1
+    assert turn_summary["user_visible_turn_failures"] == 1
+    assert turn_summary["outcome_reason"] == "runtime_worker_crash"
+
+    refute session_export.content =~ "EXPORT_RUNTIME_PRIVATE"
+    refute turn_export.content =~ "EXPORT_RUNTIME_PRIVATE"
   end
 
   test "escapes CSV formula cells and enforces row caps" do
@@ -139,6 +166,74 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
         estimated_cost_micros: 5
       })
       |> Repo.update!()
+
+    {session, turn, attempt}
+  end
+
+  defp runtime_worker_failed_turn_fixture(scope) do
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "EXPORT_RUNTIME_PRIVATE_MESSAGE",
+               client_turn_id: "sanitized-export-runtime-#{System.unique_integer([:positive])}"
+             )
+
+    assert {:ok, started_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "export-runtime-model",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "sanitized export runtime"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "planner"}
+             })
+
+    attempt =
+      started_attempt
+      |> Attempt.update_changeset(%{
+        status: "succeeded",
+        latency_ms: 100,
+        input_tokens: 10,
+        output_tokens: 3,
+        estimated_cost_micros: 4
+      })
+      |> Repo.update!()
+
+    now = DateTime.utc_now(:second)
+
+    turn =
+      turn
+      |> Turn.update_changeset(%{
+        status: "failed",
+        public_status: "failed",
+        completed_at: now,
+        error_type: "provider_unavailable",
+        error_message: "EXPORT_RUNTIME_PRIVATE_ERROR",
+        metadata: %{"failure_category" => "runtime_worker_crash"}
+      })
+      |> Repo.update!()
+
+    from(job in Oban.Job,
+      where:
+        fragment("?->>?", job.args, ^"chat_turn_id") == ^Integer.to_string(turn.id) and
+          job.worker == ^"ChatbotHubVe.Chat.Workers.TurnWorker"
+    )
+    |> Repo.update_all(
+      set: [
+        state: "discarded",
+        attempt: 1,
+        attempted_at: now,
+        errors: [
+          %{
+            "at" => DateTime.to_iso8601(now),
+            "attempt" => 1,
+            "error" => "** (CaseClauseError) no case clause matching: EXPORT_RUNTIME_PRIVATE"
+          }
+        ]
+      ]
+    )
 
     {session, turn, attempt}
   end

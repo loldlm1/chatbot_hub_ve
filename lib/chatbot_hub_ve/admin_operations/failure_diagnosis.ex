@@ -11,6 +11,9 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
 
   @rule_order [
     :cancelled_or_superseded,
+    :backend_watchdog_timeout,
+    :runtime_worker_crash,
+    :workflow_step_failed,
     :authorization_or_configuration,
     :grounding_validation,
     :tool_or_live_fact,
@@ -116,6 +119,30 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       action:
         "Check adjacent turn and attempt timing. Investigate only when cancellation was unexpected or repeatedly prevents completion."
     },
+    "backend_watchdog_timeout" => %{
+      label: "Backend watchdog timeout",
+      summary:
+        "The Hub backend deadline failed the shopper-visible turn after the workflow stayed queued or running too long.",
+      action_title: "Review workflow duration",
+      action:
+        "Compare the turn deadline, workflow steps, runtime jobs, and provider attempts. Increase deadlines only after confirming the workflow cannot be made faster or checkpointed."
+    },
+    "runtime_worker_crash" => %{
+      label: "Runtime worker crash",
+      summary:
+        "A Hub runtime worker row was retryable or discarded before the shopper-visible turn completed normally.",
+      action_title: "Inspect runtime job evidence",
+      action:
+        "Review worker, state, job id, turn id, and bounded error type. Fix the runtime exception path before changing provider routing or retry budgets."
+    },
+    "workflow_step_failed" => %{
+      label: "Workflow step failed",
+      summary:
+        "A durable workflow step recorded a failure independent of whether the provider attempt itself failed.",
+      action_title: "Inspect workflow step evidence",
+      action:
+        "Review the workflow stage, linked attempt, and safe failure category. Confirm whether the failure happened before provider I/O, during contract validation, or after a successful provider response."
+    },
     "unknown" => %{
       label: "Unknown failure",
       summary:
@@ -209,6 +236,15 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       cancelled?(evidence) ->
         {:cancelled_or_superseded, "cancelled_or_superseded"}
 
+      backend_watchdog_timeout?(evidence) ->
+        {:backend_watchdog_timeout, "backend_watchdog_timeout"}
+
+      runtime_worker_crash?(evidence) ->
+        {:runtime_worker_crash, "runtime_worker_crash"}
+
+      workflow_step_failed?(evidence) ->
+        {:workflow_step_failed, "workflow_step_failed"}
+
       authorization_or_configuration?(evidence) ->
         {:authorization_or_configuration, "authorization_or_configuration"}
 
@@ -243,6 +279,8 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
 
   defp failure_evidence?(evidence) do
     evidence["status"] in ["failed", "retrying", "cancelled"] or
+      evidence["state"] in ["failed", "retrying", "cancelled", "discarded", "retryable"] or
+      runtime_origin?(evidence["origin"]) or
       present?(evidence["error_type"]) or
       present?(evidence["failure_category"]) or
       present?(evidence["contract_failure"]) or
@@ -251,6 +289,12 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
   end
 
   defp cancelled?(evidence) do
+    evidence["state"] == "cancelled" or
+      evidence["status"] == "cancelled" or
+      cancelled_value?(evidence)
+  end
+
+  defp cancelled_value?(evidence) do
     matches_any?(
       evidence,
       ["error_type", "failure_category", "terminal_failure_reason"],
@@ -258,6 +302,28 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
         value in @cancelled_values or contains_any?(value, @cancelled_values)
       end
     )
+  end
+
+  defp backend_watchdog_timeout?(evidence) do
+    evidence["failure_category"] == "backend_turn_deadline" or
+      evidence["timeout_layer"] == "backend_watchdog" or
+      (contains_any?(evidence["worker"], ["turndeadlineworker"]) and
+         evidence["error_type"] == "timeout")
+  end
+
+  defp runtime_worker_crash?(evidence) do
+    (evidence["origin"] == "hub_runtime_job" and evidence["state"] in ["discarded", "retryable"]) or
+      contains_any?(evidence["latest_error"], [
+        "caseclauseerror",
+        "case clause",
+        "functionclauseerror",
+        "postgrex.error"
+      ])
+  end
+
+  defp workflow_step_failed?(evidence) do
+    evidence["origin"] == "hub_workflow_step" and
+      evidence["state"] in ["failed", "retrying"]
   end
 
   defp authorization_or_configuration?(evidence) do
@@ -370,18 +436,8 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     do: summary <> " Recovery cannot be established from the available bounded evidence."
 
   defp evidence_references(evidence, opts) do
-    [
-      {"status", "attempt.status"},
-      {"error_type", "attempt.error_type"},
-      {"failure_category", "attempt.metadata.failure_category"},
-      {"contract_failure", "attempt.metadata.contract_failure"},
-      {"strict_schema_failure_category", "attempt.metadata.strict_schema_failure_category"},
-      {"workflow_phase", "attempt.metadata.workflow_phase"},
-      {"response_retry_decision", "attempt.metadata.response_retry_decision"},
-      {"ordered_route_exhausted", "attempt.metadata.ordered_route_exhausted"},
-      {"terminal_failure_reason", "attempt.metadata.terminal_failure_reason"},
-      {"provider_http_status", "attempt.io.provider_http_status"}
-    ]
+    evidence
+    |> evidence_reference_pairs()
     |> Enum.flat_map(fn {key, reference} ->
       if present?(evidence[key]), do: [reference], else: []
     end)
@@ -390,9 +446,17 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
   end
 
   defp maybe_add_recovery_reference(references, recovered) when is_boolean(recovered),
-    do: references ++ ["attempt.siblings.status"]
+    do: references ++ [recovery_reference(references)]
 
   defp maybe_add_recovery_reference(references, _recovered), do: references
+
+  defp recovery_reference(references) do
+    if Enum.any?(references, &String.starts_with?(&1, "runtime.")) do
+      "runtime.recovery_state"
+    else
+      "attempt.siblings.status"
+    end
+  end
 
   defp priority(%__MODULE__{} = diagnosis) do
     {
@@ -413,9 +477,17 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     provider_correlation = map_value(evidence, "provider_correlation")
 
     %{
+      "origin" => normalized_value(evidence, "origin"),
+      "worker" => normalized_value(evidence, "worker"),
+      "job_id" => normalized_value(evidence, "job_id"),
+      "turn_id" => normalized_value(evidence, "turn_id"),
       "status" => normalized_value(evidence, "status"),
+      "state" => normalized_value(evidence, "state"),
+      "stage" => normalized_value(evidence, "stage"),
       "error_type" => normalized_value(evidence, "error_type"),
       "failure_category" => normalized_value(evidence, "failure_category"),
+      "timeout_layer" => normalized_value(evidence, "timeout_layer"),
+      "latest_error" => normalized_value(evidence, "latest_error"),
       "contract_failure" => normalized_value(evidence, "contract_failure"),
       "strict_schema_failure_category" =>
         normalized_value(evidence, "strict_schema_failure_category"),
@@ -457,6 +529,36 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
 
   defp provider_http_status(evidence), do: evidence["provider_http_status"]
 
+  defp evidence_reference_pairs(%{"origin" => origin}) when is_binary(origin) do
+    [
+      {"origin", "runtime.origin"},
+      {"worker", "runtime.worker"},
+      {"job_id", "runtime.job_id"},
+      {"turn_id", "runtime.turn_id"},
+      {"state", "runtime.state"},
+      {"stage", "runtime.stage"},
+      {"error_type", "runtime.error_type"},
+      {"failure_category", "runtime.failure_category"},
+      {"timeout_layer", "runtime.timeout_layer"},
+      {"latest_error", "runtime.latest_error_type"}
+    ]
+  end
+
+  defp evidence_reference_pairs(_evidence) do
+    [
+      {"status", "attempt.status"},
+      {"error_type", "attempt.error_type"},
+      {"failure_category", "attempt.metadata.failure_category"},
+      {"contract_failure", "attempt.metadata.contract_failure"},
+      {"strict_schema_failure_category", "attempt.metadata.strict_schema_failure_category"},
+      {"workflow_phase", "attempt.metadata.workflow_phase"},
+      {"response_retry_decision", "attempt.metadata.response_retry_decision"},
+      {"ordered_route_exhausted", "attempt.metadata.ordered_route_exhausted"},
+      {"terminal_failure_reason", "attempt.metadata.terminal_failure_reason"},
+      {"provider_http_status", "attempt.io.provider_http_status"}
+    ]
+  end
+
   defp matches_any?(evidence, keys, matcher) do
     Enum.any?(keys, fn key ->
       value = evidence[key]
@@ -468,6 +570,12 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     do: Enum.any?(needles, &String.contains?(value, &1))
 
   defp contains_any?(_value, _needles), do: false
+
+  defp runtime_origin?(value)
+       when value in ["hub_runtime_job", "hub_turn_lifecycle", "hub_workflow_step"],
+       do: true
+
+  defp runtime_origin?(_value), do: false
   defp truthy?(value), do: value in [true, "true", 1, "1"]
   defp present?(nil), do: false
   defp present?(""), do: false

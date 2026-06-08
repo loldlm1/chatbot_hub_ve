@@ -1,9 +1,12 @@
 defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: false
 
+  import Ecto.Query
+
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.Repo
@@ -199,6 +202,39 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
            )
   end
 
+  test "session and turn pages separate runtime failures from provider attempt failures", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Runtime Diagnosis Tenant")
+    scope = Tenants.scope_for_tenant(tenant)
+    {session, turn, _attempt} = runtime_worker_failed_turn_fixture(scope)
+
+    {:ok, _view, session_html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}")
+
+    assert session_html =~ "Provider attempt failures"
+    assert session_html =~ "Runtime worker failures"
+    assert session_html =~ "Failed turns"
+    assert session_html =~ ~s(data-diagnosis-category="runtime_worker_crash")
+    assert session_html =~ "Fix the runtime exception path"
+    refute session_html =~ "ana@example.com"
+
+    {:ok, _view, turn_html} =
+      build_conn()
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}")
+
+    assert turn_html =~ "Provider attempt failures"
+    assert turn_html =~ "Runtime worker failures"
+    assert turn_html =~ "Failed turn"
+    assert turn_html =~ ~s(data-diagnosis-category="runtime_worker_crash")
+    assert turn_html =~ "Fix the runtime exception path"
+    refute turn_html =~ "ana@example.com"
+  end
+
   defp failed_attempt_fixture(scope, private_message) do
     {session, turn} = session_turn_fixture(scope, private_message)
 
@@ -214,6 +250,60 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLiveTest do
       })
 
     {session, attempt}
+  end
+
+  defp runtime_worker_failed_turn_fixture(scope) do
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "ana@example.com",
+               client_turn_id: "conversations-runtime-#{System.unique_integer([:positive])}"
+             )
+
+    attempt =
+      attempt_fixture(scope, session, turn, %{
+        status: "succeeded",
+        latency_ms: 100,
+        input_tokens: 14,
+        output_tokens: 5,
+        estimated_cost_micros: 6
+      })
+
+    now = DateTime.utc_now(:second)
+
+    turn =
+      turn
+      |> Turn.update_changeset(%{
+        status: "failed",
+        public_status: "failed",
+        completed_at: now,
+        error_type: "provider_unavailable",
+        error_message: "ana@example.com",
+        metadata: %{"failure_category" => "runtime_worker_crash"}
+      })
+      |> Repo.update!()
+
+    from(job in Oban.Job,
+      where:
+        fragment("?->>?", job.args, ^"chat_turn_id") == ^Integer.to_string(turn.id) and
+          job.worker == ^"ChatbotHubVe.Chat.Workers.TurnWorker"
+    )
+    |> Repo.update_all(
+      set: [
+        state: "discarded",
+        attempt: 1,
+        attempted_at: now,
+        errors: [
+          %{
+            "at" => DateTime.to_iso8601(now),
+            "attempt" => 1,
+            "error" => "** (CaseClauseError) no case clause matching"
+          }
+        ]
+      ]
+    )
+
+    {session, turn, attempt}
   end
 
   defp succeeded_attempt_fixture(scope) do

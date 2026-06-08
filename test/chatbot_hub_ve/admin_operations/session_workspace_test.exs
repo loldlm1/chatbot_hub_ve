@@ -103,4 +103,72 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspaceTest do
              conclusions: 0
            }
   end
+
+  test "splits provider, workflow, runtime, watchdog, and visible turn failures" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    workspace =
+      SessionWorkspace.from_audit(%{
+        session: %{id: "chv_session_runtime", status: "active", origin: nil, metadata: %{}},
+        transcript: [],
+        analytics: %{
+          total_turns: 1,
+          provider_requests: 1,
+          failed_attempts: 0,
+          input_tokens: 10,
+          output_tokens: 3
+        },
+        turns: [
+          %{
+            id: "chv_turn_runtime",
+            status: "failed",
+            public_status: "failed",
+            retry_count: 0,
+            error_type: "timeout",
+            user_preview: "redacted user",
+            assistant_preview: nil,
+            started_at: now,
+            inserted_at: now,
+            completed_at: now
+          }
+        ],
+        attempts: [
+          %{id: 1, status: "succeeded", input_tokens: 10, output_tokens: 3}
+        ],
+        workflow_steps: [
+          %{
+            turn_id: "chv_turn_runtime",
+            stage: "planner",
+            status: "failed",
+            metadata: %{"error_type" => "invalid_response"}
+          }
+        ],
+        primary_diagnosis: %{category: "runtime_worker_crash"},
+        runtime_diagnostics: [
+          %{
+            origin: "hub_runtime_job",
+            state: "discarded",
+            diagnosis: %{category: "runtime_worker_crash"}
+          },
+          %{
+            origin: "hub_turn_lifecycle",
+            state: "failed",
+            failure_category: "backend_turn_deadline",
+            timeout_layer: "backend_watchdog",
+            diagnosis: %{category: "backend_watchdog_timeout"}
+          }
+        ]
+      })
+
+    assert workspace.overview.outcome == :needs_review
+    assert workspace.overview.outcome_reason == "runtime_worker_crash"
+    assert workspace.overview.provider_requests == 1
+    assert workspace.overview.provider_attempt_failures == 0
+    assert workspace.overview.failed_attempts == 0
+    assert workspace.overview.workflow_step_failures == 1
+    assert workspace.overview.runtime_worker_failures == 1
+    assert workspace.overview.backend_watchdog_timeouts == 1
+    assert workspace.overview.user_visible_turn_failures == 1
+    assert workspace.overview.cancelled_turns == 0
+  end
 end

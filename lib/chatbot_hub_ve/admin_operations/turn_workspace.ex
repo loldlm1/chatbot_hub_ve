@@ -47,22 +47,46 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
   defp summary(audit, timeline) do
     usage = Map.get(audit, :usage, %{})
     attempts = Map.get(audit, :attempts, [])
+    workflow_steps = Map.get(audit, :workflow_steps, [])
+    runtime_diagnostics = Map.get(audit, :runtime_diagnostics, [])
+    turn = Map.get(audit, :turn, %{})
     failed_attempts = Enum.count(attempts, &(&1.status in ["failed", "retrying"]))
+    workflow_step_failures = Enum.count(workflow_steps, &(&1.status == "failed"))
+    runtime_worker_failures = Enum.count(runtime_diagnostics, &runtime_worker_failure?/1)
+    backend_watchdog_timeouts = Enum.count(runtime_diagnostics, &backend_watchdog_timeout?/1)
+    cancelled_turns = if Map.get(turn, :status) == "cancelled", do: 1, else: 0
+    user_visible_turn_failures = if Map.get(turn, :status) == "failed", do: 1, else: 0
     input_tokens = Map.get(usage, :input_tokens, 0) || 0
     output_tokens = Map.get(usage, :output_tokens, 0) || 0
 
     %{
       outcome: outcome(audit, failed_attempts),
+      outcome_reason:
+        outcome_reason(%{
+          primary_diagnosis: Map.get(audit, :primary_diagnosis),
+          provider_attempt_failures: failed_attempts,
+          workflow_step_failures: workflow_step_failures,
+          runtime_worker_failures: runtime_worker_failures,
+          backend_watchdog_timeouts: backend_watchdog_timeouts,
+          user_visible_turn_failures: user_visible_turn_failures,
+          runtime_diagnostic_count: length(runtime_diagnostics)
+        }),
       provider_requests: Map.get(usage, :provider_requests, length(attempts)) || length(attempts),
       input_tokens: input_tokens,
       output_tokens: output_tokens,
       total_tokens: input_tokens + output_tokens,
       estimated_cost_micros: Map.get(usage, :estimated_cost_micros, 0) || 0,
+      provider_attempt_failures: failed_attempts,
       failed_attempts: failed_attempts,
+      workflow_step_failures: workflow_step_failures,
+      runtime_worker_failures: runtime_worker_failures,
+      backend_watchdog_timeouts: backend_watchdog_timeouts,
+      cancelled_turns: cancelled_turns,
+      user_visible_turn_failures: user_visible_turn_failures,
       workflow_events: length(timeline),
       strict_schema_events: Enum.count(timeline, &(&1.mode == :strict_schema)),
       tool_call_events: Enum.count(timeline, &(&1.mode == :tool_call)),
-      runtime_diagnostic_count: length(Map.get(audit, :runtime_diagnostics, []))
+      runtime_diagnostic_count: length(runtime_diagnostics)
     }
   end
 
@@ -76,6 +100,29 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       true -> :unknown
     end
   end
+
+  defp outcome_reason(%{primary_diagnosis: %{category: category}}) when is_binary(category),
+    do: category
+
+  defp outcome_reason(%{backend_watchdog_timeouts: count}) when count > 0,
+    do: "backend_watchdog_timeout"
+
+  defp outcome_reason(%{runtime_worker_failures: count}) when count > 0,
+    do: "runtime_worker_crash"
+
+  defp outcome_reason(%{workflow_step_failures: count}) when count > 0,
+    do: "workflow_step_failed"
+
+  defp outcome_reason(%{user_visible_turn_failures: count}) when count > 0,
+    do: "user_visible_turn_failed"
+
+  defp outcome_reason(%{provider_attempt_failures: count}) when count > 0,
+    do: "provider_attempt_failed"
+
+  defp outcome_reason(%{runtime_diagnostic_count: count}) when count > 0,
+    do: "runtime_diagnostic_present"
+
+  defp outcome_reason(_counts), do: nil
 
   defp timeline(audit) do
     attempts = Map.get(audit, :attempts, [])
@@ -236,6 +283,23 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       present?(Map.get(attempt, :ordered_route_fallback_reason))
   end
 
+  defp runtime_worker_failure?(%{origin: "hub_runtime_job", state: state})
+       when state in ["discarded", "retryable"],
+       do: true
+
+  defp runtime_worker_failure?(_diagnostic), do: false
+
+  defp backend_watchdog_timeout?(%{diagnosis: %{category: "backend_watchdog_timeout"}}),
+    do: true
+
+  defp backend_watchdog_timeout?(%{
+         failure_category: "backend_turn_deadline",
+         timeout_layer: "backend_watchdog"
+       }),
+       do: true
+
+  defp backend_watchdog_timeout?(_diagnostic), do: false
+
   defp diagnostics(audit) do
     attempts = Map.get(audit, :attempts, [])
 
@@ -251,7 +315,10 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       tool_calls: Map.get(audit, :tool_loop_audits, []),
       structured_outputs: Map.get(audit, :structured_output_audits, []),
       provider_path_events: Map.get(audit, :provider_path_events, []),
-      runtime_diagnostics: Map.get(audit, :runtime_diagnostics, []),
+      runtime_diagnostics:
+        audit
+        |> Map.get(:runtime_diagnostics, [])
+        |> Enum.map(&runtime_diagnostic_summary/1),
       prompt_manifests: audit |> Map.get(:context_manifests, []) |> PromptEvidence.list(),
       workflow_state_snapshots: Map.get(audit, :workflow_state_snapshots, []),
       retrieval_traces: Map.get(audit, :retrieval_traces, []),
@@ -281,6 +348,31 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       response_format_sent: value(attempt, :response_format_sent)
     }
   end
+
+  defp runtime_diagnostic_summary(row) when is_map(row) do
+    row
+    |> Map.take([
+      :origin,
+      :turn_id,
+      :worker,
+      :job_id,
+      :state,
+      :attempt,
+      :max_attempts,
+      :error_type,
+      :failure_category,
+      :timeout_layer,
+      :stage,
+      :inserted_at,
+      :attempted_at
+    ])
+    |> Map.put(:diagnosis, diagnosis_summary(Map.get(row, :diagnosis)))
+  end
+
+  defp diagnosis_summary(%{category: category, label: label, severity: severity}),
+    do: %{category: category, label: label, severity: severity}
+
+  defp diagnosis_summary(_diagnosis), do: nil
 
   defp redacted_context(audit) do
     messages = Map.get(audit, :context_messages, [])

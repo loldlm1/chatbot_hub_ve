@@ -7,8 +7,10 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Chat.WorkflowStepStore
+  alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.OpenRouterCatalog
@@ -647,6 +649,41 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
     now = DateTime.utc_now(:second)
 
+    assert {:ok, started_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "runtime-provider-succeeded"),
+               input_message_count: 2,
+               metadata: %{"workflow_phase" => "planner", "route_id" => "openrouter:preferred"}
+             })
+
+    _succeeded_attempt =
+      started_attempt
+      |> Attempt.update_changeset(%{
+        status: "succeeded",
+        latency_ms: 100,
+        input_tokens: 12,
+        output_tokens: 4,
+        estimated_cost_micros: 5
+      })
+      |> Repo.update!()
+
+    _failed_turn =
+      turn
+      |> Turn.update_changeset(%{
+        status: "failed",
+        public_status: "failed",
+        completed_at: now,
+        error_type: "provider_unavailable",
+        error_message: "Assistant is unavailable",
+        metadata: %{"failure_category" => "runtime_worker_crash"}
+      })
+      |> Repo.update!()
+
     from(job in Oban.Job,
       where:
         fragment("?->>?", job.args, ^"chat_turn_id") == ^Integer.to_string(turn.id) and
@@ -674,12 +711,27 @@ defmodule ChatbotHubVe.AdminOperationsTest do
              turn_audit.runtime_diagnostics
 
     assert runtime.latest_error =~ "character varying(255)"
-    assert turn_audit.attempts == []
+    assert runtime.diagnosis.category == "runtime_worker_crash"
+    assert turn_audit.primary_diagnosis.category == "runtime_worker_crash"
+    assert [%{status: "succeeded"}] = turn_audit.attempts
+
+    assert {:ok, turn_workspace} = AdminOperations.turn_workspace(scope, turn.public_id)
+    assert turn_workspace.summary.provider_attempt_failures == 0
+    assert turn_workspace.summary.runtime_worker_failures == 1
+    assert turn_workspace.summary.user_visible_turn_failures == 1
+    assert turn_workspace.summary.outcome_reason == "runtime_worker_crash"
 
     assert {:ok, session_audit} = AdminOperations.chat_session_audit(scope, session.public_id)
     assert [%{origin: "hub_runtime_job"}] = session_audit.runtime_diagnostics
+    assert session_audit.primary_diagnosis.category == "runtime_worker_crash"
     assert session_audit.failure_summary == %{}
     assert session_audit.runtime_failure_summary == %{"hub_runtime_job" => 1}
+
+    assert {:ok, session_workspace} = AdminOperations.session_workspace(scope, session.public_id)
+    assert session_workspace.overview.provider_attempt_failures == 0
+    assert session_workspace.overview.runtime_worker_failures == 1
+    assert session_workspace.overview.user_visible_turn_failures == 1
+    assert session_workspace.overview.outcome_reason == "runtime_worker_crash"
   end
 
   test "LLM attempt inspector is tenant scoped and returns safe structural I/O" do
