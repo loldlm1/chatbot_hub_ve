@@ -140,62 +140,33 @@ spend.
 ## Sprint 16 Staging DB Reset
 
 Sprint 16 adds a deployed-image reset path for staging only. It intentionally
-drops the Hub database, recreates it from migrations, and seeds only the
-production-like baseline:
+drops the Hub database, recreates it from migrations, and seeds only the global
+LLM model catalog baseline. It does not create owners, tenants, widget tokens,
+origins, e-commerce connections, conversations, labels, transcripts, usage rows,
+or synthetic dashboard history.
 
-- one owner operator from `ADMIN_EMAIL` and `ADMIN_PASSWORD`;
-- one tenant from `SEED_TENANT_PUBLIC_ID` or
-  `OPENROUTER_VALIDATION_TENANT_PUBLIC_ID`;
-- the approved Rails storefront origin;
-- one widget token digest, using `SEED_WIDGET_TOKEN` when preserving the current
-  Rails embed;
-- widget settings with tenant-selectable OpenRouter routes from the migrated
-  model catalog;
-- one read-only `spree_store_ve` e-commerce connection using the runtime
-  `SPREE_STORE_TOKEN` environment variable; and
-- no seeded conversations, labels, transcripts, usage rows, or synthetic
-  dashboard history.
-
-Do not put bootstrap credentials or the raw widget token in committed files,
-commands copied into reports, screenshots, traces, or shell history. Keep
-`ADMIN_ROLE` unset; the admin role is owner-only.
+Owner bootstrap is separate from seed data. Tenant/storefront/e-commerce setup
+is owner-managed after deploy through the admin workflow or future explicit
+setup tooling.
 
 Recommended reset sequence after deploying the reset-capable image:
 
 ```bash
-read -rsp "Existing Rails widget token: " SEED_WIDGET_TOKEN
-printf "\n"
-
-export SEED_WIDGET_TOKEN
-export SEED_STOREFRONT_ORIGIN=http://82.39.186.26:34159
-export SEED_ECOMMERCE_BASE_URL=http://82.39.186.26:34159
-export SEED_ECOMMERCE_SOURCE_STORE_ID=spree-main-ve
-export SEED_ECOMMERCE_TOKEN_ENV=SPREE_STORE_TOKEN
-export SEED_LIVE_ROUTES="openrouter/openai/gpt-oss-120b,openrouter/openai/gpt-oss-20b,openrouter/google/gemma-4-26b-a4b-it"
-export SEED_SYNC_CATALOG=true
-export SEED_SYNC_MAX_PAGES=100
-unset ADMIN_ROLE
-
 kamal app stop -d staging
-kamal app exec -d staging -q -p \
-  --env "ADMIN_EMAIL:${ADMIN_EMAIL:?}" \
-  --env "ADMIN_PASSWORD:${ADMIN_PASSWORD:?}" \
-  --env "SEED_WIDGET_TOKEN:${SEED_WIDGET_TOKEN:?}" \
-  --env "SEED_STOREFRONT_ORIGIN:${SEED_STOREFRONT_ORIGIN:?}" \
-  --env "SEED_ECOMMERCE_BASE_URL:${SEED_ECOMMERCE_BASE_URL:?}" \
-  --env "SEED_ECOMMERCE_SOURCE_STORE_ID:${SEED_ECOMMERCE_SOURCE_STORE_ID:?}" \
-  --env "SEED_ECOMMERCE_TOKEN_ENV:${SEED_ECOMMERCE_TOKEN_ENV:?}" \
-  --env "SEED_LIVE_ROUTES:${SEED_LIVE_ROUTES:?}" \
-  --env "SEED_SYNC_CATALOG:${SEED_SYNC_CATALOG:?}" \
-  --env "SEED_SYNC_MAX_PAGES:${SEED_SYNC_MAX_PAGES:?}" \
-  "bin/reset"
-unset SEED_WIDGET_TOKEN
+kamal app exec -d staging -q -p "env -u PHX_SERVER bin/reset"
 kamal app start -d staging
 ```
 
-If the raw Rails widget token is unavailable, omit `SEED_WIDGET_TOKEN`; the seed
-will generate a new widget token once. Rotate the Rails storefront widget token
-immediately before running storefront smoke.
+After reset, optionally bootstrap the owner operator as a separate operation:
+
+```bash
+unset ADMIN_ROLE
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'ChatbotHubVe.Release.create_operator_from_env()'"
+```
+
+Do not copy bootstrap credentials, provider keys, widget tokens, integration
+tokens, or e-commerce credentials into reports or shell transcripts.
 
 After reset, verify clean state without printing secrets:
 
@@ -203,12 +174,14 @@ After reset, verify clean state without printing secrets:
 curl -fsS http://82.39.186.26:34160/up
 
 kamal app exec -d staging --reuse \
-  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); alias ChatbotHubVe.Repo; IO.inspect(%{chat_sessions: Repo.aggregate(ChatbotHubVe.Chat.Session, :count), chat_turns: Repo.aggregate(ChatbotHubVe.Chat.Turn, :count), chat_messages: Repo.aggregate(ChatbotHubVe.Chat.Message, :count), llm_attempts: Repo.aggregate(ChatbotHubVe.LLM.Attempt, :count), usage_events: Repo.aggregate(ChatbotHubVe.Usage.Event, :count)})'"
+  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); alias ChatbotHubVe.Repo; IO.inspect(%{tenants: Repo.aggregate(ChatbotHubVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(ChatbotHubVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(ChatbotHubVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(ChatbotHubVe.LLM.OpenRouterModel, :count), selectable_routes: length(ChatbotHubVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(ChatbotHubVe.Chat.Session, :count), chat_turns: Repo.aggregate(ChatbotHubVe.Chat.Turn, :count), chat_messages: Repo.aggregate(ChatbotHubVe.Chat.Message, :count), llm_attempts: Repo.aggregate(ChatbotHubVe.LLM.Attempt, :count), usage_events: Repo.aggregate(ChatbotHubVe.Usage.Event, :count)})'"
 ```
 
-Expected counts after a clean reset are all zero until a new widget workflow is
-sent. Then run the Phase 51 admin correlation smoke or an admin-only login check
-depending on whether a live provider request is intended.
+Expected clean reset counts are zero tenants, widget keys, e-commerce
+connections, chat sessions, turns, messages, attempts, and usage events.
+`openrouter_models` and `selectable_routes` should be non-zero. Widget and Rails
+storefront smoke are deferred until an owner creates the tenant, widget token,
+origin, and e-commerce connection.
 
 ## Phase 47 Planned Tool Answer QA
 

@@ -24,11 +24,7 @@ defmodule ChatbotHubVe.Release do
   def seed do
     load_app()
 
-    Seeds.run!(
-      require_owner?: true,
-      require_tenant_public_id?: true,
-      require_origin?: true
-    )
+    Seeds.run!()
     |> Seeds.print_summary()
   end
 

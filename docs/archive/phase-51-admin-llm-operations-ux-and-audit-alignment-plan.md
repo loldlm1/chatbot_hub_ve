@@ -1280,45 +1280,46 @@ Rails widget workflow, a focused quality audit, and a final audited deployment.
 
 **Goal**: Provide and execute a controlled staging database reset path that
 drops stale conversation/dashboard state, recreates the database from
-migrations, and seeds only the production-like baseline data needed by the hub.
+migrations, and seeds only platform-level LLM model catalog data.
 
 **Batch**: 16 of 16.
 
 **Complexity**: High. This Sprint intentionally performs destructive database
-work in staging and touches release/deployment operations, seed data,
-tenant-scoped settings, token digests, and LLM route initialization.
+work in staging and touches release/deployment operations, seed data, and LLM
+route initialization. Tenant, widget, origin, and e-commerce setup are
+intentionally left owner-managed after deploy.
 
 ### Task 16.1: Confirm Reset Preconditions
 
 - **Location**: this plan, staging runbook, deployment commands
 - **Description**: Re-open the archived plan, confirm the user explicitly
-  approved a staging reset, verify the worktree is clean, and identify token
-  alignment risks before dropping the database.
+  approved a staging reset, verify the worktree is clean, and confirm the seed
+  does not create tenant/store data before dropping the database.
 - **Dependencies**: Sprint 15
 - **Acceptance Criteria**:
   - Reset approval is recorded in this Sprint.
   - The reset is scoped to staging only.
-  - The low-privilege storefront widget token alignment risk is explicit.
+  - Tenant/store setup is explicitly out of seed scope.
 - **Validation**: Plan update and command preflight.
 
-### Task 16.2: Define Production-Like Seed Contract
+### Task 16.2: Define Model-Only Seed Contract
 
 - **Location**:
   - `priv/repo/seeds.exs`
   - seed/release support modules
   - staging runbook
-- **Description**: Define the records the hub should have immediately after a
-  reset and keep the seed idempotent for future staging rebuilds.
+- **Description**: Define the platform LLM records the hub should have
+  immediately after a reset and keep the seed idempotent for future staging
+  rebuilds.
 - **Dependencies**: Task 16.1
 - **Acceptance Criteria**:
-  - Seed creates one owner operator from environment variables.
-  - Seed creates one tenant, approved storefront origin, widget settings, and a
-    read-only e-commerce connection using a runtime credential environment
-    variable instead of a stored raw token.
-  - Seed stores widget credentials as digests and can preserve an existing raw
-    staging widget token when supplied.
+  - Seed creates or updates only global OpenRouter model catalog rows.
+  - Seed does not create owners, tenants, origins, widget settings, API keys, or
+    e-commerce connections.
+  - Owner bootstrap remains a separate release operation.
+  - Tenant/store setup remains an owner-managed post-deploy workflow.
   - Seed does not create conversations, chat labels, transcripts, usage rows, or
-    audit clutter beyond required system state.
+    audit clutter.
 - **Validation**: Focused seed tests and database count checks.
 
 ### Task 16.3: Implement Release Reset And Seed Support
@@ -1334,26 +1335,26 @@ tenant-scoped settings, token digests, and LLM route initialization.
 - **Acceptance Criteria**:
   - `mix run priv/repo/seeds.exs` delegates to the seed module.
   - Release `seed` runs migrations' resulting schema and writes only the seed
-    baseline.
+    model catalog baseline.
   - Release `reset` drops, creates, migrates, and seeds the configured database.
-  - Commands avoid logging raw credentials, provider keys, or supplied widget
-    tokens.
+  - Commands do not require or log raw credentials, provider keys, widget
+    tokens, or e-commerce credentials.
 - **Validation**: Focused tests, compile, and local seed dry run.
 
 ### Task 16.4: Validate Model Catalog Compatibility
 
 - **Location**:
   - OpenRouter model catalog migrations
-  - widget settings seed
+  - model-only seed
   - staging config
-- **Description**: Ensure the seeded widget route IDs come from the migrated
-  OpenRouter catalog and remain tenant-selectable for current staging models.
+- **Description**: Ensure the seeded route IDs come from the migrated
+  OpenRouter catalog and cover current staging models.
 - **Dependencies**: Task 16.3
 - **Acceptance Criteria**:
   - Seeded route IDs match validated and enabled model catalog entries.
   - Current staging model IDs are accepted without requiring a new catalog
     migration.
-  - Disabled, discarded, or unknown model routes are not seeded.
+  - Disabled, discarded, or unknown model routes are not tenant-selectable.
 - **Validation**: Focused test and current OpenRouter/catalog check.
 
 ### Task 16.5: Execute Staging Reset
@@ -1364,10 +1365,9 @@ tenant-scoped settings, token digests, and LLM route initialization.
 - **Dependencies**: Task 16.4
 - **Acceptance Criteria**:
   - Staging database is recreated from migrations.
-  - Seed baseline exists after reset.
+  - Model catalog seed baseline exists after reset.
   - Old conversation labels/dashboard state are gone.
-  - Storefront widget alignment is preserved when the current raw widget token
-    can be supplied securely; otherwise the rotation requirement is recorded.
+  - No tenant, widget, origin, or e-commerce records are seeded.
 - **Validation**: Migration, health, seed summary, and clean-count checks.
 
 ### Task 16.6: Verify Clean Baseline And Close Sprint
@@ -1378,10 +1378,12 @@ tenant-scoped settings, token digests, and LLM route initialization.
 - **Dependencies**: Task 16.5
 - **Acceptance Criteria**:
   - Admin dashboard/chatbot screens no longer show stale bad labels.
-  - Seeded tenant, origin, widget settings, and e-commerce connection exist.
+  - OpenRouter model catalog rows exist and current staging routes are
+    selectable.
+  - No tenants exist until an owner creates them after deploy.
   - Chat sessions/conversations are empty after reset.
-  - The staging correlation smoke passes when widget token alignment is
-    preserved.
+  - Any widget or Rails storefront smoke is deferred until owner-managed tenant
+    and store setup is complete.
   - Sprint 16 closure notes are added to this archived plan.
 - **Validation**: Focused local checks, `mix precommit`, staging health, and
   compact staging smoke.
@@ -1389,7 +1391,8 @@ tenant-scoped settings, token digests, and LLM route initialization.
 **Demo/Validation**:
 
 - Staging can be reset with a deployed-image command path and returns to a clean
-  production-like baseline without stale conversations or unsafe seed data.
+  model-catalog baseline without tenants, stale conversations, or unsafe seed
+  data.
 
 ## Testing Strategy
 
