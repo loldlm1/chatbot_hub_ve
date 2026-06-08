@@ -5,6 +5,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
   alias ChatbotHubVe.ApiKeys
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.TurnLifecycle
   alias ChatbotHubVe.LLM.Response
@@ -910,6 +911,82 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert assistant_message.content_redacted == "Listo para revisar opciones."
     end
 
+    test "streams safe workflow progress without private prompt or tool payloads", %{
+      conn: conn
+    } do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Busco herramientas",
+                 client_turn_id: "widget_turn_stream_workflow_progress_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+      assert {:ok, progress_turn} =
+               TurnLifecycle.update_public_status(
+                 scope,
+                 running_turn,
+                 "thinking",
+                 ToolActivity.progress_metadata("planning")
+               )
+
+      Task.start(fn ->
+        Process.sleep(300)
+
+        TurnEvents.broadcast(
+          progress_turn,
+          TurnEvents.progress_event("checking_catalog", %{
+            "provider_body" => "secret provider payload",
+            "tool_args" => %{"token" => "chv_wgt_private"}
+          })
+        )
+
+        {:ok, %{message: assistant_message}} =
+          Chat.append_assistant_message(scope, session, "Listo para revisar opciones.")
+
+        {:ok, completed_turn} =
+          TurnLifecycle.mark_completed(scope, progress_turn, assistant_message,
+            runtime_warnings: []
+          )
+
+        TurnEvents.broadcast(
+          completed_turn,
+          StreamEvent.completed(
+            %Response{
+              content: assistant_message.content_redacted,
+              provider: "test",
+              model: "test",
+              usage: %ChatbotHubVe.LLM.Usage{}
+            },
+            %{"assistant_message" => assistant_message, "grounding" => %{}}
+          )
+        )
+      end)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post("/api/v1/widget/sessions/#{session.public_id}/turns/stream", %{
+          tenant_public_id: tenant.public_id,
+          message: "Busco herramientas",
+          client_turn_id: "widget_turn_stream_workflow_progress_123"
+        })
+
+      body = response(conn, 200)
+      assert body =~ "event: message_started"
+      assert body =~ "event: workflow_progress"
+      assert body =~ "event: completed"
+      assert body =~ ~s("phase_id":"planning")
+      assert body =~ ~s("label":"Organizando la mejor respuesta")
+      assert body =~ ~s("phase_id":"checking_catalog")
+      refute body =~ "secret provider payload"
+      refute body =~ "chv_wgt_private"
+      refute body =~ raw_token
+    end
+
     test "replays an already-completed durable turn without adding another user message", %{
       conn: conn
     } do
@@ -981,6 +1058,13 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     assert turn_json["public_status"] == "tool_running"
     assert turn_json["tool_activity_text"] =~ "[EMAIL]"
     assert turn_json["tool_activity_text"] =~ "[TOKEN]"
+
+    assert turn_json["workflow_progress"] == %{
+             "phase_id" => "checking_catalog",
+             "label" => "Consultando el catalogo",
+             "state" => "active"
+           }
+
     assert String.length(turn_json["tool_activity_text"]) <= 140
     refute inspect(turn_json) =~ "ana@example.com"
     refute inspect(turn_json) =~ "chv_wgt_secretWidgetToken"
@@ -1001,6 +1085,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     assert %{"turns" => [completed_turn_json]} = json_response(conn, 200)
     assert completed_turn_json["public_status"] == "completed"
     refute Map.has_key?(completed_turn_json, "tool_activity_text")
+    refute Map.has_key?(completed_turn_json, "workflow_progress")
   end
 
   defp widget_setup(opts \\ []) do

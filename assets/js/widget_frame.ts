@@ -33,6 +33,23 @@ import {
     "Hola, soy el asistente IA de la tienda. Puedo ayudarte a encontrar productos y resolver dudas.";
   const DEFAULT_PLACEHOLDER = "Pregunta por productos...";
   const DEFAULT_TOOL_ACTIVITY_TEXT = "Estoy revisando informacion disponible para responder mejor.";
+  const DEFAULT_WORKFLOW_PHASE = "understanding";
+  const WORKFLOW_TRAIL_LIMIT = 5;
+  const WORKFLOW_LONG_WAIT_MS = 30_000;
+  const WORKFLOW_DEGRADED_WAIT_MS = 60_000;
+  const WORKFLOW_PROGRESS_LABELS = {
+    understanding: "Entendiendo tu consulta",
+    planning: "Organizando la mejor respuesta",
+    checking_catalog: "Consultando el catalogo",
+    validating_options: "Validando opciones",
+    preparing_answer: "Preparando respuesta",
+    long_wait: "Esto esta tardando mas de lo normal",
+    degraded_wait: "Seguimos trabajando; no hace falta reenviar"
+  };
+  const WORKFLOW_PROGRESS_STATES = {
+    long_wait: "waiting",
+    degraded_wait: "degraded"
+  };
   const PREVIEW_PRODUCT_PROMPT = "Vista previa de 3 productos";
   const PREVIEW_PRODUCT_MIN = 1;
   const PREVIEW_PRODUCT_MAX = 5;
@@ -87,6 +104,10 @@ import {
     terminalRefreshAttempts: 0,
     errorRecoveryRefreshTimer: null,
     errorRecoveryRefreshAttempts: 0,
+    workflowWaitTimers: {
+      longWait: null,
+      degradedWait: null
+    },
     retryCooldownTimer: null,
     closeRenderTimer: null,
     canHover: false,
@@ -267,6 +288,46 @@ import {
     return `<div class="chv-message__body">${renderedBlocks || `<p>${safeText(value)}</p>`}${streaming}</div>`;
   };
 
+  const renderWorkflowTrail = (message) => {
+    const trail = Array.isArray(message.workflowTrail) ? message.workflowTrail : [];
+
+    if (trail.length === 0) {
+      return "";
+    }
+
+    const items = trail
+      .map((item) => {
+        const phaseId = normalizeWorkflowPhase(item.phaseId);
+        const label = WORKFLOW_PROGRESS_LABELS[phaseId];
+        const state = item.state || "active";
+
+        return `
+          <li class="chv-workflow-trail__item" data-state="${safeText(state)}">
+            <span class="chv-workflow-trail__dot" aria-hidden="true"></span>
+            <span>${safeText(label)}</span>
+          </li>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="chv-workflow-trail" role="status" aria-live="polite">
+        <ol class="chv-workflow-trail__list" aria-label="Progreso de respuesta">${items}</ol>
+      </div>
+    `;
+  };
+
+  const renderPendingAssistantContent = (message, streaming) => {
+    const pendingText = message.pendingLabel || workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE).label;
+
+    return `
+      <div class="chv-message__body chv-message__body--pending">
+        <p class="chv-message__thinking">${safeText(pendingText)}${streaming}</p>
+        ${renderWorkflowTrail(message)}
+      </div>
+    `;
+  };
+
   const renderPlainContent = (value, streaming, thinkingClass = "") => {
     const className = thinkingClass ? ` class="${thinkingClass}"` : "";
     return `<div class="chv-message__body"><p${className}>${safeText(value)}${streaming}</p></div>`;
@@ -308,6 +369,126 @@ import {
       .trim();
 
     return text || DEFAULT_TOOL_ACTIVITY_TEXT;
+  };
+
+  const normalizeWorkflowPhase = (value, fallback = DEFAULT_WORKFLOW_PHASE) => {
+    const phase = String(value || "")
+      .trim()
+      .toLowerCase();
+
+    return Object.prototype.hasOwnProperty.call(WORKFLOW_PROGRESS_LABELS, phase) ? phase : fallback;
+  };
+
+  const workflowProgressForPhase = (phaseId) => {
+    const normalized = normalizeWorkflowPhase(phaseId);
+
+    return {
+      phaseId: normalized,
+      label: WORKFLOW_PROGRESS_LABELS[normalized],
+      state: WORKFLOW_PROGRESS_STATES[normalized] || "active"
+    };
+  };
+
+  const normalizeWorkflowProgress = (value, fallback = DEFAULT_WORKFLOW_PHASE) => {
+    const source = value && typeof value === "object" ? value : {};
+    const phaseId = normalizeWorkflowPhase(source.phase_id || source.phaseId || value, fallback);
+
+    return workflowProgressForPhase(phaseId);
+  };
+
+  const workflowProgressFromTurn = (turn) => {
+    if (!turn) {
+      return null;
+    }
+
+    if (turn.workflow_progress) {
+      return normalizeWorkflowProgress(turn.workflow_progress);
+    }
+
+    if (turn.public_status === "tool_running") {
+      return workflowProgressForPhase("checking_catalog");
+    }
+
+    if (turn.public_status === "thinking") {
+      return workflowProgressForPhase("understanding");
+    }
+
+    return null;
+  };
+
+  const workflowStatusForPhase = (phaseId) => {
+    if (phaseId === "checking_catalog") return "searching";
+    if (phaseId === "degraded_wait") return "degraded";
+    return "streaming";
+  };
+
+  const setAssistantWorkflowProgress = (assistant, value, opts = { status: true }) => {
+    if (!assistant || assistant.streaming === false) {
+      return;
+    }
+
+    const progress = normalizeWorkflowProgress(value);
+    const trail = Array.isArray(assistant.workflowTrail) ? assistant.workflowTrail : [];
+    const priorTrail = trail
+      .filter((item) => item?.phaseId !== progress.phaseId)
+      .map((item) => ({
+        ...item,
+        state: item.state === "active" ? "done" : item.state
+      }));
+
+    assistant.workflowTrail = [...priorTrail, progress].slice(-WORKFLOW_TRAIL_LIMIT);
+    assistant.pendingLabel = progress.label;
+
+    if (opts.status !== false) {
+      setStatus(workflowStatusForPhase(progress.phaseId), progress.label);
+    } else {
+      render();
+    }
+  };
+
+  const elapsedSince = (startedAt) => {
+    const parsed = Date.parse(startedAt || "");
+    return Number.isFinite(parsed) ? Math.max(0, Date.now() - parsed) : 0;
+  };
+
+  const clearWorkflowWaitTimers = () => {
+    if (state.workflowWaitTimers.longWait) {
+      window.clearTimeout(state.workflowWaitTimers.longWait);
+      state.workflowWaitTimers.longWait = null;
+    }
+
+    if (state.workflowWaitTimers.degradedWait) {
+      window.clearTimeout(state.workflowWaitTimers.degradedWait);
+      state.workflowWaitTimers.degradedWait = null;
+    }
+  };
+
+  const scheduleWorkflowWaitTimers = (assistant, startedAt = null) => {
+    clearWorkflowWaitTimers();
+
+    if (!assistant || assistant.streaming === false) {
+      return;
+    }
+
+    const elapsed = elapsedSince(startedAt || assistant.inserted_at);
+    const longDelay = Math.max(0, WORKFLOW_LONG_WAIT_MS - elapsed);
+    const degradedDelay = Math.max(0, WORKFLOW_DEGRADED_WAIT_MS - elapsed);
+
+    state.workflowWaitTimers.longWait = window.setTimeout(() => {
+      state.workflowWaitTimers.longWait = null;
+
+      if (assistant.streaming && !assistant.content) {
+        setAssistantWorkflowProgress(assistant, "long_wait");
+      }
+    }, longDelay);
+
+    state.workflowWaitTimers.degradedWait = window.setTimeout(() => {
+      state.workflowWaitTimers.degradedWait = null;
+
+      if (assistant.streaming && !assistant.content) {
+        setAssistantWorkflowProgress(assistant, "degraded_wait");
+      }
+    }, degradedDelay);
   };
 
   const primaryColor = () => state.config?.primary_color || DEFAULT_PRIMARY;
@@ -429,9 +610,11 @@ import {
         const visibleContent = message.content || (message.streaming ? pendingText : "Listo.");
         const thinkingClass = message.streaming && !message.content ? "chv-message__thinking" : "";
         const content =
-          message.role === "assistant"
-            ? renderAssistantContent(visibleContent, streaming, thinkingClass)
-            : renderPlainContent(visibleContent, streaming, thinkingClass);
+          message.role === "assistant" && message.streaming && !message.content
+            ? renderPendingAssistantContent(message, streaming)
+            : message.role === "assistant"
+              ? renderAssistantContent(visibleContent, streaming, thinkingClass)
+              : renderPlainContent(visibleContent, streaming, thinkingClass);
         const citationPresentation =
           message.role === "assistant"
             ? presentCitations(message.citations || [], message.presentation)
@@ -1149,10 +1332,12 @@ import {
       state.abortController.abort();
       state.abortController = null;
       state.streaming = false;
+      clearWorkflowWaitTimers();
       const current = [...state.messages].reverse().find((message) => message.streaming);
       if (current) {
         current.streaming = false;
         current.content = current.content || "Respuesta detenida.";
+        current.workflowTrail = [];
       }
       setStatus("cancelled", "Respuesta detenida.");
     }
@@ -1180,6 +1365,7 @@ import {
     removeStorage(storageKey());
     clearTerminalRefresh();
     clearErrorRecoveryRefresh();
+    clearWorkflowWaitTimers();
     clearRetryCooldownTimer();
     invalidateSessionRefresh();
     state.sessionId = null;
@@ -1395,8 +1581,8 @@ import {
   };
 
   const pendingLabelForTurn = (turn) => {
-    if (turn?.public_status === "tool_running") return "Pensando...";
-    if (turn?.public_status === "thinking") return "Pensando...";
+    const progress = workflowProgressFromTurn(turn);
+    if (progress) return progress.label;
     return "Buscando en el catalogo...";
   };
 
@@ -1410,7 +1596,12 @@ import {
     const activeTurn = [...turns].reverse().find(isNonTerminalTurn);
 
     if (!activeTurn) {
-      if (!state.streaming && !hasRestoredPendingTurn() && ["searching", "streaming"].includes(state.status)) {
+      clearWorkflowWaitTimers();
+      if (
+        !state.streaming &&
+        !hasRestoredPendingTurn() &&
+        ["searching", "streaming", "degraded"].includes(state.status)
+      ) {
         state.status = "ready";
         state.statusText = "";
       }
@@ -1419,13 +1610,13 @@ import {
 
     if (activeTurn.public_status === "tool_running") {
       state.status = "searching";
-      state.statusText = normalizeToolActivityText(activeTurn.tool_activity_text);
+      state.statusText = workflowProgressFromTurn(activeTurn)?.label || normalizeToolActivityText(activeTurn.tool_activity_text);
       return;
     }
 
     if (activeTurn.public_status === "thinking") {
       state.status = "streaming";
-      state.statusText = "Generando respuesta...";
+      state.statusText = workflowProgressFromTurn(activeTurn)?.label || "Generando respuesta...";
       return;
     }
 
@@ -1580,18 +1771,23 @@ import {
           ...failedRetryState(turn.id, providerRetryAvailableAt(error))
         });
       } else if (isNonTerminalTurn(turn)) {
-        state.messages.splice(userIndex + 1, 0, {
+        const progress = workflowProgressFromTurn(turn) || workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE);
+        const assistant = {
           role: "assistant",
           content: "",
           citations: [],
           presentation: { mode: "none" },
           inserted_at: turn.inserted_at,
-          pendingLabel: pendingLabelForTurn(turn),
+          pendingLabel: progress.label,
+          workflowTrail: [progress],
           streaming: true,
           restoredPending: true,
           turnId: turn.id,
           ...clearedRetryState()
-        });
+        };
+
+        state.messages.splice(userIndex + 1, 0, assistant);
+        scheduleWorkflowWaitTimers(assistant, turn.inserted_at);
       }
     });
   };
@@ -1632,13 +1828,15 @@ import {
     const clientTurnId = createClientTurnId();
     invalidateSessionRefresh();
     state.messages.push({ role: "user", content, inserted_at: nowIso() });
+    const initialProgress = workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE);
     const assistant = {
       role: "assistant",
       content: "",
       citations: [],
       presentation: { mode: "none" },
       inserted_at: nowIso(),
-      pendingLabel: "Buscando en el catalogo...",
+      pendingLabel: initialProgress.label,
+      workflowTrail: [initialProgress],
       streaming: true,
       clientTurnId,
       turnId: null,
@@ -1648,7 +1846,8 @@ import {
     state.streaming = true;
     state.forceScrollBottom = true;
     clearErrorRecoveryRefresh();
-    setStatus("searching", "Buscando en el catalogo...");
+    scheduleWorkflowWaitTimers(assistant, assistant.inserted_at);
+    setStatus("streaming", initialProgress.label);
 
     try {
       const sessionId = await ensureSession();
@@ -1657,6 +1856,7 @@ import {
       markAssistantReady("");
     } catch (error) {
       if (error.name === "AbortError") {
+        clearWorkflowWaitTimers();
         return;
       }
 
@@ -1664,12 +1864,14 @@ import {
       assistant.content = fallbackText(error);
       assistant.citations = [];
       assistant.pendingLabel = "";
+      assistant.workflowTrail = [];
       assistant.turnId = error.turn?.id || assistant.turnId;
       Object.assign(
         assistant,
         failedRetryState(assistant.turnId, providerRetryAvailableAt(error))
       );
       state.streaming = false;
+      clearWorkflowWaitTimers();
       setStatus("error", statusText(error));
       scheduleErrorRecoveryRefresh(assistant.turnId);
     }
@@ -1678,6 +1880,7 @@ import {
   const markAssistantReady = (text) => {
     state.streaming = false;
     state.abortController = null;
+    clearWorkflowWaitTimers();
     clearErrorRecoveryRefresh();
     if (!state.open || !state.frameVisible) {
       state.unreadCount = Math.min(10, state.unreadCount + 1);
@@ -1707,13 +1910,17 @@ import {
     assistant.content = "";
     assistant.citations = [];
     assistant.presentation = { mode: "none" };
-    assistant.pendingLabel = "Buscando en el catalogo...";
+    const retryProgress = workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE);
+    assistant.inserted_at = nowIso();
+    assistant.pendingLabel = retryProgress.label;
+    assistant.workflowTrail = [retryProgress];
     assistant.streaming = true;
     Object.assign(assistant, clearedRetryState());
     state.streaming = true;
     state.forceScrollBottom = true;
     clearErrorRecoveryRefresh();
-    setStatus("searching", "Buscando en el catalogo...");
+    scheduleWorkflowWaitTimers(assistant, assistant.inserted_at);
+    setStatus("streaming", retryProgress.label);
 
     try {
       const sessionId = await ensureSession();
@@ -1722,6 +1929,7 @@ import {
       markAssistantReady("");
     } catch (error) {
       if (error.name === "AbortError") {
+        clearWorkflowWaitTimers();
         return;
       }
 
@@ -1729,11 +1937,13 @@ import {
       assistant.content = fallbackText(error);
       assistant.citations = [];
       assistant.pendingLabel = "";
+      assistant.workflowTrail = [];
       Object.assign(
         assistant,
         failedRetryState(error.turn?.id || assistant.turnId, providerRetryAvailableAt(error))
       );
       state.streaming = false;
+      clearWorkflowWaitTimers();
       setStatus("error", statusText(error));
       scheduleErrorRecoveryRefresh(assistant.turnId);
     }
@@ -1839,23 +2049,31 @@ import {
 
     if (event.name === "message_started") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
-      assistant.pendingLabel = "Pensando...";
-      setStatus("streaming", "Generando respuesta...");
+      setAssistantWorkflowProgress(assistant, payload.turn?.workflow_progress || "understanding");
     }
 
     if (event.name === "tool_call") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
-      assistant.pendingLabel = "Pensando...";
-      setStatus("searching", normalizeToolActivityText(payload.tool_activity_text || payload.turn?.tool_activity_text));
+      setAssistantWorkflowProgress(assistant, payload.turn?.workflow_progress || "checking_catalog");
+    }
+
+    if (event.name === "workflow_progress") {
+      assistant.turnId = payload.turn?.id || assistant.turnId;
+      setAssistantWorkflowProgress(
+        assistant,
+        payload.progress || payload.turn?.workflow_progress || DEFAULT_WORKFLOW_PHASE
+      );
     }
 
     if (event.name === "delta") {
       assistant.pendingLabel = "";
+      assistant.workflowTrail = [];
       assistant.content += payload.delta || "";
       render();
     }
 
     if (event.name === "completed") {
+      clearWorkflowWaitTimers();
       assistant.turnId = payload.turn?.id || assistant.turnId;
       assistant.content =
         payload.assistant_response?.content_redacted || assistant.content || "Listo.";
@@ -1863,12 +2081,14 @@ import {
       assistant.presentation = presentationFromPayload(payload);
       assistant.inserted_at = payload.assistant_response?.inserted_at || assistant.inserted_at || nowIso();
       assistant.pendingLabel = "";
+      assistant.workflowTrail = [];
       assistant.streaming = false;
       Object.assign(assistant, clearedRetryState());
       render();
     }
 
     if (event.name === "error") {
+      clearWorkflowWaitTimers();
       throw publicError(payload);
     }
 

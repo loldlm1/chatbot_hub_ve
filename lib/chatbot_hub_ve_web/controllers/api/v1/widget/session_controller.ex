@@ -135,9 +135,20 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       "inserted_at" => turn.inserted_at,
       "completed_at" => turn.completed_at
     }
+    |> maybe_put_workflow_progress(turn)
     |> maybe_put_tool_activity_text(turn)
     |> maybe_put("error", public_turn_error(turn))
   end
+
+  defp maybe_put_workflow_progress(payload, %Turn{status: status} = turn)
+       when status in ["queued", "running"] do
+    case ToolActivity.public_progress(turn.metadata || %{}) do
+      %{} = progress -> Map.put(payload, "workflow_progress", progress)
+      _other -> payload
+    end
+  end
+
+  defp maybe_put_workflow_progress(payload, _turn), do: payload
 
   defp maybe_put_tool_activity_text(
          payload,

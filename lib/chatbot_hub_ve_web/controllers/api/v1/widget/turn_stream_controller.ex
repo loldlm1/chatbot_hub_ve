@@ -69,6 +69,25 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     })
   end
 
+  defp sse(%StreamEvent{type: :workflow_progress, metadata: metadata}, turn) do
+    progress = public_workflow_progress(metadata)
+    public_status = public_status_for_progress(progress)
+
+    turn =
+      %{
+        turn
+        | status: "running",
+          public_status: public_status,
+          metadata: ToolActivity.put_progress_metadata(turn.metadata || %{}, progress["phase_id"])
+      }
+
+    encode_sse("workflow_progress", %{
+      "status" => "running",
+      "turn" => turn_json(turn),
+      "progress" => progress
+    })
+  end
+
   defp sse(%StreamEvent{type: :completed, metadata: metadata}, turn) do
     assistant_message = metadata["assistant_message"]
 
@@ -144,8 +163,19 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       public_status: turn.public_status,
       retry_count: turn.retry_count
     }
+    |> maybe_put_workflow_progress(turn)
     |> maybe_put_tool_activity_text(turn)
   end
+
+  defp maybe_put_workflow_progress(payload, %Turn{status: status} = turn)
+       when status in ["queued", "running"] do
+    case ToolActivity.public_progress(turn.metadata || %{}) do
+      %{} = progress -> Map.put(payload, :workflow_progress, progress)
+      _other -> payload
+    end
+  end
+
+  defp maybe_put_workflow_progress(payload, _turn), do: payload
 
   defp maybe_put_tool_activity_text(
          payload,
@@ -160,6 +190,17 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
   end
 
   defp maybe_put_tool_activity_text(payload, _turn), do: payload
+
+  defp public_status_for_progress(%{"phase_id" => "checking_catalog"}), do: "tool_running"
+  defp public_status_for_progress(_progress), do: "thinking"
+
+  defp public_workflow_progress(metadata) do
+    ToolActivity.public_progress(metadata) ||
+      Map.fetch!(
+        ToolActivity.progress_metadata("understanding"),
+        ToolActivity.workflow_progress_key()
+      )
+  end
 
   defp message_json(%Message{} = message) do
     %{

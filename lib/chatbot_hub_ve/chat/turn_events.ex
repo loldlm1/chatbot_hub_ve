@@ -50,12 +50,20 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
 
   def initial_events(%Turn{status: status, public_status: "tool_running", metadata: metadata})
       when status in ["queued", "running"],
-      do: [tool_event(metadata || %{})]
+      do: [tool_event(metadata || %{})] ++ initial_progress_events(metadata, "checking_catalog")
 
-  def initial_events(%Turn{public_status: "thinking"}), do: [started_event()]
+  def initial_events(%Turn{status: status, public_status: "thinking", metadata: metadata})
+      when status in ["queued", "running"],
+      do: [started_event()] ++ initial_progress_events(metadata, "understanding")
+
   def initial_events(_turn), do: []
 
   def started_event, do: StreamEvent.started(%{"stage" => "thinking"})
+
+  def progress_event(phase_id, metadata \\ %{}) do
+    phase_id = ToolActivity.progress_phase(metadata, phase_id)
+    StreamEvent.workflow_progress(ToolActivity.progress_metadata(phase_id))
+  end
 
   def tool_event(metadata \\ %{}) do
     metadata =
@@ -83,6 +91,16 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   defp topic(%Turn{} = turn), do: "chat_turn:#{turn.public_id}"
   defp terminal?(%Turn{status: status}), do: status in ["completed", "failed", "cancelled"]
   defp terminal_event?(%StreamEvent{type: type}), do: type in [:completed, :failed]
+
+  defp initial_progress_events(metadata, fallback_phase) do
+    case ToolActivity.public_progress(metadata || %{}) do
+      %{} = progress ->
+        [StreamEvent.workflow_progress(%{ToolActivity.workflow_progress_key() => progress})]
+
+      _other ->
+        [progress_event(fallback_phase)]
+    end
+  end
 
   defp tool_activity_metadata(%{} = metadata) do
     ToolActivity.metadata(metadata["tool_activity_text"] || metadata[:tool_activity_text])

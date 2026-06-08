@@ -201,7 +201,20 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   end
 
   defp public_status_metadata(metadata, "tool_running", progress_metadata) do
-    ToolActivity.put_metadata(metadata, progress_metadata_value(progress_metadata))
+    metadata
+    |> ToolActivity.clear_metadata()
+    |> ToolActivity.put_metadata(progress_metadata_value(progress_metadata))
+    |> ToolActivity.put_progress_metadata(
+      progress_metadata_phase(progress_metadata, "checking_catalog")
+    )
+  end
+
+  defp public_status_metadata(metadata, "thinking", progress_metadata) do
+    metadata
+    |> ToolActivity.clear_metadata()
+    |> ToolActivity.put_progress_metadata(
+      progress_metadata_phase(progress_metadata, "understanding")
+    )
   end
 
   defp public_status_metadata(metadata, _public_status, _progress_metadata) do
@@ -213,6 +226,12 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   end
 
   defp progress_metadata_value(_metadata), do: nil
+
+  defp progress_metadata_phase(%{} = metadata, default) do
+    ToolActivity.progress_phase(metadata, default)
+  end
+
+  defp progress_metadata_phase(_metadata, default), do: default
 
   defp public_provider_retry_metadata(%LLMError{metadata: metadata}) when is_map(metadata) do
     metadata

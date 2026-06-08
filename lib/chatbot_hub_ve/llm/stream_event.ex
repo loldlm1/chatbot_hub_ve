@@ -2,7 +2,7 @@ defmodule ChatbotHubVe.LLM.StreamEvent do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
 
-  @types ~w(started delta tool_call_delta completed failed)a
+  @types ~w(started delta tool_call_delta workflow_progress completed failed)a
 
   @enforce_keys [:type]
   defstruct [:type, :content, :response, :error, metadata: %{}]
@@ -20,6 +20,7 @@ defmodule ChatbotHubVe.LLM.StreamEvent do
   def started(metadata \\ %{}), do: new(:started, metadata: metadata)
   def delta(content, metadata \\ %{}), do: new(:delta, content: content, metadata: metadata)
   def tool_call_delta(metadata \\ %{}), do: new(:tool_call_delta, metadata: metadata)
+  def workflow_progress(metadata \\ %{}), do: new(:workflow_progress, metadata: metadata)
   def completed(%Response{} = response), do: new(:completed, response: response)
 
   def completed(%Response{} = response, metadata),

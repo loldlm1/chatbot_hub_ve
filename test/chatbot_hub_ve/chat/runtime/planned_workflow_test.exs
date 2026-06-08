@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
   import Mox
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Response
@@ -169,6 +170,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
        }}
     end)
 
+    assert :ok = TurnEvents.subscribe(turn)
+
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
                workflow_contract: "planned_tool_answer",
@@ -177,6 +180,13 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
     assert completed_turn.status == "completed"
     assert completed_turn.public_status == "completed"
+
+    progress_phases = collect_workflow_progress_phases()
+    assert "understanding" in progress_phases
+    assert "planning" in progress_phases
+    assert "checking_catalog" in progress_phases
+    assert "validating_options" in progress_phases
+    assert "preparing_answer" in progress_phases
 
     attempts = Attempts.list_for_session(scope, session)
 
@@ -752,6 +762,19 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
              "planner",
              "final_answer"
            ]
+  end
+
+  defp collect_workflow_progress_phases(acc \\ []) do
+    receive do
+      {:chat_turn_event, _turn_id,
+       %{type: :workflow_progress, metadata: %{"workflow_progress" => %{"phase_id" => phase}}}} ->
+        collect_workflow_progress_phases(acc ++ [phase])
+
+      {:chat_turn_event, _turn_id, _event} ->
+        collect_workflow_progress_phases(acc)
+    after
+      0 -> acc
+    end
   end
 
   defp native_llm_opts(extra) do

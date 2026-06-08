@@ -64,6 +64,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     allowed_next_actions =
       WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
+    notify_workflow_progress(opts, "planning")
+
     with {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
@@ -295,6 +297,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     workflow_contract = Map.fetch!(opts, :workflow_contract)
     ops = Map.fetch!(opts, :ops)
 
+    notify_workflow_progress(opts, "checking_catalog")
+
     with {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
@@ -333,6 +337,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       allowed_next_actions =
         WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
+
+      notify_workflow_progress(opts, "validating_options")
 
       with {:ok, after_prompt} <-
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
@@ -557,6 +563,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     allowed_next_actions =
       WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
+    notify_workflow_progress(opts, "validating_options")
+
     with {:ok, terminal_prompt} <-
            PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
@@ -632,6 +640,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     ops = Map.fetch!(opts, :ops)
 
     answer_grounding_context = tool_state.grounding_context
+
+    notify_workflow_progress(opts, "preparing_answer")
 
     attrs =
       attrs
@@ -1032,6 +1042,22 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(nil), do: true
   defp blank?(_value), do: false
+
+  defp notify_workflow_progress(%{} = opts, phase_id) do
+    ops = Map.fetch!(opts, :ops)
+
+    case Map.get(ops, :notify_workflow_progress) do
+      fun when is_function(fun, 3) ->
+        fun.(Map.fetch!(opts, :scope), Map.fetch!(opts, :attrs), phase_id)
+
+      _other ->
+        :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
 
   defp call!(ops, name), do: Map.fetch!(ops, name)
 end

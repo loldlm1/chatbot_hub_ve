@@ -35,6 +35,7 @@ export interface WidgetTurnPayload {
   status?: string | null;
   public_status?: string | null;
   tool_activity_text?: string | null;
+  workflow_progress?: WidgetWorkflowProgress | null;
   retry_count?: number | null;
   user_sequence?: number | null;
   assistant_sequence?: number | null;
@@ -54,6 +55,13 @@ export interface WidgetRetryState {
   retryAvailableAt: number | null;
 }
 
+export interface WidgetWorkflowProgress {
+  phase_id?: string | null;
+  phaseId?: string | null;
+  label?: string | null;
+  state?: string | null;
+}
+
 export interface WidgetMessage {
   role: "user" | "assistant" | string;
   content?: string;
@@ -62,6 +70,8 @@ export interface WidgetMessage {
   inserted_at?: string | null;
   timestamp?: string | null;
   streaming?: boolean;
+  pendingLabel?: string;
+  workflowTrail?: WidgetWorkflowProgress[];
   retryable?: boolean;
   retryAvailableAt?: number | null;
   turnId?: string | null;

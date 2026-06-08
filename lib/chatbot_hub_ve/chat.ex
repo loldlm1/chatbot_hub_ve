@@ -256,13 +256,16 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp publish_turn_started(%Scope{} = scope, %Turn{} = turn) do
+    metadata = ToolActivity.progress_metadata("understanding")
+
     turn =
-      case TurnLifecycle.update_public_status(scope, turn, "thinking") do
+      case TurnLifecycle.update_public_status(scope, turn, "thinking", metadata) do
         {:ok, updated_turn} -> updated_turn
         {:error, _reason} -> turn
       end
 
-    TurnEvents.broadcast(turn, TurnEvents.started_event())
+    safe_turn_event_broadcast(turn, TurnEvents.started_event())
+    safe_turn_event_broadcast(turn, TurnEvents.progress_event("understanding"))
     turn
   end
 
@@ -273,8 +276,35 @@ defmodule ChatbotHubVe.Chat do
         {:error, _reason} -> turn
       end
 
-    TurnEvents.broadcast(turn, TurnEvents.tool_event(metadata))
+    safe_turn_event_broadcast(turn, TurnEvents.tool_event(metadata))
+    safe_turn_event_broadcast(turn, TurnEvents.progress_event("checking_catalog", metadata))
     turn
+  end
+
+  defp publish_turn_workflow_progress(%Scope{} = scope, %Turn{} = turn, phase_id) do
+    metadata = ToolActivity.progress_metadata(phase_id)
+    public_status = public_status_for_progress(phase_id)
+
+    turn =
+      case TurnLifecycle.update_public_status(scope, turn, public_status, metadata) do
+        {:ok, updated_turn} -> updated_turn
+        {:error, _reason} -> turn
+      end
+
+    safe_turn_event_broadcast(turn, TurnEvents.progress_event(phase_id))
+    :ok
+  end
+
+  defp public_status_for_progress("checking_catalog"), do: "tool_running"
+  defp public_status_for_progress(_phase_id), do: "thinking"
+
+  defp safe_turn_event_broadcast(%Turn{} = turn, %StreamEvent{} = event) do
+    _ignored = TurnEvents.broadcast(turn, event)
+    :ok
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
   end
 
   defp fail_widget_turn(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
@@ -520,6 +550,7 @@ defmodule ChatbotHubVe.Chat do
       list_recent_messages: &list_recent_messages/2,
       maybe_mark_trace_completed: &maybe_mark_trace_completed/4,
       maybe_notify_tool_progress: &maybe_notify_tool_progress/1,
+      notify_workflow_progress: &notify_workflow_progress/3,
       prompt_budget: &prompt_budget/1,
       start_workflow_step: &WorkflowStepRecorder.start/4,
       tool_execution_opts: &tool_execution_opts/3
@@ -785,16 +816,34 @@ defmodule ChatbotHubVe.Chat do
 
     case Keyword.get(llm_opts, :on_tool_progress) do
       fun when is_function(fun, 1) ->
-        _ignored = fun.(metadata)
-        :ok
+        safe_progress_callback(fn -> fun.(metadata) end)
 
       fun when is_function(fun, 0) ->
-        _ignored = fun.()
-        :ok
+        safe_progress_callback(fun)
 
       _other ->
         :ok
     end
+  end
+
+  defp notify_workflow_progress(%Scope{} = scope, attrs, phase_id) do
+    case fetch_attr(attrs, :turn) do
+      %Turn{} = turn -> publish_turn_workflow_progress(scope, turn, phase_id)
+      _other -> :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
+
+  defp safe_progress_callback(fun) when is_function(fun, 0) do
+    _ignored = fun.()
+    :ok
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
   end
 
   defp context_recall_enabled?(attrs) do

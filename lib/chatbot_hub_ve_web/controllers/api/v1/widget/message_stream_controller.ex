@@ -61,6 +61,13 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
     })
   end
 
+  defp sse(%StreamEvent{type: :workflow_progress, metadata: metadata}) do
+    encode_sse("workflow_progress", %{
+      "status" => "running",
+      "progress" => public_workflow_progress(metadata)
+    })
+  end
+
   defp sse(%StreamEvent{type: :completed, metadata: metadata}) do
     assistant_message = metadata["assistant_message"]
 
@@ -168,4 +175,12 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.MessageStreamController do
   end
 
   defp safe_tool_progress(_tool_calls), do: []
+
+  defp public_workflow_progress(metadata) do
+    ToolActivity.public_progress(metadata) ||
+      Map.fetch!(
+        ToolActivity.progress_metadata("understanding"),
+        ToolActivity.workflow_progress_key()
+      )
+  end
 end

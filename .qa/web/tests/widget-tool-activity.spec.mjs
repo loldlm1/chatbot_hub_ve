@@ -5,7 +5,8 @@ const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_tool_activity_smok
 const SESSION_ID = "chat_sess_tool_activity_smoke";
 const TURN_ID = "chat_turn_tool_activity_smoke";
 const TOOL_ACTIVITY_TEXT = "Estoy revisando productos de limpieza disponibles.";
-const NOW = "2026-06-01T12:00:00Z";
+const NOW = new Date().toISOString();
+const EXPIRES_AT = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
 function widgetConfig() {
   return {
@@ -29,7 +30,7 @@ function activeSnapshot() {
       origin: HUB_URL,
       metadata: {},
       last_seen_at: NOW,
-      expires_at: "2026-06-08T12:00:00Z"
+      expires_at: EXPIRES_AT
     },
     messages: [
       {
@@ -50,7 +51,12 @@ function activeSnapshot() {
         assistant_sequence: null,
         inserted_at: NOW,
         completed_at: null,
-        tool_activity_text: TOOL_ACTIVITY_TEXT
+        tool_activity_text: TOOL_ACTIVITY_TEXT,
+        workflow_progress: {
+          phase_id: "checking_catalog",
+          label: "Consultando el catalogo",
+          state: "active"
+        }
       }
     ]
   };
@@ -64,7 +70,7 @@ function completedSnapshot() {
       origin: HUB_URL,
       metadata: {},
       last_seen_at: NOW,
-      expires_at: "2026-06-08T12:00:00Z"
+      expires_at: EXPIRES_AT
     },
     messages: [
       {
@@ -154,11 +160,12 @@ test("widget renders planner tool activity as transient status", async ({ page }
   await page.locator(".chv-launcher").click();
   await expect(page.locator(".chv-panel")).toBeVisible();
 
-  await expect(page.locator(".chv-status")).toContainText(TOOL_ACTIVITY_TEXT);
+  await expect(page.locator(".chv-status")).toContainText("Consultando el catalogo");
   await expect(page.locator(".chv-status__indicator")).toBeVisible();
 
   const pendingAssistant = page.locator(".chv-message--assistant").last();
-  await expect(pendingAssistant).toContainText("Pensando...");
+  await expect(pendingAssistant).toContainText("Consultando el catalogo");
+  await expect(pendingAssistant.locator(".chv-workflow-trail")).toBeVisible();
   await expect(pendingAssistant).not.toContainText(TOOL_ACTIVITY_TEXT);
 
   completed = true;
