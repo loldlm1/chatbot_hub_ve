@@ -4,8 +4,10 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
   import ChatbotHubVeWeb.AdminComponents
   import ChatbotHubVeWeb.AdminEvidenceComponents
 
+  alias ChatbotHubVe.Audit
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.AttemptComparison
+  alias ChatbotHubVe.AdminOperations.PromptPreview
   alias ChatbotHubVe.AdminOperations.ReturnPath
   alias ChatbotHubVe.Tenants
 
@@ -17,13 +19,16 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
     case AdminOperations.turn_workspace(scope, turn_id) do
       {:ok, workspace} ->
         return_to = ReturnPath.turn(tenant.id, workspace.session.id, params["return_to"])
+        assistant_profile = Tenants.get_assistant_profile(scope)
 
         {:ok,
          socket
          |> assign(:page_title, "Turn Workspace")
          |> assign(:tenant, tenant)
+         |> assign(:assistant_profile, assistant_profile)
          |> assign(:workspace, workspace)
          |> assign(:return_to, return_to)
+         |> assign(:prompt_previews, %{})
          |> assign(:comparison, AttemptComparison.from_turn(workspace, params["compare"]))}
 
       {:error, :not_found} ->
@@ -70,6 +75,31 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
            socket,
            :error,
            "Compare up to #{AttemptComparison.maximum_selection()} attempts."
+         )}
+    end
+  end
+
+  @impl true
+  def handle_event("reveal_prompt_preview", params, socket) do
+    case PromptPreview.reveal_from_workspace(socket.assigns.workspace, params,
+           assistant_profile: socket.assigns.assistant_profile
+         ) do
+      {:ok, preview} ->
+        record_prompt_preview_reveal(socket, preview)
+
+        {:noreply,
+         assign(
+           socket,
+           :prompt_previews,
+           Map.put(socket.assigns.prompt_previews, preview.key, preview)
+         )}
+
+      {:error, _reason} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Prompt preview is unavailable from retained safe evidence."
          )}
     end
   end
@@ -372,6 +402,9 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
             :for={manifest <- @workspace.diagnostics.prompt_manifests}
             manifest={manifest}
             id_prefix={"turn-workspace-#{@workspace.turn.id}-manifest"}
+            prompt_previews={@prompt_previews}
+            reveal_enabled={true}
+            reveal_event="reveal_prompt_preview"
           />
           <p :if={@workspace.diagnostics.prompt_manifests == []} class="text-sm text-base-content/60">
             No prompt manifest was captured for this turn.
@@ -425,6 +458,34 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
 
   defp maybe_put(params, _key, nil), do: params
   defp maybe_put(params, key, value), do: Map.put(params, key, value)
+
+  defp record_prompt_preview_reveal(socket, preview) do
+    operator = socket.assigns.current_operator
+    tenant = socket.assigns.tenant
+    turn = socket.assigns.workspace.turn
+
+    _ =
+      Audit.record(operator, "admin.prompt_preview.reveal",
+        tenant_id: tenant.id,
+        target_type: "chat_turn",
+        target_id: turn.id,
+        metadata: %{
+          attempt_id: preview.attempt_id,
+          evidence_id: preview.evidence_id,
+          exact: Map.get(preview, :exact?),
+          layer_id: preview.layer_id,
+          layer_index: preview.layer_index,
+          msg_index: preview.message_index,
+          preview_state: to_string(preview.state),
+          preview_type: preview.preview_type,
+          role: preview.role,
+          sha256: preview.sha256 || preview.content_sha256,
+          turn_id: turn.id
+        }
+      )
+
+    :ok
+  end
 
   defp duration_ms(nil), do: "-"
   defp duration_ms(value), do: "#{value} ms"

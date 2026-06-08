@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
   """
 
   alias ChatbotHubVe.AdminOperations.SafeEvidenceFormatter
+  alias ChatbotHubVe.AdminOperations.PromptPreview
   alias ChatbotHubVe.Chat.PromptLayerRegistry
   alias ChatbotHubVe.Chat.PromptManifest
 
@@ -99,7 +100,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
     spec = spec_for_layer(layer, manifest_phase)
     format = layer_format(layer, spec)
     format_label = format_label(format)
-    messages = layer_messages(layer, format)
+    messages = layer_messages(layer, format, spec)
     token_estimate = integer(layer["token_estimate"])
 
     %{
@@ -109,6 +110,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
       owner: layer["owner"] || spec_value(spec, :owner) || "unregistered",
       phase: layer["phase"] || spec_value(spec, :phase) || manifest_phase || "shared",
       tier: layer["tier"] || spec_value(spec, :tier) || "unavailable",
+      determinism: spec_value(spec, :determinism) || "unavailable",
       format: format,
       format_label: format_label,
       format_source: if(spec, do: "registry", else: "stored_manifest"),
@@ -118,11 +120,18 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
       message_count: length(messages),
       selection_state: :selected,
       selection_reason: "Selected in the persisted safe manifest.",
-      messages: messages
+      messages: messages,
+      preview:
+        PromptPreview.availability(%{
+          name: layer["name"] || "unclassified",
+          layer_id: layer["layer_id"] || spec_value(spec, :id) || "unregistered",
+          tier: layer["tier"] || spec_value(spec, :tier) || "unavailable",
+          phase: layer["phase"] || spec_value(spec, :phase) || manifest_phase || "shared"
+        })
     }
   end
 
-  defp layer_messages(layer, layer_format) do
+  defp layer_messages(layer, layer_format, spec) do
     layer
     |> Map.get("messages", [])
     |> List.wrap()
@@ -134,9 +143,9 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
         "format" => message["format"] || layer_format,
         "content_sha256" => message["content_sha256"],
         "token_estimate" => integer(message["token_estimate"]),
-        "layer_id" => message["layer_id"],
-        "layer_version" => message["layer_version"],
-        "tier" => message["tier"],
+        "layer_id" => message["layer_id"] || layer["layer_id"] || spec_value(spec, :id),
+        "layer_version" => message["layer_version"] || spec_value(spec, :version),
+        "tier" => message["tier"] || layer["tier"] || spec_value(spec, :tier),
         "persistence_policy" => message["persistence_policy"],
         "source_metadata" => message["source_metadata"] || %{}
       }
@@ -152,12 +161,25 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
         role: message_payload["role"],
         format: message_payload["format"],
         format_label: format_label(message_payload["format"]),
+        layer_id: message_payload["layer_id"],
+        layer_version: message_payload["layer_version"],
+        tier: message_payload["tier"] || "unavailable",
         token_estimate: message_payload["token_estimate"],
         content_sha256: message_payload["content_sha256"],
         content_sha256_short: short_sha(message_payload["content_sha256"]),
         persistence_policy: message_payload["persistence_policy"] || "unavailable",
         source_metadata: message_payload["source_metadata"],
-        representation: representation
+        representation: representation,
+        preview:
+          PromptPreview.availability(
+            %{
+              name: layer["name"] || "unclassified",
+              layer_id: layer["layer_id"] || spec_value(spec, :id) || "unregistered",
+              tier: layer["tier"] || spec_value(spec, :tier) || "unavailable",
+              phase: layer["phase"] || spec_value(spec, :phase) || "shared"
+            },
+            message_payload
+          )
       }
     end)
   end

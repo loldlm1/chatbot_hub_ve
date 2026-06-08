@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   use ChatbotHubVeWeb, :html
 
   alias ChatbotHubVe.AdminOperations.PromptEvidence
+  alias ChatbotHubVe.AdminOperations.PromptPreview
   alias ChatbotHubVe.Audit.JSONSanitizer
 
   attr :title, :string, required: true
@@ -744,6 +745,9 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   attr :manifest, :map, required: true
   attr :id_prefix, :string, default: "prompt-manifest"
   attr :open, :boolean, default: true
+  attr :prompt_previews, :map, default: %{}
+  attr :reveal_enabled, :boolean, default: false
+  attr :reveal_event, :string, default: "reveal_prompt_preview"
 
   def prompt_manifest_panel(assigns) do
     assigns =
@@ -909,7 +913,23 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                 </span>
               </summary>
               <div class="border-t border-base-300/70 p-3">
-                <div class="mb-2 flex justify-end">
+                <% preview_key = PromptPreview.key(@evidence, layer, message) %>
+                <% preview = Map.get(@prompt_previews, preview_key) %>
+                <% preview_copy_id =
+                  prompt_preview_copy_id(@id_prefix, @evidence, layer_index, message_index) %>
+                <div class="mb-2 flex flex-wrap justify-end gap-2">
+                  <button
+                    :if={@reveal_enabled && @reveal_event && message.preview[:revealable?]}
+                    type="button"
+                    class="btn btn-outline btn-xs"
+                    aria-label={"Reveal #{message.role} prompt preview"}
+                    phx-click={@reveal_event}
+                    phx-value-evidence_id={@evidence.id}
+                    phx-value-layer_index={layer.index}
+                    phx-value-message_index={message.index}
+                  >
+                    <.icon name="hero-eye" class="size-4" /> Reveal preview
+                  </button>
                   <button
                     type="button"
                     class="btn btn-ghost btn-xs"
@@ -927,11 +947,85 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                     data-copy-status-for={copy_id}
                   />
                 </div>
+                <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span class={["badge badge-sm", prompt_preview_state_class(message.preview.state)]}>
+                    {message.preview.label}
+                  </span>
+                  <span class="text-base-content/60">{message.preview.copy}</span>
+                </div>
                 <pre
                   id={copy_id}
                   class="max-h-[28rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs leading-relaxed"
                   data-safe-evidence-format={message.representation.format}
                 >{message.representation.content}</pre>
+                <section
+                  :if={preview}
+                  class="mt-3 rounded-md border border-warning/30 bg-warning/5 p-3"
+                  data-prompt-preview={preview.key}
+                  data-prompt-preview-state={preview.state}
+                >
+                  <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p class="text-xs font-bold uppercase tracking-[0.08em] text-warning">
+                        Owner prompt preview
+                      </p>
+                      <p class="mt-1 text-xs leading-5 text-base-content/65">
+                        {preview.copy_policy}
+                      </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class={["badge badge-sm", prompt_preview_state_class(preview.state)]}>
+                        {preview.label}
+                      </span>
+                      <button
+                        :if={preview[:copyable?]}
+                        type="button"
+                        class="btn btn-ghost btn-xs"
+                        aria-label={"Copy #{message.role} revealed prompt preview"}
+                        title="Copy revealed prompt preview"
+                        data-copy-control
+                        phx-click={
+                          Phoenix.LiveView.JS.dispatch("chv:copy",
+                            detail: %{target: preview_copy_id}
+                          )
+                        }
+                      >
+                        <.icon name="hero-clipboard" class="size-4" /> Copy
+                      </button>
+                      <span
+                        :if={preview[:copyable?]}
+                        id={"#{preview_copy_id}-copy-status"}
+                        class="sr-only"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        data-copy-status-for={preview_copy_id}
+                      />
+                    </div>
+                  </div>
+                  <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                    <.prompt_metric label="Source" value={preview.source_label} />
+                    <.prompt_metric label="Characters" value={preview.character_count} />
+                    <.prompt_metric
+                      label="Hash match"
+                      value={prompt_preview_match(preview[:content_sha256_matches?])}
+                    />
+                    <.prompt_metric
+                      label="Version match"
+                      value={prompt_preview_match(preview[:layer_version_matches?])}
+                    />
+                  </dl>
+                  <ul :if={preview.warnings != []} class="mt-3 space-y-1 text-xs text-base-content/65">
+                    <li :for={warning <- preview.warnings}>{warning}</li>
+                  </ul>
+                  <pre
+                    :if={preview[:available?]}
+                    id={preview_copy_id}
+                    class="mt-3 max-h-[32rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-md bg-base-100 p-3 text-xs leading-relaxed"
+                  >{preview.content}</pre>
+                  <p :if={!preview[:available?]} class="mt-3 text-xs text-base-content/65">
+                    No prompt text was reconstructed for this layer.
+                  </p>
+                </section>
               </div>
             </details>
             <p :if={layer.messages == []} class="text-xs text-base-content/60">
@@ -1081,10 +1175,25 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   defp prompt_format_badge_class("EMPTY"), do: "badge-ghost"
   defp prompt_format_badge_class(_format), do: "badge-neutral"
 
+  defp prompt_preview_state_class(:deterministic_exact), do: "badge-success"
+  defp prompt_preview_state_class(:deterministic_current_registry), do: "badge-warning"
+  defp prompt_preview_state_class(:redacted_preview), do: "badge-info"
+  defp prompt_preview_state_class(:hash_only_unavailable), do: "badge-ghost"
+  defp prompt_preview_state_class(:not_reconstructable), do: "badge-neutral"
+  defp prompt_preview_state_class(_state), do: "badge-neutral"
+
+  defp prompt_preview_match(true), do: "yes"
+  defp prompt_preview_match(false), do: "no"
+  defp prompt_preview_match(_value), do: "n/a"
+
   defp prompt_message_copy_id(id_prefix, evidence, layer_index, message_index) do
     [id_prefix, Map.get(evidence, :id, "unpersisted"), layer_index, message_index]
     |> Enum.map(&dom_token/1)
     |> Enum.join("-")
+  end
+
+  defp prompt_preview_copy_id(id_prefix, evidence, layer_index, message_index) do
+    prompt_message_copy_id(id_prefix, evidence, layer_index, message_index) <> "-preview"
   end
 
   defp dom_token(value) do

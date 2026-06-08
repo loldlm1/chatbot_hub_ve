@@ -8,6 +8,15 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
   alias ChatbotHubVe.Chat.PromptSpec
 
   @version "phase_50_prompt_layers_v1"
+  @deterministic_preview_ids MapSet.new(~w(
+    assistant_voice
+    final_answer_contract
+    planner_contract_after_tools
+    planner_contract_initial
+    planner_contract_terminal_decision
+    tool_orchestrator_contract
+    tool_orchestrator_preview
+  ))
 
   def version, do: @version
 
@@ -76,6 +85,14 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
     |> Enum.filter(& &1.cache_candidate?)
     |> Enum.sort_by(&{&1.priority, &1.id})
   end
+
+  def deterministic_preview_supported?(%PromptSpec{} = spec),
+    do: deterministic_preview_supported?(spec.id)
+
+  def deterministic_preview_supported?(id) when is_binary(id),
+    do: MapSet.member?(@deterministic_preview_ids, id)
+
+  def deterministic_preview_supported?(_id), do: false
 
   defp phase_allowed?(%PromptSpec{phase: :shared}, _phase), do: true
   defp phase_allowed?(%PromptSpec{phase: phase}, phase), do: true

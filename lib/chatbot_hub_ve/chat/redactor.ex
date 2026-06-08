@@ -17,6 +17,18 @@ defmodule ChatbotHubVe.Chat.Redactor do
 
   def redact(_content), do: {"", %{"redactions" => %{}}}
 
+  def redact_preview(content, opts \\ []) do
+    max_chars = Keyword.get(opts, :max_chars, 4_000)
+    {redacted, metadata} = redact(content)
+    redacted = String.trim(redacted)
+    truncated? = String.length(redacted) > max_chars
+
+    {
+      String.slice(redacted, 0, max_chars),
+      Map.merge(metadata, %{"max_chars" => max_chars, "truncated" => truncated?})
+    }
+  end
+
   defp replace({content, redactions}, type, regex, replacement) do
     count = regex |> Regex.scan(content) |> length()
     content = Regex.replace(regex, content, replacement)

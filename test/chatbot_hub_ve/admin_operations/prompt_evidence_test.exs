@@ -78,11 +78,15 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidenceTest do
     [contract_layer, workflow_layer] = evidence.layers
     assert contract_layer.format_label == "XML"
     assert contract_layer.format_source == "registry"
+    assert contract_layer.preview.state == :deterministic_current_registry
+    assert contract_layer.preview[:revealable?]
     assert workflow_layer.format_label == "XML"
     assert workflow_layer.format_source == "registry"
+    assert workflow_layer.preview.state == :redacted_preview
 
     [message] = contract_layer.messages
     assert message.content_sha256_short == String.slice(hash, 0, 12)
+    assert message.preview.state == :deterministic_current_registry
     assert message.representation.label == "XML"
     assert message.representation.content =~ "<prompt_message>"
     refute inspect(evidence) =~ "PRIVATE_PROMPT"

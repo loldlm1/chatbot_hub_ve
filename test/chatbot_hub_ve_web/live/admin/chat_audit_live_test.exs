@@ -1,8 +1,12 @@
 defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
+  alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.ContextManifests
+  alias ChatbotHubVe.Chat.Message
+  alias ChatbotHubVe.Chat.PromptBuilder
+  alias ChatbotHubVe.Chat.PromptLayerRegistry
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.AttemptIOAudits
@@ -636,6 +640,124 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
     refute html =~ "secret-token"
   end
 
+  test "turn audit owner reveals deterministic and redacted prompt previews with audit event", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "Mi correo es ana@example.com y token chv_wgt_secret",
+               client_turn_id: "prompt_preview_reveal_turn"
+             )
+
+    user_message = Repo.get!(Message, turn.user_message_id)
+    planner_contract = PromptBuilder.planner_prompt()
+
+    assert {:ok, attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "planner prompt"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => "planner",
+                 "route_id" => "openrouter/openai/gpt-oss-120b"
+               }
+             })
+
+    assert {:ok, manifest} =
+             ContextManifests.create_for_attempt(scope, attempt, %{
+               "input_token_estimate" => 120,
+               "source_tokens" => %{"planner_contract" => 90, "latest_user_message" => 30},
+               "metadata" => %{"prompt_kind" => "planner", "planner_stage" => "initial_plan"},
+               "layers" => [
+                 %{
+                   "name" => "planner_contract",
+                   "token_estimate" => 90,
+                   "messages" => [
+                     %{
+                       "role" => "system",
+                       "content_sha256" => sha256(planner_contract),
+                       "token_estimate" => 90,
+                       "layer_version" => PromptLayerRegistry.version()
+                     }
+                   ]
+                 },
+                 %{
+                   "name" => "latest_user_message",
+                   "token_estimate" => 30,
+                   "messages" => [
+                     %{
+                       "role" => "user",
+                       "format" => "text",
+                       "content_sha256" => sha256(user_message.content_redacted),
+                       "token_estimate" => 30,
+                       "source_metadata" => %{"sequence" => user_message.sequence}
+                     }
+                   ]
+                 }
+               ]
+             })
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{scope.tenant_id}/turns/#{turn.public_id}")
+
+    assert html =~ "Reveal preview"
+    refute html =~ "rol_planificador"
+    refute html =~ "ana@example.com"
+    refute html =~ "chv_wgt_secret"
+
+    html =
+      render_click(view, "reveal_prompt_preview", %{
+        "evidence_id" => to_string(manifest.id),
+        "layer_index" => "1",
+        "message_index" => "1"
+      })
+
+    assert html =~ "Owner prompt preview"
+    assert html =~ "Deterministic exact"
+    assert html =~ "rol_planificador"
+
+    html =
+      render_click(view, "reveal_prompt_preview", %{
+        "evidence_id" => to_string(manifest.id),
+        "layer_index" => "2",
+        "message_index" => "1"
+      })
+
+    assert html =~ "Redacted preview"
+    assert html =~ "[EMAIL]"
+    assert html =~ "[TOKEN]"
+    refute html =~ "ana@example.com"
+    refute html =~ "chv_wgt_secret"
+
+    events = Audit.list_events(tenant_id: scope.tenant_id, action: "admin.prompt_preview.reveal")
+
+    assert length(events) == 2
+    assert Enum.any?(events, &(&1.metadata["preview_state"] == "deterministic_exact"))
+    assert Enum.any?(events, &(&1.metadata["preview_state"] == "redacted_preview"))
+
+    assert Enum.all?(
+             events,
+             &(&1.metadata["layer_id"] in ["planner_contract_initial", "latest_user_message"])
+           )
+
+    safe_events = inspect(events)
+    refute safe_events =~ "rol_planificador"
+    refute safe_events =~ "ana@example.com"
+    refute safe_events =~ "chv_wgt_secret"
+  end
+
   test "turn audit shows planner-only answer step as skipped without duplicated attempt cost", %{
     conn: conn
   } do
@@ -717,5 +839,11 @@ defmodule ChatbotHubVeWeb.Admin.ChatAuditLiveTest do
 
     assert html =~ "planner_only"
     assert html =~ "skipped"
+  end
+
+  defp sha256(content) do
+    content
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
   end
 end

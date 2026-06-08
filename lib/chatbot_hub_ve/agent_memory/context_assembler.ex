@@ -16,6 +16,7 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.PromptXml
+  alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.PromptBudget
@@ -25,6 +26,21 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
   @version "agent_memory_context_assembler_v1"
   @agent_summary_types ~w(short current_state)
   @max_layer_chars 6_000
+  @preview_transcript_limit 24
+
+  def redacted_transcript_preview(messages, opts \\ [])
+
+  def redacted_transcript_preview(messages, opts) when is_list(messages) do
+    limit = Keyword.get(opts, :limit, @preview_transcript_limit)
+
+    messages
+    |> Enum.take(-limit)
+    |> Enum.map(&redacted_preview_line/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join("\n")
+  end
+
+  def redacted_transcript_preview(_messages, _opts), do: ""
 
   def assemble(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
       when is_list(chat_messages) do
@@ -620,6 +636,24 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssembler do
        do: String.trim(content) != ""
 
   defp transcript_message?(_message), do: false
+
+  defp redacted_preview_line(message) do
+    role = preview_value(message, :role) || "message"
+    sequence = preview_value(message, :sequence) || "-"
+    content = preview_value(message, :content_redacted) || preview_value(message, :content) || ""
+    {content, _metadata} = Redactor.redact_preview(content, max_chars: 1_200)
+
+    case String.trim(content) do
+      "" -> ""
+      content -> "#{sequence} #{role}: #{content}"
+    end
+  end
+
+  defp preview_value(map, key) when is_map(map) do
+    Map.get(map, key) || Map.get(map, to_string(key))
+  end
+
+  defp preview_value(_map, _key), do: nil
 
   defp reject_same_message(messages, nil), do: messages
 
