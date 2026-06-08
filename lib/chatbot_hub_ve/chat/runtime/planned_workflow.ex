@@ -270,6 +270,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       {:ok, result} ->
         {:ok, result}
 
+      {:error, failure} ->
+        {:error, failure}
+
       :continue ->
         complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
     end

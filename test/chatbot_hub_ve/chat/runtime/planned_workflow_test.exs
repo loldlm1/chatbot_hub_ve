@@ -11,6 +11,69 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   setup :verify_on_exit!
 
+  test "planner fast-path memory guard failure fails widget turn without final answer fallback" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, _result} =
+             Chat.append_user_message(scope, session, "Necesito reparar una fuga en la poceta")
+
+    assert {:ok, _result} =
+             Chat.append_assistant_message(
+               scope,
+               session,
+               "Lista anterior: silicon sanitario para poceta y llave de paso para la fuga."
+             )
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Cual de esas conviene mas?",
+               client_turn_id: "planned_memory_guard_fast_path_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "needs_clarification",
+             "other",
+             "",
+             answer_text: "Para recomendar utiles escolares, dime el grado del estudiante."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    assert {:error, %{turn: failed_turn, reason: reason}} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert reason.type == :invalid_response
+    assert reason.metadata["contract_failure"] == "planner_memory_guard_topic_drift"
+    assert reason.metadata["failure_category"] == "planner_memory_guard"
+
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+    assert failed_turn.error_type == "invalid_response"
+    assert failed_turn.error_message == "Planner-only answer is not supported by memory context"
+
+    assert [planner_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.status == "succeeded"
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+    assert planner_attempt.metadata["planner_stage"] == "initial_plan"
+
+    assert [%{phase: "planner"}] = WorkflowStateSnapshots.list_for_turn(scope, failed_turn)
+  end
+
   test "cap path completes through terminal_decision without another tool round" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
