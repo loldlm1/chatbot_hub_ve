@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-07
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Reopened for Sprint 16 staging reset
+**Status**: Complete
 
 ## Overview
 
@@ -1393,6 +1393,79 @@ intentionally left owner-managed after deploy.
 - Staging can be reset with a deployed-image command path and returns to a clean
   model-catalog baseline without tenants, stale conversations, or unsafe seed
   data.
+
+## Sprint 16 Closure
+
+Sprint 16 closed on June 8, 2026 after correcting the seed contract to be
+model-catalog-only, deploying the corrected image, and resetting staging.
+
+### Scope Correction
+
+- The initial Sprint 16 seed implementation created owner, tenant, origin,
+  widget token digest, widget settings, and a Spree e-commerce connection. That
+  was corrected before closure.
+- The final seed contract creates or updates only global OpenRouter model
+  catalog rows.
+- Owner bootstrap remains a separate release operation.
+- Tenant, widget, storefront origin, and e-commerce connection setup remain
+  owner-managed after deploy.
+
+### Implementation
+
+- Added release `seed` and `reset` commands plus release overlay scripts.
+- `bin/reset` now runs `drop -> create -> migrate -> seed` for the configured
+  database.
+- `priv/repo/seeds.exs` delegates to `ChatbotHubVe.Seeds`.
+- `ChatbotHubVe.Seeds` now upserts the global OpenRouter model catalog only and
+  does not create tenants, credentials, API keys, widget settings, e-commerce
+  records, conversations, usage rows, or synthetic dashboard history.
+- Sprint implementation commits:
+  - `a97bb612b769c445e60abf4e34a27f98f12b71f5`: initial reset support,
+    superseded for seed scope.
+  - `5279e51608b7fe3227d461c820e49a63a2be56c1`: final model-only seed
+    contract and deployed staging release.
+
+### Validation
+
+- Focused seed test: 2 tests, 0 failures.
+- Broader local precommit gate: 936 tests, 0 failures.
+- Staging deployed image: `5279e51608b7fe3227d461c820e49a63a2be56c1`.
+- Staging health: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- Staging reset completed from the deployed image with seed summary:
+  - `model_catalog.seeded_count`: 8
+  - `model_catalog.updated_count`: 8
+  - `model_catalog.route_count`: 8
+- Final safe aggregate counts after reset:
+  - users: 0
+  - tenants: 0
+  - origins: 0
+  - API keys: 0
+  - widget settings: 0
+  - e-commerce connections: 0
+  - catalog products: 0
+  - catalog sync runs: 0
+  - chat sessions: 0
+  - chat turns: 0
+  - chat messages: 0
+  - LLM attempts: 0
+  - usage events: 0
+  - OpenRouter models: 8
+  - selectable OpenRouter routes: 8
+- Current staging runtime routes were present and available for future tenant
+  selection:
+  - `openrouter/openai/gpt-oss-120b`
+  - `openrouter/openai/gpt-oss-20b`
+  - `openrouter/google/gemma-4-26b-a4b-it`
+
+### Residual Risks
+
+- There is intentionally no owner user after the clean reset. Owner bootstrap
+  must be run separately before admin login is possible.
+- There are intentionally no tenants or widget/e-commerce records after reset.
+  Storefront widget and admin correlation smoke are deferred until an owner
+  creates tenant/store configuration.
+- Staging still uses raw HTTP and direct port publishing; deploys continue to
+  require the documented stop-then-deploy sequence.
 
 ## Testing Strategy
 
