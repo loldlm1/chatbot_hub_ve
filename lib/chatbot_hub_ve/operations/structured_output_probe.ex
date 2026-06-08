@@ -250,7 +250,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbe do
     case Keyword.get(opts, :reasoning) do
       false -> nil
       value when is_map(value) -> value
-      _other -> %{effort: "medium", exclude: false}
+      _other -> %{effort: "medium", exclude: true}
     end
   end
 

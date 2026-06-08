@@ -118,6 +118,7 @@ defmodule ChatbotHubVe.Operations.StructuredOutputProbeTest do
     assert report.provider_require_parameters == true
     assert report.reasoning_enabled == true
     assert report.reasoning_effort == "medium"
+    assert report.reasoning_exclude == true
   end
 
   test "preserves response shape metadata when strict JSON parsing fails" do

@@ -1051,14 +1051,19 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.SettingsLive do
               label="Context budget"
               options={widget_prompt_budget_options()}
             />
-            <.input
-              field={f[:live_llm_daily_attempt_limit]}
-              type="number"
-              label="Daily live cap"
-              min="1"
-              max="1000"
-              step="1"
-            />
+            <div>
+              <.input
+                field={f[:live_llm_daily_attempt_limit]}
+                type="number"
+                label={WidgetSettings.live_llm_daily_attempt_limit_label()}
+                min="1"
+                max="1000"
+                step="1"
+              />
+              <p class="mt-1 text-xs leading-5 text-base-content/60">
+                {WidgetSettings.live_llm_daily_attempt_limit_help()}
+              </p>
+            </div>
             <.input
               field={f[:planner_reasoning_effort]}
               type="select"
@@ -1191,6 +1196,12 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.SettingsLive do
               <div>
                 <dt class="text-base-content/60">LLM retry budget</dt>
                 <dd class="font-medium">{@widget_settings.llm_response_retry_budget}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/60">Daily live cap</dt>
+                <dd class="font-medium">
+                  {@widget_settings.live_llm_daily_attempt_limit} OpenRouter attempts / UTC day
+                </dd>
               </div>
               <div>
                 <dt class="text-base-content/60">Planner attempts</dt>

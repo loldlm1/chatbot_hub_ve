@@ -23,7 +23,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       response_format?: true,
       tools?: false,
       structured_outputs?: true,
-      reasoning: %{effort: "medium", exclude: false}
+      reasoning: %{effort: "medium", exclude: true}
     },
     %{name: "tools_only", response_format?: false, tools?: true, reasoning: false},
     %{
@@ -47,7 +47,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterCapabilityProbe do
       structured_outputs?: true,
       tool_choice: "none",
       allow_tool_choice_without_tools?: true,
-      reasoning: %{effort: "medium", exclude: false}
+      reasoning: %{effort: "medium", exclude: true}
     }
   ]
 

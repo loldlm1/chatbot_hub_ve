@@ -85,9 +85,9 @@ defmodule Mix.Tasks.Assistant.StructuredProbe do
   defp reasoning_variants("openrouter") do
     [
       [reasoning: false],
-      [reasoning: %{effort: "low", exclude: false}],
-      [reasoning: %{effort: "medium", exclude: false}],
-      [reasoning: %{effort: "high", exclude: false}]
+      [reasoning: %{effort: "low", exclude: true}],
+      [reasoning: %{effort: "medium", exclude: true}],
+      [reasoning: %{effort: "high", exclude: true}]
     ]
   end
 

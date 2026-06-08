@@ -33,6 +33,10 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
           "structured_output_strict" => true,
           "response_format_sent" => true,
           "tools_sent" => false,
+          "reasoning_enabled" => true,
+          "reasoning_effort" => "high",
+          "reasoning_exclude" => true,
+          "reasoning_policy" => "tenant_phase_reasoning",
           "tool_chain_evidence_status" => "sufficient",
           "tool_loop_conclusion_present" => true
         }
@@ -96,6 +100,10 @@ defmodule ChatbotHubVe.LLM.ProviderPathEventsTest do
     assert succeeded_path.path_status == "succeeded"
     assert succeeded_path.request_flags["structured_output_requested"] == true
     assert succeeded_path.request_flags["response_format_sent"] == true
+    assert succeeded_path.request_flags["reasoning_enabled"] == true
+    assert succeeded_path.request_flags["reasoning_effort"] == "high"
+    assert succeeded_path.request_flags["reasoning_exclude"] == true
+    assert succeeded_path.request_flags["reasoning_policy"] == "tenant_phase_reasoning"
     assert succeeded_path.request_flags["tool_chain_evidence_status"] == "sufficient"
     assert succeeded_path.request_flags["tool_loop_conclusion_present"] == true
     assert succeeded_path.metadata["finish_reason"] == "stop"

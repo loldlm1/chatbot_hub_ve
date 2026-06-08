@@ -186,10 +186,14 @@ defmodule ChatbotHubVeWeb.Admin.TenantsLiveTest do
     tenant = tenant_fixture(name: "Routing Store")
     scope = Tenants.scope_for_tenant(tenant)
 
-    {:ok, view, _html} =
+    {:ok, view, html} =
       conn
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{tenant.id}/settings")
+
+    assert html =~ "Daily live attempt cap"
+    assert html =~ "One shopper message can consume multiple LLM attempts"
+    assert html =~ "paid routes may also be governed by daily cost budgets"
 
     html =
       render_submit(view, "update_llm_routing", %{

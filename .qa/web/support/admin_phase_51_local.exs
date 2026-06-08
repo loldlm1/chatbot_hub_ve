@@ -320,7 +320,10 @@ env = [
   {"PHASE51_ATTEMPT_ID", to_string(attempt.id)},
   {"PHASE51_SECOND_ATTEMPT_ID", to_string(second_attempt.id)},
   {"PHASE51_ADMIN_EMAIL", email},
-  {"PHASE51_ADMIN_PASSWORD", password}
+  {"PHASE51_ADMIN_PASSWORD", password},
+  {"ADMIN_TENANT_ID", to_string(tenant.id)},
+  {"ADMIN_EMAIL", email},
+  {"ADMIN_PASSWORD", password}
 ]
 
 System.delete_env("NO_COLOR")

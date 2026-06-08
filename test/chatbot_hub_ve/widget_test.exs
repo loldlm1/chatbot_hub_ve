@@ -29,6 +29,10 @@ defmodule ChatbotHubVe.WidgetTest do
       assert settings.llm_response_retry_budget == 1
       assert settings.max_native_tool_rounds == 3
       assert Settings.live_llm_routes_max() == 10
+      assert Settings.live_llm_daily_attempt_limit_label() == "Daily live attempt cap"
+
+      assert Settings.live_llm_daily_attempt_limit_help() =~
+               "One shopper message can consume multiple LLM attempts"
 
       assert settings.openrouter_provider_strategy == "weighted"
       assert Widget.effective_prompt_budget_mode(settings) == "8k"

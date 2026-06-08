@@ -10,9 +10,12 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
   alias ChatbotHubVe.Audit.JSONSanitizer
+  alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage.Analytics
   alias ChatbotHubVe.Usage.Analytics.Filters
+  alias ChatbotHubVe.Widget
+  alias ChatbotHubVe.Widget.Settings, as: WidgetSettings
 
   @contract "chatbot_hub_ve_admin_export"
   @version 1
@@ -308,9 +311,29 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
       "generated_at" => generated_at,
       "kind" => kind,
       "tenant" => %{"public_id" => scope.tenant_public_id},
+      "runtime_settings" => runtime_settings(scope, generated_at),
       "resource" => resource
     }
   end
+
+  defp runtime_settings(%Scope{} = scope, generated_at) do
+    settings = Widget.get_settings(scope)
+    date = DateTime.to_date(generated_at)
+
+    %{
+      "live_llm_daily_attempt_limit" => live_llm_daily_attempt_limit(settings),
+      "live_llm_daily_attempt_scope" => WidgetSettings.live_llm_daily_attempt_limit_scope(),
+      "live_llm_daily_attempt_window" => "utc_day",
+      "live_llm_daily_attempt_counted_on_generated_day" =>
+        BudgetPolicy.daily_openrouter_attempts(scope, date),
+      "live_llm_daily_attempt_note" => WidgetSettings.live_llm_daily_attempt_limit_help()
+    }
+  end
+
+  defp live_llm_daily_attempt_limit(%WidgetSettings{} = settings),
+    do: settings.live_llm_daily_attempt_limit
+
+  defp live_llm_daily_attempt_limit(_settings), do: nil
 
   defp timeline_export_row(row) do
     %{

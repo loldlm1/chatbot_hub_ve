@@ -416,7 +416,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
       metadata: %{
         "workflow_phase" => workflow_phase(phase),
         "validation_planner_stage" => planner_stage_for_phase(phase),
-        "reasoning" => %{effort: "medium", exclude: false},
+        "reasoning" => %{effort: "medium", exclude: true},
         "response_format" => response_format(phase)
       }
     })

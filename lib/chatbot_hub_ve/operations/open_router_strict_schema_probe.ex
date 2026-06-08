@@ -285,11 +285,11 @@ defmodule ChatbotHubVe.Operations.OpenRouterStrictSchemaProbe do
   defp response_format(:final_answer), do: RecommendationPresentation.response_format()
 
   defp reasoning(%Settings{} = settings, :planner) do
-    %{effort: settings.planner_reasoning_effort || "medium", exclude: false}
+    %{effort: settings.planner_reasoning_effort || "medium", exclude: true}
   end
 
   defp reasoning(%Settings{} = settings, :final_answer) do
-    %{effort: settings.final_answer_reasoning_min_effort || "medium", exclude: false}
+    %{effort: settings.final_answer_reasoning_min_effort || "medium", exclude: true}
   end
 
   defp llm_opts(%Settings{} = settings, attrs, route_count, healing_mode, opts) do

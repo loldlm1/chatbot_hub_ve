@@ -35,7 +35,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
 
     assert body["max_tokens"] == 4_096
     refute Map.has_key?(body, "max_completion_tokens")
-    assert body["reasoning"] == %{effort: "low", exclude: false}
+    assert body["reasoning"] == %{effort: "low", exclude: true}
     assert body["provider"].data_collection == "deny"
     assert body["provider"].require_parameters
     refute Map.has_key?(body["provider"], :sort)
@@ -116,7 +116,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
       })
 
     assert {:ok, body} = RequestBuilder.build(request)
-    assert body["reasoning"] == %{effort: "medium", exclude: false}
+    assert body["reasoning"] == %{effort: "medium", exclude: true}
   end
 
   test "applies route-level phase reasoning effort overrides" do
@@ -126,7 +126,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
         messages: [Message.new!(:user, "Planifica la respuesta")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: false}
+          "reasoning" => %{effort: "medium"}
         }
       })
 
@@ -135,7 +135,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
                reasoning_effort_overrides: %{"planner" => "low"}
              )
 
-    assert body["reasoning"] == %{effort: "low", exclude: false}
+    assert body["reasoning"] == %{effort: "low", exclude: true}
   end
 
   test "uses explicit OpenRouter token budget without serializing unsupported aliases" do
@@ -283,7 +283,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
                tools_enabled: true,
                tool_choice: "auto",
                provider_policy: %{require_parameters: true},
-               reasoning: %{effort: "medium", exclude: false}
+               reasoning: %{effort: "medium", exclude: true}
              )
 
     assert [%{"function" => %{"name" => "search_catalog"}} | _] = body["tools"]
@@ -292,7 +292,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilderTest do
     refute Map.has_key?(body, "structured_outputs")
     refute Map.has_key?(body, "plugins")
     assert body["provider"][:require_parameters] == true
-    assert body["reasoning"] == %{effort: "medium", exclude: false}
+    assert body["reasoning"] == %{effort: "medium", exclude: true}
   end
 
   test "serializes response healing once for strict non-streaming requests" do

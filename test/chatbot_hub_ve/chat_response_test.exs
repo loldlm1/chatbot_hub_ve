@@ -25,6 +25,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
       assert List.first(request.messages).role == "system"
       assert List.last(request.messages).role == "user"
       assert request.metadata["reasoning"].effort == "low"
+      assert request.metadata["reasoning"].exclude == true
       assert request.metadata["reasoning_effort"] == "low"
 
       {:ok,
@@ -578,6 +579,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "planner"
       assert request.metadata["reasoning_effort"] == "medium"
+      assert request.metadata["reasoning"].exclude == true
 
       {:ok,
        %Response{
@@ -596,6 +598,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert request.metadata["workflow_phase"] == "final_answer"
       assert request.metadata["reasoning_effort"] == "medium"
+      assert request.metadata["reasoning"].exclude == true
 
       assert Enum.any?(
                request.messages,

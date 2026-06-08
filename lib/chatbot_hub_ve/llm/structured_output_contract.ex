@@ -158,6 +158,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContract do
           opts
           |> Keyword.get(:reasoning)
           |> Kernel.||(request.metadata["reasoning"])
+          |> Kernel.||(OpenRouterRuntimeConfig.config()[:reasoning])
           |> Kernel.||(%{})
           |> ReasoningPolicy.apply_effort_override(
             request.metadata["workflow_phase"],

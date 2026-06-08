@@ -8,9 +8,15 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Usage.Analytics.Filters
+  alias ChatbotHubVe.Widget
 
   test "builds tenant-scoped diagnostic JSON without message or provider content" do
     scope = scope_fixture()
+    {:ok, settings} = Widget.get_or_create_settings(scope)
+
+    assert {:ok, _settings} =
+             Widget.update_settings(scope, settings, %{live_llm_daily_attempt_limit: 25})
+
     other_scope = scope_fixture()
     {session, turn, attempt} = failed_attempt_fixture(scope)
 
@@ -31,8 +37,21 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
       assert decoded["contract"] == "chatbot_hub_ve_admin_export"
       assert decoded["version"] == 1
       assert decoded["tenant"]["public_id"] == scope.tenant_public_id
+
+      assert decoded["runtime_settings"]["live_llm_daily_attempt_limit"] == 25
+
+      assert decoded["runtime_settings"]["live_llm_daily_attempt_scope"] ==
+               "tenant_openrouter_attempts_utc_day_when_live_qa_cap_applies"
+
+      assert decoded["runtime_settings"]["live_llm_daily_attempt_window"] == "utc_day"
+      assert decoded["runtime_settings"]["live_llm_daily_attempt_counted_on_generated_day"] == 1
+
+      assert decoded["runtime_settings"]["live_llm_daily_attempt_note"] =~
+               "One shopper message can consume multiple LLM attempts"
+
       refute result.content =~ "EXPORT_PRIVATE_CUSTOMER_MESSAGE"
       refute result.content =~ "EXPORT_PRIVATE_PROVIDER_BODY"
+      refute result.content =~ "EXPORT_PRIVATE_REASONING"
       refute result.content =~ "chv_adm_private_token"
     end
 
@@ -150,7 +169,9 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
                  "workflow_phase" => "answer",
                  "route_id" => "openrouter:preferred",
                  "provider_elapsed_ms" => 120,
-                 "failure_category" => "provider_timeout"
+                 "failure_category" => "provider_timeout",
+                 "hidden_reasoning" => "EXPORT_PRIVATE_REASONING",
+                 "reasoning" => %{"content" => "EXPORT_PRIVATE_REASONING"}
                }
              })
 

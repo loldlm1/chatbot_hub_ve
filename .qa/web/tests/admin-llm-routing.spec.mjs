@@ -15,7 +15,7 @@ async function signInAndOpenTenant(page) {
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}#llm-routing`, {
+  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/settings#llm-routing`, {
     waitUntil: "domcontentloaded"
   });
   await page.waitForFunction(() => window.liveSocket?.isConnected?.(), null, { timeout: 15_000 });
@@ -43,6 +43,11 @@ test("admin tenant settings splits widget experience and LLM routing forms", asy
   await expect(page.getByText("3 fixed")).toBeVisible();
   await expect(page.getByText("Tool retries")).toBeVisible();
   await expect(page.getByText("Evidence-gated")).toBeVisible();
+  await expect(page.getByText("Daily live attempt cap")).toBeVisible();
+  await expect(page.getByText("One shopper message can consume multiple LLM attempts")).toBeVisible();
+  await expect(
+    page.getByText("paid routes may also be governed by daily cost budgets")
+  ).toBeVisible();
 
   const routeTextarea = page.locator('textarea[name="widget[live_llm_routes]"]');
   await expect(routeTextarea).toBeVisible();

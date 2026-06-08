@@ -143,7 +143,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
         "input_hash" => :crypto.hash(:sha256, "prompt"),
         "input_message_count" => 1,
         "workflow_phase" => "answer",
-        "reasoning" => %{effort: "medium", exclude: false},
+        "reasoning" => %{effort: "medium", exclude: true},
         "response_format" => RecommendationPresentation.response_format()
       }
     })

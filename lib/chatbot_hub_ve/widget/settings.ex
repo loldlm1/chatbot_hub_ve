@@ -78,6 +78,16 @@ defmodule ChatbotHubVe.Widget.Settings do
 
   def live_llm_routes_max, do: @live_llm_routes_max
 
+  def live_llm_daily_attempt_limit_label, do: "Daily live attempt cap"
+
+  def live_llm_daily_attempt_limit_help do
+    "Applies to tenant OpenRouter attempts for live QA and free-route paths in a UTC day. One shopper message can consume multiple LLM attempts; paid routes may also be governed by daily cost budgets."
+  end
+
+  def live_llm_daily_attempt_limit_scope do
+    "tenant_openrouter_attempts_utc_day_when_live_qa_cap_applies"
+  end
+
   def default_attrs do
     %{
       enabled: true,

@@ -14,7 +14,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
         messages: [Message.new!(:user, "Hola")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: false},
+          "reasoning" => %{effort: "medium"},
           "response_format" => PlannerDecision.response_format()
         }
       })
@@ -32,7 +32,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["tools_sent"] == false
     assert metadata["reasoning_enabled"] == true
     assert metadata["reasoning_effort"] == "high"
-    assert metadata["reasoning_exclude"] == false
+    assert metadata["reasoning_exclude"] == true
     assert metadata["reasoning_policy"] == "tenant_phase_reasoning"
     assert metadata["plugins_sent"] == true
     assert metadata["plugin_ids"] == ["response-healing"]
@@ -64,6 +64,29 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
     assert metadata["plugins_sent"] == true
     assert metadata["plugin_ids"] == ["other-plugin"]
     assert metadata["response_healing_requested"] == false
+  end
+
+  test "records configured OpenRouter reasoning default when request metadata omits it" do
+    request =
+      Request.new!(scope_fixture(), %{
+        session_public_id: "chat_sess_public",
+        model: "openai/gpt-oss-120b",
+        messages: [Message.new!(:user, "Hola")],
+        metadata: %{
+          "workflow_phase" => "answer",
+          "response_format" => PlannerDecision.response_format()
+        }
+      })
+
+    metadata =
+      StructuredOutputContract.attempt_metadata(
+        %{provider_name: "openrouter", model: "openai/gpt-oss-120b", request: request},
+        provider_policy: %{require_parameters: true}
+      )
+
+    assert metadata["reasoning_enabled"] == true
+    assert metadata["reasoning_effort"] == "low"
+    assert metadata["reasoning_exclude"] == true
   end
 
   test "records explicit OpenRouter response healing opt-out" do
@@ -112,7 +135,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputContractTest do
         messages: [Message.new!(:user, "Hola")],
         metadata: %{
           "workflow_phase" => "planner",
-          "reasoning" => %{effort: "medium", exclude: false},
+          "reasoning" => %{effort: "medium", exclude: true},
           "response_format" => PlannerDecision.response_format()
         }
       })
