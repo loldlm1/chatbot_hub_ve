@@ -4,6 +4,7 @@ defmodule ChatbotHubVe.Release do
   installed.
   """
   alias ChatbotHubVe.Accounts
+  alias ChatbotHubVe.Seeds
 
   @app :chatbot_hub_ve
 
@@ -18,6 +19,28 @@ defmodule ChatbotHubVe.Release do
   def rollback(repo, version) do
     load_app()
     {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
+  end
+
+  def seed do
+    load_app()
+
+    Seeds.run!(
+      require_owner?: true,
+      require_tenant_public_id?: true,
+      require_origin?: true
+    )
+    |> Seeds.print_summary()
+  end
+
+  def reset do
+    load_app()
+
+    for repo <- repos() do
+      reset_repo(repo)
+      {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
+    end
+
+    seed()
   end
 
   def create_operator_from_env do
@@ -48,6 +71,23 @@ defmodule ChatbotHubVe.Release do
     # Many platforms require SSL when connecting to the database
     Application.ensure_all_started(:ssl)
     Application.ensure_loaded(@app)
+  end
+
+  defp reset_repo(repo) do
+    adapter = repo.__adapter__()
+    config = repo.config()
+
+    case adapter.storage_down(config) do
+      :ok -> IO.puts("Dropped database for #{inspect(repo)}.")
+      {:error, :already_down} -> IO.puts("Database for #{inspect(repo)} is already down.")
+      {:error, term} -> raise "Could not drop database for #{inspect(repo)}: #{inspect(term)}"
+    end
+
+    case adapter.storage_up(config) do
+      :ok -> IO.puts("Created database for #{inspect(repo)}.")
+      {:error, :already_up} -> IO.puts("Database for #{inspect(repo)} is already up.")
+      {:error, term} -> raise "Could not create database for #{inspect(repo)}: #{inspect(term)}"
+    end
   end
 
   defp create_operator(email, password, status) do

@@ -2,10 +2,9 @@
 #
 #     mix run priv/repo/seeds.exs
 #
-# Inside the script, you can read and write to any of your
-# repositories directly:
-#
-#     ChatbotHubVe.Repo.insert!(%ChatbotHubVe.SomeSchema{})
-#
-# We recommend using the bang functions (`insert!`, `update!`
-# and so on) as they will fail if something goes wrong.
+# The seed is intentionally limited to production-like operational baseline
+# data. It does not create conversations, transcripts, usage events, or
+# synthetic dashboard history.
+
+ChatbotHubVe.Seeds.run()
+|> ChatbotHubVe.Seeds.print_summary()

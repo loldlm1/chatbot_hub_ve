@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-07
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Complete
+**Status**: Reopened for Sprint 16 staging reset
 
 ## Overview
 
@@ -1275,6 +1275,121 @@ Rails widget workflow, a focused quality audit, and a final audited deployment.
 - The immediate rollback image includes the validated Phase 51 candidate but
   predates the closure-only audit fixes. The older fully audited Phase 50
   release remains available if a deeper rollback is required.
+
+## Sprint 16: Staging Database Reset And Production Seed Contract
+
+**Goal**: Provide and execute a controlled staging database reset path that
+drops stale conversation/dashboard state, recreates the database from
+migrations, and seeds only the production-like baseline data needed by the hub.
+
+**Batch**: 16 of 16.
+
+**Complexity**: High. This Sprint intentionally performs destructive database
+work in staging and touches release/deployment operations, seed data,
+tenant-scoped settings, token digests, and LLM route initialization.
+
+### Task 16.1: Confirm Reset Preconditions
+
+- **Location**: this plan, staging runbook, deployment commands
+- **Description**: Re-open the archived plan, confirm the user explicitly
+  approved a staging reset, verify the worktree is clean, and identify token
+  alignment risks before dropping the database.
+- **Dependencies**: Sprint 15
+- **Acceptance Criteria**:
+  - Reset approval is recorded in this Sprint.
+  - The reset is scoped to staging only.
+  - The low-privilege storefront widget token alignment risk is explicit.
+- **Validation**: Plan update and command preflight.
+
+### Task 16.2: Define Production-Like Seed Contract
+
+- **Location**:
+  - `priv/repo/seeds.exs`
+  - seed/release support modules
+  - staging runbook
+- **Description**: Define the records the hub should have immediately after a
+  reset and keep the seed idempotent for future staging rebuilds.
+- **Dependencies**: Task 16.1
+- **Acceptance Criteria**:
+  - Seed creates one owner operator from environment variables.
+  - Seed creates one tenant, approved storefront origin, widget settings, and a
+    read-only e-commerce connection using a runtime credential environment
+    variable instead of a stored raw token.
+  - Seed stores widget credentials as digests and can preserve an existing raw
+    staging widget token when supplied.
+  - Seed does not create conversations, chat labels, transcripts, usage rows, or
+    audit clutter beyond required system state.
+- **Validation**: Focused seed tests and database count checks.
+
+### Task 16.3: Implement Release Reset And Seed Support
+
+- **Location**:
+  - `lib/chatbot_hub_ve/seeds.ex`
+  - `lib/chatbot_hub_ve/release.ex`
+  - `rel/overlays/bin/`
+  - deployment/runbook docs
+- **Description**: Add deployed-image commands for seed and reset so staging can
+  run `drop -> create -> migrate -> seed` without ad hoc application code.
+- **Dependencies**: Task 16.2
+- **Acceptance Criteria**:
+  - `mix run priv/repo/seeds.exs` delegates to the seed module.
+  - Release `seed` runs migrations' resulting schema and writes only the seed
+    baseline.
+  - Release `reset` drops, creates, migrates, and seeds the configured database.
+  - Commands avoid logging raw credentials, provider keys, or supplied widget
+    tokens.
+- **Validation**: Focused tests, compile, and local seed dry run.
+
+### Task 16.4: Validate Model Catalog Compatibility
+
+- **Location**:
+  - OpenRouter model catalog migrations
+  - widget settings seed
+  - staging config
+- **Description**: Ensure the seeded widget route IDs come from the migrated
+  OpenRouter catalog and remain tenant-selectable for current staging models.
+- **Dependencies**: Task 16.3
+- **Acceptance Criteria**:
+  - Seeded route IDs match validated and enabled model catalog entries.
+  - Current staging model IDs are accepted without requiring a new catalog
+    migration.
+  - Disabled, discarded, or unknown model routes are not seeded.
+- **Validation**: Focused test and current OpenRouter/catalog check.
+
+### Task 16.5: Execute Staging Reset
+
+- **Location**: staging host and deployed image
+- **Description**: Deploy reset support if required, stop the staging app, run
+  the release reset from the deployed image, and restart or redeploy the app.
+- **Dependencies**: Task 16.4
+- **Acceptance Criteria**:
+  - Staging database is recreated from migrations.
+  - Seed baseline exists after reset.
+  - Old conversation labels/dashboard state are gone.
+  - Storefront widget alignment is preserved when the current raw widget token
+    can be supplied securely; otherwise the rotation requirement is recorded.
+- **Validation**: Migration, health, seed summary, and clean-count checks.
+
+### Task 16.6: Verify Clean Baseline And Close Sprint
+
+- **Location**: this plan, staging runbook, final handoff
+- **Description**: Confirm the reset staging app is healthy and record the
+  resulting commit, deployment/reset evidence, checks, and residual risks.
+- **Dependencies**: Task 16.5
+- **Acceptance Criteria**:
+  - Admin dashboard/chatbot screens no longer show stale bad labels.
+  - Seeded tenant, origin, widget settings, and e-commerce connection exist.
+  - Chat sessions/conversations are empty after reset.
+  - The staging correlation smoke passes when widget token alignment is
+    preserved.
+  - Sprint 16 closure notes are added to this archived plan.
+- **Validation**: Focused local checks, `mix precommit`, staging health, and
+  compact staging smoke.
+
+**Demo/Validation**:
+
+- Staging can be reset with a deployed-image command path and returns to a clean
+  production-like baseline without stale conversations or unsafe seed data.
 
 ## Testing Strategy
 
