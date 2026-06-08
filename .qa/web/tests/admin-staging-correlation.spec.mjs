@@ -1,0 +1,369 @@
+import { expect, test } from "@playwright/test";
+
+const LIVE_STAGING = process.env.PHASE51_STAGING_CORRELATION === "true";
+const STORE_URL =
+  process.env.WIDGET_ORIGIN ||
+  process.env.STOREFRONT_URL ||
+  "http://82.39.186.26:34159";
+const HUB_URL = process.env.HUB_URL || "http://82.39.186.26:34160";
+const TENANT_PUBLIC_ID =
+  process.env.WIDGET_TENANT_PUBLIC_ID ||
+  process.env.OPENROUTER_VALIDATION_TENANT_PUBLIC_ID;
+const EXISTING_SESSION_ID = process.env.PHASE51_STAGING_SESSION_ID;
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const TEST_PROMPT =
+  process.env.WIDGET_TEST_PROMPT ||
+  "Necesito un martillo para reparaciones domesticas. Recomiendame una opcion disponible del catalogo, indica su precio y explica brevemente por que conviene.";
+
+const requiredEnvironment = [TENANT_PUBLIC_ID, ADMIN_EMAIL, ADMIN_PASSWORD];
+const forbiddenStrings = [
+  "PHASE51_EVIDENCE_PRIVATE_CUSTOMER_TEXT",
+  "PHASE51_EVIDENCE_PRIVATE_PROVIDER_BODY",
+  "PHASE51_EVIDENCE_PRIVATE_AUTHORIZATION"
+];
+
+test.use({ screenshot: "off", trace: "off", video: "off" });
+
+function safeDiagnostic(value) {
+  return value
+    .replace(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/g, "[redacted-token]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/https?:\/\/[^\s"')]+/g, (url) => {
+      try {
+        const parsed = new URL(url);
+        return `${parsed.origin}${parsed.pathname}`;
+      } catch {
+        return "[redacted-url]";
+      }
+    })
+    .slice(0, 240);
+}
+
+function isHubRequest(url) {
+  try {
+    return new URL(url).origin === new URL(HUB_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
+function expectSanitized(content) {
+  for (const forbidden of forbiddenStrings) expect(content).not.toContain(forbidden);
+  expect(content).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]{16,}/i);
+  expect(content).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
+}
+
+async function expectSafePage(page) {
+  const evidence = await page.evaluate(() => ({
+    html: document.documentElement.innerHTML,
+    url: window.location.href
+  }));
+
+  expectSanitized(evidence.html);
+  expectSanitized(evidence.url);
+}
+
+async function downloadText(page, linkName) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: linkName, exact: true }).click()
+  ]);
+  const stream = await download.createReadStream();
+  const chunks = [];
+
+  for await (const chunk of stream) chunks.push(chunk);
+
+  const result = {
+    filename: download.suggestedFilename(),
+    content: Buffer.concat(chunks).toString("utf8")
+  };
+
+  await download.delete();
+  return result;
+}
+
+async function runWidgetWorkflow(page) {
+  const statuses = { config: [], sessionCreate: [], turnStream: [] };
+  const widgetErrors = [];
+
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+
+    const source = message.location().url;
+    if (source.includes("/widget/") || source.includes("/api/v1/widget/")) {
+      widgetErrors.push(safeDiagnostic(message.text()));
+    }
+  });
+  page.on("pageerror", (error) => widgetErrors.push(safeDiagnostic(error.message)));
+  page.on("requestfailed", (request) => {
+    const pathname = new URL(request.url()).pathname;
+
+    if (pathname.includes("/widget/") || pathname.includes("/api/v1/widget/")) {
+      widgetErrors.push(
+        `${request.method()} ${pathname} ${safeDiagnostic(
+          request.failure()?.errorText || "request_failed"
+        )}`
+      );
+    }
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    const pathname = new URL(response.url()).pathname;
+
+    if (request.method() === "GET" && pathname === "/api/v1/widget/config") {
+      statuses.config.push(response.status());
+    } else if (request.method() === "POST" && pathname === "/api/v1/widget/sessions") {
+      statuses.sessionCreate.push(response.status());
+    } else if (request.method() === "POST" && pathname.endsWith("/turns/stream")) {
+      statuses.turnStream.push(response.status());
+    }
+  });
+
+  await page.goto(STORE_URL, { waitUntil: "domcontentloaded" });
+
+  const embed = page.locator('script[src*="/widget/v1/embed.js"]');
+  await expect(embed).toHaveCount(1);
+  await expect(embed).toHaveAttribute("data-tenant-public-id", TENANT_PUBLIC_ID);
+  expect(
+    await embed.evaluate((element) => {
+      const token = element.getAttribute("data-widget-token");
+      element.setAttribute("data-widget-token", "[redacted]");
+      return token?.startsWith("chv_wgt_");
+    }),
+    "storefront embed provides a low-privilege widget token"
+  ).toBe(true);
+
+  const frame = page.frameLocator('iframe[src*="/widget/v1/frame"]');
+  await expect(frame.locator(".chv-launcher")).toBeVisible();
+  await frame.locator(".chv-launcher").click();
+  await expect(frame.locator(".chv-panel")).toBeVisible();
+
+  await frame.locator("body").evaluate((body) => {
+    const retrySelector = "[data-action='retry-turn']";
+    const markRetryObserved = () => {
+      if (body.querySelector(retrySelector)) {
+        body.setAttribute("data-chv-live-retry-observed", "true");
+      }
+    };
+
+    body.setAttribute("data-chv-live-retry-observed", "false");
+    markRetryObserved();
+    new MutationObserver(markRetryObserved).observe(body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class", "disabled", "hidden"]
+    });
+  });
+
+  const assistantCount = await frame.locator(".chv-message--assistant").count();
+  await frame.locator("#chv-message-input").fill(TEST_PROMPT);
+  await frame.locator(".chv-send").click();
+
+  const assistant = frame.locator(".chv-message--assistant").nth(assistantCount);
+  await expect(assistant).toBeVisible({ timeout: 120_000 });
+  await expect
+    .poll(async () => (await assistant.textContent())?.trim().length || 0, {
+      message: "assistant response becomes non-empty",
+      timeout: 120_000
+    })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(async () => assistant.locator(".chv-product-card").count(), {
+      message: "assistant renders catalog-backed recommendation cards",
+      timeout: 120_000
+    })
+    .toBeGreaterThan(0);
+  await expect(frame.locator("#chv-message-input")).toBeEnabled({ timeout: 120_000 });
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+  await page.waitForTimeout(2_000);
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+
+  const retryObserved = await frame
+    .locator("body")
+    .getAttribute("data-chv-live-retry-observed");
+  const sessionId = await frame.locator("body").evaluate((_body, tenantPublicId) => {
+    const prefix = `chv:session:${tenantPublicId}:`;
+
+    return Array.from(
+      { length: window.localStorage.length },
+      (_value, index) => window.localStorage.key(index)
+    )
+      .filter((key) => key?.startsWith(prefix))
+      .map((key) => window.localStorage.getItem(key))
+      .find((value) => value?.startsWith("chat_sess_"));
+  }, TENANT_PUBLIC_ID);
+
+  expect(retryObserved).toBe("false");
+  expect(sessionId).toMatch(/^chat_sess_/);
+  expect(statuses.config).toContain(200);
+  expect(statuses.sessionCreate).toEqual([201]);
+  expect(statuses.turnStream).toEqual([200]);
+  expect(widgetErrors, widgetErrors.join("\n")).toEqual([]);
+
+  return { sessionId, statuses };
+}
+
+async function loginToAdmin(page) {
+  await page.goto(`${HUB_URL}/admin/login`, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Email").fill(ADMIN_EMAIL);
+  await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`${HUB_URL}/admin`);
+}
+
+async function tenantIdFromAdmin(page) {
+  await page.goto(`${HUB_URL}/admin/tenants`, { waitUntil: "domcontentloaded" });
+  const publicId = page.getByText(TENANT_PUBLIC_ID, { exact: true }).first();
+  await expect(publicId).toBeVisible();
+  const record = publicId.locator("xpath=ancestor::*[self::tr or self::article][1]");
+  const href = await record.locator('a[href^="/admin/tenants/"]').first().getAttribute("href");
+  const match = href?.match(/^\/admin\/tenants\/(\d+)$/);
+
+  expect(match, "tenant overview link exposes an internal tenant id").not.toBeNull();
+  return match[1];
+}
+
+test("real widget workflow reconciles through the Phase 51 admin", async ({ page }) => {
+  test.skip(!LIVE_STAGING, "set PHASE51_STAGING_CORRELATION=true for the live staging audit");
+  test.skip(requiredEnvironment.some((value) => !value), "staging environment is incomplete");
+  test.setTimeout(240_000);
+
+  const adminErrors = [];
+  const failedRequests = [];
+  const failedResponses = [];
+  const widget = EXISTING_SESSION_ID
+    ? { sessionId: EXISTING_SESSION_ID, statuses: null, reusedExistingSession: true }
+    : { ...(await runWidgetWorkflow(page)), reusedExistingSession: false };
+
+  expect(widget.sessionId).toMatch(/^chat_sess_/);
+
+  page.on("console", (message) => {
+    if (message.type() === "error" && isHubRequest(message.location().url)) {
+      adminErrors.push(safeDiagnostic(message.text()));
+    }
+  });
+  page.on("pageerror", (error) => adminErrors.push(safeDiagnostic(error.message)));
+  page.on("requestfailed", (request) => {
+    if (isHubRequest(request.url())) {
+      failedRequests.push(
+        `${request.method()} ${new URL(request.url()).pathname} ${safeDiagnostic(
+          request.failure()?.errorText || "request_failed"
+        )}`
+      );
+    }
+  });
+  page.on("response", (response) => {
+    if (isHubRequest(response.url()) && response.status() >= 400) {
+      failedResponses.push(
+        `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`
+      );
+    }
+  });
+
+  await loginToAdmin(page);
+  const tenantId = await tenantIdFromAdmin(page);
+  const tenantRoot = `${HUB_URL}/admin/tenants/${tenantId}`;
+
+  await page.goto(`${HUB_URL}/admin`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
+  await expect(page.locator(`[data-tenant-id="${tenantId}"]:visible`).first()).toBeVisible();
+  await expectSafePage(page);
+
+  await page.goto(`${HUB_URL}/admin/analytics`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator('[data-analytics-workspace="global"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reliability summary" })).toBeVisible();
+  await expectSafePage(page);
+
+  await page.goto(`${tenantRoot}/llm-operations`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator('[data-analytics-workspace="tenant"]')).toBeVisible();
+  await expect(page.getByText("Tenant scope is fixed by this workspace")).toBeVisible();
+  await expect(page.getByText("First-pass success", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recovered success", { exact: true })).toBeVisible();
+
+  const analyticsExport = await downloadText(page, "Export aggregate CSV");
+  expect(analyticsExport.filename).toContain("-analytics-");
+  expect(analyticsExport.content).toContain('"date","attempts","succeeded","failed"');
+  expectSanitized(analyticsExport.content);
+  await expectSafePage(page);
+
+  await page.goto(`${tenantRoot}/conversations/${widget.sessionId}`, {
+    waitUntil: "domcontentloaded"
+  });
+  await expect(page.locator(`[data-session-workspace="${widget.sessionId}"]`)).toBeVisible();
+  await expect(page.getByText("Provider requests", { exact: true })).toBeVisible();
+  await expect(page.getByText("Estimated cost", { exact: true })).toBeVisible();
+
+  const turnRecord = page.locator("[data-session-turn]").last();
+  await expect(turnRecord).toBeVisible();
+  const turnId = await turnRecord.getAttribute("data-session-turn");
+  expect(turnId).toMatch(/^chat_turn_/);
+
+  const sessionExport = await downloadText(page, "Export safe JSON");
+  expect(sessionExport.filename).toContain("-session-");
+  expectSanitized(sessionExport.content);
+  await expectSafePage(page);
+
+  await page.goto(`${tenantRoot}/turns/${turnId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator(`[data-turn-workspace="${turnId}"]`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow timeline" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Route, schema, tool, and runtime evidence" }))
+    .toBeVisible();
+  await expect(page.getByText("Retry and fallback", { exact: true })).toBeVisible();
+  await expect(page.getByText("Prompt, workflow, and structured evidence", { exact: true }))
+    .toBeVisible();
+  await expect(page.locator("[data-workflow-event]")).not.toHaveCount(0);
+
+  const attemptHref = await page
+    .locator('a[href*="/attempts/"]')
+    .last()
+    .getAttribute("href");
+  const attemptMatch = attemptHref?.match(/\/attempts\/(\d+)/);
+  expect(attemptMatch, "turn timeline links to a provider attempt").not.toBeNull();
+  const attemptId = attemptMatch[1];
+
+  const turnExport = await downloadText(page, "Export safe JSON");
+  expect(turnExport.filename).toContain("-turn-");
+  expectSanitized(turnExport.content);
+  await expectSafePage(page);
+
+  await page.goto(`${tenantRoot}/attempts/${attemptId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator(`[data-attempt-inspector="${attemptId}"]`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Outcome, route, retry, and timing" }))
+    .toBeVisible();
+  await expect(page.getByText("Usage and cost", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Prompt references and structured evidence" }))
+    .toBeVisible();
+  await expect(page.getByText("Raw safe metadata", { exact: true })).toBeVisible();
+
+  const diagnosis = page.locator('[aria-label="Diagnosis"]');
+  if ((await diagnosis.count()) > 0) {
+    await expect(diagnosis.getByText("Advisory only", { exact: true })).toBeVisible();
+    await expect(diagnosis.locator("a, button")).toHaveCount(0);
+  }
+
+  const attemptExport = await downloadText(page, "Export safe JSON");
+  expect(attemptExport.filename).toContain("-attempt-");
+  expectSanitized(attemptExport.content);
+  await expectSafePage(page);
+
+  expect(adminErrors, adminErrors.join("\n")).toEqual([]);
+  expect(failedRequests, failedRequests.join("\n")).toEqual([]);
+  expect(failedResponses, failedResponses.join("\n")).toEqual([]);
+
+  console.log(
+    `phase51_staging_correlation ${JSON.stringify({
+      tenantPublicId: TENANT_PUBLIC_ID,
+      sessionId: widget.sessionId,
+      turnId,
+      attemptId,
+      retryObserved: false,
+      requestStatuses: widget.statuses,
+      reusedExistingSession: widget.reusedExistingSession,
+      adminErrorCount: adminErrors.length,
+      requestFailureCount: failedRequests.length,
+      failedResponseCount: failedResponses.length
+    })}`
+  );
+});

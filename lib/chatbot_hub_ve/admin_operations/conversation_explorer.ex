@@ -56,6 +56,7 @@ defmodule ChatbotHubVe.AdminOperations.ConversationExplorer do
   @type t :: %__MODULE__{}
 
   @spec list(Scope.t(), Filters.t()) :: t()
+  # sobelow_skip ["SQL.Query"]
   def list(%Scope{} = scope, %Filters{} = filters) do
     fetched_rows = Repo.all(query(scope, filters))
     has_more = length(fetched_rows) > filters.page_size

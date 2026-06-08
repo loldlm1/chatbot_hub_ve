@@ -168,6 +168,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 50 LLM Prompt Runtime Architecture:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
+- Phase 51 Admin LLM Operations UX And Audit Alignment:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-51-admin-llm-operations-ux-and-audit-alignment-plan.md`.
 
 ## Planning Principles
 
@@ -2214,7 +2217,7 @@ e-commerce contracts.
 - Sprint 12 release `31566e3126a1791852f36216ee6e8e4c51e6e501`
   remains the recorded rollback target.
 
-**Admin UI boundary and follow-up candidate:**
+**Admin UI boundary and Phase 51 promotion:**
 
 - Phase 50 was backend-first, but not frontend-zero. It updated shared admin
   audit rendering and tests while the existing session, turn, and attempt pages
@@ -2227,12 +2230,72 @@ e-commerce contracts.
   repeated tables, safe JSON fallbacks, implementation-oriented labels,
   limited cross-screen filtering/comparison, and incomplete responsive and
   accessibility proof for the full operator workflow.
-- A dedicated next phase is justified for admin operations UX: consolidate the
-  session-to-turn-to-attempt hierarchy, create progressive disclosure for
-  prompt/runtime evidence, explain token and retry budgets in operator terms,
-  add failure triage and comparison workflows, remove duplicated diagnostics,
-  and validate all admin surfaces across desktop and mobile without exposing
-  raw prompts, secrets, or unsafe provider bodies.
+- This work is promoted to Phase 51. The implementation plan is
+  `docs/archive/phase-51-admin-llm-operations-ux-and-audit-alignment-plan.md`.
+
+## Phase 51: Admin LLM Operations UX And Audit Alignment
+
+**Status:** Complete. Detailed implementation plan archived at
+`docs/archive/phase-51-admin-llm-operations-ux-and-audit-alignment-plan.md`.
+
+**Goal:** Align the full Phoenix LiveView admin with the Phase 50 backend
+architecture through an owner-only, responsive operations console with a global
+overview, persistent tenant workspace, progressive audit disclosure,
+deterministic failure diagnosis, recommended next actions, safe format-aware
+evidence, analytics, filtering, copying, and sanitized export.
+
+**Scope:**
+
+- Consolidate admin authorization to the owner role during development.
+- Reorganize global and tenant routes while preserving temporary deep-link
+  redirects.
+- Replace dense session, turn, and attempt audit pages with a coherent
+  conversation-to-workflow investigation journey.
+- Present Summary, Diagnostics, and Raw safe metadata levels.
+- Pretty-print allowlisted safe JSON and XML structural projections with
+  consistent indentation without exposing raw prompts or provider bodies.
+- Add deterministic failure diagnosis and recommended next actions.
+- Add bounded global and tenant LLM analytics, URL-driven filters, comparison,
+  copy controls, and audited sanitized exports.
+- Align the remaining tenant, catalog, RAG, integration, model, economics, and
+  job surfaces with the responsive admin shell.
+- Validate locally and on staging by correlating a real Rails storefront widget
+  workflow through the redesigned admin, then run a focused quality audit and
+  final deployment.
+
+**Execution policy:**
+
+- Critical/security-sensitive.
+- Execute exactly one Sprint per batch.
+- Validate and commit every Sprint before continuing.
+- Preserve public widget, REST, SSE, token, postMessage, storage, and read-only
+  e-commerce contracts.
+
+**Completion:**
+
+- Owner-only authorization, canonical global and tenant routes, persistent
+  tenant navigation, URL-driven filters, deterministic diagnosis, bounded
+  analytics, progressive prompt evidence, and sanitized exports are complete.
+- All remaining admin surfaces use the responsive shell and passed desktop,
+  tablet, phone, short-phone, accessibility, overflow, console, request, and
+  secrecy checks.
+- Sprint 15 deployed the candidate, confirmed all 66 migrations up, and
+  correlated one bounded real Rails widget workflow through the global, tenant,
+  conversation, turn, attempt, prompt-evidence, analytics, and export views.
+- The workflow rendered catalog cards with no retry CTA. Its admin correlation
+  reported four attempts and zero browser errors, request failures, or failed
+  responses.
+- The focused audit found no critical or high-severity Phase 51 defects. It
+  fixed a browser-visible token-rotation error detail, an unreachable
+  prompt-evidence fallback, and a staging selector that could target a hidden
+  mobile tenant card.
+- `mix precommit` passed with 934 tests, the Phase 51 browser harness passed 14
+  tests with 2 expected skips, and `mix quality.agent` passed all six checks.
+- The audited staging release is the Sprint 15 closure commit. The immediate
+  rollback image is
+  `9f6144dd3ed8c0e583ef9352c3b7d81341464d1e_uncommitted_617df6b2b445b5ae`.
+- Residual staging tradeoffs remain raw HTTP and a short maintenance window for
+  direct `34160:4000` publishing. They do not change the application contract.
 
 ## Phase Planning Rule
 

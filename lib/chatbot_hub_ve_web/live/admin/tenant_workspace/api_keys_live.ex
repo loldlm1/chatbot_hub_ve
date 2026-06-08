@@ -119,8 +119,8 @@ defmodule ChatbotHubVeWeb.Admin.TenantWorkspace.ApiKeysLive do
              })
              |> load_keys()}
 
-          {:error, reason} ->
-            {:noreply, put_flash(socket, :error, "Could not rotate token: #{inspect(reason)}")}
+          {:error, _reason} ->
+            {:noreply, put_flash(socket, :error, "Could not rotate token.")}
         end
 
       nil ->

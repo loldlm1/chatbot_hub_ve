@@ -101,6 +101,8 @@ defmodule ChatbotHubVeWeb.Admin.ExportController do
     )
   end
 
+  # Export content is built by SanitizedExport's allowlists and byte limits.
+  # sobelow_skip ["XSS.SendResp"]
   defp send_export(conn, export) do
     conn
     |> put_resp_header("content-type", export.content_type)

@@ -33,6 +33,14 @@ Current status:
   `31566e3126a1791852f36216ee6e8e4c51e6e501`.
   See the merged Sprint 12 and Sprint 13 reports in
   `docs/archive/phase-50-llm-prompt-runtime-architecture-plan.md`.
+- Phase 51 completed on June 7, 2026. The audited release is the Sprint 15
+  closure commit recorded by the deployment handoff. The immediate rollback
+  image is
+  `9f6144dd3ed8c0e583ef9352c3b7d81341464d1e_uncommitted_617df6b2b445b5ae`.
+  One bounded Rails widget workflow produced catalog cards with no retry CTA,
+  then reconciled through the global overview, tenant analytics, conversation,
+  turn, attempt, prompt evidence, and sanitized export surfaces with zero
+  browser, request, or failed-response errors.
 
 ## Phase 50 Real Widget QA
 
@@ -61,9 +69,10 @@ The test intentionally:
 Before the live run, execute the non-provider shell checks:
 
 ```bash
+cd .qa/web
 BASE_URL=http://82.39.186.26:34159 \
 HUB_URL=http://82.39.186.26:34160 \
-npm --prefix .qa/web exec -- playwright test \
+npx playwright test \
   tests/staging-widget.spec.mjs \
   --project=chromium \
   --reporter=dot
@@ -82,6 +91,51 @@ types, for example `["string", "null"]`, rather than omitting the property from
 `required`. A provider HTTP `400` mentioning an invalid response schema is a
 contract defect and should be fixed before treating the widget retry CTA as a
 frontend-state problem.
+
+## Phase 51 Admin Correlation QA
+
+The Phase 51 staging test combines one explicit live widget request with an
+owner-only admin investigation. Keep `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and
+`OPENROUTER_VALIDATION_TENANT_PUBLIC_ID` in the environment. Do not put their
+values or generated public correlation IDs in commands, reports, screenshots,
+traces, or committed files. Use only the reviewed synthetic catalog prompt in
+the test; never substitute real customer text.
+
+```bash
+cd .qa/web
+PHASE51_STAGING_CORRELATION=true \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+npm run test:admin-staging-correlation
+```
+
+The live mode:
+
+- Reads the low-privilege widget token from the Rails embed and immediately
+  replaces its DOM attribute with `[redacted]`.
+- Sends exactly one bounded synthetic catalog request.
+- Requires a non-empty catalog-card response and no retry CTA.
+- Correlates only safe identifiers and aggregate facts through global, tenant,
+  session, turn, attempt, prompt-evidence, analytics, and export views.
+- Reads downloads in memory, checks them for token and authorization patterns,
+  deletes them, and keeps screenshots, traces, and video disabled.
+
+For an admin-only confirmation after a deploy, reuse the safe public session ID
+in an environment variable. This does not issue another provider request:
+
+```bash
+cd .qa/web
+PHASE51_STAGING_CORRELATION=true \
+PHASE51_STAGING_SESSION_ID="${PHASE51_STAGING_SESSION_ID:?set safe public session id}" \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+npm run test:admin-staging-correlation
+```
+
+The June 7, 2026 closure run completed one live workflow with four persisted
+attempts, no retry CTA, and no browser/request failures. The admin-only rerun
+passed the same investigation and safe-export path without additional provider
+spend.
 
 ## Phase 47 Planned Tool Answer QA
 

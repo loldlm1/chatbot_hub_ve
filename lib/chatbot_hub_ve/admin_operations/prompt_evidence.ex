@@ -445,6 +445,4 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
       :error -> Map.get(map, to_string(key), default)
     end
   end
-
-  defp value(_map, _key, default), do: default
 end
