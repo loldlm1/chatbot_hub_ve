@@ -20,9 +20,13 @@ Current status:
 - `/up` returns `{"status":"ok","app":"chatbot_hub_ve"}`.
 - `/admin` redirects to `/admin/login`.
 - Database migrations are up.
-- Initial owner operator bootstrap has been run with the configured staging env.
-- Rails storefront widget smoke passed on May 12, 2026 after rotating the Hub widget token in the Spree operator admin.
-- Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that changes widget assets.
+- Sprint 16 reset/bootstrap completed on June 8, 2026 at release
+  `9dfe1c644c0c1b44266b12d5c6f641393f50efc3`: one owner login exists, owner
+  authentication succeeds, and tenants/widget/e-commerce/chat data are empty.
+- Rails storefront widget smoke is deferred until the owner creates the tenant,
+  storefront origin, widget token, and e-commerce connection after deploy.
+- Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that
+  changes widget assets and after tenant/widget setup exists.
 - Phase 47 completed on June 2, 2026 at staging commit
   `7087fed475267fd55d111449804dd82c30c65f35`; the final route-order tool smoke
   passed with visible route diagnostics and a clean sampled log scan.

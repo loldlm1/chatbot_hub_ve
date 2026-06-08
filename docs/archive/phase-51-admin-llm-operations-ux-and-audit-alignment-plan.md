@@ -1446,9 +1446,13 @@ corrected image, and resetting staging to an owner-ready clean baseline.
 
 - Focused seed and release tests: 5 tests, 0 failures.
 - Broader local precommit gate: 939 tests, 0 failures.
-- Staging deployed image: replaced by the owner-ready Sprint 16 follow-up
-  release.
+- Staging deployed image:
+  `9dfe1c644c0c1b44266b12d5c6f641393f50efc3`.
 - Staging health: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- Admin entry: `/admin` redirects to `/admin/login`; `/admin/login` returns
+  HTTP 200.
+- Owner authentication check: `owner_auth_ok: true` using configured staging
+  env credentials without printing them.
 - Staging reset completed from the deployed image with seed summary:
   - `model_catalog.seeded_count`: 8
   - `model_catalog.updated_count`: 8
