@@ -2,8 +2,9 @@ defmodule ChatbotHubVe.Seeds do
   @moduledoc """
   Idempotent platform seed baseline.
 
-  Seeds are intentionally limited to global LLM model catalog data. Operator,
-  tenant, widget, origin, and e-commerce connection setup remains owner-managed
+  Seeds are intentionally limited to global LLM model catalog data. Operator
+  login setup is handled by release bootstrap/reset from runtime environment.
+  Tenant, widget, origin, and e-commerce connection setup remains owner-managed
   after deploy.
   """
 

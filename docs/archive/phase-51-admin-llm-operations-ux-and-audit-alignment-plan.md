@@ -1280,7 +1280,9 @@ Rails widget workflow, a focused quality audit, and a final audited deployment.
 
 **Goal**: Provide and execute a controlled staging database reset path that
 drops stale conversation/dashboard state, recreates the database from
-migrations, and seeds only platform-level LLM model catalog data.
+migrations, seeds only platform-level LLM model catalog data, and bootstraps an
+owner login from runtime environment so the admin dashboard is immediately
+usable without creating tenants or e-commerce records.
 
 **Batch**: 16 of 16.
 
@@ -1302,41 +1304,48 @@ intentionally left owner-managed after deploy.
   - Tenant/store setup is explicitly out of seed scope.
 - **Validation**: Plan update and command preflight.
 
-### Task 16.2: Define Model-Only Seed Contract
+### Task 16.2: Define Model-Only Seed Contract And Owner Bootstrap Boundary
 
 - **Location**:
   - `priv/repo/seeds.exs`
   - seed/release support modules
   - staging runbook
 - **Description**: Define the platform LLM records the hub should have
-  immediately after a reset and keep the seed idempotent for future staging
-  rebuilds.
+  immediately after a reset, keep the seed idempotent for future staging
+  rebuilds, and keep owner creation in a runtime bootstrap path instead of seed
+  data.
 - **Dependencies**: Task 16.1
 - **Acceptance Criteria**:
   - Seed creates or updates only global OpenRouter model catalog rows.
   - Seed does not create owners, tenants, origins, widget settings, API keys, or
     e-commerce connections.
-  - Owner bootstrap remains a separate release operation.
+  - Owner bootstrap remains separate from seed data and runs from
+    `ADMIN_EMAIL`/`ADMIN_PASSWORD` when release bootstrap/reset is executed.
   - Tenant/store setup remains an owner-managed post-deploy workflow.
   - Seed does not create conversations, chat labels, transcripts, usage rows, or
     audit clutter.
 - **Validation**: Focused seed tests and database count checks.
 
-### Task 16.3: Implement Release Reset And Seed Support
+### Task 16.3: Implement Release Reset, Bootstrap, And Seed Support
 
 - **Location**:
   - `lib/chatbot_hub_ve/seeds.ex`
   - `lib/chatbot_hub_ve/release.ex`
   - `rel/overlays/bin/`
   - deployment/runbook docs
-- **Description**: Add deployed-image commands for seed and reset so staging can
-  run `drop -> create -> migrate -> seed` without ad hoc application code.
+- **Description**: Add deployed-image commands for seed, bootstrap, and reset so
+  production can run `migrate -> seed -> bootstrap owner` and staging can run
+  `drop -> create -> migrate -> seed -> bootstrap owner` without ad hoc
+  application code.
 - **Dependencies**: Task 16.2
 - **Acceptance Criteria**:
   - `mix run priv/repo/seeds.exs` delegates to the seed module.
   - Release `seed` runs migrations' resulting schema and writes only the seed
     model catalog baseline.
-  - Release `reset` drops, creates, migrates, and seeds the configured database.
+  - Release `bootstrap` migrates, seeds the global model catalog, and creates or
+    updates the owner login from runtime environment.
+  - Release `reset` drops, creates, migrates, seeds, and creates or updates the
+    owner login from runtime environment.
   - Commands do not require or log raw credentials, provider keys, widget
     tokens, or e-commerce credentials.
 - **Validation**: Focused tests, compile, and local seed dry run.
@@ -1366,6 +1375,7 @@ intentionally left owner-managed after deploy.
 - **Acceptance Criteria**:
   - Staging database is recreated from migrations.
   - Model catalog seed baseline exists after reset.
+  - Owner login exists after reset so the admin dashboard is usable.
   - Old conversation labels/dashboard state are gone.
   - No tenant, widget, origin, or e-commerce records are seeded.
 - **Validation**: Migration, health, seed summary, and clean-count checks.
@@ -1380,6 +1390,7 @@ intentionally left owner-managed after deploy.
   - Admin dashboard/chatbot screens no longer show stale bad labels.
   - OpenRouter model catalog rows exist and current staging routes are
     selectable.
+  - One active owner can log in to the admin dashboard.
   - No tenants exist until an owner creates them after deploy.
   - Chat sessions/conversations are empty after reset.
   - Any widget or Rails storefront smoke is deferred until owner-managed tenant
@@ -1391,13 +1402,14 @@ intentionally left owner-managed after deploy.
 **Demo/Validation**:
 
 - Staging can be reset with a deployed-image command path and returns to a clean
-  model-catalog baseline without tenants, stale conversations, or unsafe seed
-  data.
+  owner-ready model-catalog baseline without tenants, stale conversations, or
+  unsafe seed data.
 
 ## Sprint 16 Closure
 
 Sprint 16 closed on June 8, 2026 after correcting the seed contract to be
-model-catalog-only, deploying the corrected image, and resetting staging.
+model-catalog-only, adding release-level owner bootstrap, deploying the
+corrected image, and resetting staging to an owner-ready clean baseline.
 
 ### Scope Correction
 
@@ -1406,15 +1418,20 @@ model-catalog-only, deploying the corrected image, and resetting staging.
   was corrected before closure.
 - The final seed contract creates or updates only global OpenRouter model
   catalog rows.
-- Owner bootstrap remains a separate release operation.
+- Owner bootstrap remains separate from seed data, but the release bootstrap and
+  reset commands run it from `ADMIN_EMAIL`/`ADMIN_PASSWORD` so owners can use
+  the admin dashboard immediately after setup.
 - Tenant, widget, storefront origin, and e-commerce connection setup remain
   owner-managed after deploy.
 
 ### Implementation
 
-- Added release `seed` and `reset` commands plus release overlay scripts.
-- `bin/reset` now runs `drop -> create -> migrate -> seed` for the configured
-  database.
+- Added release `seed`, `bootstrap`, and `reset` commands plus release overlay
+  scripts.
+- `bin/bootstrap` now runs `migrate -> seed -> bootstrap owner` for
+  non-destructive production or staging setup.
+- `bin/reset` now runs `drop -> create -> migrate -> seed -> bootstrap owner`
+  for the configured database.
 - `priv/repo/seeds.exs` delegates to `ChatbotHubVe.Seeds`.
 - `ChatbotHubVe.Seeds` now upserts the global OpenRouter model catalog only and
   does not create tenants, credentials, API keys, widget settings, e-commerce
@@ -1423,20 +1440,22 @@ model-catalog-only, deploying the corrected image, and resetting staging.
   - `a97bb612b769c445e60abf4e34a27f98f12b71f5`: initial reset support,
     superseded for seed scope.
   - `5279e51608b7fe3227d461c820e49a63a2be56c1`: final model-only seed
-    contract and deployed staging release.
+    contract, superseded for one-command owner readiness.
 
 ### Validation
 
-- Focused seed test: 2 tests, 0 failures.
-- Broader local precommit gate: 936 tests, 0 failures.
-- Staging deployed image: `5279e51608b7fe3227d461c820e49a63a2be56c1`.
+- Focused seed and release tests: 5 tests, 0 failures.
+- Broader local precommit gate: 939 tests, 0 failures.
+- Staging deployed image: replaced by the owner-ready Sprint 16 follow-up
+  release.
 - Staging health: `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
 - Staging reset completed from the deployed image with seed summary:
   - `model_catalog.seeded_count`: 8
   - `model_catalog.updated_count`: 8
   - `model_catalog.route_count`: 8
 - Final safe aggregate counts after reset:
-  - users: 0
+  - users: 1
+  - owners: 1
   - tenants: 0
   - origins: 0
   - API keys: 0
@@ -1459,10 +1478,8 @@ model-catalog-only, deploying the corrected image, and resetting staging.
 
 ### Residual Risks
 
-- There is intentionally no owner user after the clean reset. Owner bootstrap
-  must be run separately before admin login is possible.
 - There are intentionally no tenants or widget/e-commerce records after reset.
-  Storefront widget and admin correlation smoke are deferred until an owner
+  Storefront widget and admin correlation smoke are deferred until the owner
   creates tenant/store configuration.
 - Staging still uses raw HTTP and direct port publishing; deploys continue to
   require the documented stop-then-deploy sequence.

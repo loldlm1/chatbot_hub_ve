@@ -28,8 +28,16 @@ defmodule ChatbotHubVe.Release do
     |> Seeds.print_summary()
   end
 
+  def bootstrap do
+    require_operator_env!()
+    migrate()
+    seed()
+    create_operator_from_env()
+  end
+
   def reset do
     load_app()
+    require_operator_env!()
 
     for repo <- repos() do
       reset_repo(repo)
@@ -37,18 +45,13 @@ defmodule ChatbotHubVe.Release do
     end
 
     seed()
+    create_operator_from_env()
   end
 
   def create_operator_from_env do
     {:ok, _started} = Application.ensure_all_started(@app)
 
-    email = System.get_env("ADMIN_EMAIL")
-    password = System.get_env("ADMIN_PASSWORD")
-    status = System.get_env("ADMIN_STATUS")
-
-    require_env!(email, "ADMIN_EMAIL")
-    require_env!(password, "ADMIN_PASSWORD")
-    reject_role_configuration!()
+    %{email: email, password: password, status: status} = require_operator_env!()
 
     case Accounts.get_user_by_email(email) do
       nil ->
@@ -114,6 +117,18 @@ defmodule ChatbotHubVe.Release do
     if present?(System.get_env("ADMIN_ROLE")) do
       raise "Operator roles are owner-only; remove ADMIN_ROLE."
     end
+  end
+
+  defp require_operator_env! do
+    email = System.get_env("ADMIN_EMAIL")
+    password = System.get_env("ADMIN_PASSWORD")
+    status = System.get_env("ADMIN_STATUS")
+
+    require_env!(email, "ADMIN_EMAIL")
+    require_env!(password, "ADMIN_PASSWORD")
+    reject_role_configuration!()
+
+    %{email: email, password: password, status: status}
   end
 
   defp maybe_put(attrs, _key, nil), do: attrs

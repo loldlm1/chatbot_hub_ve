@@ -64,6 +64,8 @@ env:
     - SECRET_KEY_BASE
     - TOKEN_DIGEST_SECRET
     - CHATBOT_HUB_CREDENTIALS_KEY
+    - ADMIN_EMAIL
+    - ADMIN_PASSWORD
     - SPREE_STORE_TOKEN
     - OPENROUTER_API_KEY
     - OPENROUTER_VALIDATION_TENANT_PUBLIC_ID
@@ -84,5 +86,7 @@ accessories:
 
 aliases:
   migrate: app exec -p --reuse "bin/migrate"
+  bootstrap: app exec -p "bin/bootstrap"
+  reset: app exec -p "bin/reset"
   shell: app exec -i --reuse "bin/chatbot_hub_ve remote"
   logs: app logs -f

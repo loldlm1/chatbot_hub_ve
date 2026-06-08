@@ -141,28 +141,34 @@ spend.
 
 Sprint 16 adds a deployed-image reset path for staging only. It intentionally
 drops the Hub database, recreates it from migrations, and seeds only the global
-LLM model catalog baseline. It does not create owners, tenants, widget tokens,
+LLM model catalog baseline. It does not create tenants, widget tokens,
 origins, e-commerce connections, conversations, labels, transcripts, usage rows,
 or synthetic dashboard history.
 
-Owner bootstrap is separate from seed data. Tenant/storefront/e-commerce setup
-is owner-managed after deploy through the admin workflow or future explicit
-setup tooling.
+Owner bootstrap is still separate from seed data, but `bin/reset` now runs it
+from `ADMIN_EMAIL` and `ADMIN_PASSWORD` after migrations and model seed so the
+admin dashboard is usable immediately. Tenant/storefront/e-commerce setup is
+owner-managed after deploy through the admin workflow or future explicit setup
+tooling.
+
+Before running `bin/bootstrap` or `bin/reset`, ensure Kamal secrets provide
+`ADMIN_EMAIL` and `ADMIN_PASSWORD`. Do not set `ADMIN_ROLE`; release bootstrap
+always creates or updates an `owner`.
+
+For non-destructive production or staging setup, use the release bootstrap
+command after deploy. It runs `migrate -> seed LLM models -> bootstrap owner`
+without dropping the database:
+
+```bash
+kamal app exec -d staging -q -p "bin/bootstrap"
+```
 
 Recommended reset sequence after deploying the reset-capable image:
 
 ```bash
 kamal app stop -d staging
-kamal app exec -d staging -q -p "env -u PHX_SERVER bin/reset"
+kamal app exec -d staging -q -p "bin/reset"
 kamal app start -d staging
-```
-
-After reset, optionally bootstrap the owner operator as a separate operation:
-
-```bash
-unset ADMIN_ROLE
-kamal app exec -d staging --reuse \
-  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'ChatbotHubVe.Release.create_operator_from_env()'"
 ```
 
 Do not copy bootstrap credentials, provider keys, widget tokens, integration
@@ -174,14 +180,14 @@ After reset, verify clean state without printing secrets:
 curl -fsS http://82.39.186.26:34160/up
 
 kamal app exec -d staging --reuse \
-  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); alias ChatbotHubVe.Repo; IO.inspect(%{tenants: Repo.aggregate(ChatbotHubVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(ChatbotHubVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(ChatbotHubVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(ChatbotHubVe.LLM.OpenRouterModel, :count), selectable_routes: length(ChatbotHubVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(ChatbotHubVe.Chat.Session, :count), chat_turns: Repo.aggregate(ChatbotHubVe.Chat.Turn, :count), chat_messages: Repo.aggregate(ChatbotHubVe.Chat.Message, :count), llm_attempts: Repo.aggregate(ChatbotHubVe.LLM.Attempt, :count), usage_events: Repo.aggregate(ChatbotHubVe.Usage.Event, :count)})'"
+  "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); import Ecto.Query; alias ChatbotHubVe.Repo; IO.inspect(%{users: Repo.aggregate(ChatbotHubVe.Accounts.User, :count), owners: Repo.aggregate(from(u in ChatbotHubVe.Accounts.User, where: u.role == \"owner\"), :count), tenants: Repo.aggregate(ChatbotHubVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(ChatbotHubVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(ChatbotHubVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(ChatbotHubVe.LLM.OpenRouterModel, :count), selectable_routes: length(ChatbotHubVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(ChatbotHubVe.Chat.Session, :count), chat_turns: Repo.aggregate(ChatbotHubVe.Chat.Turn, :count), chat_messages: Repo.aggregate(ChatbotHubVe.Chat.Message, :count), llm_attempts: Repo.aggregate(ChatbotHubVe.LLM.Attempt, :count), usage_events: Repo.aggregate(ChatbotHubVe.Usage.Event, :count)})'"
 ```
 
-Expected clean reset counts are zero tenants, widget keys, e-commerce
-connections, chat sessions, turns, messages, attempts, and usage events.
-`openrouter_models` and `selectable_routes` should be non-zero. Widget and Rails
-storefront smoke are deferred until an owner creates the tenant, widget token,
-origin, and e-commerce connection.
+Expected clean reset counts are one owner user and zero tenants, widget keys,
+e-commerce connections, chat sessions, turns, messages, attempts, and usage
+events. `openrouter_models` and `selectable_routes` should be non-zero. Widget
+and Rails storefront smoke are deferred until the owner creates the tenant,
+widget token, origin, and e-commerce connection.
 
 ## Phase 47 Planned Tool Answer QA
 
