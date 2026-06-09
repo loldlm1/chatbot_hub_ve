@@ -86,6 +86,12 @@ test("owner can copy, compare, and download bounded safe evidence", async ({ pag
     waitUntil: "domcontentloaded"
   });
 
+  const runtimeCapabilities = page.locator("[data-runtime-capabilities]");
+  await expect(runtimeCapabilities.getByRole("heading", { name: "Runtime capabilities" })).toBeVisible();
+  await expect(runtimeCapabilities.getByText("Currently unavailable")).toBeVisible();
+  await expect(runtimeCapabilities.getByText("add_to_cart")).toBeVisible();
+  await expect(runtimeCapabilities.getByText("raw_credentials")).toBeVisible();
+
   const firstCompare = page.getByRole("button", { name: `Attempt ${ATTEMPT_ID}`, exact: true });
   const secondCompare = page.getByRole("button", {
     name: `Attempt ${SECOND_ATTEMPT_ID}`,

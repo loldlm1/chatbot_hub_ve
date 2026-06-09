@@ -73,6 +73,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              prompt_budget: call!(ops, :prompt_budget).(attrs),
              recent_messages: planner_messages,
              workflow_state: workflow_state,
+             llm_opts: llm_opts,
+             workflow_contract: workflow_contract,
              planner_stage: planner_stage,
              allowed_next_actions: allowed_next_actions
            ),
@@ -364,6 +366,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
                planner_state: planner_state,
                tool_state: tool_state,
                workflow_state: workflow_state,
+               llm_opts: llm_opts,
+               workflow_contract: workflow_contract,
                planner_stage: planner_stage,
                allowed_next_actions: allowed_next_actions
              ),
@@ -596,6 +600,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
              planner_state: planner_state,
              tool_state: tool_state,
              workflow_state: workflow_state,
+             llm_opts: llm_opts,
+             workflow_contract: workflow_contract,
              planner_stage: planner_stage,
              allowed_next_actions: allowed_next_actions
            ),
@@ -675,6 +681,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       |> put_attr(:tool_loop_conclusion, tool_state.tool_loop_conclusion)
       |> put_attr(:tool_loop_assessment, Map.get(tool_state, :tool_loop_assessment))
       |> put_attr(:workflow_state, workflow_state)
+      |> put_attr(:llm_opts, llm_opts)
+      |> put_attr(:workflow_contract, workflow_contract)
 
     with :ok <- maybe_cancel_workflow(opts, "before_final_answer"),
          {:ok, answer_prompt} <-

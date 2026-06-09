@@ -40,6 +40,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
     source_tokens = source_tokens(scrubbed["source_tokens"] || %{})
     budget = budget(scrubbed, layers, source_tokens, metadata)
     format_label = aggregate_format_label(layers)
+    runtime_capabilities = runtime_capabilities(layers)
 
     summary = %{
       workflow_phase: value(manifest, :workflow_phase) || phase || "unavailable",
@@ -54,6 +55,8 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
       message_count: Enum.reduce(layers, 0, &(&2 + &1.message_count)),
       source_total_tokens: budget.source_total_tokens,
       budget_state: budget.state,
+      runtime_capability_layer_count: runtime_capabilities.layer_count,
+      runtime_currently_unavailable_count: runtime_capabilities.currently_unavailable_count,
       registry_version: PromptLayerRegistry.version()
     }
 
@@ -72,11 +75,13 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
         source_tokens: source_tokens,
         source_reconciliation: source_reconciliation(budget),
         format_sources: format_sources(layers),
+        runtime_capabilities: runtime_capabilities,
         tier_hashes: metadata["tier_hashes"] || %{},
         copy_policy:
           "Copy controls use the exact visible safe representation; prompt content is unavailable."
       },
-      raw_safe_metadata: raw_safe_metadata(manifest, scrubbed, summary, budget),
+      raw_safe_metadata:
+        raw_safe_metadata(manifest, scrubbed, summary, budget, runtime_capabilities),
       inserted_at: value(manifest, :inserted_at)
     }
   end
@@ -291,7 +296,53 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
     |> Map.new(fn {source, rows} -> {source, length(rows)} end)
   end
 
-  defp raw_safe_metadata(manifest, scrubbed, summary, budget) do
+  defp runtime_capabilities(layers) do
+    manifests =
+      layers
+      |> Enum.flat_map(fn layer ->
+        layer.messages
+        |> List.wrap()
+        |> Enum.map(&get_in(&1, [:source_metadata, "capability_manifest"]))
+        |> Enum.reject(&(&1 in [nil, %{}]))
+      end)
+
+    available_ids =
+      manifests |> Enum.flat_map(&(&1["available_capability_ids"] || [])) |> Enum.uniq()
+
+    unavailable_ids =
+      manifests
+      |> Enum.flat_map(&(&1["currently_unavailable_ids"] || []))
+      |> Enum.uniq()
+
+    never_allowed_ids =
+      manifests |> Enum.flat_map(&(&1["never_allowed_ids"] || [])) |> Enum.uniq()
+
+    %{
+      layer_count: length(manifests),
+      current_runtime_note:
+        "These are current runtime capabilities, not permanent future feature restrictions.",
+      workflow_contracts:
+        manifests |> Enum.map(& &1["workflow_contract"]) |> Enum.reject(&is_nil/1) |> Enum.uniq(),
+      tool_count:
+        manifests
+        |> Enum.map(&get_in(&1, ["tool_inventory", "tool_count"]))
+        |> Enum.reject(&is_nil/1)
+        |> Enum.max(fn -> 0 end),
+      available_capability_ids: available_ids,
+      currently_unavailable_ids: unavailable_ids,
+      never_allowed_ids: never_allowed_ids,
+      available_capability_count: length(available_ids),
+      currently_unavailable_count: length(unavailable_ids),
+      never_allowed_count: length(never_allowed_ids),
+      manifest_hashes:
+        manifests
+        |> Enum.map(&get_in(&1, ["audit", "manifest_sha256"]))
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+    }
+  end
+
+  defp raw_safe_metadata(manifest, scrubbed, summary, budget, runtime_capabilities) do
     %{
       manifest: %{
         id: value(manifest, :id, "unpersisted"),
@@ -304,6 +355,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidence do
       budget: source_reconciliation(budget),
       metadata: scrubbed["metadata"] || %{},
       source_tokens: scrubbed["source_tokens"] || %{},
+      runtime_capabilities: runtime_capabilities,
       memory_snapshot: scrubbed["memory_snapshot"] || %{},
       summary_snapshot: scrubbed["summary_snapshot"] || %{},
       transcript_range: scrubbed["transcript_range"] || %{},

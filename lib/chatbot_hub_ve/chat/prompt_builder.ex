@@ -36,9 +36,12 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     voice_messages = build_final_voice_messages()
 
+    runtime_capability_messages =
+      pack_layers(WorkflowLayers.runtime_capability_layers(scope, opts, :final_answer))
+
     fixed_messages = [
       system_message
-      | voice_messages ++ expertise_messages
+      | voice_messages ++ expertise_messages ++ runtime_capability_messages
     ]
 
     fixed_characters = fixed_character_count(fixed_messages)
@@ -66,7 +69,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
 
     messages = [
       system_message
-      | voice_messages ++ expertise_messages ++ assembled_context.messages
+      | voice_messages ++
+          expertise_messages ++ runtime_capability_messages ++ assembled_context.messages
     ]
 
     with {:ok, window} <- apply_prompt_window(messages, budget) do
@@ -172,6 +176,11 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
             "Evidencia de catalogo, resumen de herramientas y evaluacion semantica interna en una sola capa acotada."
         },
         %{
+          name: "runtime_capabilities",
+          description:
+            "Manifest seguro de capacidades actuales: herramientas read-only, brechas actuales y limites de seguridad."
+        },
+        %{
           name: "workflow_state",
           description:
             "Estado compacto del flujo nativo: fase, hashes, rondas, objetivo, brechas y terminalidad."
@@ -258,7 +267,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         )
       ] ++
         build_planner_voice_messages() ++
-        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile))
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
+        pack_layers(WorkflowLayers.runtime_capability_layers(scope, opts, :planner))
 
     latest_user_message =
       tagged_message(:user, user_message.content_redacted, "latest_user_message", %{}, :planner)
@@ -405,7 +415,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           %{tenant_public_id: scope.tenant_public_id},
           Contracts.planner_phase(planner_stage)
         )
-      ]
+      ] ++
+        pack_layers(
+          WorkflowLayers.runtime_capability_layers(
+            scope,
+            opts,
+            Contracts.planner_phase(planner_stage)
+          )
+        )
 
     latest_user_message =
       tagged_message(

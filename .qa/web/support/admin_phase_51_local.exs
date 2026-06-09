@@ -8,10 +8,12 @@ alias ChatbotHubVe.Chat.ContextManifests
 alias ChatbotHubVe.Chat.Message
 alias ChatbotHubVe.Chat.PromptBuilder
 alias ChatbotHubVe.Chat.PromptLayerRegistry
+alias ChatbotHubVe.Chat.Runtime.CapabilityManifest
 alias ChatbotHubVe.Ecommerce
 alias ChatbotHubVe.Ecommerce.Product
 alias ChatbotHubVe.LLM.Attempt
 alias ChatbotHubVe.LLM.Attempts
+alias ChatbotHubVe.LLM.PromptBudget
 alias ChatbotHubVe.RAG.Chunks
 alias ChatbotHubVe.Repo
 alias ChatbotHubVe.Tenants
@@ -275,12 +277,16 @@ sha256 = fn value ->
 end
 
 planner_prompt = PromptBuilder.planner_prompt()
+capability_manifest = CapabilityManifest.build(scope)
+capability_prompt = CapabilityManifest.render(capability_manifest)
+capability_tokens = PromptBudget.messages_tokens([%{content: capability_prompt}])
 
 {:ok, _manifest} =
   ContextManifests.create_for_attempt(scope, attempt, %{
-    "input_token_estimate" => 40,
+    "input_token_estimate" => 40 + capability_tokens,
     "source_tokens" => %{
       "planner_contract" => 20,
+      "runtime_capabilities" => capability_tokens,
       "latest_user_message" => 20
     },
     "metadata" => %{
@@ -289,7 +295,7 @@ planner_prompt = PromptBuilder.planner_prompt()
       "prompt_window" => %{
         "policy" => "phase_50_layer_window_v1",
         "hard_input_cap_tokens" => 100,
-        "selected_message_count" => 2,
+        "selected_message_count" => 3,
         "omitted_count" => 0,
         "omitted_token_estimate" => 0,
         "omitted_layers" => []
@@ -318,6 +324,22 @@ planner_prompt = PromptBuilder.planner_prompt()
             "content_sha256" => sha256.(user_message.content_redacted),
             "token_estimate" => 20,
             "source_metadata" => %{"sequence" => user_message.sequence}
+          }
+        ]
+      },
+      %{
+        "name" => "runtime_capabilities",
+        "layer_id" => "runtime_capability_manifest",
+        "token_estimate" => capability_tokens,
+        "messages" => [
+          %{
+            "role" => "system",
+            "content_sha256" => sha256.(capability_prompt),
+            "token_estimate" => capability_tokens,
+            "layer_version" => PromptLayerRegistry.version(),
+            "source_metadata" => %{
+              "capability_manifest" => CapabilityManifest.audit_projection(capability_manifest)
+            }
           }
         ]
       }

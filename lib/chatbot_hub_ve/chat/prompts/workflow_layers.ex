@@ -5,7 +5,29 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
 
   alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Prompts.EvidenceLayers
+  alias ChatbotHubVe.Chat.Runtime.CapabilityManifest
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
+  alias ChatbotHubVe.Tenants.Scope
+
+  def runtime_capability_layers(%Scope{} = scope, opts, workflow_phase)
+      when is_list(opts) or is_map(opts) do
+    manifest = CapabilityManifest.build(scope, opts)
+
+    [
+      layer(
+        :system,
+        CapabilityManifest.render(manifest),
+        "runtime_capabilities",
+        workflow_phase,
+        %{
+          "capability_manifest" => CapabilityManifest.audit_projection(manifest),
+          "source" => "runtime_capability_manifest"
+        }
+      )
+    ]
+  end
+
+  def runtime_capability_layers(_scope, _opts, _workflow_phase), do: []
 
   def workflow_state_layers(%WorkflowState{} = state, workflow_phase) do
     case WorkflowState.render(workflow_phase, state) do
@@ -178,7 +200,7 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
 
   defp tool_state_layers(_tool_state, _layer), do: []
 
-  defp layer(role, content, layer, phase) do
-    %{role: role, content: content, layer: layer, phase: phase, metadata: %{}}
+  defp layer(role, content, layer, phase, metadata \\ %{}) do
+    %{role: role, content: content, layer: layer, phase: phase, metadata: Map.new(metadata)}
   end
 end

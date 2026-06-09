@@ -101,6 +101,17 @@
       "persistence_policy": "hash_only"
     },
     {
+      "id": "runtime_capability_manifest",
+      "current_layer": "runtime_capabilities",
+      "owner": "Chat.Runtime.CapabilityManifest",
+      "phase": "shared",
+      "role": "system",
+      "format": "xml",
+      "tier": "context",
+      "determinism": "deterministic",
+      "persistence_policy": "hash_only"
+    },
+    {
       "id": "agent_memory_summary",
       "current_layer": "summary",
       "owner": "AgentMemory.ContextAssembler",

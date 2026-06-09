@@ -102,6 +102,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerInventoryTest do
       final_answer_contract
       final_answer_tenant_expertise
       planner_tenant_context
+      runtime_capability_manifest
       rag_or_tool_evidence
       workflow_state
       planner_state

@@ -40,6 +40,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistryTest do
     assert "planner_contract_initial" in planner_ids
     assert "assistant_voice" in planner_ids
     assert "planner_tenant_context" in planner_ids
+    assert "runtime_capability_manifest" in planner_ids
     assert "planner_grounding" in planner_ids
     assert "planner_json_output" in planner_ids
     refute "final_answer_contract" in planner_ids
@@ -51,6 +52,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistryTest do
 
     assert "final_answer_contract" in final_answer_ids
     assert "final_answer_tenant_expertise" in final_answer_ids
+    assert "runtime_capability_manifest" in final_answer_ids
     assert "rag_or_tool_evidence" in final_answer_ids
     assert "workflow_state" in final_answer_ids
     assert "final_answer_json_output" in final_answer_ids
@@ -85,6 +87,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistryTest do
     assert "planner_contract_initial" in candidate_ids
     assert "final_answer_contract" in candidate_ids
     assert "assistant_voice" in candidate_ids
+    refute "runtime_capability_manifest" in candidate_ids
     refute "workflow_state" in candidate_ids
     refute "planner_json_output" in candidate_ids
   end

@@ -39,6 +39,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     planner_tenant_context
     rag_or_tool_evidence
     recent_transcript
+    runtime_capabilities
     terminal_decision_context
     workflow_state
   ))
@@ -321,6 +322,9 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
       name == "planner_tenant_context" ->
         tenant_expertise_preview(context, :planner)
 
+      name == "runtime_capabilities" ->
+        runtime_capability_preview(message)
+
       MapSet.member?(@workflow_preview_layers, name) ->
         safe_payload_preview(%{
           "workflow_state_snapshots" => value(context, :workflow_state_snapshots, [])
@@ -382,6 +386,19 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     case preview.content do
       text when is_binary(text) and text != "" ->
         {:ok, text, "current_tenant_expertise_preview"}
+
+      _empty ->
+        {:error, :not_reconstructable}
+    end
+  end
+
+  defp runtime_capability_preview(message) do
+    message
+    |> value(:source_metadata, %{})
+    |> value(:capability_manifest, %{})
+    |> case do
+      manifest when is_map(manifest) and map_size(manifest) > 0 ->
+        {:ok, safe_json(manifest), "stored_safe_capability_manifest_metadata"}
 
       _empty ->
         {:error, :not_reconstructable}

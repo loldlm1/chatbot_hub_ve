@@ -851,6 +851,54 @@ defmodule ChatbotHubVeWeb.AdminComponents do
       </section>
 
       <section
+        :if={runtime_capabilities_present?(@evidence)}
+        class="mt-4 rounded-md border border-info/25 bg-info/5 p-3"
+        data-runtime-capabilities
+      >
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-[0.08em] text-info">
+              Runtime capabilities
+            </h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Current tenant/runtime capability state advertised to the LLM. Unavailable means this runtime cannot do it now, not that the feature can never exist.
+            </p>
+          </div>
+          <span class="badge badge-sm badge-info">
+            {runtime_capability_value(@evidence, :tool_count)} tools
+          </span>
+        </div>
+        <dl class="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+          <.prompt_metric
+            label="Available"
+            value={runtime_capability_value(@evidence, :available_capability_count)}
+          />
+          <.prompt_metric
+            label="Current gaps"
+            value={runtime_capability_value(@evidence, :currently_unavailable_count)}
+          />
+          <.prompt_metric
+            label="Security boundaries"
+            value={runtime_capability_value(@evidence, :never_allowed_count)}
+          />
+        </dl>
+        <div class="mt-3 grid gap-3 lg:grid-cols-3">
+          <.runtime_capability_pills
+            label="Available"
+            ids={runtime_capability_ids(@evidence, :available)}
+          />
+          <.runtime_capability_pills
+            label="Currently unavailable"
+            ids={runtime_capability_ids(@evidence, :currently_unavailable)}
+          />
+          <.runtime_capability_pills
+            label="Never allowed"
+            ids={runtime_capability_ids(@evidence, :never_allowed)}
+          />
+        </div>
+      </section>
+
+      <section
         :if={@evidence.omitted_layers != []}
         class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3"
       >
@@ -1065,6 +1113,26 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     """
   end
 
+  attr :label, :string, required: true
+  attr :ids, :list, required: true
+
+  defp runtime_capability_pills(assigns) do
+    ~H"""
+    <div>
+      <p class="text-xs font-semibold text-base-content/60">{@label}</p>
+      <div :if={@ids != []} class="mt-2 flex flex-wrap gap-1.5">
+        <span
+          :for={id <- @ids}
+          class="rounded-full border border-base-300 bg-base-100 px-2 py-1 font-mono text-[0.6875rem]"
+        >
+          {id}
+        </span>
+      </div>
+      <p :if={@ids == []} class="mt-2 text-xs text-base-content/55">None recorded.</p>
+    </div>
+    """
+  end
+
   def format_datetime(nil), do: "-"
 
   def format_datetime(%DateTime{} = datetime) do
@@ -1171,6 +1239,38 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   defp prompt_budget_cap(%{hard_input_cap_tokens: nil}), do: "Unavailable"
   defp prompt_budget_cap(%{hard_input_cap_tokens: cap}), do: "#{cap} tokens"
+
+  defp runtime_capabilities_present?(evidence) do
+    evidence
+    |> runtime_capabilities()
+    |> Map.get(:layer_count, 0)
+    |> Kernel.>(0)
+  end
+
+  defp runtime_capability_value(evidence, key) do
+    evidence
+    |> runtime_capabilities()
+    |> Map.get(key, 0)
+  end
+
+  defp runtime_capability_ids(evidence, :available),
+    do: evidence |> runtime_capabilities() |> Map.get(:available_capability_ids, [])
+
+  defp runtime_capability_ids(evidence, :currently_unavailable),
+    do: evidence |> runtime_capabilities() |> Map.get(:currently_unavailable_ids, [])
+
+  defp runtime_capability_ids(evidence, :never_allowed),
+    do: evidence |> runtime_capabilities() |> Map.get(:never_allowed_ids, [])
+
+  defp runtime_capability_ids(_evidence, _kind), do: []
+
+  defp runtime_capabilities(evidence) when is_map(evidence) do
+    evidence
+    |> Map.get(:diagnostics, %{})
+    |> Map.get(:runtime_capabilities, %{})
+  end
+
+  defp runtime_capabilities(_evidence), do: %{}
 
   defp prompt_format_badge_class("XML"), do: "badge-info"
   defp prompt_format_badge_class("JSON"), do: "badge-success"

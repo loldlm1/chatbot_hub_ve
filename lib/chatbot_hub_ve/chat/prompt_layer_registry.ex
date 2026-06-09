@@ -214,6 +214,14 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
         500
       ),
       shared_entry(
+        "runtime_capability_manifest",
+        "runtime_capabilities",
+        "Chat.Runtime.CapabilityManifest",
+        :context,
+        45,
+        900
+      ),
+      shared_entry(
         "agent_memory_summary",
         "summary",
         "AgentMemory.ContextAssembler",

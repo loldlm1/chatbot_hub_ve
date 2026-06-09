@@ -24,7 +24,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, prompt} =
              PromptBuilder.build(scope, session, Chat.list_recent_messages(scope, session))
 
-    [system_message, voice_message, user_prompt_message] = prompt.messages
+    [system_message, voice_message, runtime_capability_message, user_prompt_message] =
+      prompt.messages
+
     assert system_message.role == "system"
     assert system_message.content =~ "<rol_asistente>"
     assert system_message.content =~ "Venezuela"
@@ -42,13 +44,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert user_prompt_message.role == "user"
     assert voice_message.metadata["context_layer"] == "assistant_voice"
     assert voice_message.content =~ "<voz_del_asistente>"
+    assert runtime_capability_message.metadata["context_layer"] == "runtime_capabilities"
+    assert runtime_capability_message.content =~ "<runtime_capability_manifest>"
     assert user_prompt_message.content =~ "<mensaje_reciente_del_historial>"
     assert user_prompt_message.content =~ "[EMAIL]"
     assert user_prompt_message.content =~ "[TOKEN]"
     refute inspect(prompt.messages) =~ "ana@example.com"
     refute inspect(prompt.messages) =~ "chv_wgt_abc123XYZ"
     assert byte_size(prompt.input_hash) == 32
-    assert prompt.input_message_count == 3
+    assert prompt.input_message_count == 4
 
     assert prompt.context_manifest["metadata"]["prompt_window"]["policy"] ==
              "phase_50_layer_window_v1"
@@ -115,7 +119,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
                max_input_characters: 80
              )
 
-    assert Enum.map(prompt.messages, & &1.role) == ["system", "system"]
+    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system"]
   end
 
   test "inserts bounded tenant expertise between the global contract and later context" do
@@ -137,7 +141,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, prompt} =
              PromptBuilder.build(scope, session, [], assistant_profile: profile)
 
-    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system"]
+    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "system"]
     assert Enum.at(prompt.messages, 0).content =~ "No inventes stock"
     assert Enum.at(prompt.messages, 1).content =~ "<voz_del_asistente>"
     assert Enum.at(prompt.messages, 2).content =~ "<nicho_del_asistente>"
@@ -167,7 +171,14 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert {:ok, prompt} =
              PromptBuilder.build_planner(scope, session, user_message, assistant_profile: profile)
 
-    assert Enum.map(prompt.messages, & &1.role) == ["system", "system", "system", "user"]
+    assert Enum.map(prompt.messages, & &1.role) == [
+             "system",
+             "system",
+             "system",
+             "system",
+             "user"
+           ]
+
     assert Enum.at(prompt.messages, 0).content =~ "Normaliza la intencion"
     assert Enum.at(prompt.messages, 0).content =~ "<planner_stage_context>"
     assert Enum.at(prompt.messages, 0).content =~ "<planner_stage>initial_plan</planner_stage>"
@@ -288,6 +299,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
              "negative_findings",
              "older_context_recall",
              "grounding_context",
+             "runtime_capabilities",
              "workflow_state",
              "evidence_review_context",
              "terminal_decision_context",
@@ -346,12 +358,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.map(prompt.messages, & &1.metadata["context_layer"]) == [
              "planner_contract",
              "assistant_voice",
+             "runtime_capabilities",
              "planner_recent_transcript",
              "planner_recent_transcript",
              "latest_user_message"
            ]
 
-    assert Enum.at(prompt.messages, 2).content =~ "<mensaje_reciente_del_historial>"
+    assert Enum.at(prompt.messages, 3).content =~ "<mensaje_reciente_del_historial>"
     assert List.last(prompt.messages).content == user_message.content_redacted
     assert prompt.context_manifest["source_tokens"]["planner_recent_transcript"] > 0
 

@@ -1,25 +1,103 @@
 {
-  "planner": {
-    "input_hash": "2a2f940d7508a096d60208dac6ecf19cd4531973ae0eb02b1915eae6ef52f107",
-    "input_message_count": 3,
+  "final_answer": {
+    "input_hash": "24fe549c5e125d1290bdfd21110784e2a20652a9846cf1c7809a6bb557c170a9",
+    "input_message_count": 5,
     "layers": [
       {
-        "layer": "planner_contract",
+        "content_sha256": "3a111f79fa449b5f14012194f74dafaa7f159a45c54afee8288d0fcf85d8447f",
+        "layer": "final_answer_contract",
         "role": "system",
-        "token_estimate": 851,
-        "content_sha256": "6cffd83c3ca3793b4f845f846d93159feaddaa878ca664a3c80f1522bf69694f"
+        "token_estimate": 287
       },
       {
+        "content_sha256": "ab139175b45ef595a041b29981fa0070450be9e529f90ad5389166537dfcf38e",
         "layer": "assistant_voice",
         "role": "system",
-        "token_estimate": 82,
-        "content_sha256": "eae1e3d6a741a64f14c1097c02e329f8cbadc8919be531d408f3f6355c5ae2da"
+        "token_estimate": 87
       },
       {
+        "content_sha256": "f830297287b74fc4268630e10b497a6a62636541af0d57f1e8389cf3684ab521",
+        "layer": "runtime_capabilities",
+        "role": "system",
+        "token_estimate": 804
+      },
+      {
+        "content_sha256": "0f467fbf752d068838d689f7a4e73003a87bbdc8485a38486fc44a69e8aaf110",
+        "layer": "workflow_state",
+        "role": "system",
+        "token_estimate": 199
+      },
+      {
+        "content_sha256": "ae4d56dcdac81bd2283106fdcc030620de4feb003413c88e60170334faee2106",
+        "layer": "grounding_context",
+        "role": "system",
+        "token_estimate": 901
+      }
+    ]
+  },
+  "planner": {
+    "input_hash": "88d8a9574c5c2cfd5301bd5fe22eba5e01b28ca930b732e009fdba8ac56c93fd",
+    "input_message_count": 4,
+    "layers": [
+      {
+        "content_sha256": "6cffd83c3ca3793b4f845f846d93159feaddaa878ca664a3c80f1522bf69694f",
+        "layer": "planner_contract",
+        "role": "system",
+        "token_estimate": 851
+      },
+      {
+        "content_sha256": "eae1e3d6a741a64f14c1097c02e329f8cbadc8919be531d408f3f6355c5ae2da",
+        "layer": "assistant_voice",
+        "role": "system",
+        "token_estimate": 82
+      },
+      {
+        "content_sha256": "f830297287b74fc4268630e10b497a6a62636541af0d57f1e8389cf3684ab521",
+        "layer": "runtime_capabilities",
+        "role": "system",
+        "token_estimate": 804
+      },
+      {
+        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea",
         "layer": "latest_user_message",
         "role": "user",
-        "token_estimate": 11,
-        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea"
+        "token_estimate": 11
+      }
+    ]
+  },
+  "planner_after_tools": {
+    "input_hash": "20c75b47e17e0c35c9b71462c0b9af17d31171749c6b7c2b9352f3804809f78f",
+    "input_message_count": 5,
+    "layers": [
+      {
+        "content_sha256": "a8813d3deeee9a4891884e2c74875546d5cc79b02bde6b34306f11cbdf37bcab",
+        "layer": "planner_contract",
+        "role": "system",
+        "token_estimate": 850
+      },
+      {
+        "content_sha256": "f830297287b74fc4268630e10b497a6a62636541af0d57f1e8389cf3684ab521",
+        "layer": "runtime_capabilities",
+        "role": "system",
+        "token_estimate": 804
+      },
+      {
+        "content_sha256": "9bd7489e1f180777e16576bd252e3d5882d74ef263406d0dcbae0f6008433334",
+        "layer": "workflow_state",
+        "role": "system",
+        "token_estimate": 560
+      },
+      {
+        "content_sha256": "548a0089b513dbb3d7f4921572e287f8351a04e955b705f3b28c55330c4ebcfc",
+        "layer": "evidence_review_context",
+        "role": "system",
+        "token_estimate": 623
+      },
+      {
+        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea",
+        "layer": "latest_user_message",
+        "role": "user",
+        "token_estimate": 11
       }
     ]
   },
@@ -28,82 +106,22 @@
     "input_message_count": 3,
     "layers": [
       {
+        "content_sha256": "25227b2cdaf32bbb5f1183a8a266ec7a0079c78c38e97811b5e39a6f2abcfaa3",
         "layer": "tool_orchestrator_contract",
         "role": "system",
-        "token_estimate": 308,
-        "content_sha256": "25227b2cdaf32bbb5f1183a8a266ec7a0079c78c38e97811b5e39a6f2abcfaa3"
+        "token_estimate": 308
       },
       {
+        "content_sha256": "2e240058468378e8225c628ffbb684c417bc1fd003a2c5ea282cf3bcbc29b300",
         "layer": "workflow_state",
         "role": "system",
-        "token_estimate": 218,
-        "content_sha256": "2e240058468378e8225c628ffbb684c417bc1fd003a2c5ea282cf3bcbc29b300"
+        "token_estimate": 218
       },
       {
+        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea",
         "layer": "latest_user_message",
         "role": "user",
-        "token_estimate": 11,
-        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea"
-      }
-    ]
-  },
-  "planner_after_tools": {
-    "input_hash": "830230f5e47e42ca90e9288be6058eea034a8eef5fcdb97fea102c33e0fcc025",
-    "input_message_count": 4,
-    "layers": [
-      {
-        "layer": "planner_contract",
-        "role": "system",
-        "token_estimate": 850,
-        "content_sha256": "a8813d3deeee9a4891884e2c74875546d5cc79b02bde6b34306f11cbdf37bcab"
-      },
-      {
-        "layer": "workflow_state",
-        "role": "system",
-        "token_estimate": 560,
-        "content_sha256": "9bd7489e1f180777e16576bd252e3d5882d74ef263406d0dcbae0f6008433334"
-      },
-      {
-        "layer": "evidence_review_context",
-        "role": "system",
-        "token_estimate": 623,
-        "content_sha256": "548a0089b513dbb3d7f4921572e287f8351a04e955b705f3b28c55330c4ebcfc"
-      },
-      {
-        "layer": "latest_user_message",
-        "role": "user",
-        "token_estimate": 11,
-        "content_sha256": "78e91f77e98909feed04523403e0497c3d9c998ad713e486fefa400e03ae7fea"
-      }
-    ]
-  },
-  "final_answer": {
-    "input_hash": "4114741c3017e418e022b4fa5b160815be02b9f24dbad8c5bce22484cc8f0771",
-    "input_message_count": 4,
-    "layers": [
-      {
-        "layer": "final_answer_contract",
-        "role": "system",
-        "token_estimate": 287,
-        "content_sha256": "3a111f79fa449b5f14012194f74dafaa7f159a45c54afee8288d0fcf85d8447f"
-      },
-      {
-        "layer": "assistant_voice",
-        "role": "system",
-        "token_estimate": 87,
-        "content_sha256": "ab139175b45ef595a041b29981fa0070450be9e529f90ad5389166537dfcf38e"
-      },
-      {
-        "layer": "workflow_state",
-        "role": "system",
-        "token_estimate": 199,
-        "content_sha256": "0f467fbf752d068838d689f7a4e73003a87bbdc8485a38486fc44a69e8aaf110"
-      },
-      {
-        "layer": "grounding_context",
-        "role": "system",
-        "token_estimate": 901,
-        "content_sha256": "ae4d56dcdac81bd2283106fdcc030620de4feb003413c88e60170334faee2106"
+        "token_estimate": 11
       }
     ]
   }

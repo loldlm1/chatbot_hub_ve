@@ -38,12 +38,14 @@ defmodule ChatbotHubVe.Chat.PromptPackTest do
     assert Enum.map(pack.messages, & &1.metadata["context_layer"]) == [
              "planner_contract",
              "assistant_voice",
+             "runtime_capabilities",
              "latest_user_message"
            ]
 
     assert Enum.map(pack.messages, & &1.metadata["prompt_layer_id"]) == [
              "planner_contract_initial",
              "assistant_voice",
+             "runtime_capability_manifest",
              "latest_user_message"
            ]
   end

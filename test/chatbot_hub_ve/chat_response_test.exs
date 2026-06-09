@@ -459,7 +459,21 @@ defmodule ChatbotHubVe.ChatResponseTest do
              )
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert Enum.map(request.messages, & &1.role) == ["system", "system", "system", "user"]
+      assert Enum.map(request.messages, & &1.role) == [
+               "system",
+               "system",
+               "system",
+               "system",
+               "user"
+             ]
+
+      assert Enum.map(request.messages, & &1.metadata["context_layer"]) == [
+               "final_answer_contract",
+               "assistant_voice",
+               "runtime_capabilities",
+               "grounding_context",
+               "recent_transcript"
+             ]
 
       {:ok,
        %Response{
@@ -482,6 +496,7 @@ defmodule ChatbotHubVe.ChatResponseTest do
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, _opts ->
       assert Enum.map(request.messages, & &1.role) == [
+               "system",
                "system",
                "system",
                "system",

@@ -1,7 +1,9 @@
 defmodule ChatbotHubVe.Chat.PromptManifestTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.AttemptContextManifest
+  alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
 
@@ -258,5 +260,48 @@ defmodule ChatbotHubVe.Chat.PromptManifestTest do
     assert manifest["metadata"]["prompt_kind"] == "planner"
     assert manifest["metadata"]["planner_stage"] == "initial_plan"
     refute Map.has_key?(manifest["metadata"], "unexpected_debug_payload")
+  end
+
+  test "planner manifests include runtime capability layer with reconciled source totals" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(scope, session, "Agrega este producto al carrito")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build_planner(scope, session, user_message,
+               llm_opts: [
+                 native_tool_orchestration: true,
+                 max_native_tool_rounds: 2,
+                 live_facts_enabled: false
+               ]
+             )
+
+    assert layer =
+             Enum.find(prompt.context_manifest["layers"], &(&1["name"] == "runtime_capabilities"))
+
+    assert layer["layer_id"] == "runtime_capability_manifest"
+    assert layer["tier"] == "context"
+    assert layer["persistence_policy"] == "hash_only"
+
+    assert prompt.context_manifest["source_tokens"]["runtime_capabilities"] ==
+             layer["token_estimate"]
+
+    assert [%{"source_metadata" => %{"capability_manifest" => capability_manifest}}] =
+             layer["messages"]
+
+    assert "add_to_cart" in capability_manifest["currently_unavailable_ids"]
+    assert "raw_credentials" in capability_manifest["never_allowed_ids"]
+    assert capability_manifest["tool_inventory"]["tool_count"] == 2
+
+    source_total =
+      prompt.context_manifest["source_tokens"]
+      |> Map.values()
+      |> Enum.sum()
+
+    assert source_total == prompt.context_manifest["input_token_estimate"]
+    refute inspect(capability_manifest) =~ scope.tenant_public_id
+    refute inspect(prompt.context_manifest) =~ "Agrega este producto"
   end
 end

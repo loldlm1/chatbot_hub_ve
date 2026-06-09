@@ -153,4 +153,72 @@ defmodule ChatbotHubVe.AdminOperations.PromptEvidenceTest do
     assert layer.messages |> hd() |> Map.fetch!(:representation) |> Map.fetch!(:label) ==
              "Markdown"
   end
+
+  test "surfaces runtime capability manifest as safe admin evidence" do
+    hash = String.duplicate("e", 64)
+
+    evidence =
+      PromptEvidence.build(%{
+        workflow_phase: "planner",
+        input_message_count: 1,
+        input_token_estimate: 42,
+        source_tokens: %{"runtime_capabilities" => 42},
+        metadata: %{"prompt_kind" => "planner"},
+        layers: [
+          %{
+            "name" => "runtime_capabilities",
+            "layer_id" => "runtime_capability_manifest",
+            "token_estimate" => 42,
+            "messages" => [
+              %{
+                "role" => "system",
+                "content_sha256" => hash,
+                "token_estimate" => 42,
+                "source_metadata" => %{
+                  "capability_manifest" => %{
+                    "current_runtime_note" =>
+                      "These are current runtime capabilities, not permanent future feature restrictions.",
+                    "workflow_contract" => "planned_tool_answer",
+                    "tool_inventory" => %{
+                      "tool_count" => 2,
+                      "tool_names" => ["search_catalog", "get_product_context"]
+                    },
+                    "available_capability_ids" => ["catalog_search", "product_context"],
+                    "currently_unavailable_ids" => ["add_to_cart", "checkout"],
+                    "never_allowed_ids" => ["raw_credentials", "cross_tenant_data"],
+                    "audit" => %{"manifest_sha256" => String.duplicate("f", 64)}
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      })
+
+    assert evidence.summary.runtime_capability_layer_count == 1
+    assert evidence.summary.runtime_currently_unavailable_count == 2
+
+    runtime = evidence.diagnostics.runtime_capabilities
+    assert runtime.current_runtime_note =~ "current runtime capabilities"
+    assert runtime.tool_count == 2
+    assert runtime.available_capability_ids == ["catalog_search", "product_context"]
+    assert runtime.currently_unavailable_ids == ["add_to_cart", "checkout"]
+    assert runtime.never_allowed_ids == ["raw_credentials", "cross_tenant_data"]
+    assert runtime.manifest_hashes == [String.duplicate("f", 64)]
+
+    [layer] = evidence.layers
+    assert layer.name == "runtime_capabilities"
+    assert layer.preview.state == :redacted_preview
+
+    [message] = layer.messages
+    assert message.preview.state == :redacted_preview
+
+    assert message.source_metadata["capability_manifest"]["currently_unavailable_ids"] == [
+             "add_to_cart",
+             "checkout"
+           ]
+
+    refute inspect(evidence) =~ "PRIVATE_PROMPT"
+    refute inspect(evidence) =~ "provider_response"
+  end
 end
