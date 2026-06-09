@@ -5,6 +5,9 @@ alias ChatbotHubVe.Catalog
 alias ChatbotHubVe.Catalog.SyncRun
 alias ChatbotHubVe.Chat
 alias ChatbotHubVe.Chat.ContextManifests
+alias ChatbotHubVe.Chat.Message
+alias ChatbotHubVe.Chat.PromptBuilder
+alias ChatbotHubVe.Chat.PromptLayerRegistry
 alias ChatbotHubVe.Ecommerce
 alias ChatbotHubVe.Ecommerce.Product
 alias ChatbotHubVe.LLM.Attempt
@@ -188,11 +191,16 @@ sync_run
 {:ok, session} = Chat.start_session(scope, origin: "https://phase51-store.example.test")
 
 {:ok, %{turn: turn}} =
-  Chat.start_widget_turn(scope, session.public_id, "PHASE51_EVIDENCE_PRIVATE_CUSTOMER_TEXT",
+  Chat.start_widget_turn(
+    scope,
+    session.public_id,
+    "Mi correo es phase51@example.com y token chv_wgt_phase51secret",
     client_turn_id: "phase51_browser_baseline",
     enqueue?: false,
     metadata: %{"evaluation_runner" => "phase51_browser_baseline"}
   )
+
+user_message = Repo.get!(Message, turn.user_message_id)
 
 {:ok, started_attempt} =
   Attempts.create_started(scope, %{
@@ -260,15 +268,20 @@ second_attempt =
   |> Ecto.Changeset.change(inserted_at: DateTime.add(attempt.inserted_at, -1, :second))
   |> Repo.update!()
 
-planner_hash = String.duplicate("e", 64)
-workflow_hash = String.duplicate("f", 64)
+sha256 = fn value ->
+  value
+  |> then(&:crypto.hash(:sha256, &1))
+  |> Base.encode16(case: :lower)
+end
+
+planner_prompt = PromptBuilder.planner_prompt()
 
 {:ok, _manifest} =
   ContextManifests.create_for_attempt(scope, attempt, %{
     "input_token_estimate" => 40,
     "source_tokens" => %{
       "planner_contract" => 20,
-      "workflow_state" => 20
+      "latest_user_message" => 20
     },
     "metadata" => %{
       "prompt_kind" => "planner",
@@ -289,19 +302,22 @@ workflow_hash = String.duplicate("f", 64)
         "messages" => [
           %{
             "role" => "system",
-            "content_sha256" => planner_hash,
-            "token_estimate" => 20
+            "content_sha256" => sha256.(planner_prompt),
+            "token_estimate" => 20,
+            "layer_version" => PromptLayerRegistry.version()
           }
         ]
       },
       %{
-        "name" => "workflow_state",
+        "name" => "latest_user_message",
         "token_estimate" => 20,
         "messages" => [
           %{
-            "role" => "system",
-            "content_sha256" => workflow_hash,
-            "token_estimate" => 20
+            "role" => "user",
+            "format" => "text",
+            "content_sha256" => sha256.(user_message.content_redacted),
+            "token_estimate" => 20,
+            "source_metadata" => %{"sequence" => user_message.sequence}
           }
         ]
       }

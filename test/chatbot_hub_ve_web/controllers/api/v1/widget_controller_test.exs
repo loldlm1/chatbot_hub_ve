@@ -1130,6 +1130,37 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       assert updated_turn.status == "completed"
       refute updated_turn.metadata["cancellation_requested"]
     end
+
+    test "session snapshot keeps cancelling turns active and retry-free", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Deten esta respuesta",
+                 client_turn_id: "widget_turn_cancel_snapshot_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+      assert {:ok, _cancelling_turn} =
+               Chat.cancel_widget_turn(scope, session.public_id, running_turn.public_id)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> get(
+          "/api/v1/widget/sessions/#{session.public_id}?tenant_public_id=#{tenant.public_id}"
+        )
+
+      assert %{"turns" => [turn_json]} = json_response(conn, 200)
+      assert turn_json["id"] == running_turn.public_id
+      assert turn_json["status"] == "running"
+      assert turn_json["public_status"] == "searching"
+      assert turn_json["cancellation_requested"] == true
+      refute Map.has_key?(turn_json, "error")
+      refute inspect(turn_json) =~ raw_token
+    end
   end
 
   test "session snapshot exposes redacted active tool activity only for active turns", %{

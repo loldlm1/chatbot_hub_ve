@@ -5,6 +5,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.TurnEvents
+  alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStateSnapshots
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Response
@@ -868,6 +869,79 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
              "planner",
              "final_answer"
            ]
+  end
+
+  test "final-answer contract failure completes immediately without backend watchdog recovery" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito una recomendacion segura",
+               client_turn_id: "planned_immediate_final_failure_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content: planner_content("final_answer", "product_recommendation", "recomendacion"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 3})
+       }}
+    end)
+
+    assert {:error, %{turn: failed_turn, reason: reason}} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert reason.type == :invalid_response
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+    assert failed_turn.error_type == "invalid_response"
+    assert failed_turn.completed_at
+    refute failed_turn.metadata["timeout_layer"] == "backend_watchdog"
+    refute failed_turn.metadata["failure_category"] == "backend_turn_deadline"
+
+    assert :ok =
+             perform_job(TurnDeadlineWorker, %{
+               "tenant_id" => scope.tenant_id,
+               "chat_turn_id" => failed_turn.id
+             })
+
+    reloaded_turn = Chat.get_turn(scope, failed_turn.id)
+    assert reloaded_turn.status == "failed"
+    assert reloaded_turn.error_type == "invalid_response"
+    refute reloaded_turn.metadata["timeout_layer"] == "backend_watchdog"
+    refute reloaded_turn.metadata["failure_category"] == "backend_turn_deadline"
+
+    assert [planner_attempt, failed_final_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.status == "succeeded"
+    assert failed_final_attempt.status == "failed"
+    assert failed_final_attempt.metadata["workflow_phase"] == "final_answer"
   end
 
   defp collect_workflow_progress_phases(acc \\ []) do

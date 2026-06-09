@@ -246,8 +246,8 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
         ]),
       "session" => take(audit.session, [:id, :status, :origin, :inserted_at, :last_seen_at]),
       "turn" => take(audit.turn, [:id, :status, :public_status, :retry_count, :completed_at]),
-      "outcome" => audit.summary.outcome,
-      "mode" => audit.summary.mode,
+      "outcome" => export_value(audit.summary.outcome),
+      "mode" => export_value(audit.summary.mode),
       "route" =>
         take(audit.summary.route, [
           :route_id,
@@ -338,10 +338,10 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
   defp timeline_export_row(row) do
     %{
       "index" => row.index,
-      "kind" => row.kind,
+      "kind" => export_value(row.kind),
       "phase" => row.phase,
       "status" => row.status,
-      "mode" => row.mode,
+      "mode" => export_value(row.mode),
       "attempt_id" => row.attempt_id,
       "route" => row.route_id,
       "provider" => row.provider,
@@ -397,11 +397,11 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
   defp diagnosis(value) do
     %{
       "version" => value.version,
-      "rule" => value.rule_id,
+      "rule" => export_value(value.rule_id),
       "category" => value.category,
       "label" => value.label,
-      "severity" => value.severity,
-      "recovery" => value.recovery_state,
+      "severity" => export_value(value.severity),
+      "recovery" => export_value(value.recovery_state),
       "summary" => value.summary,
       "next_action" => %{
         "title" => value.next_action.title,
@@ -609,8 +609,23 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
   defp take(nil, _keys), do: nil
 
   defp take(map, keys) when is_map(map) do
-    Map.new(keys, fn key -> {Atom.to_string(key), Map.get(map, key)} end)
+    Map.new(keys, fn key -> {Atom.to_string(key), export_value(Map.get(map, key))} end)
   end
+
+  defp export_value(nil), do: nil
+  defp export_value(%DateTime{} = value), do: value
+  defp export_value(%NaiveDateTime{} = value), do: value
+  defp export_value(%Date{} = value), do: value
+  defp export_value(%Decimal{} = value), do: value
+  defp export_value(value) when is_boolean(value), do: value
+  defp export_value(value) when is_atom(value), do: Atom.to_string(value)
+  defp export_value(values) when is_list(values), do: Enum.map(values, &export_value/1)
+
+  defp export_value(%{} = value) do
+    Map.new(value, fn {key, inner_value} -> {to_string(key), export_value(inner_value)} end)
+  end
+
+  defp export_value(value), do: value
 
   defp result(kind, scope, content, filename, content_type, row_count, filters_hash) do
     %{

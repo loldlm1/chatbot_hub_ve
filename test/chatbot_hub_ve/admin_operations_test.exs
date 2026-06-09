@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
 
   alias ChatbotHubVe.AdminOperations
   alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
+  alias ChatbotHubVe.AdminOperations.SanitizedExport
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Audit
   alias ChatbotHubVe.Catalog
@@ -13,6 +14,7 @@ defmodule ChatbotHubVe.AdminOperationsTest do
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.AttemptIOAudits
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.OpenRouterModel
   alias ChatbotHubVe.LLM.PromptBudget
@@ -734,6 +736,55 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert session_workspace.overview.outcome_reason == "runtime_worker_crash"
   end
 
+  test "turn export recognizes safe stored incident shape with workflow and runtime failures" do
+    scope = scope_fixture()
+    %{session: session, turn: turn} = stored_safe_incident_fixture(scope)
+
+    assert {:ok, turn_audit} = AdminOperations.turn_audit(scope, turn.public_id)
+    assert [%{status: "succeeded"}] = turn_audit.attempts
+
+    runtime_origins = Enum.map(turn_audit.runtime_diagnostics, & &1.origin)
+    assert "hub_turn_lifecycle" in runtime_origins
+    assert "hub_workflow_step" in runtime_origins
+    assert "hub_runtime_job" in runtime_origins
+
+    assert turn_audit.primary_diagnosis.category == "backend_watchdog_timeout"
+
+    assert {:ok, turn_workspace} = AdminOperations.turn_workspace(scope, turn.public_id)
+    assert turn_workspace.summary.provider_attempt_failures == 0
+    assert turn_workspace.summary.failed_attempts == 0
+    assert turn_workspace.summary.workflow_step_failures == 1
+    assert turn_workspace.summary.runtime_worker_failures == 1
+    assert turn_workspace.summary.backend_watchdog_timeouts == 1
+    assert turn_workspace.summary.user_visible_turn_failures == 1
+    assert turn_workspace.summary.outcome_reason == "backend_watchdog_timeout"
+
+    assert {:ok, session_workspace} = AdminOperations.session_workspace(scope, session.public_id)
+    assert session_workspace.overview.provider_attempt_failures == 0
+    assert session_workspace.overview.workflow_step_failures == 1
+    assert session_workspace.overview.runtime_worker_failures == 1
+    assert session_workspace.overview.backend_watchdog_timeouts == 1
+
+    assert {:ok, export} = SanitizedExport.turn(scope, turn.public_id)
+    assert %{"resource" => resource} = Jason.decode!(export.content)
+
+    assert resource["summary"]["provider_attempt_failures"] == 0
+    assert resource["summary"]["failed_attempts"] == 0
+    assert resource["summary"]["workflow_step_failures"] == 1
+    assert resource["summary"]["runtime_worker_failures"] == 1
+    assert resource["summary"]["backend_watchdog_timeouts"] == 1
+    assert resource["summary"]["outcome_reason"] == "backend_watchdog_timeout"
+    assert resource["diagnosis"]["category"] == "backend_watchdog_timeout"
+
+    assert [%{"kind" => "workflow_step", "phase" => "final_answer", "status" => "failed"}] =
+             resource["timeline"]
+
+    refute export.content =~ "raw customer"
+    refute export.content =~ "deterministic prompt"
+    refute export.content =~ "provider body"
+    refute export.content =~ "chv_wgt_"
+  end
+
   test "LLM attempt inspector is tenant scoped and returns safe structural I/O" do
     scope = scope_fixture()
     other_scope = scope_fixture()
@@ -819,6 +870,101 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     {:ok, %{model: validated}} = OpenRouterCatalog.mark_validated(validating)
 
     OpenRouterModel.route_id(validated)
+  end
+
+  defp stored_safe_incident_fixture(scope) do
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "safe incident widget request",
+               client_turn_id: "safe_incident_#{System.unique_integer([:positive])}"
+             )
+
+    now = DateTime.utc_now(:second)
+
+    assert {:ok, started_attempt} =
+             Attempts.create_started(scope, %{
+               chat_session_id: session.id,
+               user_message_id: turn.user_message_id,
+               provider: "openrouter",
+               model: "openai/gpt-oss-120b",
+               attempt_number: 1,
+               input_hash: hash("safe incident provider request"),
+               input_message_count: 2,
+               metadata: %{
+                 "workflow_phase" => "final_answer",
+                 "workflow_contract" => "planned_tool_answer",
+                 "route_id" => "openrouter:preferred"
+               }
+             })
+
+    succeeded_attempt =
+      started_attempt
+      |> Attempt.update_changeset(%{
+        status: "succeeded",
+        latency_ms: 120,
+        input_tokens: 18,
+        output_tokens: 6,
+        estimated_cost_micros: 7
+      })
+      |> Repo.update!()
+
+    step =
+      WorkflowStepStore.start(scope, [turn: turn], "final_answer", %{
+        "workflow_contract" => "planned_tool_answer"
+      })
+
+    :ok =
+      WorkflowStepStore.fail(
+        scope,
+        step,
+        LLMError.invalid_response("Safe structured response was rejected", %{
+          "contract_failure" => "blank_answer_text"
+        }),
+        succeeded_attempt
+      )
+
+    failed_turn =
+      turn
+      |> Turn.update_changeset(%{
+        status: "failed",
+        public_status: "failed",
+        completed_at: now,
+        error_type: "timeout",
+        error_message: "Assistant is unavailable",
+        metadata: %{
+          "failure_category" => "backend_turn_deadline",
+          "timeout_layer" => "backend_watchdog"
+        }
+      })
+      |> Repo.update!()
+
+    {updated_jobs, _} =
+      from(job in Oban.Job,
+        where:
+          fragment("?->>?", job.args, ^"tenant_id") == ^Integer.to_string(scope.tenant_id) and
+            fragment("?->>?", job.args, ^"chat_turn_id") == ^Integer.to_string(turn.id) and
+            job.worker == ^"ChatbotHubVe.Chat.Workers.TurnWorker"
+      )
+      |> Repo.update_all(
+        set: [
+          state: "discarded",
+          attempt: 1,
+          attempted_at: now,
+          errors: [
+            %{
+              "at" => DateTime.to_iso8601(now),
+              "attempt" => 1,
+              "error" =>
+                "** (Postgrex.Error) ERROR 22001 value too long for type character varying(255)"
+            }
+          ]
+        ]
+      )
+
+    assert updated_jobs == 1
+
+    %{session: session, turn: failed_turn, attempt: succeeded_attempt}
   end
 
   defp hash(value), do: :crypto.hash(:sha256, value)

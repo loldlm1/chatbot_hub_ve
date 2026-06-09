@@ -340,8 +340,30 @@ async function verifyAttemptInspector(page, path) {
   ).toHaveText("Copied safe evidence.");
 }
 
+async function verifyTurnPromptPreview(page, path) {
+  if (path !== `/admin/tenants/${TENANT_ID}/turns/${TURN_ID}`) return;
+
+  await expect(
+    page.getByRole("heading", { name: "Prompt, workflow, and structured evidence", exact: true })
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Reveal system prompt preview" }).first().click();
+  await expect(page.locator("[data-prompt-preview-state='deterministic_exact']").first()).toBeVisible();
+  await expect(page.getByText("Owner prompt preview", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Deterministic exact", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Reveal user prompt preview" }).first().click();
+  const redactedPreview = page.locator("[data-prompt-preview-state='redacted_preview']").first();
+  await expect(redactedPreview).toBeVisible();
+  await expect(page.getByText("Redacted preview", { exact: true }).first()).toBeVisible();
+  await expect(redactedPreview).toContainText("[EMAIL]");
+  await expect(redactedPreview).toContainText("[TOKEN]");
+  await expect(page.locator("body")).not.toContainText("phase51@example.com");
+  await expect(page.locator("body")).not.toContainText("chv_wgt_phase51secret");
+}
+
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   test.skip(!fixtureIsComplete(), "run the local Phase 51 fixture runner or provide fixture env");
 
   const browserErrors = [];
@@ -384,6 +406,7 @@ test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo
     await verifyConversationExplorer(page, path, testInfo);
     await verifyFailureDiagnosis(page, path);
     await verifyAttemptInspector(page, path);
+    await verifyTurnPromptPreview(page, path);
 
     const overflow = await measureDocumentOverflow(page, path);
     if (overflow.overflow > 2) documentOverflows.push(overflow);
