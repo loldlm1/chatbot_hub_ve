@@ -241,6 +241,11 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :workflow_phase,
           :provider,
           :model,
+          :reasoning_enabled,
+          :reasoning_effort,
+          :reasoning_format,
+          :reasoning_exclude,
+          :reasoning_policy,
           :inserted_at,
           :updated_at
         ]),

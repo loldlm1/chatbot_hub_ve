@@ -6,7 +6,7 @@ const STORE_URL =
   process.env.BASE_URL ||
   "http://82.39.186.26:34159";
 const TENANT_PUBLIC_ID =
-  process.env.WIDGET_TENANT_PUBLIC_ID || "ten_g6PuNsp2Cjaz4cpT";
+  process.env.WIDGET_TENANT_PUBLIC_ID || "ten_b_4zorHBybq1pf-v";
 const TEST_PROMPT =
   process.env.WIDGET_TEST_PROMPT ||
   "Necesito un martillo para reparaciones domesticas. Recomiendame una opcion disponible del catalogo, indica su precio y explica brevemente por que conviene.";
@@ -38,6 +38,15 @@ function safeDiagnostic(value: string) {
     .slice(0, 240);
 }
 
+function expectPublicWidgetSafe(value: string) {
+  expect(value).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]{12,}/i);
+  expect(value).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
+  expect(value).not.toMatch(
+    /OPENROUTER_API_KEY|authorization|provider_request|provider_response/i,
+  );
+  expect(value).not.toMatch(/hidden_reasoning|reasoning_details/i);
+}
+
 function consoleSource(message: ConsoleMessage) {
   const url = message.location().url;
 
@@ -62,7 +71,10 @@ function isWidgetSource(message: ConsoleMessage) {
 
   try {
     const parsed = new URL(url);
-    return parsed.pathname.includes("/widget/") || parsed.pathname.includes("/api/v1/widget/");
+    return (
+      parsed.pathname.includes("/widget/") ||
+      parsed.pathname.includes("/api/v1/widget/")
+    );
   } catch {
     return false;
   }
@@ -72,13 +84,13 @@ function captureSafeDiagnostics(page: Page): SafeDiagnostics {
   const diagnostics: SafeDiagnostics = {
     consoleErrors: [],
     pageErrors: [],
-    requestFailures: []
+    requestFailures: [],
   };
 
   page.on("console", (message) => {
     if (message.type() === "error" && isWidgetSource(message)) {
       diagnostics.consoleErrors.push(
-        `${consoleSource(message)} ${safeDiagnostic(message.text())}`
+        `${consoleSource(message)} ${safeDiagnostic(message.text())}`,
       );
     }
   });
@@ -90,11 +102,14 @@ function captureSafeDiagnostics(page: Page): SafeDiagnostics {
   page.on("requestfailed", (request) => {
     const url = new URL(request.url());
 
-    if (url.pathname.includes("/widget/") || url.pathname.includes("/api/v1/widget/")) {
+    if (
+      url.pathname.includes("/widget/") ||
+      url.pathname.includes("/api/v1/widget/")
+    ) {
       diagnostics.requestFailures.push(
         `${request.method()} ${url.pathname} ${safeDiagnostic(
-          request.failure()?.errorText || "request_failed"
-        )}`
+          request.failure()?.errorText || "request_failed",
+        )}`,
       );
     }
   });
@@ -102,15 +117,20 @@ function captureSafeDiagnostics(page: Page): SafeDiagnostics {
   return diagnostics;
 }
 
-test("real Rails widget completes without ever exposing a retry CTA", async ({ page }) => {
-  test.skip(!LIVE_STAGING, "set WIDGET_LIVE_RETRY_QA=true for the live staging smoke");
+test("real Rails widget completes without ever exposing a retry CTA", async ({
+  page,
+}) => {
+  test.skip(
+    !LIVE_STAGING,
+    "set WIDGET_LIVE_RETRY_QA=true for the live staging smoke",
+  );
   test.setTimeout(120_000);
 
   const diagnostics = captureSafeDiagnostics(page);
   const statuses: WidgetRequestStatuses = {
     config: [],
     sessionCreate: [],
-    turnStream: []
+    turnStream: [],
   };
 
   page.on("response", (response) => {
@@ -119,7 +139,10 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
 
     if (request.method() === "GET" && pathname === "/api/v1/widget/config") {
       statuses.config.push(response.status());
-    } else if (request.method() === "POST" && pathname === "/api/v1/widget/sessions") {
+    } else if (
+      request.method() === "POST" &&
+      pathname === "/api/v1/widget/sessions"
+    ) {
       statuses.sessionCreate.push(response.status());
     } else if (
       request.method() === "POST" &&
@@ -133,7 +156,10 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
 
   const embed = page.locator('script[src*="/widget/v1/embed.js"]');
   await expect(embed).toHaveCount(1);
-  await expect(embed).toHaveAttribute("data-tenant-public-id", TENANT_PUBLIC_ID);
+  await expect(embed).toHaveAttribute(
+    "data-tenant-public-id",
+    TENANT_PUBLIC_ID,
+  );
 
   const frame = page.frameLocator('iframe[src*="/widget/v1/frame"]');
   await expect(frame.locator(".chv-launcher")).toBeVisible();
@@ -144,7 +170,7 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
       element.setAttribute("data-widget-token", "[redacted]");
       return token?.startsWith("chv_wgt_");
     }),
-    "storefront embed provides a low-privilege widget token"
+    "storefront embed provides a low-privilege widget token",
   ).toBe(true);
 
   await frame.locator(".chv-launcher").click();
@@ -166,7 +192,7 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["class", "disabled", "hidden"]
+      attributeFilter: ["class", "disabled", "hidden"],
     });
   });
 
@@ -174,21 +200,44 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
   await frame.locator("#chv-message-input").fill(TEST_PROMPT);
   await frame.locator(".chv-send").click();
 
-  const assistant = frame.locator(".chv-message--assistant").nth(assistantCount);
+  const assistant = frame
+    .locator(".chv-message--assistant")
+    .nth(assistantCount);
   await expect(assistant).toBeVisible({ timeout: 90_000 });
+
+  const workflowTrail = assistant.locator(".chv-workflow-trail");
+  await expect(workflowTrail).toBeVisible({ timeout: 10_000 });
   await expect
     .poll(
-      async () => (await assistant.textContent())?.trim().length || 0,
-      { message: "assistant response becomes non-empty", timeout: 90_000 }
+      async () => workflowTrail.locator(".chv-workflow-trail__item").count(),
+      {
+        message: "workflow trail renders while the turn is running",
+        timeout: 10_000,
+      },
     )
+    .toBeGreaterThan(0);
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+  expectPublicWidgetSafe(
+    await frame
+      .locator("body")
+      .evaluate(() => document.documentElement.innerHTML),
+  );
+
+  await expect
+    .poll(async () => (await assistant.textContent())?.trim().length || 0, {
+      message: "assistant response becomes non-empty",
+      timeout: 90_000,
+    })
     .toBeGreaterThan(0);
   await expect
-    .poll(
-      async () => assistant.locator(".chv-product-card").count(),
-      { message: "assistant renders catalog-backed recommendation cards", timeout: 90_000 }
-    )
+    .poll(async () => assistant.locator(".chv-product-card").count(), {
+      message: "assistant renders catalog-backed recommendation cards",
+      timeout: 90_000,
+    })
     .toBeGreaterThan(0);
-  await expect(frame.locator("#chv-message-input")).toBeEnabled({ timeout: 90_000 });
+  await expect(frame.locator("#chv-message-input")).toBeEnabled({
+    timeout: 90_000,
+  });
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
   await page.waitForTimeout(2_000);
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
@@ -198,26 +247,32 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
     .locator("body")
     .getAttribute("data-chv-live-retry-observed");
 
-  const sessionId = await frame.locator("body").evaluate((_body, tenantPublicId) => {
-    const prefix = `chv:session:${tenantPublicId}:`;
-    const keys = Array.from(
-      { length: window.localStorage.length },
-      (_value, index) => window.localStorage.key(index)
-    );
+  const sessionId = await frame
+    .locator("body")
+    .evaluate((_body, tenantPublicId) => {
+      const prefix = `chv:session:${tenantPublicId}:`;
+      const keys = Array.from(
+        { length: window.localStorage.length },
+        (_value, index) => window.localStorage.key(index),
+      );
 
-    return (
-      keys
-        .filter((key): key is string => Boolean(key))
-        .filter((key) => key.startsWith(prefix))
-        .map((key) => window.localStorage.getItem(key))
-        .find((value) => value?.startsWith("chat_sess_")) || null
-    );
-  }, TENANT_PUBLIC_ID);
+      return (
+        keys
+          .filter((key): key is string => Boolean(key))
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => window.localStorage.getItem(key))
+          .find((value) => value?.startsWith("chat_sess_")) || null
+      );
+    }, TENANT_PUBLIC_ID);
 
-  expect(retryObserved, "retry CTA was never rendered during the successful cycle").toBe("false");
-  expect(sessionId, "widget session id is available for safe backend correlation").toMatch(
-    /^chat_sess_/
-  );
+  expect(
+    retryObserved,
+    "retry CTA was never rendered during the successful cycle",
+  ).toBe("false");
+  expect(
+    sessionId,
+    "widget session id is available for safe backend correlation",
+  ).toMatch(/^chat_sess_/);
   expect(statuses.config).toContain(200);
   expect(statuses.sessionCreate).toEqual([201]);
   expect(statuses.turnStream).toEqual([200]);
@@ -229,11 +284,12 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({ p
     `widget_live_qa ${JSON.stringify({
       tenantPublicId: TENANT_PUBLIC_ID,
       sessionId,
+      workflowTrailObserved: true,
       retryObserved: false,
       requestStatuses: statuses,
       consoleErrorCount: diagnostics.consoleErrors.length,
       pageErrorCount: diagnostics.pageErrors.length,
-      requestFailureCount: diagnostics.requestFailures.length
-    })}`
+      requestFailureCount: diagnostics.requestFailures.length,
+    })}`,
   );
 });

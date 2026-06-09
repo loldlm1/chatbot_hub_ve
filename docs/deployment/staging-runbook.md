@@ -45,6 +45,68 @@ Current status:
   then reconciled through the global overview, tenant analytics, conversation,
   turn, attempt, prompt evidence, and sanitized export surfaces with zero
   browser, request, or failed-response errors.
+- Phase 52 completed staging Sprint 8 validation on June 9, 2026. The fresh
+  widget session is `chat_sess_tMyBeRQ0tlm3WZ_UGDjy15Dc`, with turn
+  `chat_turn_yZmk0pBoG-xL-LTGOxKOUOpp` and attempts `4..9`. The active Rails
+  storefront tenant is `ten_b_4zorHBybq1pf-v`; pass this explicitly in widget
+  QA commands because older local env files may still point at a previous
+  validation tenant.
+
+## Phase 52 Workflow Reliability QA
+
+Phase 52 verifies the public widget workflow trail, owner-only prompt preview,
+safe reasoning metadata projection, sanitized exports, and staging release
+handoff. Keep screenshots, traces, and video disabled for these live checks.
+
+Run the non-provider storefront shell smoke first:
+
+```bash
+BASE_URL=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
+npm --prefix .qa/web exec playwright test \
+  tests/staging-widget.spec.mjs \
+  --project=chromium \
+  --reporter=dot
+```
+
+Run one fresh live widget workflow only when a new provider-backed QA turn is
+intended:
+
+```bash
+PHASE51_STAGING_CORRELATION=true \
+WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+npm --prefix .qa/web run test:admin-staging-correlation
+```
+
+For release checks that should not spend another provider request, reuse the
+safe public session ID:
+
+```bash
+PHASE51_STAGING_CORRELATION=true \
+PHASE51_STAGING_SESSION_ID="${PHASE51_STAGING_SESSION_ID:?set safe public session id}" \
+WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+HUB_URL=http://82.39.186.26:34160 \
+npm --prefix .qa/web run test:admin-staging-correlation
+```
+
+Expected Sprint 8 signals:
+
+- Fresh widget live mode creates a new `chat_sess_*` and `chat_turn_*`.
+- The widget shows a workflow trail and never exposes retry while the turn is
+  running or after terminal success.
+- Admin turn audit shows prompt evidence and owner-only reveal previews in
+  deterministic or redacted states.
+- Attempt inspector and attempt export show safe reasoning fields such as
+  `reasoning_effort`, `reasoning_exclude`, and `reasoning_policy`.
+- Session, turn, attempt, and analytics exports remain sanitized: no widget,
+  integration, admin tokens, authorization headers, raw prompts, provider
+  bodies, hidden reasoning, or full transcripts.
+- The historical failed session `chat_sess_ZdCbL0CvnkL_vqhV5tBiOgzu` remains
+  diagnostic evidence and should not be reused or mutated by fresh widget QA.
 
 ## Phase 50 Real Widget QA
 

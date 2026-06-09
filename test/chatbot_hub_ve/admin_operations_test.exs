@@ -812,7 +812,12 @@ defmodule ChatbotHubVe.AdminOperationsTest do
           "wall_elapsed_ms" => 8_000,
           "provider_elapsed_ms" => 7_800,
           "output_tokens_per_second" => 200.0,
-          "provider_output_tokens_per_second" => 205.13
+          "provider_output_tokens_per_second" => 205.13,
+          "reasoning_enabled" => true,
+          "reasoning_effort" => "medium",
+          "reasoning_format" => "hidden",
+          "reasoning_exclude" => true,
+          "reasoning_policy" => "tenant_phase_reasoning"
         }
       })
 
@@ -835,6 +840,11 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.attempt.provider_elapsed_ms == 7_800
     assert audit.attempt.output_tokens_per_second == 200.0
     assert audit.attempt.provider_output_tokens_per_second == 205.13
+    assert audit.attempt.reasoning_enabled == true
+    assert audit.attempt.reasoning_effort == "medium"
+    assert audit.attempt.reasoning_format == "hidden"
+    assert audit.attempt.reasoning_exclude == true
+    assert audit.attempt.reasoning_policy == "tenant_phase_reasoning"
     assert audit.io_audit.request_json_redacted["models"] == ["openai/gpt-oss-120b"]
     refute Map.has_key?(audit.io_audit.request_json_redacted, "messages")
     assert audit.summary.phase == "planner"
@@ -850,6 +860,9 @@ defmodule ChatbotHubVe.AdminOperationsTest do
     assert audit.safe_structural_io.request.raw_provider_body_available? == false
     assert audit.safe_structural_io.response.state == :unavailable
     assert audit.safe_structural_io.raw_provider_body_available? == false
+    assert audit.raw_safe_metadata.attempt.reasoning_effort == "medium"
+    assert audit.raw_safe_metadata.attempt.reasoning_exclude == true
+    assert audit.raw_safe_metadata.attempt.reasoning_policy == "tenant_phase_reasoning"
     assert audit.raw_safe_metadata.raw_provider_body_available? == false
     assert :response_structure in audit.diagnostics.unavailable_fields
     assert :provider_http_status in audit.diagnostics.unavailable_fields

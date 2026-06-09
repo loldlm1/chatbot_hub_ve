@@ -55,6 +55,15 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
       refute result.content =~ "chv_adm_private_token"
     end
 
+    assert {:ok, attempt_export} = SanitizedExport.attempt(scope, attempt.id)
+    attempt_resource = attempt_export.content |> Jason.decode!() |> Map.fetch!("resource")
+
+    assert attempt_resource["attempt"]["reasoning_enabled"] == true
+    assert attempt_resource["attempt"]["reasoning_effort"] == "medium"
+    assert attempt_resource["attempt"]["reasoning_format"] == "hidden"
+    assert attempt_resource["attempt"]["reasoning_exclude"] == true
+    assert attempt_resource["attempt"]["reasoning_policy"] == "tenant_phase_reasoning"
+
     assert {:error, :not_found} = SanitizedExport.session(other_scope, session.public_id)
     assert {:error, :not_found} = SanitizedExport.turn(other_scope, turn.public_id)
     assert {:error, :not_found} = SanitizedExport.attempt(other_scope, attempt.id)
@@ -170,6 +179,11 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
                  "route_id" => "openrouter:preferred",
                  "provider_elapsed_ms" => 120,
                  "failure_category" => "provider_timeout",
+                 "reasoning_enabled" => true,
+                 "reasoning_effort" => "medium",
+                 "reasoning_format" => "hidden",
+                 "reasoning_exclude" => true,
+                 "reasoning_policy" => "tenant_phase_reasoning",
                  "hidden_reasoning" => "EXPORT_PRIVATE_REASONING",
                  "reasoning" => %{"content" => "EXPORT_PRIVATE_REASONING"}
                }

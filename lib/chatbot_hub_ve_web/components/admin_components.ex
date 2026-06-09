@@ -923,10 +923,15 @@ defmodule ChatbotHubVeWeb.AdminComponents do
                     type="button"
                     class="btn btn-outline btn-xs"
                     aria-label={"Reveal #{message.role} prompt preview"}
-                    phx-click={@reveal_event}
-                    phx-value-evidence_id={@evidence.id}
-                    phx-value-layer_index={layer.index}
-                    phx-value-message_index={message.index}
+                    phx-click={
+                      Phoenix.LiveView.JS.push(@reveal_event,
+                        value: %{
+                          evidence_id: @evidence.id,
+                          layer_index: layer.index,
+                          message_index: message.index
+                        }
+                      )
+                    }
                   >
                     <.icon name="hero-eye" class="size-4" /> Reveal preview
                   </button>

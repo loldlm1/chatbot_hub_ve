@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-08
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Proposed
+**Status**: Implemented through Sprint 8
 
 ## Overview
 
@@ -767,6 +767,77 @@ clean audit trail, without mutating the failed reference session.
   - Diff review.
   - Final `git status --short`.
 
+## Sprint 8 Execution Handoff
+
+**Date**: 2026-06-09
+
+**Staging target**:
+
+- Hub: `http://82.39.186.26:34160`
+- Storefront origin: `http://82.39.186.26:34159`
+- Tenant: `ten_b_4zorHBybq1pf-v`
+
+**Fresh widget QA evidence**:
+
+- Fresh session: `chat_sess_tMyBeRQ0tlm3WZ_UGDjy15Dc`
+- Fresh turn: `chat_turn_yZmk0pBoG-xL-LTGOxKOUOpp`
+- Provider attempts: `4..9`, all succeeded; final attempt `9`.
+- The failed historical reference session
+  `chat_sess_ZdCbL0CvnkL_vqhV5tBiOgzu` remained unchanged with 3 turns.
+
+**Safe staging projection after the Sprint 8 validation deploy**:
+
+- Tenant status `active`; widget enabled; LLM mode `live_openrouter`.
+- Workflow contract `planned_tool_answer`; configured routes `8`.
+- LLM retry budget `1`; planner reasoning effort `medium`.
+- OpenRouter reasoning exclude expected `true`; daily live cap `1000`.
+- Fresh session rows: 1 turn, 6 attempts, 0 failed attempts.
+- Owner prompt preview reveal audit events are being recorded.
+
+**Validation completed**:
+
+- `mix test test/chatbot_hub_ve/admin_operations_test.exs test/chatbot_hub_ve/admin_operations/sanitized_export_test.exs test/chatbot_hub_ve_web/live/admin/chat_audit_live_test.exs`
+  passed with 24 tests and 0 failures.
+- `mix precommit` passed with 963 tests and 0 failures.
+- `PHASE51_STAGING_CORRELATION=true PHASE51_STAGING_SESSION_ID=chat_sess_tMyBeRQ0tlm3WZ_UGDjy15Dc WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v WIDGET_ORIGIN=http://82.39.186.26:34159 HUB_URL=http://82.39.186.26:34160 npm --prefix .qa/web run test:admin-staging-correlation`
+  passed with 1 browser test and 0 failures. This was admin-only reuse of the
+  fresh session and did not start another provider turn.
+- `BASE_URL=http://82.39.186.26:34159 HUB_URL=http://82.39.186.26:34160 TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v npm --prefix .qa/web exec playwright test tests/staging-widget.spec.mjs --project=chromium --reporter=dot`
+  passed with 2 browser tests and 3 intentional skips.
+- Staging `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+
+**Release notes**:
+
+- The attempt inspector and attempt export now include explicit safe reasoning
+  fields: `reasoning_enabled`, `reasoning_effort`, `reasoning_format`,
+  `reasoning_exclude`, and `reasoning_policy`.
+- The staging correlation smoke waits for LiveView hydration before clicking
+  owner prompt reveal controls, then verifies the revealed prompt preview stays
+  in the deterministic/redacted safe states.
+- The live/widget smoke defaults now point at the active staging tenant
+  `ten_b_4zorHBybq1pf-v`.
+- Direct-port staging still requires stopping the previous web container before
+  deployment when port `34160` is already bound.
+
+**Rollback**:
+
+- Immediate functional rollback is the prior Sprint 7 release
+  `d83b3226328ea7f2268bec2425e0162652dc5c2d`.
+- Older Phase 51 staging fallback remains
+  `9dfe1c644c0c1b44266b12d5c6f641393f50efc3`.
+- Rolling back removes the Sprint 8 admin/export reasoning projection and the
+  latest browser smoke hardening, but does not mutate the fresh staging QA
+  session.
+
+**Residual risks**:
+
+- Already-sent provider requests are still billable even when cancellation wins
+  later at a workflow boundary.
+- The ignored local `.env.staging` may still contain an older validation tenant
+  value; Sprint 8 browser commands pass `WIDGET_TENANT_PUBLIC_ID` explicitly.
+- The staging environment is raw HTTP/direct-port and should not be treated as
+  the production deployment model.
+
 ## Testing Strategy
 
 - **Sprint 1**: Focused planned workflow and widget turn failure tests.
@@ -828,4 +899,3 @@ clean audit trail, without mutating the failed reference session.
 - Sprint 8 staging changes can be rolled back through the existing deployment
   rollback process. The fresh staging QA session should remain as diagnostic
   evidence and should not be manually deleted unless retention policy does it.
-
