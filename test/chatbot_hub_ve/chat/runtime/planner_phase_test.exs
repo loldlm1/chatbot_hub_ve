@@ -288,6 +288,79 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
              "structured_contract_retry"
   end
 
+  test "planner fast-path purchase and store-policy claims are rejected as safe metadata" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      refute Keyword.get(opts, :structured_contract_retry)
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "answer_now",
+             "Puedes comprarlo ahora y la politica de la tienda permite reservarlo."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
+
+      {:ok,
+       %Response{
+         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, result} =
+             Chat.respond_to_user_message(scope, session.public_id, "Agregalo al carrito",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :openrouter,
+                 provider_module: ChatbotHubVe.LLM.MockProvider,
+                 model: "openai/gpt-oss-120b",
+                 models: ["openai/gpt-oss-120b"],
+                 skip_budget: true,
+                 provider_pacing: false,
+                 use_embeddings: false
+               ]
+             )
+
+    assert result.assistant_message.content_redacted == "Hola, claro. Estoy aqui para ayudarte."
+    assert length(result.attempts) == 2
+    assert Enum.map(result.attempts, & &1.status) == ["failed", "succeeded"]
+
+    failed_attempt = Enum.at(result.attempts, 0)
+    assert failed_attempt.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert failed_attempt.metadata["planner_fast_path"] == true
+    assert failed_attempt.metadata["answer_source"] == "planner_simple_answer"
+
+    assert failed_attempt.metadata["unsupported_claim_categories"] == [
+             "purchasability",
+             "store_policy"
+           ]
+
+    assert failed_attempt.metadata["unsupported_claim_count"] == 2
+    assert failed_attempt.metadata["response_retry_decision"] == "route_retry"
+    refute inspect(failed_attempt.metadata) =~ "comprarlo"
+    refute inspect(failed_attempt.metadata) =~ "reservarlo"
+    refute inspect(failed_attempt.metadata) =~ "Agregalo"
+
+    assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
+             "structured_contract_retry"
+  end
+
   test "planned answers advance to next tenant route after planner primary retry fails" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

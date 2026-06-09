@@ -76,6 +76,134 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
     assert [%{phase: "planner"}] = WorkflowStateSnapshots.list_for_turn(scope, failed_turn)
   end
 
+  test "invalid commerce action currently spends planner retries before grounding failure" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    route_ids = ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"]
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Agregalo al carrito",
+               client_turn_id: "planned_invalid_commerce_action_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert request.model == "openai/gpt-oss-120b"
+      assert Keyword.get(opts, :phase_call_index) == 1
+      refute Keyword.get(opts, :structured_contract_retry)
+
+      {:error,
+       ChatbotHubVe.LLM.Error.timeout("Provider timed out", %{
+         "transport_reason" => "recv_timeout"
+       })}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert request.model == "openai/gpt-oss-20b"
+      assert Keyword.get(opts, :retry_policy) == "ordered_route_fallback"
+      refute Keyword.get(opts, :structured_contract_retry)
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("answer_now", "none", "",
+             answer_text: "Este producto cuesta USD 10 y esta disponible."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 13, output_tokens: 7})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert request.model == "openai/gpt-oss-20b"
+      assert Keyword.get(opts, :structured_contract_retry)
+      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("answer_now", "none", "",
+             answer_text: "Puedes comprarlo ahora y la politica de la tienda permite reservarlo."
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 14, output_tokens: 8})
+       }}
+    end)
+
+    assert {:error, %{turn: failed_turn, reason: reason}} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts:
+                 native_llm_opts(
+                   route_ids: route_ids,
+                   model: "openai/gpt-oss-120b",
+                   llm_response_retry_budget: 1,
+                   use_embeddings: false
+                 )
+             )
+
+    assert reason.type == :invalid_response
+    assert reason.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert failed_turn.status == "failed"
+    assert failed_turn.public_status == "failed"
+    assert failed_turn.error_type == "invalid_response"
+
+    attempts = Attempts.list_for_session(scope, session)
+
+    assert length(attempts) == 3
+
+    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == [
+             "planner",
+             "planner",
+             "planner"
+           ]
+
+    assert Enum.map(attempts, & &1.status) == ["failed", "failed", "failed"]
+
+    assert Enum.map(attempts, & &1.model) == [
+             "openai/gpt-oss-120b",
+             "openai/gpt-oss-20b",
+             "openai/gpt-oss-20b"
+           ]
+
+    assert Enum.at(attempts, 0).error_type == "timeout"
+    assert Enum.at(attempts, 0).metadata["response_retry_decision"] == "ordered_route_fallback"
+    assert Enum.at(attempts, 0).metadata["ordered_route_exhausted"] == true
+
+    price_failure = Enum.at(attempts, 1)
+    assert price_failure.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert price_failure.metadata["unsupported_claim_categories"] == ["availability", "price"]
+    assert price_failure.metadata["response_retry_decision"] == "route_retry"
+    assert price_failure.metadata["retry_policy"] == "ordered_route_fallback"
+
+    terminal_failure = Enum.at(attempts, 2)
+    assert terminal_failure.metadata["contract_failure"] == "unsupported_grounding_claims"
+
+    assert terminal_failure.metadata["unsupported_claim_categories"] == [
+             "purchasability",
+             "store_policy"
+           ]
+
+    assert terminal_failure.metadata["response_retry_decision"] == "terminal_phase_failure"
+    assert terminal_failure.metadata["terminal_failure_reason"] == "unsupported_grounding_claims"
+    assert terminal_failure.metadata["ordered_route_exhausted"] == true
+
+    all_metadata = inspect(Enum.map(attempts, & &1.metadata))
+    refute all_metadata =~ "Agregalo"
+    refute all_metadata =~ "comprarlo"
+    refute all_metadata =~ "reservarlo"
+
+    assert WorkflowStateSnapshots.list_for_turn(scope, failed_turn) == []
+  end
+
   test "cap path completes through terminal_decision without another tool round" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
