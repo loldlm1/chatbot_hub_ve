@@ -14,6 +14,14 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
+  @cancellation_metadata_keys ~w(
+    cancellation_checkpoint
+    cancellation_requested
+    cancellation_requested_at
+    cancellation_settled_at
+    cancellation_source
+  )
+
   def ensure_tenant(%Scope{} = scope, %Turn{} = turn) do
     if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
@@ -24,7 +32,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   def requeue_failed(%Scope{} = scope, %Turn{} = turn) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = turn <- preload(turn),
-         true <- turn.status == "failed" do
+         true <- turn.status in ["failed", "cancelled"] do
       turn
       |> Turn.update_changeset(%{
         status: "queued",
@@ -39,6 +47,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
           turn.metadata
           |> Kernel.||(%{})
           |> clear_failure_metadata()
+          |> clear_cancellation_metadata()
           |> ToolActivity.clear_metadata()
       })
       |> Repo.update()
@@ -71,6 +80,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
           turn.metadata
           |> Kernel.||(%{})
           |> clear_failure_metadata()
+          |> clear_cancellation_metadata()
           |> ToolActivity.clear_metadata()
       })
       |> Repo.update()
@@ -83,6 +93,77 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
       {:error, _reason} = error -> error
     end
   end
+
+  def request_cancellation(%Scope{} = scope, %Turn{} = turn, opts \\ []) do
+    with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_tenant(scope, current_turn) do
+      cond do
+        current_turn.status == "cancelled" ->
+          {:ok, preload(current_turn), :noop}
+
+        terminal?(current_turn) ->
+          {:ok, preload(current_turn), :noop}
+
+        current_turn.status == "queued" ->
+          case do_mark_cancelled(current_turn, opts) do
+            {:ok, turn} -> {:ok, turn, :cancelled}
+            {:error, _reason} = error -> error
+          end
+
+        current_turn.status == "running" ->
+          metadata = put_cancellation_request(current_turn.metadata || %{}, opts)
+
+          current_turn
+          |> Turn.update_changeset(%{metadata: metadata})
+          |> Repo.update()
+          |> case do
+            {:ok, turn} -> {:ok, preload(turn), :requested}
+            {:error, _reason} = error -> error
+          end
+
+        true ->
+          {:ok, preload(current_turn), :noop}
+      end
+    end
+  end
+
+  def mark_cancelled(%Scope{} = scope, %Turn{} = turn, opts \\ []) do
+    with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_tenant(scope, current_turn) do
+      cond do
+        current_turn.status == "cancelled" ->
+          {:ok, preload(current_turn)}
+
+        current_turn.status in ["queued", "running"] ->
+          do_mark_cancelled(current_turn, opts)
+
+        true ->
+          {:ok, preload(current_turn)}
+      end
+    end
+  end
+
+  def cancellation_requested?(%Turn{} = turn) do
+    cancellation_requested_metadata?(turn.metadata || %{}) or turn.status == "cancelled"
+  end
+
+  def cancellation_requested?(%Scope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_tenant(scope, current_turn) do
+      cancellation_requested?(current_turn)
+    else
+      _error -> false
+    end
+  end
+
+  def cancellation_requested_metadata?(metadata) when is_map(metadata) do
+    metadata["cancellation_requested"] == true or metadata[:cancellation_requested] == true
+  end
+
+  def cancellation_requested_metadata?(_metadata), do: false
 
   def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status, metadata \\ %{}) do
     with :ok <- ensure_tenant(scope, turn),
@@ -200,6 +281,30 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     Map.drop(metadata, ["failure_category", "provider_retry"])
   end
 
+  defp clear_cancellation_metadata(metadata) when is_map(metadata) do
+    Map.drop(metadata, @cancellation_metadata_keys)
+  end
+
+  defp clear_cancellation_metadata(_metadata), do: %{}
+
+  defp put_cancellation_request(metadata, opts) when is_map(metadata) do
+    metadata
+    |> Map.merge(%{
+      "cancellation_requested" => true,
+      "cancellation_requested_at" => now_label(),
+      "cancellation_source" => safe_cancellation_source(Keyword.get(opts, :source, "widget"))
+    })
+  end
+
+  defp put_cancelled_metadata(metadata, opts) when is_map(metadata) do
+    metadata
+    |> put_cancellation_request(opts)
+    |> Map.merge(%{
+      "cancellation_settled_at" => now_label(),
+      "cancellation_checkpoint" => safe_cancellation_checkpoint(Keyword.get(opts, :checkpoint))
+    })
+  end
+
   defp public_status_metadata(metadata, "tool_running", progress_metadata) do
     metadata
     |> ToolActivity.clear_metadata()
@@ -250,6 +355,28 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
 
   defp public_provider_retry_metadata(_error), do: %{}
 
+  defp do_mark_cancelled(%Turn{} = turn, opts) do
+    turn
+    |> Turn.update_changeset(%{
+      status: "cancelled",
+      public_status: "cancelled",
+      completed_at: utc_now(),
+      error_type: nil,
+      error_message: nil,
+      metadata:
+        turn.metadata
+        |> Kernel.||(%{})
+        |> clear_failure_metadata()
+        |> ToolActivity.clear_metadata()
+        |> put_cancelled_metadata(opts)
+    })
+    |> Repo.update()
+    |> case do
+      {:ok, turn} -> {:ok, preload(turn)}
+      {:error, _reason} = error -> error
+    end
+  end
+
   defp terminal?(%Turn{status: status}) when status in ["completed", "failed", "cancelled"],
     do: true
 
@@ -261,6 +388,25 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     do: Map.put(metadata, "runtime_warnings", warnings)
 
   defp utc_now, do: DateTime.utc_now(:second)
+
+  defp now_label, do: DateTime.to_iso8601(utc_now())
+
+  defp safe_cancellation_source(value) when value in [:widget, "widget"], do: "widget"
+  defp safe_cancellation_source(_value), do: "widget"
+
+  defp safe_cancellation_checkpoint(value) when is_atom(value) do
+    value
+    |> Atom.to_string()
+    |> safe_cancellation_checkpoint()
+  end
+
+  defp safe_cancellation_checkpoint(value) when is_binary(value) do
+    value
+    |> String.replace(~r/[^a-zA-Z0-9_.:-]/, "_")
+    |> String.slice(0, 80)
+  end
+
+  defp safe_cancellation_checkpoint(_value), do: "checkpoint"
 
   defp deadline_at(now) do
     DateTime.add(now, turn_deadline_ms(), :millisecond)

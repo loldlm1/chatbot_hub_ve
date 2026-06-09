@@ -66,7 +66,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
       |> planner_opts()
       |> put_phase_call_metadata("planner", prior_attempts)
 
-    with {:ok, response, started_attempt, failed_attempts} <-
+    with :ok <- maybe_cancel_workflow(ops, scope, attrs, "before_planner_provider"),
+         {:ok, response, started_attempt, failed_attempts} <-
            call!(ops, :complete_strict_phase).(%{
              scope: scope,
              session: session,
@@ -76,6 +77,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
              attempt_number: attempt_number,
+             workflow_cancel_check:
+               workflow_cancel_check(ops, scope, attrs, "planner_provider_attempt"),
              validator: fn response ->
                validate_planner_response(
                  response,
@@ -126,6 +129,17 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
        |> Map.put(:planner_stage, planner_stage)
        |> Map.put(:allowed_next_actions, allowed_next_actions)}
     else
+      {:cancelled, _turn} = cancelled ->
+        call!(ops, :complete_workflow_step).(
+          scope,
+          step,
+          "skipped",
+          nil,
+          %{"reason" => "cancelled", "cancellation_checkpoint" => "planner"}
+        )
+
+        cancelled
+
       {:error, %{attempts: attempts, reason: %LLMError{} = error}} ->
         attempts = merge_attempts(prior_attempts, attempts)
 
@@ -230,6 +244,23 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
           |> Map.put("planner_stage", planner_stage)
           |> Map.put("allowed_next_actions", allowed_next_actions)
     }
+  end
+
+  defp workflow_cancel_check(ops, scope, attrs, prefix) do
+    fn checkpoint ->
+      maybe_cancel_workflow(ops, scope, attrs, "#{prefix}:#{checkpoint}")
+    end
+  end
+
+  defp maybe_cancel_workflow(ops, scope, attrs, checkpoint) do
+    case Map.get(ops, :maybe_cancel_workflow) do
+      fun when is_function(fun, 3) -> fun.(scope, attrs, checkpoint)
+      _other -> :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
   end
 
   defp validate_planner_response(

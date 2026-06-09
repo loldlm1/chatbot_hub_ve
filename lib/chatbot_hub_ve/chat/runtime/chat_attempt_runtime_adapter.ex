@@ -71,6 +71,9 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
 
       {:error, %Run{} = run} ->
         persist_run(scope, session, user_message, request, run, attempt_number)
+
+      {:halt, {:cancelled, _turn} = cancelled} ->
+        cancelled
     end
   end
 
@@ -80,6 +83,9 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
       max_attempts: strict_max_attempts(attrs.llm_opts),
       before_attempt: fn route, route_opts, plan ->
         before_attempt(route, route_opts, plan, attrs)
+      end,
+      before_retry: fn ->
+        before_retry(attrs)
       end,
       complete_prepared: fn route, route_opts ->
         AttemptRunner.complete_with_capacity(attrs.scope, route, route_opts)
@@ -93,6 +99,18 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp strict_max_attempts(_llm_opts), do: nil
+
+  defp before_retry(%{} = attrs) do
+    case Map.get(attrs, :workflow_cancel_check) do
+      fun when is_function(fun, 1) -> fun.("before_retry")
+      fun when is_function(fun, 0) -> fun.()
+      _other -> :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
 
   defp before_attempt(route, route_opts, %AttemptPlan{}, %{} = attrs) do
     :counters.add(attrs.counter, 1, 1)

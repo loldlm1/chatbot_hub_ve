@@ -66,7 +66,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
     notify_workflow_progress(opts, "planning")
 
-    with {:ok, planner_prompt} <-
+    with :ok <- maybe_cancel_workflow(opts, "before_initial_planner"),
+         {:ok, planner_prompt} <-
            PromptBuilder.build_planner(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
@@ -196,33 +197,43 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          planner_messages,
          workflow_state
        ) do
-    case PlannerDecision.turn_action(decision) do
-      "answer_now" ->
-        if simple_native_answer?(decision) do
+    with :ok <- maybe_cancel_workflow(opts, "after_initial_planner") do
+      case PlannerDecision.turn_action(decision) do
+        "answer_now" ->
+          if simple_native_answer?(decision) do
+            complete_native_fast_path(opts, planner_state, workflow_state)
+          else
+            complete_from_native_tools(
+              opts,
+              empty_tool_state(planner_state, opts),
+              workflow_state
+            )
+          end
+
+        "needs_clarification" ->
           complete_native_fast_path(opts, planner_state, workflow_state)
-        else
+
+        "final_answer" ->
           complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
-        end
 
-      "needs_clarification" ->
-        complete_native_fast_path(opts, planner_state, workflow_state)
-
-      "final_answer" ->
-        complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
-
-      "tool_assessment" ->
-        if native_tool_orchestration?(Map.fetch!(opts, :llm_opts)) and
-             WorkflowState.tool_rounds_remaining(workflow_state) > 0 do
-          run_native_tool_round(
-            opts,
-            planner_state,
-            planner_messages,
-            1,
-            workflow_state
-          )
-        else
-          complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
-        end
+        "tool_assessment" ->
+          if native_tool_orchestration?(Map.fetch!(opts, :llm_opts)) and
+               WorkflowState.tool_rounds_remaining(workflow_state) > 0 do
+            run_native_tool_round(
+              opts,
+              planner_state,
+              planner_messages,
+              1,
+              workflow_state
+            )
+          else
+            complete_from_native_tools(
+              opts,
+              empty_tool_state(planner_state, opts),
+              workflow_state
+            )
+          end
+      end
     end
   end
 
@@ -232,22 +243,24 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       |> Map.put(:attempts, after_planner_state.attempts)
       |> Map.put(:planner_decision, after_planner_state.decision)
 
-    case PlannerDecision.turn_action(after_planner_state.decision) do
-      "answer_now" ->
-        if simple_native_answer?(after_planner_state.decision) do
+    with :ok <- maybe_cancel_workflow(opts, "after_tool_planner") do
+      case PlannerDecision.turn_action(after_planner_state.decision) do
+        "answer_now" ->
+          if simple_native_answer?(after_planner_state.decision) do
+            complete_native_fast_path(opts, after_planner_state, workflow_state)
+          else
+            complete_from_native_tools(opts, tool_state, workflow_state)
+          end
+
+        "needs_clarification" ->
           complete_native_fast_path(opts, after_planner_state, workflow_state)
-        else
+
+        "final_answer" ->
           complete_from_native_tools(opts, tool_state, workflow_state)
-        end
 
-      "needs_clarification" ->
-        complete_native_fast_path(opts, after_planner_state, workflow_state)
-
-      "final_answer" ->
-        complete_from_native_tools(opts, tool_state, workflow_state)
-
-      "tool_assessment" ->
-        :tool_assessment
+        "tool_assessment" ->
+          :tool_assessment
+      end
     end
   end
 
@@ -299,7 +312,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
     notify_workflow_progress(opts, "checking_catalog")
 
-    with {:ok, tool_prompt} <-
+    with :ok <- maybe_cancel_workflow(opts, "before_tool_orchestrator"),
+         {:ok, tool_prompt} <-
            PromptBuilder.build_tool_orchestrator(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
@@ -340,7 +354,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       notify_workflow_progress(opts, "validating_options")
 
-      with {:ok, after_prompt} <-
+      with :ok <- maybe_cancel_workflow(opts, "before_tool_planner"),
+           {:ok, after_prompt} <-
              PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
                assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
                prompt_budget: call!(ops, :prompt_budget).(attrs),
@@ -403,6 +418,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
             result
         end
       else
+        {:cancelled, _turn} = cancelled ->
+          cancelled
+
         {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
           failure = link_failed_phase_attempts(opts, workflow_state, "planner", failure)
 
@@ -417,6 +435,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           )
       end
     else
+      {:cancelled, _turn} = cancelled ->
+        cancelled
+
       {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
         {:error, link_failed_phase_attempts(opts, workflow_state, "tool_orchestrator", failure)}
 
@@ -565,7 +586,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
     notify_workflow_progress(opts, "validating_options")
 
-    with {:ok, terminal_prompt} <-
+    with :ok <- maybe_cancel_workflow(opts, "before_terminal_planner"),
+         {:ok, terminal_prompt} <-
            PromptBuilder.build_planner_with_tool_state(scope, session, user_message,
              assistant_profile: call!(ops, :assistant_profile).(scope, attrs),
              prompt_budget: call!(ops, :prompt_budget).(attrs),
@@ -605,6 +627,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           result
       end
     else
+      {:cancelled, _turn} = cancelled ->
+        cancelled
+
       {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
         {:error, link_failed_phase_attempts(opts, workflow_state, "planner", failure)}
     end
@@ -651,7 +676,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       |> put_attr(:tool_loop_assessment, Map.get(tool_state, :tool_loop_assessment))
       |> put_attr(:workflow_state, workflow_state)
 
-    with {:ok, answer_prompt} <-
+    with :ok <- maybe_cancel_workflow(opts, "before_final_answer"),
+         {:ok, answer_prompt} <-
            call!(ops, :build_final_prompt).(
              scope,
              session,
@@ -678,6 +704,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
       {:ok, result}
     else
+      {:cancelled, _turn} = cancelled ->
+        cancelled
+
       {:error, %{attempts: attempts} = failure} when is_list(attempts) ->
         {:error, link_failed_phase_attempts(opts, workflow_state, "final_answer", failure)}
 
@@ -1049,6 +1078,22 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     case Map.get(ops, :notify_workflow_progress) do
       fun when is_function(fun, 3) ->
         fun.(Map.fetch!(opts, :scope), Map.fetch!(opts, :attrs), phase_id)
+
+      _other ->
+        :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
+
+  defp maybe_cancel_workflow(%{} = opts, checkpoint) do
+    ops = Map.fetch!(opts, :ops)
+
+    case Map.get(ops, :maybe_cancel_workflow) do
+      fun when is_function(fun, 3) ->
+        fun.(Map.fetch!(opts, :scope), Map.fetch!(opts, :attrs), checkpoint)
 
       _other ->
         :ok

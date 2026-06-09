@@ -136,6 +136,55 @@ defmodule ChatbotHubVe.ChatTurnTest do
     assert DateTime.compare(running_turn.deadline_at, running_turn.started_at) == :gt
   end
 
+  test "turn cancellation is requested, settled, retryable, and ignored by deadline worker" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Cancela esto",
+               client_turn_id: "widget_turn_cancel_lifecycle_123",
+               enqueue?: false
+             )
+
+    assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+    assert {:ok, cancelling_turn, :requested} =
+             TurnLifecycle.request_cancellation(scope, running_turn, source: "widget")
+
+    assert cancelling_turn.status == "running"
+    assert cancelling_turn.public_status == "searching"
+    assert cancelling_turn.metadata["cancellation_requested"] == true
+    assert cancelling_turn.metadata["cancellation_source"] == "widget"
+    refute inspect(cancelling_turn.metadata) =~ "chv_wgt_"
+
+    assert {:ok, cancelled_turn} =
+             TurnLifecycle.mark_cancelled(scope, cancelling_turn,
+               checkpoint: "after_planner",
+               source: "widget"
+             )
+
+    assert cancelled_turn.status == "cancelled"
+    assert cancelled_turn.public_status == "cancelled"
+    assert cancelled_turn.metadata["cancellation_checkpoint"] == "after_planner"
+
+    assert :ok =
+             perform_job(TurnDeadlineWorker, %{
+               "tenant_id" => scope.tenant_id,
+               "chat_turn_id" => cancelled_turn.id
+             })
+
+    assert %Turn{status: "cancelled"} = Chat.get_turn(scope, cancelled_turn.id)
+
+    assert {:ok, retried_turn} =
+             Chat.retry_widget_turn(scope, session.public_id, cancelled_turn.public_id)
+
+    assert retried_turn.status == "queued"
+    assert retried_turn.public_status == "searching"
+    assert retried_turn.retry_count == 1
+    refute Map.has_key?(retried_turn.metadata, "cancellation_requested")
+    refute Map.has_key?(retried_turn.metadata, "cancellation_checkpoint")
+  end
+
   test "completed widget turns enqueue memory ingestion without running it inline" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

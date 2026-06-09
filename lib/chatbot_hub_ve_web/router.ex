@@ -194,6 +194,7 @@ defmodule ChatbotHubVeWeb.Router do
     post "/sessions/:session_id/messages", Widget.MessageController, :create
     post "/sessions/:session_id/messages/stream", Widget.MessageStreamController, :create
     post "/sessions/:session_id/turns/stream", Widget.TurnStreamController, :create
+    post "/sessions/:session_id/turns/:turn_id/cancel", Widget.TurnStreamController, :cancel
     post "/sessions/:session_id/turns/:turn_id/retry/stream", Widget.TurnStreamController, :retry
   end
 

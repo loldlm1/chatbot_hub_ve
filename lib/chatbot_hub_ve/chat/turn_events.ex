@@ -45,7 +45,9 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
 
   def initial_events(%Turn{status: "completed"}), do: []
 
-  def initial_events(%Turn{status: status} = turn) when status in ["failed", "cancelled"],
+  def initial_events(%Turn{status: "cancelled"} = turn), do: [cancelled_event(turn)]
+
+  def initial_events(%Turn{status: "failed"} = turn),
     do: [failed_event(turn)]
 
   def initial_events(%Turn{status: status, public_status: "tool_running", metadata: metadata})
@@ -59,6 +61,20 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
   def initial_events(_turn), do: []
 
   def started_event, do: StreamEvent.started(%{"stage" => "thinking"})
+
+  def cancelling_event(%Turn{} = turn) do
+    StreamEvent.cancelling(%{
+      "turn_id" => turn.public_id,
+      "status" => "cancelling"
+    })
+  end
+
+  def cancelled_event(%Turn{} = turn) do
+    StreamEvent.cancelled(%{
+      "turn_id" => turn.public_id,
+      "status" => "cancelled"
+    })
+  end
 
   def progress_event(phase_id, metadata \\ %{}) do
     phase_id = ToolActivity.progress_phase(metadata, phase_id)
@@ -90,7 +106,7 @@ defmodule ChatbotHubVe.Chat.TurnEvents do
 
   defp topic(%Turn{} = turn), do: "chat_turn:#{turn.public_id}"
   defp terminal?(%Turn{status: status}), do: status in ["completed", "failed", "cancelled"]
-  defp terminal_event?(%StreamEvent{type: type}), do: type in [:completed, :failed]
+  defp terminal_event?(%StreamEvent{type: type}), do: type in [:completed, :cancelled, :failed]
 
   defp initial_progress_events(metadata, fallback_phase) do
     case ToolActivity.public_progress(metadata || %{}) do

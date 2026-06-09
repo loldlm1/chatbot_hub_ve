@@ -43,10 +43,12 @@ import {
     checking_catalog: "Consultando el catalogo",
     validating_options: "Validando opciones",
     preparing_answer: "Preparando respuesta",
+    cancelling: "Deteniendo respuesta",
     long_wait: "Esto esta tardando mas de lo normal",
     degraded_wait: "Seguimos trabajando; no hace falta reenviar"
   };
   const WORKFLOW_PROGRESS_STATES = {
+    cancelling: "waiting",
     long_wait: "waiting",
     degraded_wait: "degraded"
   };
@@ -401,6 +403,10 @@ import {
       return null;
     }
 
+    if (turn.cancellation_requested === true) {
+      return workflowProgressForPhase("cancelling");
+    }
+
     if (turn.workflow_progress) {
       return normalizeWorkflowProgress(turn.workflow_progress);
     }
@@ -417,6 +423,7 @@ import {
   };
 
   const workflowStatusForPhase = (phaseId) => {
+    if (phaseId === "cancelling") return "cancelling";
     if (phaseId === "checking_catalog") return "searching";
     if (phaseId === "degraded_wait") return "degraded";
     return "streaming";
@@ -508,6 +515,7 @@ import {
   const assistantStatus = () => {
     if (state.status === "streaming") return "Escribiendo";
     if (state.status === "searching") return "Buscando";
+    if (state.status === "cancelling") return "Deteniendo";
     if (state.status === "degraded") return "Respuesta completa";
     if (state.status === "error") return "No disponible";
     if (state.status === "cancelled") return "Detenido";
@@ -880,7 +888,7 @@ import {
       return "";
     }
 
-    const active = ["searching", "streaming"].includes(state.status);
+    const active = ["searching", "streaming", "cancelling"].includes(state.status);
     const indicator = active ? `<span class="chv-status__indicator" aria-hidden="true"></span>` : "";
 
     return `
@@ -893,6 +901,8 @@ import {
 
   const hasSessionMenu = () => state.messages.length > 0 || state.sessionId;
   const hasRestoredPendingTurn = () => state.messages.some((message) => message.restoredPending === true);
+  const activeStreamingAssistant = () =>
+    [...state.messages].reverse().find((message) => message.role === "assistant" && message.streaming);
 
   const renderHeaderMenu = () => {
     if (!hasSessionMenu()) {
@@ -917,6 +927,7 @@ import {
 
   const renderPanel = () => {
     const disabled = state.streaming || hasRestoredPendingTurn() || state.status === "disabled";
+    const cancelling = activeStreamingAssistant()?.cancelRequested === true;
 
     return `
       <section class="chv-panel" style="--chv-primary:${safeText(primaryColor())}" aria-label="Chat de soporte">
@@ -948,7 +959,7 @@ import {
           <textarea id="chv-message-input" rows="1" maxlength="1200" placeholder="${safeText(inputPlaceholder())}" ${disabled ? "disabled" : ""}>${safeText(state.input)}</textarea>
           ${
             state.streaming
-              ? `<button class="chv-send chv-send--secondary" type="button" data-action="cancel">Detener</button>`
+              ? `<button class="chv-send chv-send--secondary" type="button" data-action="cancel" ${cancelling ? "disabled aria-disabled=\"true\"" : ""}>${cancelling ? "Deteniendo" : "Detener"}</button>`
               : `<button class="chv-send" type="submit" ${disabled ? "disabled" : ""}>Enviar</button>`
           }
         </form>
@@ -1327,20 +1338,61 @@ import {
     render();
   };
 
-  const cancelStream = () => {
+  const cancelStream = async () => {
+    const current = activeStreamingAssistant();
+
+    if (!current || current.cancelRequested === true) {
+      return;
+    }
+
+    if (current.turnId && state.sessionId && state.widgetToken) {
+      current.cancelRequested = true;
+      clearWorkflowWaitTimers();
+      setAssistantWorkflowProgress(current, "cancelling");
+
+      try {
+        await requestTurnCancellation(state.sessionId, current.turnId);
+      } catch (_error) {
+        current.cancelRequested = false;
+        setStatus("streaming", current.pendingLabel || workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE).label);
+      }
+
+      return;
+    }
+
     if (state.abortController) {
       state.abortController.abort();
       state.abortController = null;
-      state.streaming = false;
-      clearWorkflowWaitTimers();
-      const current = [...state.messages].reverse().find((message) => message.streaming);
-      if (current) {
-        current.streaming = false;
-        current.content = current.content || "Respuesta detenida.";
-        current.workflowTrail = [];
-      }
-      setStatus("cancelled", "Respuesta detenida.");
     }
+
+    state.streaming = false;
+    clearWorkflowWaitTimers();
+    current.streaming = false;
+    current.content = current.content || "Respuesta detenida.";
+    current.pendingLabel = "";
+    current.workflowTrail = [];
+    current.cancelRequested = false;
+    current.cancelled = true;
+    setStatus("cancelled", "Respuesta detenida.");
+  };
+
+  const requestTurnCancellation = async (sessionId, turnId) => {
+    const response = await fetch(
+      apiUrl(
+        `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`
+      ),
+      {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ tenant_public_id: state.tenantPublicId })
+      }
+    );
+
+    if (!response.ok) {
+      throw publicError(await response.json().catch(() => null));
+    }
+
+    return response.json();
   };
 
   const clearRetryCooldownTimer = () => {
@@ -1608,6 +1660,12 @@ import {
       return;
     }
 
+    if (activeTurn.cancellation_requested === true) {
+      state.status = "cancelling";
+      state.statusText = workflowProgressFromTurn(activeTurn)?.label || "Deteniendo respuesta";
+      return;
+    }
+
     if (activeTurn.public_status === "tool_running") {
       state.status = "searching";
       state.statusText = workflowProgressFromTurn(activeTurn)?.label || normalizeToolActivityText(activeTurn.tool_activity_text);
@@ -1770,6 +1828,19 @@ import {
           turnId: turn.id,
           ...failedRetryState(turn.id, providerRetryAvailableAt(error))
         });
+      } else if (turn.status === "cancelled") {
+        state.messages.splice(userIndex + 1, 0, {
+          role: "assistant",
+          content: "Respuesta detenida.",
+          citations: [],
+          presentation: { mode: "none" },
+          inserted_at: turn.completed_at || turn.inserted_at,
+          streaming: false,
+          turnId: turn.id,
+          cancelled: true,
+          cancelRequested: false,
+          ...failedRetryState(turn.id, null)
+        });
       } else if (isNonTerminalTurn(turn)) {
         const progress = workflowProgressFromTurn(turn) || workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE);
         const assistant = {
@@ -1783,6 +1854,7 @@ import {
           streaming: true,
           restoredPending: true,
           turnId: turn.id,
+          cancelRequested: turn.cancellation_requested === true,
           ...clearedRetryState()
         };
 
@@ -1838,6 +1910,8 @@ import {
       pendingLabel: initialProgress.label,
       workflowTrail: [initialProgress],
       streaming: true,
+      cancelRequested: false,
+      cancelled: false,
       clientTurnId,
       turnId: null,
       ...clearedRetryState()
@@ -1853,7 +1927,9 @@ import {
       const sessionId = await ensureSession();
       await streamTurn(sessionId, content, assistant, clientTurnId);
       assistant.streaming = false;
-      markAssistantReady("");
+      if (!assistant.cancelled) {
+        markAssistantReady("");
+      }
     } catch (error) {
       if (error.name === "AbortError") {
         clearWorkflowWaitTimers();
@@ -1865,6 +1941,7 @@ import {
       assistant.citations = [];
       assistant.pendingLabel = "";
       assistant.workflowTrail = [];
+      assistant.cancelRequested = false;
       assistant.turnId = error.turn?.id || assistant.turnId;
       Object.assign(
         assistant,
@@ -1915,6 +1992,8 @@ import {
     assistant.pendingLabel = retryProgress.label;
     assistant.workflowTrail = [retryProgress];
     assistant.streaming = true;
+    assistant.cancelRequested = false;
+    assistant.cancelled = false;
     Object.assign(assistant, clearedRetryState());
     state.streaming = true;
     state.forceScrollBottom = true;
@@ -1926,7 +2005,9 @@ import {
       const sessionId = await ensureSession();
       await streamTurnRetry(sessionId, turnId, assistant);
       assistant.streaming = false;
-      markAssistantReady("");
+      if (!assistant.cancelled) {
+        markAssistantReady("");
+      }
     } catch (error) {
       if (error.name === "AbortError") {
         clearWorkflowWaitTimers();
@@ -1938,6 +2019,7 @@ import {
       assistant.citations = [];
       assistant.pendingLabel = "";
       assistant.workflowTrail = [];
+      assistant.cancelRequested = false;
       Object.assign(
         assistant,
         failedRetryState(error.turn?.id || assistant.turnId, providerRetryAvailableAt(error))
@@ -1960,7 +2042,8 @@ import {
         return;
       }
 
-      completed = handleSseEvent(eventText, assistant) === "completed" || completed;
+      const eventName = handleSseEvent(eventText, assistant);
+      completed = ["completed", "cancelled"].includes(eventName) || completed;
     };
 
     while (true) {
@@ -2049,20 +2132,39 @@ import {
 
     if (event.name === "message_started") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
-      setAssistantWorkflowProgress(assistant, payload.turn?.workflow_progress || "understanding");
+      setAssistantWorkflowProgress(
+        assistant,
+        payload.turn?.cancellation_requested === true
+          ? "cancelling"
+          : payload.turn?.workflow_progress || "understanding"
+      );
     }
 
     if (event.name === "tool_call") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
-      setAssistantWorkflowProgress(assistant, payload.turn?.workflow_progress || "checking_catalog");
+      setAssistantWorkflowProgress(
+        assistant,
+        payload.turn?.cancellation_requested === true
+          ? "cancelling"
+          : payload.turn?.workflow_progress || "checking_catalog"
+      );
     }
 
     if (event.name === "workflow_progress") {
       assistant.turnId = payload.turn?.id || assistant.turnId;
       setAssistantWorkflowProgress(
         assistant,
-        payload.progress || payload.turn?.workflow_progress || DEFAULT_WORKFLOW_PHASE
+        payload.turn?.cancellation_requested === true
+          ? "cancelling"
+          : payload.progress || payload.turn?.workflow_progress || DEFAULT_WORKFLOW_PHASE
       );
+    }
+
+    if (event.name === "cancelling") {
+      assistant.turnId = payload.turn?.id || assistant.turnId;
+      assistant.cancelRequested = true;
+      clearWorkflowWaitTimers();
+      setAssistantWorkflowProgress(assistant, "cancelling");
     }
 
     if (event.name === "delta") {
@@ -2083,12 +2185,32 @@ import {
       assistant.pendingLabel = "";
       assistant.workflowTrail = [];
       assistant.streaming = false;
+      assistant.cancelRequested = false;
+      assistant.cancelled = false;
       Object.assign(assistant, clearedRetryState());
       render();
     }
 
+    if (event.name === "cancelled") {
+      clearWorkflowWaitTimers();
+      assistant.turnId = payload.turn?.id || assistant.turnId;
+      assistant.content = payload.message || "Respuesta detenida.";
+      assistant.citations = [];
+      assistant.presentation = { mode: "none" };
+      assistant.pendingLabel = "";
+      assistant.workflowTrail = [];
+      assistant.streaming = false;
+      assistant.cancelRequested = false;
+      assistant.cancelled = true;
+      Object.assign(assistant, failedRetryState(assistant.turnId, null));
+      state.streaming = false;
+      state.abortController = null;
+      setStatus("cancelled", "Respuesta detenida.");
+    }
+
     if (event.name === "error") {
       clearWorkflowWaitTimers();
+      assistant.cancelRequested = false;
       throw publicError(payload);
     }
 

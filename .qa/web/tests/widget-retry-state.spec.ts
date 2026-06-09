@@ -60,6 +60,38 @@ const sessionPayload = (completed: boolean) => ({
     : []
 });
 
+const cancelledSessionPayload = () => ({
+  session: {
+    id: SESSION_ID,
+    status: "active",
+    origin: "http://store.example.test",
+    metadata: {},
+    last_seen_at: NOW,
+    expires_at: "2026-06-13T12:00:00Z"
+  },
+  messages: [
+    {
+      role: "user",
+      sequence: 1,
+      content_redacted: "Consulta cancelada.",
+      metadata: {},
+      inserted_at: NOW
+    }
+  ],
+  turns: [
+    {
+      id: TURN_ID,
+      status: "cancelled",
+      public_status: "cancelled",
+      retry_count: 0,
+      user_sequence: 1,
+      assistant_sequence: null,
+      inserted_at: NOW,
+      completed_at: NOW
+    }
+  ]
+});
+
 const failedSse = () =>
   [
     `event: message_started\ndata: ${JSON.stringify({
@@ -197,6 +229,58 @@ test("completed retry SSE clears a failed retry state", async ({ page }) => {
 
   await expect(assistant).toContainText("La respuesta reintentada esta lista.");
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+});
+
+test("cancelled snapshot exposes retry only after terminal cancellation", async ({ page }) => {
+  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+
+  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+    fulfillJson(route, widgetConfig())
+  );
+
+  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, (route) =>
+    fulfillJson(route, cancelledSessionPayload())
+  );
+
+  await page.goto(`/widget/v1/frame?tenant_public_id=${LOCAL_TENANT_PUBLIC_ID}`, {
+    waitUntil: "domcontentloaded"
+  });
+
+  await page.evaluate(
+    ({ tenantPublicId, sessionId }) => {
+      window.localStorage.setItem(
+        `chv:session:${tenantPublicId}:${window.location.origin}`,
+        sessionId
+      );
+    },
+    { tenantPublicId: LOCAL_TENANT_PUBLIC_ID, sessionId: SESSION_ID }
+  );
+
+  await page.evaluate(
+    ({ tenantPublicId }) => {
+      window.postMessage(
+        {
+          type: "chv:init",
+          tenantPublicId,
+          widgetToken: "chv_wgt_mock_cancelled_state",
+          parentUrl: "http://store.example.test/products/test",
+          pageTitle: "Synthetic product",
+          parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
+          frameVisible: true
+        },
+        window.location.origin
+      );
+    },
+    { tenantPublicId: LOCAL_TENANT_PUBLIC_ID }
+  );
+
+  await expect(page.locator(".chv-launcher")).toBeVisible();
+  await page.locator(".chv-launcher").click();
+
+  const assistant = page.locator(".chv-message--assistant").last();
+  await expect(assistant).toContainText("Respuesta detenida.");
+  await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
+  await expect(page.locator("[data-action='cancel']")).toHaveCount(0);
 });
 
 test("a delayed failed snapshot cannot overwrite a completed retry", async ({ page }) => {

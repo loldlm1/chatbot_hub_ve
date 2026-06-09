@@ -272,6 +272,7 @@ textarea {
   box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.13);
 }
 
+.chv-launcher__dot[data-state="cancelling"],
 .chv-launcher__dot[data-state="degraded"],
 .chv-launcher__dot[data-state="cancelled"] {
   background: #F59E0B;
@@ -290,6 +291,7 @@ textarea {
   box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.13);
 }
 
+.chv-launcher__state-dot[data-state="cancelling"],
 .chv-launcher__state-dot[data-state="degraded"],
 .chv-launcher__state-dot[data-state="cancelled"] {
   background: #F59E0B;
@@ -416,6 +418,7 @@ textarea {
   color: #0369A1;
 }
 
+.chv-live-pill[data-state="cancelling"],
 .chv-live-pill[data-state="degraded"],
 .chv-live-pill[data-state="cancelled"] {
   border-color: rgba(245, 158, 11, 0.22);
@@ -1020,6 +1023,7 @@ textarea {
   color: #A33A24;
 }
 
+.chv-status--cancelling,
 .chv-status--degraded,
 .chv-status--cancelled {
   color: #8A5B16;

@@ -2,7 +2,7 @@ defmodule ChatbotHubVe.LLM.StreamEvent do
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Response
 
-  @types ~w(started delta tool_call_delta workflow_progress completed failed)a
+  @types ~w(started delta tool_call_delta workflow_progress cancelling completed cancelled failed)a
 
   @enforce_keys [:type]
   defstruct [:type, :content, :response, :error, metadata: %{}]
@@ -21,12 +21,14 @@ defmodule ChatbotHubVe.LLM.StreamEvent do
   def delta(content, metadata \\ %{}), do: new(:delta, content: content, metadata: metadata)
   def tool_call_delta(metadata \\ %{}), do: new(:tool_call_delta, metadata: metadata)
   def workflow_progress(metadata \\ %{}), do: new(:workflow_progress, metadata: metadata)
+  def cancelling(metadata \\ %{}), do: new(:cancelling, metadata: metadata)
   def completed(%Response{} = response), do: new(:completed, response: response)
 
   def completed(%Response{} = response, metadata),
     do: new(:completed, response: response, metadata: metadata)
 
   def failed(%Error{} = error), do: new(:failed, error: error)
+  def cancelled(metadata \\ %{}), do: new(:cancelled, metadata: metadata)
 
   def new(type, attrs \\ []) when type in @types do
     attrs = Map.new(attrs)

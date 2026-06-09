@@ -653,6 +653,112 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
     assert Enum.at(attempts, 4).metadata["planner_stage"] == "terminal_decision"
   end
 
+  test "cancellation after planner avoids the final answer provider call" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito una recomendacion",
+               client_turn_id: "planned_cancel_after_planner_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      assert {:ok, _turn} = Chat.cancel_widget_turn(scope, session.public_id, turn.public_id)
+
+      {:ok,
+       %Response{
+         content: planner_content("final_answer", "product_recommendation", "recomendacion"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    assert {:ok, cancelled_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert cancelled_turn.status == "cancelled"
+    assert cancelled_turn.public_status == "cancelled"
+    assert cancelled_turn.metadata["cancellation_checkpoint"] == "after_initial_planner"
+
+    assert [planner_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.status == "succeeded"
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+
+    assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+  end
+
+  test "cancellation after final provider prevents assistant message persistence" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Necesito una recomendacion",
+               client_turn_id: "planned_cancel_after_final_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content: planner_content("final_answer", "product_recommendation", "recomendacion"),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      assert {:ok, _turn} = Chat.cancel_widget_turn(scope, session.public_id, turn.public_id)
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" => "Esta respuesta no debe persistirse.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, cancelled_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert cancelled_turn.status == "cancelled"
+    assert cancelled_turn.public_status == "cancelled"
+    assert cancelled_turn.metadata["cancellation_checkpoint"] == "after_final_provider"
+
+    assert [planner_attempt, final_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.status == "succeeded"
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+    assert final_attempt.status == "failed"
+    assert final_attempt.error_type == "stream_aborted"
+    assert final_attempt.metadata["workflow_phase"] == "final_answer"
+    assert final_attempt.metadata["failure_category"] == "client_cancelled"
+
+    assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+  end
+
   test "manual retry resumes a failed final-answer phase from the planner snapshot" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)

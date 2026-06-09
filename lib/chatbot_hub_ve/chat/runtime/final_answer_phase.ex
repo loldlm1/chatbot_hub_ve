@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StructuredOutputAudits
+  alias ChatbotHubVe.Tenants.Scope
 
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
@@ -61,7 +62,8 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
     answer_attempt_number = length(tool_state.attempts) + 1
 
-    with {:ok, response, started_attempt, failed_attempts} <-
+    with :ok <- maybe_cancel_workflow(ops, scope, attrs, "before_final_provider"),
+         {:ok, response, started_attempt, failed_attempts} <-
            call!(ops, :complete_strict_phase).(%{
              scope: scope,
              session: session,
@@ -71,10 +73,21 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              grounding_context: grounding_context,
              retrieval_trace: retrieval_trace,
              attempt_number: answer_attempt_number,
+             workflow_cancel_check:
+               workflow_cancel_check(ops, scope, attrs, "final_provider_attempt"),
              validator: fn response ->
                validate_final_answer_response(response, grounding_context)
              end
            }),
+         :ok <-
+           maybe_fail_cancelled_response(
+             ops,
+             scope,
+             attrs,
+             started_attempt,
+             response,
+             "after_final_provider"
+           ),
          {:ok, result} <-
            handle_successful_response(%{
              scope: scope,
@@ -101,6 +114,17 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
       {:ok, Map.put(result, :workflow_step, step)}
     else
+      {:cancelled, _turn} = cancelled ->
+        call!(ops, :complete_workflow_step).(
+          scope,
+          step,
+          "skipped",
+          nil,
+          %{"reason" => "cancelled", "cancellation_checkpoint" => "final_answer"}
+        )
+
+        cancelled
+
       {:error, %{attempts: attempts, reason: %LLMError{} = error} = failure} ->
         failed_attempt = List.last(attempts)
         call!(ops, :fail_workflow_step).(scope, step, error, failed_attempt)
@@ -245,6 +269,53 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     |> Keyword.put(:attempt_type, attempt_type)
     |> Keyword.put(:phase_call_index, successful_attempt_count(prior_attempts) + 1)
     |> Keyword.put_new(:phase_retry_index, 0)
+  end
+
+  defp maybe_fail_cancelled_response(
+         ops,
+         %Scope{} = scope,
+         attrs,
+         started_attempt,
+         %Response{} = response,
+         checkpoint
+       ) do
+    case maybe_cancel_workflow(ops, scope, attrs, checkpoint) do
+      {:cancelled, _turn} = cancelled ->
+        error =
+          LLMError.stream_aborted("Assistant response was cancelled before storage", %{
+            "failure_category" => "client_cancelled",
+            "workflow_phase" => "final_answer",
+            "cancellation_checkpoint" => checkpoint
+          })
+
+        _failed_attempt =
+          case Attempts.mark_failed_from_response(scope, started_attempt, error, response) do
+            {:ok, attempt} -> attempt
+            {:error, _reason} -> started_attempt
+          end
+
+        cancelled
+
+      :ok ->
+        :ok
+    end
+  end
+
+  defp workflow_cancel_check(ops, scope, attrs, prefix) do
+    fn checkpoint ->
+      maybe_cancel_workflow(ops, scope, attrs, "#{prefix}:#{checkpoint}")
+    end
+  end
+
+  defp maybe_cancel_workflow(ops, scope, attrs, checkpoint) do
+    case Map.get(ops, :maybe_cancel_workflow) do
+      fun when is_function(fun, 3) -> fun.(scope, attrs, checkpoint)
+      _other -> :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
   end
 
   defp successful_attempt_count(attempts) when is_list(attempts) do

@@ -239,6 +239,30 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
   end
 
   defp do_complete_with_retries(request, llm_opts, opts, attempts, decisions, max_attempts) do
+    case before_retry(opts) do
+      :ok ->
+        complete_with_retries_after_checkpoint(
+          request,
+          llm_opts,
+          opts,
+          attempts,
+          decisions,
+          max_attempts
+        )
+
+      {:halt, reason} ->
+        {:halt, reason}
+    end
+  end
+
+  defp complete_with_retries_after_checkpoint(
+         request,
+         llm_opts,
+         opts,
+         attempts,
+         decisions,
+         max_attempts
+       ) do
     case complete_once(request, llm_opts, opts) do
       {:ok, %Result{} = result} ->
         attempts = attempts ++ [result]
@@ -292,6 +316,21 @@ defmodule ChatbotHubVe.LLM.AttemptRuntime do
         end
     end
   end
+
+  defp before_retry(opts) do
+    case Keyword.get(opts, :before_retry) do
+      fun when is_function(fun, 0) ->
+        normalize_before_retry_result(fun.())
+
+      _other ->
+        :ok
+    end
+  end
+
+  defp normalize_before_retry_result(:ok), do: :ok
+  defp normalize_before_retry_result({:halt, reason}), do: {:halt, reason}
+  defp normalize_before_retry_result({:cancelled, _turn} = cancelled), do: {:halt, cancelled}
+  defp normalize_before_retry_result(_other), do: :ok
 
   defp prepare_once(%Request{} = request, llm_opts, opts) do
     with {:ok, request, route_opts} <- apply_route_catalog(request, llm_opts),

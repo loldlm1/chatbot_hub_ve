@@ -177,7 +177,9 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
       "source_token_estimate",
       "summary_token_estimate",
       "provider",
-      "model"
+      "model",
+      "cancellation_checkpoint",
+      "cancellation_source"
     ])
   end
 

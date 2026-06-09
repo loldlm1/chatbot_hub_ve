@@ -10,7 +10,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
   alias ChatbotHubVeWeb.Api.V1.Widget.ErrorHelpers
   alias ChatbotHubVeWeb.Plugs.WidgetRateLimit
 
-  plug WidgetRateLimit, [mode: :message_stream] when action in [:create, :retry]
+  plug WidgetRateLimit, [mode: :message_stream] when action in [:create, :retry, :cancel]
 
   def create(conn, %{"session_id" => session_id} = params) do
     content = params["message"] || params["content"]
@@ -31,6 +31,20 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     with {:ok, %Turn{} = turn} <-
            Chat.retry_widget_turn(conn.assigns.tenant_scope, session_id, turn_id) do
       stream_turn(conn, turn)
+    else
+      error -> handle_turn_error(conn, error)
+    end
+  end
+
+  def cancel(conn, %{"session_id" => session_id, "turn_id" => turn_id}) do
+    with {:ok, %Turn{} = turn} <-
+           Chat.cancel_widget_turn(conn.assigns.tenant_scope, session_id, turn_id) do
+      conn
+      |> put_status(:accepted)
+      |> json(%{
+        status: cancellation_status(turn),
+        turn: turn_json(turn)
+      })
     else
       error -> handle_turn_error(conn, error)
     end
@@ -88,6 +102,21 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
     })
   end
 
+  defp sse(%StreamEvent{type: :cancelling}, turn) do
+    turn =
+      %{
+        turn
+        | status: "running",
+          metadata: Map.put(turn.metadata || %{}, "cancellation_requested", true)
+      }
+
+    encode_sse("cancelling", %{
+      "status" => "cancelling",
+      "turn" => turn_json(turn),
+      "message" => "Deteniendo la respuesta al finalizar el paso actual."
+    })
+  end
+
   defp sse(%StreamEvent{type: :completed, metadata: metadata}, turn) do
     assistant_message = metadata["assistant_message"]
 
@@ -95,6 +124,14 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       "turn" => turn_json(%{turn | status: "completed", public_status: "completed"}),
       "assistant_response" => message_json(assistant_message),
       "grounding" => metadata["grounding"] || %{}
+    })
+  end
+
+  defp sse(%StreamEvent{type: :cancelled}, turn) do
+    encode_sse("cancelled", %{
+      "status" => "cancelled",
+      "turn" => turn_json(%{turn | status: "cancelled", public_status: "cancelled"}),
+      "message" => "Respuesta detenida."
     })
   end
 
@@ -164,8 +201,20 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       retry_count: turn.retry_count
     }
     |> maybe_put_workflow_progress(turn)
+    |> maybe_put_cancellation_requested(turn)
     |> maybe_put_tool_activity_text(turn)
   end
+
+  defp maybe_put_cancellation_requested(payload, %Turn{status: status, metadata: metadata})
+       when status in ["queued", "running"] do
+    if ChatbotHubVe.Chat.TurnLifecycle.cancellation_requested_metadata?(metadata || %{}) do
+      Map.put(payload, :cancellation_requested, true)
+    else
+      payload
+    end
+  end
+
+  defp maybe_put_cancellation_requested(payload, _turn), do: payload
 
   defp maybe_put_workflow_progress(payload, %Turn{status: status} = turn)
        when status in ["queued", "running"] do
@@ -201,6 +250,13 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
         ToolActivity.workflow_progress_key()
       )
   end
+
+  defp cancellation_status(%Turn{status: "cancelled"}), do: "cancelled"
+
+  defp cancellation_status(%Turn{status: status}) when status in ["completed", "failed"],
+    do: "terminal"
+
+  defp cancellation_status(_turn), do: "cancelling"
 
   defp message_json(%Message{} = message) do
     %{

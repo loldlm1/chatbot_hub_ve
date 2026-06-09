@@ -1025,6 +1025,113 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
   end
 
+  describe "POST /api/v1/widget/sessions/:session_id/turns/:turn_id/cancel" do
+    test "requests cancellation for a running turn with widget auth and safe JSON", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Deten esto",
+                 client_turn_id: "widget_turn_cancel_api_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+      assert :ok = TurnEvents.subscribe(running_turn)
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post(
+          "/api/v1/widget/sessions/#{session.public_id}/turns/#{running_turn.public_id}/cancel",
+          %{tenant_public_id: tenant.public_id}
+        )
+
+      response = json_response(conn, 202)
+
+      assert %{
+               "status" => "cancelling",
+               "turn" => %{
+                 "id" => turn_id,
+                 "status" => "running",
+                 "cancellation_requested" => true
+               }
+             } = response
+
+      assert turn_id == running_turn.public_id
+
+      assert_receive {:chat_turn_event, ^turn_id, %StreamEvent{type: :cancelling}}, 200
+
+      assert updated_turn = Chat.get_turn(scope, running_turn.id)
+      assert updated_turn.status == "running"
+      assert updated_turn.metadata["cancellation_requested"] == true
+      assert updated_turn.metadata["cancellation_source"] == "widget"
+      refute inspect(response) =~ raw_token
+    end
+
+    test "does not let another tenant cancel a turn", %{conn: conn} do
+      %{scope: scope, origin: origin} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Deten esto",
+                 client_turn_id: "widget_turn_cancel_tenant_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+      other = widget_setup()
+
+      conn =
+        conn
+        |> widget_headers(other.raw_token, other.origin)
+        |> post(
+          "/api/v1/widget/sessions/#{session.public_id}/turns/#{running_turn.public_id}/cancel",
+          %{tenant_public_id: other.tenant.public_id}
+        )
+
+      assert %{"error" => %{"code" => "not_found"}} = json_response(conn, 404)
+      refute Chat.get_turn(scope, running_turn.id).metadata["cancellation_requested"]
+    end
+
+    test "keeps completed turns terminal when cancellation arrives late", %{conn: conn} do
+      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
+      session = chat_session_fixture(scope, origin: origin)
+
+      assert {:ok, %{turn: turn}} =
+               Chat.start_widget_turn(scope, session.public_id, "Ya respondido",
+                 client_turn_id: "widget_turn_cancel_terminal_123",
+                 enqueue?: false
+               )
+
+      assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
+
+      assert {:ok, %{message: assistant_message}} =
+               Chat.append_assistant_message(scope, session, "Listo")
+
+      assert {:ok, completed_turn} =
+               TurnLifecycle.mark_completed(scope, running_turn, assistant_message,
+                 runtime_warnings: []
+               )
+
+      conn =
+        conn
+        |> widget_headers(raw_token, origin)
+        |> post(
+          "/api/v1/widget/sessions/#{session.public_id}/turns/#{completed_turn.public_id}/cancel",
+          %{tenant_public_id: tenant.public_id}
+        )
+
+      assert %{"status" => "terminal", "turn" => %{"status" => "completed"}} =
+               json_response(conn, 202)
+
+      assert updated_turn = Chat.get_turn(scope, completed_turn.id)
+      assert updated_turn.status == "completed"
+      refute updated_turn.metadata["cancellation_requested"]
+    end
+  end
+
   test "session snapshot exposes redacted active tool activity only for active turns", %{
     conn: conn
   } do

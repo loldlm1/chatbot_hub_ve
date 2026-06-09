@@ -136,6 +136,7 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
       "completed_at" => turn.completed_at
     }
     |> maybe_put_workflow_progress(turn)
+    |> maybe_put_cancellation_requested(turn)
     |> maybe_put_tool_activity_text(turn)
     |> maybe_put("error", public_turn_error(turn))
   end
@@ -149,6 +150,17 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.SessionController do
   end
 
   defp maybe_put_workflow_progress(payload, _turn), do: payload
+
+  defp maybe_put_cancellation_requested(payload, %Turn{status: status, metadata: metadata})
+       when status in ["queued", "running"] do
+    if ChatbotHubVe.Chat.TurnLifecycle.cancellation_requested_metadata?(metadata || %{}) do
+      Map.put(payload, "cancellation_requested", true)
+    else
+      payload
+    end
+  end
+
+  defp maybe_put_cancellation_requested(payload, _turn), do: payload
 
   defp maybe_put_tool_activity_text(
          payload,

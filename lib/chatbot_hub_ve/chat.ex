@@ -158,6 +158,27 @@ defmodule ChatbotHubVe.Chat do
   def retry_widget_turn(%Scope{}, _session_public_id, _turn_public_id),
     do: {:error, :not_found}
 
+  def cancel_widget_turn(%Scope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    case TurnStore.request_cancellation(scope, session_public_id, turn_public_id) do
+      {:ok, %Turn{} = turn, :requested} ->
+        safe_turn_event_broadcast(turn, TurnEvents.cancelling_event(turn))
+        {:ok, turn}
+
+      {:ok, %Turn{} = turn, :cancelled} ->
+        safe_turn_event_broadcast(turn, TurnEvents.cancelled_event(turn))
+        {:ok, turn}
+
+      {:ok, %Turn{} = turn, :noop} ->
+        {:ok, turn}
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  def cancel_widget_turn(%Scope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
+
   def get_turn(%Scope{} = scope, id) when is_integer(id) do
     TurnStore.get(scope, id)
   end
@@ -221,16 +242,25 @@ defmodule ChatbotHubVe.Chat do
         end
 
       case result do
-        {:ok, result} ->
-          with {:ok, turn} <-
-                 TurnLifecycle.mark_completed(scope, turn, result.assistant_message,
-                   runtime_warnings: result.runtime_warnings
-                 ) do
-            if turn.status == "completed" do
-              TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
-            end
+        {:cancelled, %Turn{} = turn} ->
+          {:ok, turn}
 
-            {:ok, turn}
+        {:ok, result} ->
+          case maybe_cancel_workflow(scope, attrs, "before_turn_completion") do
+            {:cancelled, %Turn{} = turn} ->
+              {:ok, turn}
+
+            :ok ->
+              with {:ok, turn} <-
+                     TurnLifecycle.mark_completed(scope, turn, result.assistant_message,
+                       runtime_warnings: result.runtime_warnings
+                     ) do
+                if turn.status == "completed" do
+                  TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
+                end
+
+                {:ok, turn}
+              end
           end
 
         {:error, %{reason: %LLMError{} = error}} ->
@@ -301,6 +331,41 @@ defmodule ChatbotHubVe.Chat do
   defp safe_turn_event_broadcast(%Turn{} = turn, %StreamEvent{} = event) do
     _ignored = TurnEvents.broadcast(turn, event)
     :ok
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
+
+  defp maybe_cancel_workflow(%Scope{} = scope, attrs, checkpoint) do
+    case fetch_attr(attrs, :turn) do
+      %Turn{} = turn ->
+        if TurnLifecycle.cancellation_requested?(scope, turn) do
+          case TurnLifecycle.mark_cancelled(scope, turn,
+                 checkpoint: checkpoint,
+                 source: "widget"
+               ) do
+            {:ok, %Turn{status: "cancelled"} = cancelled_turn} ->
+              safe_turn_event_broadcast(
+                cancelled_turn,
+                TurnEvents.cancelled_event(cancelled_turn)
+              )
+
+              {:cancelled, cancelled_turn}
+
+            {:ok, _turn} ->
+              :ok
+
+            {:error, _reason} ->
+              :ok
+          end
+        else
+          :ok
+        end
+
+      _other ->
+        :ok
+    end
   rescue
     _error -> :ok
   catch
@@ -549,6 +614,7 @@ defmodule ChatbotHubVe.Chat do
       fail_workflow_step: &WorkflowStepRecorder.fail/4,
       list_recent_messages: &list_recent_messages/2,
       maybe_mark_trace_completed: &maybe_mark_trace_completed/4,
+      maybe_cancel_workflow: &maybe_cancel_workflow/3,
       maybe_notify_tool_progress: &maybe_notify_tool_progress/1,
       notify_workflow_progress: &notify_workflow_progress/3,
       prompt_budget: &prompt_budget/1,
