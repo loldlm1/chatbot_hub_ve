@@ -79,6 +79,7 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
       "needs_tools" => decision.needs_tools,
       "needs_clarification" => decision.needs_clarification,
       "normalized_query" => decision.normalized_query,
+      "capability_gap_category" => Map.get(decision, :capability_gap_category),
       "current_intent" => Map.get(decision, :current_intent),
       "follow_up_reference" => Map.get(decision, :follow_up_reference),
       "context_layers_used" => Map.get(decision, :context_layers_used)
@@ -107,6 +108,12 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
         Map.get(decision, :needs_clarification, Map.get(decision, "needs_clarification", false)),
       normalized_query:
         Map.get(decision, :normalized_query, Map.get(decision, "normalized_query", "")),
+      capability_gap_category:
+        Map.get(
+          decision,
+          :capability_gap_category,
+          Map.get(decision, "capability_gap_category", "none")
+        ),
       current_intent: Map.get(decision, :current_intent, Map.get(decision, "current_intent")),
       follow_up_reference:
         Map.get(decision, :follow_up_reference, Map.get(decision, "follow_up_reference")),
@@ -129,6 +136,9 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
           Map.get(decision, :catalog_intent) || Map.get(decision, "catalog_intent"),
         "normalized_query" =>
           Map.get(decision, :normalized_query) || Map.get(decision, "normalized_query"),
+        "capability_gap_category" =>
+          Map.get(decision, :capability_gap_category) ||
+            Map.get(decision, "capability_gap_category"),
         "tool_objective" =>
           Map.get(decision, :tool_objective) || Map.get(decision, "tool_objective"),
         "evidence_gap" => Map.get(decision, :evidence_gap) || Map.get(decision, "evidence_gap")

@@ -187,7 +187,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
 
     snapshot_integer(snapshot["tool_rounds_used"]) == 0 and
       not Enum.any?(snapshot["terminal"] || %{}) and
-      PlannerDecision.turn_action(decision) in ["answer_now", "final_answer"] and
+      PlannerDecision.turn_action(decision) in ["answer_now", "final_answer", "capability_gap"] and
       not simple_native_answer?(decision)
   end
 
@@ -216,6 +216,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           complete_native_fast_path(opts, planner_state, workflow_state)
 
         "final_answer" ->
+          complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
+
+        "capability_gap" ->
           complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
 
         "tool_assessment" ->
@@ -258,6 +261,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           complete_native_fast_path(opts, after_planner_state, workflow_state)
 
         "final_answer" ->
+          complete_from_native_tools(opts, tool_state, workflow_state)
+
+        "capability_gap" ->
           complete_from_native_tools(opts, tool_state, workflow_state)
 
         "tool_assessment" ->

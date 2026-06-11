@@ -25,7 +25,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert state.allowed_next_actions == [
              "final_answer",
              "needs_clarification",
-             "tool_assessment"
+             "tool_assessment",
+             "capability_gap"
            ]
 
     assert WorkflowState.metadata(state)["planner_stage"] == "initial_plan"
@@ -99,10 +100,50 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
       |> WorkflowState.record_tool_round(tool_state(round: 1), %{native_tool_round: 1})
 
     refute "tool_assessment" in state.allowed_next_actions
-    assert state.allowed_next_actions == ["final_answer", "needs_clarification", "answer_now"]
+
+    assert state.allowed_next_actions == [
+             "final_answer",
+             "needs_clarification",
+             "answer_now",
+             "capability_gap"
+           ]
+
     assert state.next_planner_stage == "terminal_decision"
     assert WorkflowState.metadata(state)["tool_round_limit_reached"] == true
     assert WorkflowState.metadata(state)["tool_rounds_remaining"] == 0
+  end
+
+  test "records capability gap decisions with safe metadata and bounded renderings" do
+    state =
+      [workflow_contract: "planned_tool_answer", max_native_tool_rounds: 2]
+      |> WorkflowState.new()
+      |> WorkflowState.record_planner(validated_decision("capability_gap"), %{attempt_id: 14})
+
+    assert state.phase_index == 1
+    assert state.planner_stage == "initial_plan"
+    assert state.next_planner_stage == nil
+
+    assert state.allowed_next_actions == [
+             "answer_now",
+             "needs_clarification",
+             "tool_assessment",
+             "capability_gap"
+           ]
+
+    assert state.last_planner_decision["turn_action"] == "capability_gap"
+    assert state.last_planner_decision["capability_gap_category"] == "mutable_commerce"
+    assert hd(state.compact_chain)["capability_gap_category"] == "mutable_commerce"
+
+    snapshot = WorkflowState.compact_snapshot(state)
+    assert snapshot["last_planner_decision"]["capability_gap_category"] == "mutable_commerce"
+
+    terminal_render = WorkflowState.render(:terminal_decision, state)
+
+    assert terminal_render =~
+             "<capability_gap_category>mutable_commerce</capability_gap_category>"
+
+    assert String.length(terminal_render) <=
+             WorkflowState.render_character_budget(:terminal_decision)
   end
 
   test "authorizes only material evidence-review tool retries with remaining budgets" do
@@ -169,6 +210,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert after_tools_render =~ "<tool_round_limit_reached>true</tool_round_limit_reached>"
     assert after_tools_render =~ "<action>final_answer</action>"
     assert after_tools_render =~ "<action>needs_clarification</action>"
+    assert after_tools_render =~ "<action>capability_gap</action>"
 
     assert after_tools_render =~ "Catalogo sin politicas conectadas"
     refute after_tools_render =~ "```"
@@ -187,6 +229,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
     assert terminal_render =~ "<action>final_answer</action>"
     assert terminal_render =~ "<action>needs_clarification</action>"
     assert terminal_render =~ "<action>answer_now</action>"
+    assert terminal_render =~ "<action>capability_gap</action>"
 
     refute terminal_render =~ "```"
 
@@ -320,6 +363,8 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
               if(turn_action == "tool_assessment", do: "buscar taladro compacto", else: ""),
             "evidence_gap" =>
               if(turn_action == "tool_assessment", do: "catalog_needed", else: "none"),
+            "capability_gap_category" =>
+              if(turn_action == "capability_gap", do: "mutable_commerce", else: "none"),
             "query_revision" => %{
               "reason" =>
                 if(is_binary(revised_query), do: "more_specific_user_intent", else: "none"),

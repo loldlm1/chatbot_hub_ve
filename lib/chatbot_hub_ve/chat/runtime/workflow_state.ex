@@ -29,7 +29,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   @render_character_budgets %{
     planner_initial: 120,
     tool_orchestrator: 2_400,
-    planner_after_tools: 2_600,
+    planner_after_tools: 3_000,
     terminal_decision: 2_200,
     final_answer: 1_800
   }
@@ -194,28 +194,33 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
     case normalize_planner_stage(stage) do
       "initial_plan" ->
         if tool_rounds_remaining(state) > 0 do
-          ["answer_now", "needs_clarification", "tool_assessment"]
+          ["answer_now", "needs_clarification", "tool_assessment", "capability_gap"]
         else
-          ["answer_now", "needs_clarification"]
+          ["answer_now", "needs_clarification", "capability_gap"]
         end
 
       "evidence_review" ->
         if tool_rounds_remaining(state) > 0 and planner_attempts_remaining(state) > 0 do
-          ["final_answer", "needs_clarification", "tool_assessment"]
+          ["final_answer", "needs_clarification", "tool_assessment", "capability_gap"]
         else
-          ["final_answer", "needs_clarification"]
+          ["final_answer", "needs_clarification", "capability_gap"]
         end
 
       "terminal_decision" ->
-        ["final_answer", "needs_clarification", "answer_now"]
+        ["final_answer", "needs_clarification", "answer_now", "capability_gap"]
     end
   end
 
   def allowed_next_actions_for_planner_stage(stage, _state) do
     case normalize_planner_stage(stage) do
-      "initial_plan" -> ["answer_now", "needs_clarification", "tool_assessment"]
-      "evidence_review" -> ["final_answer", "needs_clarification", "tool_assessment"]
-      "terminal_decision" -> ["final_answer", "needs_clarification", "answer_now"]
+      "initial_plan" ->
+        ["answer_now", "needs_clarification", "tool_assessment", "capability_gap"]
+
+      "evidence_review" ->
+        ["final_answer", "needs_clarification", "tool_assessment", "capability_gap"]
+
+      "terminal_decision" ->
+        ["final_answer", "needs_clarification", "answer_now", "capability_gap"]
     end
   end
 
@@ -254,6 +259,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "normalized_query" => decision["normalized_query"],
       "tool_activity_text" => decision["tool_activity_text"],
       "evidence_judgement" => decision["evidence_judgement"],
+      "capability_gap_category" => decision["capability_gap_category"],
       "attempt_id" => integer_or_nil(fetch(attrs, :attempt_id) || fetch(attrs, :llm_attempt_id)),
       "contract_failure" => safe_string(fetch(attrs, :contract_failure), 120)
     })
@@ -446,7 +452,12 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "phase_index" => state.phase_index,
       "terminal_decision" =>
         state.last_planner_decision
-        |> Map.take(["turn_action", "catalog_intent", "normalized_query"])
+        |> Map.take([
+          "turn_action",
+          "catalog_intent",
+          "normalized_query",
+          "capability_gap_category"
+        ])
         |> reject_empty(),
       "evidence_status" => state.evidence_status,
       "tool_chain_summary" =>
@@ -490,7 +501,13 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "latest_query_change" => first_tool_value(state, "latest_query_change"),
       "prior_planner_objective" =>
         state.last_planner_decision
-        |> Map.take(["turn_action", "catalog_intent", "normalized_query", "evidence_gap"])
+        |> Map.take([
+          "turn_action",
+          "catalog_intent",
+          "normalized_query",
+          "evidence_gap",
+          "capability_gap_category"
+        ])
         |> reject_empty(),
       "tool_rounds_used" => state.tool_rounds_used,
       "tool_rounds_remaining" => tool_rounds_remaining(state),
@@ -555,6 +572,7 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
       "needs_clarification" => boolean_or_nil(value(decision, :needs_clarification)),
       "tool_objective" => safe_string(value(decision, :tool_objective), 240),
       "evidence_gap" => safe_string(value(decision, :evidence_gap), 80),
+      "capability_gap_category" => safe_string(value(decision, :capability_gap_category), 80),
       "planner_stage_echo" => safe_string(value(decision, :planner_stage_echo), 80),
       "tool_activity_text" => safe_string(value(decision, :tool_activity_text), 140),
       "evidence_judgement" => safe_string(value(decision, :evidence_judgement), 80),
@@ -846,6 +864,9 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
 
   defp next_planner_stage_after_planner(_state, %{"turn_action" => "tool_assessment"}, _used),
     do: evidence_review_stage()
+
+  defp next_planner_stage_after_planner(_state, %{"turn_action" => "capability_gap"}, _used),
+    do: nil
 
   defp next_planner_stage_after_planner(_state, _decision, _used), do: nil
 

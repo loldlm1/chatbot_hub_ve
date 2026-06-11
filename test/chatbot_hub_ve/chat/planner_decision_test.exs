@@ -19,6 +19,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "answer_text",
              "tool_objective",
              "evidence_gap",
+             "capability_gap_category",
              "planner_stage_echo",
              "tool_activity_text",
              "evidence_judgement",
@@ -33,7 +34,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
              "answer_now",
              "needs_clarification",
              "tool_assessment",
-             "final_answer"
+             "final_answer",
+             "capability_gap"
            ]
 
     refute get_in(properties, ["turn_action", "description"]) =~ "needs_final_answer"
@@ -44,6 +46,8 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert get_in(properties, ["context_layers_used", "description"]) =~ "read-only"
     assert get_in(properties, ["answer_text", "description"]) =~ "answer_now"
     assert get_in(properties, ["tool_objective", "description"]) =~ "nombres de herramientas"
+    assert get_in(properties, ["tool_objective", "description"]) =~ "capability_gap"
+    assert get_in(properties, ["capability_gap_category", "description"]) =~ "Categoria segura"
 
     assert get_in(properties, ["planner_stage_echo", "enum"]) == [
              "initial_plan",
@@ -299,6 +303,39 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
              PlannerDecision.from_response(terminal_tool, planner_stage: "terminal_decision")
 
+    capability_gap =
+      response(%{
+        "turn_action" => "capability_gap",
+        "catalog_intent" => "other",
+        "normalized_query" => "agregalo al carrito",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "capability_gap_category" => "mutable_commerce",
+        "planner_stage_echo" => "initial_plan"
+      })
+
+    assert {:error, %Error{metadata: %{"contract_failure" => "planner_stage_action_forbidden"}}} =
+             PlannerDecision.from_response(capability_gap,
+               planner_stage: "initial_plan",
+               allowed_next_actions: ["answer_now", "needs_clarification", "tool_assessment"]
+             )
+
+    assert {:ok, decision} =
+             PlannerDecision.from_response(capability_gap,
+               planner_stage: "initial_plan",
+               allowed_next_actions: [
+                 "answer_now",
+                 "needs_clarification",
+                 "tool_assessment",
+                 "capability_gap"
+               ]
+             )
+
+    assert decision.turn_action == "capability_gap"
+    assert decision.capability_gap_category == "mutable_commerce"
+    assert decision.tool_objective == ""
+
     initial_final =
       response(%{
         "turn_action" => "final_answer",
@@ -400,6 +437,29 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
     refute decision.needs_clarification
   end
 
+  test "accepts capability gap and derives backend routing fields" do
+    response =
+      response(%{
+        "turn_action" => "capability_gap",
+        "catalog_intent" => "other",
+        "normalized_query" => "agregalo al carrito",
+        "answer_text" => "",
+        "tool_objective" => "",
+        "evidence_gap" => "none",
+        "capability_gap_category" => "mutable_commerce"
+      })
+
+    assert {:ok, decision} = PlannerDecision.from_response(response)
+    assert decision.turn_action == "capability_gap"
+    assert decision.completion_mode == "needs_evidence"
+    refute decision.needs_tools
+    refute decision.needs_clarification
+    assert decision.capability_gap_category == "mutable_commerce"
+
+    assert PlannerDecision.safe_metadata(decision)["capability_gap_category"] ==
+             "mutable_commerce"
+  end
+
   test "normalizes legacy needs_final_answer without emitting it in the active schema" do
     response =
       response(%{
@@ -498,6 +558,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecisionTest do
       "planner_stage_echo" => "",
       "tool_activity_text" => "",
       "evidence_judgement" => "not_applicable",
+      "capability_gap_category" => "none",
       "query_revision" => %{"reason" => "none", "revised_query" => ""},
       "evidence_fit_reason" => ""
     }

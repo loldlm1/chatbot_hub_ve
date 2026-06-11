@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptManifest
+  alias ChatbotHubVe.Chat.PlannerDecision
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.LLM.Attempts
   alias ChatbotHubVe.LLM.Error, as: LLMError
@@ -31,10 +32,14 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     tool_state = Map.fetch!(opts, :tool_state)
     ops = Map.fetch!(opts, :ops)
 
-    step =
-      call!(ops, :start_workflow_step).(scope, attrs, "final_answer", %{
+    step_metadata =
+      %{
         "workflow_contract" => workflow_contract
-      })
+      }
+      |> Map.merge(planner_route_metadata(planner_state))
+
+    step =
+      call!(ops, :start_workflow_step).(scope, attrs, "final_answer", step_metadata)
 
     final_prompt =
       final_prompt
@@ -103,14 +108,24 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              planner_state: planner_state,
              ops: ops
            }) do
-      call!(ops, :complete_workflow_step).(scope, step, "succeeded", result.attempt, %{
-        "final_effort" => reasoning.effort,
-        "final_effort_source" => "tenant_settings",
-        "evidence_status" => get_in(tool_state, [:tools_evidence, "evidence_status"]),
-        "matched_count" => get_in(tool_state, [:tools_evidence, "matched_count"]),
-        "filtered_count" => get_in(tool_state, [:tools_evidence, "filtered_count"]),
-        "answer_source" => "final_provider"
-      })
+      completion_metadata =
+        %{
+          "final_effort" => reasoning.effort,
+          "final_effort_source" => "tenant_settings",
+          "evidence_status" => get_in(tool_state, [:tools_evidence, "evidence_status"]),
+          "matched_count" => get_in(tool_state, [:tools_evidence, "matched_count"]),
+          "filtered_count" => get_in(tool_state, [:tools_evidence, "filtered_count"]),
+          "answer_source" => "final_provider"
+        }
+        |> Map.merge(planner_route_metadata(planner_state))
+
+      call!(ops, :complete_workflow_step).(
+        scope,
+        step,
+        "succeeded",
+        result.attempt,
+        completion_metadata
+      )
 
       {:ok, Map.put(result, :workflow_step, step)}
     else
@@ -331,6 +346,17 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
       llm_opts
     end
   end
+
+  defp planner_route_metadata(%{decision: decision}) when is_map(decision) do
+    %{
+      "planner_turn_action" => PlannerDecision.turn_action(decision),
+      "planner_capability_gap_category" => Map.get(decision, :capability_gap_category)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  defp planner_route_metadata(_planner_state), do: %{}
 
   defp maybe_append_planner_state(final_prompt, %{native_tool_orchestration: true}),
     do: final_prompt

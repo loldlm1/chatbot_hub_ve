@@ -6,11 +6,12 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
   alias ChatbotHubVe.LLM.Response
 
   @answer_kinds ~w(simple grounded clarification)
-  @turn_actions ~w(answer_now needs_clarification tool_assessment final_answer)
+  @turn_actions ~w(answer_now needs_clarification tool_assessment final_answer capability_gap)
   @planner_stages ~w(initial_plan evidence_review terminal_decision)
   @legacy_turn_actions %{"needs_final_answer" => "final_answer"}
   @catalog_intents ~w(none product_discovery product_recommendation product_comparison availability_check follow_up policy_or_store_question other)
   @evidence_gaps ~w(none catalog_needed price_or_stock_needed compatibility_needed policy_needed weak_evidence round_limit_reached)
+  @capability_gap_categories ~w(none mutable_commerce read_only_volatile_facts security_boundary other)
   @evidence_judgements ~w(not_applicable answer_ready query_too_broad query_mismatch weak_match needs_refinement needs_clarification insufficient round_limit_reached)
   @query_revision_reasons ~w(none more_specific_user_intent remove_wrong_category add_missing_constraint use_product_synonym correct_surface_or_use_case)
   @tool_activity_text_chars 140
@@ -38,7 +39,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
               "type" => "string",
               "enum" => @turn_actions,
               "description" =>
-                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now solo para saludos, cierres o respuestas simples sin catalogo y sin afirmaciones sobre precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final. Si el estado de herramientas recibido incluye tool_round_limit_reached=true, no uses tool_assessment; elige answer_now, needs_clarification o final_answer segun la evidencia disponible."
+                "Accion interna principal y unica fuente de verdad para este turno. Usa answer_now solo para saludos, cierres o respuestas simples sin catalogo y sin afirmaciones sobre precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas. Usa tool_assessment cuando haga falta evidencia read-only del catalogo o tienda. Usa needs_clarification solo cuando falte un dato critico antes de buscar. Usa final_answer cuando el contexto recibido ya alcanza para redactar la respuesta final. Usa capability_gap cuando el turno encuentra una capacidad actual no soportada y la respuesta visible debe venir de la fase final de LLM, no de una heuristica determinista. Si el estado de herramientas recibido incluye tool_round_limit_reached=true, no uses tool_assessment; elige answer_now, needs_clarification, capability_gap o final_answer segun la evidencia disponible."
             },
             "catalog_intent" => %{
               "type" => "string",
@@ -70,18 +71,24 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "answer_text" => %{
               "type" => "string",
               "description" =>
-                "Texto visible solo para answer_now o needs_clarification. No incluyas afirmaciones de precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas en answer_now; elige tool_assessment o final_answer si necesitas evidencia. Para tool_assessment o final_answer usa cadena vacia porque otra fase redactara la respuesta final."
+                "Texto visible solo para answer_now o needs_clarification. No incluyas afirmaciones de precio, stock, disponibilidad, compra, envio, devoluciones, garantias, pagos o politicas en answer_now; elige tool_assessment, capability_gap o final_answer si necesitas evidencia. Para tool_assessment, capability_gap o final_answer usa cadena vacia porque otra fase redactara la respuesta final."
             },
             "tool_objective" => %{
               "type" => "string",
               "description" =>
-                "Objetivo breve y seguro para orientar herramientas read-only. Requerido y no vacio cuando turn_action sea tool_assessment; usa cadena vacia para otros turn_action. No incluyas nombres de herramientas, argumentos, filtros crudos, razonamiento oculto ni texto final visible."
+                "Objetivo breve y seguro para orientar herramientas read-only. Requerido y no vacio cuando turn_action sea tool_assessment; usa cadena vacia para capability_gap, final_answer y otros turn_action. No incluyas nombres de herramientas, argumentos, filtros crudos, razonamiento oculto ni texto final visible."
             },
             "evidence_gap" => %{
               "type" => "string",
               "enum" => @evidence_gaps,
               "description" =>
                 "Tipo de evidencia que falta o bloqueo actual: none, catalog_needed, price_or_stock_needed, compatibility_needed, policy_needed, weak_evidence o round_limit_reached."
+            },
+            "capability_gap_category" => %{
+              "type" => "string",
+              "enum" => @capability_gap_categories,
+              "description" =>
+                "Categoria segura del gap de capacidad actual. Usa mutable_commerce para acciones de carrito, checkout, orden, reserva, mutacion de producto o soporte no disponibles. Usa read_only_volatile_facts para hechos en vivo no disponibles. Usa security_boundary para limites de privacidad, tenant o credenciales. Usa other para cualquier otro gap actual."
             },
             "planner_stage_echo" => %{
               "type" => "string",
@@ -136,6 +143,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
             "answer_text",
             "tool_objective",
             "evidence_gap",
+            "capability_gap_category",
             "planner_stage_echo",
             "tool_activity_text",
             "evidence_judgement",
@@ -174,6 +182,12 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "context_layers_used" => Map.get(decision, :context_layers_used),
       "tool_objective" => Map.get(decision, :tool_objective),
       "evidence_gap" => Map.get(decision, :evidence_gap),
+      "capability_gap_category" =>
+        Map.get(
+          decision,
+          :capability_gap_category,
+          Map.get(decision, "capability_gap_category", "none")
+        ),
       "planner_stage_echo" => Map.get(decision, :planner_stage_echo),
       "tool_activity_text" => Map.get(decision, :tool_activity_text),
       "evidence_judgement" => Map.get(decision, :evidence_judgement),
@@ -200,6 +214,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       context_layers_used: [],
       tool_objective: "",
       evidence_gap: "catalog_needed",
+      capability_gap_category: "none",
       planner_stage_echo: nil,
       tool_activity_text: "",
       evidence_judgement: "not_applicable",
@@ -259,6 +274,11 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         |> Map.get("evidence_gap")
         |> evidence_gap_value(turn_action)
 
+      capability_gap_category =
+        envelope
+        |> Map.get("capability_gap_category")
+        |> capability_gap_category_value(turn_action)
+
       query_revision = query_revision_value(Map.get(envelope, "query_revision"))
 
       %{
@@ -280,6 +300,7 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
         context_layers_used: context_layers_used_value(Map.get(envelope, "context_layers_used")),
         tool_objective: tool_objective,
         evidence_gap: evidence_gap,
+        capability_gap_category: capability_gap_category,
         planner_stage_echo: planner_stage_echo_value(Map.get(envelope, "planner_stage_echo")),
         tool_activity_text:
           envelope
@@ -360,6 +381,17 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
        | completion_mode: "needs_evidence",
          needs_tools: true,
          needs_clarification: false
+     }}
+  end
+
+  defp new_decision(%{turn_action: "capability_gap"} = decision) do
+    {:ok,
+     %{
+       decision
+       | completion_mode: "needs_evidence",
+         needs_tools: false,
+         needs_clarification: false,
+         tool_objective: ""
      }}
   end
 
@@ -522,6 +554,18 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
 
   defp default_evidence_gap("tool_assessment"), do: "catalog_needed"
   defp default_evidence_gap(_turn_action), do: "none"
+
+  defp capability_gap_category_value(value, _turn_action)
+       when value in @capability_gap_categories,
+       do: value
+
+  defp capability_gap_category_value(value, turn_action) when value in [nil, ""],
+    do: default_capability_gap_category(turn_action)
+
+  defp capability_gap_category_value(_value, _turn_action), do: :invalid_capability_gap_category
+
+  defp default_capability_gap_category("capability_gap"), do: "other"
+  defp default_capability_gap_category(_turn_action), do: "none"
 
   defp planner_stage(stage) when stage in @planner_stages, do: stage
   defp planner_stage(_stage), do: nil

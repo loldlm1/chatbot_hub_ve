@@ -257,6 +257,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       assert workflow_state.content =~ "<action>final_answer</action>"
       assert workflow_state.content =~ "<action>needs_clarification</action>"
       assert workflow_state.content =~ "<action>answer_now</action>"
+      assert workflow_state.content =~ "<action>capability_gap</action>"
 
       assert workflow_state.content =~ "<planner_stage>terminal_decision</planner_stage>"
 
@@ -332,6 +333,91 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
     assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, completed_turn), & &1.phase) == [
              "planner",
              "tool_orchestrator",
+             "planner",
+             "final_answer"
+           ]
+  end
+
+  test "capability gap routes directly to final-answer LLM without tool orchestration" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Agregalo al carrito",
+               client_turn_id: "planned_capability_gap_route_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert request.metadata["planner_stage"] == "initial_plan"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "capability_gap",
+             "other",
+             "agregalo al carrito",
+             capability_gap_category: "mutable_commerce"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 13, output_tokens: 5})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      workflow_state =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "workflow_state"))
+
+      runtime_capabilities =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "runtime_capabilities"))
+
+      assert workflow_state
+      assert runtime_capabilities
+      assert workflow_state.content =~ "<turn_action>capability_gap</turn_action>"
+
+      assert workflow_state.content =~
+               "<capability_gap_category>mutable_commerce</capability_gap_category>"
+
+      assert runtime_capabilities.content =~ "add_to_cart"
+      refute Enum.any?(request.messages, &(&1.metadata["context_layer"] == "tool_orchestrator"))
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "No puedo completar esa accion en este runtime. Puedo ayudarte a revisar opciones del catalogo o a continuar con una consulta read-only.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert completed_turn.status == "completed"
+
+    assert [planner_attempt, final_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+    assert planner_attempt.metadata["turn_action"] == "capability_gap"
+    assert planner_attempt.metadata["capability_gap_category"] == "mutable_commerce"
+    assert final_attempt.metadata["workflow_phase"] == "final_answer"
+
+    assert Enum.map(WorkflowStateSnapshots.list_for_turn(scope, completed_turn), & &1.phase) == [
              "planner",
              "final_answer"
            ]
@@ -435,6 +521,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       assert workflow_state.content =~ "<action>final_answer</action>"
       assert workflow_state.content =~ "<action>needs_clarification</action>"
       assert workflow_state.content =~ "<action>answer_now</action>"
+      assert workflow_state.content =~ "<action>capability_gap</action>"
 
       {:ok,
        %Response{
@@ -589,6 +676,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       assert workflow_state.content =~ "<action>final_answer</action>"
       assert workflow_state.content =~ "<action>needs_clarification</action>"
       assert workflow_state.content =~ "<action>answer_now</action>"
+      assert workflow_state.content =~ "<action>capability_gap</action>"
 
       {:ok,
        %Response{
@@ -1110,6 +1198,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
       "tool_objective" =>
         Keyword.get(opts, :tool_objective, tool_objective(turn_action, normalized_query)),
       "evidence_gap" => Keyword.get(opts, :evidence_gap, evidence_gap(turn_action)),
+      "capability_gap_category" =>
+        Keyword.get(opts, :capability_gap_category, capability_gap_category(turn_action)),
       "planner_stage_echo" => Keyword.get(opts, :planner_stage_echo, ""),
       "tool_activity_text" => Keyword.get(opts, :tool_activity_text, ""),
       "evidence_judgement" => Keyword.get(opts, :evidence_judgement, "not_applicable"),
@@ -1123,6 +1213,9 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   defp evidence_gap("tool_assessment"), do: "catalog_needed"
   defp evidence_gap(_turn_action), do: "none"
+
+  defp capability_gap_category("capability_gap"), do: "mutable_commerce"
+  defp capability_gap_category(_turn_action), do: "none"
 
   defp default_query_revision, do: %{"reason" => "none", "revised_query" => ""}
 end
