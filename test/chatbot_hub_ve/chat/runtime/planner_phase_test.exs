@@ -288,7 +288,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
              "structured_contract_retry"
   end
 
-  test "planner fast-path purchase and store-policy claims are rejected as safe metadata" do
+  test "planner fast-path purchase and store-policy claims route to final-answer LLM" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -310,13 +310,18 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
     end)
 
     expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-      assert Keyword.get(opts, :structured_contract_retry)
-      assert Keyword.get(opts, :retry_policy) == "structured_contract_retry"
+      assert request.metadata["workflow_phase"] == "final_answer"
+      refute Keyword.get(opts, :structured_contract_retry)
 
       {:ok,
        %Response{
-         content: planner_content("answer_now", "Hola, claro. Estoy aqui para ayudarte."),
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "No puedo completar esa accion desde el runtime actual. Puedo ayudarte a revisar opciones del catalogo.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
          provider: "openrouter",
          model: request.model,
          usage: Usage.new(%{input_tokens: 13, output_tokens: 8})
@@ -337,28 +342,36 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhaseTest do
                ]
              )
 
-    assert result.assistant_message.content_redacted == "Hola, claro. Estoy aqui para ayudarte."
+    assert result.assistant_message.content_redacted =~ "No puedo completar esa accion"
     assert length(result.attempts) == 2
-    assert Enum.map(result.attempts, & &1.status) == ["failed", "succeeded"]
+    assert Enum.map(result.attempts, & &1.status) == ["succeeded", "succeeded"]
 
-    failed_attempt = Enum.at(result.attempts, 0)
-    assert failed_attempt.metadata["contract_failure"] == "unsupported_grounding_claims"
-    assert failed_attempt.metadata["planner_fast_path"] == true
-    assert failed_attempt.metadata["answer_source"] == "planner_simple_answer"
+    planner_attempt = Enum.at(result.attempts, 0)
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+    assert planner_attempt.metadata["turn_action"] == "capability_gap"
+    assert planner_attempt.metadata["capability_gap_category"] == "mutable_commerce"
+    assert planner_attempt.metadata["capability_gap_recovered"] == true
 
-    assert failed_attempt.metadata["unsupported_claim_categories"] == [
+    assert planner_attempt.metadata["capability_gap_recovery_reason"] ==
+             "planner_fast_path_current_runtime_boundary"
+
+    assert planner_attempt.metadata["fast_path_boundary_categories"] == [
              "purchasability",
              "store_policy"
            ]
 
-    assert failed_attempt.metadata["unsupported_claim_count"] == 2
-    assert failed_attempt.metadata["response_retry_decision"] == "route_retry"
-    refute inspect(failed_attempt.metadata) =~ "comprarlo"
-    refute inspect(failed_attempt.metadata) =~ "reservarlo"
-    refute inspect(failed_attempt.metadata) =~ "Agregalo"
+    assert planner_attempt.metadata["fast_path_boundary_claim_kinds"] == [
+             "purchase_action_invitation",
+             "store_policy_claim"
+           ]
 
-    assert Enum.at(result.attempts, 1).metadata["retry_policy"] ==
-             "structured_contract_retry"
+    final_attempt = Enum.at(result.attempts, 1)
+    assert final_attempt.metadata["workflow_phase"] == "final_answer"
+
+    all_metadata = inspect(Enum.map(result.attempts, & &1.metadata))
+    refute all_metadata =~ "comprarlo"
+    refute all_metadata =~ "reservarlo"
+    refute all_metadata =~ "Agregalo"
   end
 
   test "planned answers advance to next tenant route after planner primary retry fails" do

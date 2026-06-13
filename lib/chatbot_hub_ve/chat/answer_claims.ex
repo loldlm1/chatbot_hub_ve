@@ -14,7 +14,7 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
   @price_terms ~w(precio precios cuesta cuestan costo costos vale valen sale salen)
   @stock_terms ~w(stock existencia existencias inventario queda quedan)
   @availability_terms ~w(disponible disponibles tenemos tienen hay)
-  @purchasability_terms ~w(comprar compralo comprala comprarlo comprarla compra carrito)
+  @purchasability_terms ~w(comprar compralo comprala comprarlo comprarla compra carrito agregar agregalo agregala agregarlo agregarla anadir anadelo anadela anadirlo anadirla reservar reservalo reservala reservarlo reservarla reserva reservas pedido pedidos checkout)
   @delivery_terms ~w(envio envios delivery entrega entregas despacho despachos llega llegan)
   @returns_terms ~w(devolucion devoluciones retorno retornos cambio cambios)
   @warranty_terms ~w(garantia garantias)
@@ -59,6 +59,8 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
       "answer_claims_version" => report["version"] || @version,
       "claim_count" => report["claim_count"] || length(claims),
       "claim_categories" => report["claim_categories"] || Enum.map(claims, & &1["category"]),
+      "claim_kinds" => safe_claim_kinds(claims),
+      "claim_kind_counts" => claim_kind_counts(claims),
       "claim_polarities" => polarity_counts(claims)
     }
   end
@@ -68,6 +70,8 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
       "answer_claims_version" => @version,
       "claim_count" => 0,
       "claim_categories" => [],
+      "claim_kinds" => [],
+      "claim_kind_counts" => %{},
       "claim_polarities" => %{}
     }
   end
@@ -91,7 +95,7 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
 
   defp maybe_add(claims, category, normalized, terms, polarity) do
     if contains_any?(normalized, terms) do
-      [claim(category, polarity, []) | claims]
+      [claim(category, polarity, [], claim_kind(category, polarity, normalized)) | claims]
     else
       claims
     end
@@ -110,9 +114,10 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
     end
   end
 
-  defp claim(category, polarity, values) do
+  defp claim(category, polarity, values, kind \\ nil) do
     %{
       "category" => category,
+      "claim_kind" => kind || claim_kind(category, polarity, ""),
       "polarity" => polarity,
       "values" => values,
       "value_count" => length(values)
@@ -243,6 +248,35 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
       )
   end
 
+  defp claim_kind(_category, "limitation", _normalized), do: "limitation_wording"
+
+  defp claim_kind("purchasability", _polarity, normalized) do
+    if purchase_action_invitation?(normalized) do
+      "purchase_action_invitation"
+    else
+      "grounded_purchasability_fact"
+    end
+  end
+
+  defp claim_kind("store_policy", _polarity, _normalized), do: "store_policy_claim"
+
+  defp claim_kind(category, _polarity, _normalized)
+       when category in ["delivery", "returns", "warranty", "payment_method"],
+       do: "store_service_claim"
+
+  defp claim_kind(category, _polarity, _normalized)
+       when category in ["price", "stock", "availability"],
+       do: "grounded_fact_claim"
+
+  defp claim_kind(_category, _polarity, _normalized), do: "other_claim"
+
+  defp purchase_action_invitation?(normalized) do
+    Regex.match?(
+      ~r/\b(?:agrega(?:r)?(?:lo|la)?|anad(?:e|ir)(?:lo|la)?|compra(?:lo|la|rlo|rla)?\s+ahora|reserva(?:lo|la|rlo|rla)?|carrito|checkout|pedido|pedidos)\b/u,
+      normalized
+    )
+  end
+
   defp normalize_currency("$"), do: "USD"
   defp normalize_currency("us$"), do: "USD"
   defp normalize_currency("usd"), do: "USD"
@@ -269,6 +303,20 @@ defmodule ChatbotHubVe.Chat.AnswerClaims do
     Enum.reduce(claims, %{}, fn claim, counts ->
       polarity = claim["polarity"] || "unknown"
       Map.update(counts, polarity, 1, &(&1 + 1))
+    end)
+  end
+
+  defp safe_claim_kinds(claims) do
+    claims
+    |> Enum.map(& &1["claim_kind"])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp claim_kind_counts(claims) do
+    Enum.reduce(claims, %{}, fn claim, counts ->
+      kind = claim["claim_kind"] || "unknown_claim"
+      Map.update(counts, kind, 1, &(&1 + 1))
     end)
   end
 end

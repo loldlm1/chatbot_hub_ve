@@ -193,6 +193,30 @@ defmodule ChatbotHubVe.Chat.PlannerDecision do
       "evidence_judgement" => Map.get(decision, :evidence_judgement),
       "query_revision" => Map.get(decision, :query_revision),
       "evidence_fit_reason" => Map.get(decision, :evidence_fit_reason),
+      "capability_gap_recovered" =>
+        Map.get(
+          decision,
+          :capability_gap_recovered,
+          Map.get(decision, "capability_gap_recovered")
+        ),
+      "capability_gap_recovery_reason" =>
+        Map.get(
+          decision,
+          :capability_gap_recovery_reason,
+          Map.get(decision, "capability_gap_recovery_reason")
+        ),
+      "fast_path_boundary_categories" =>
+        Map.get(
+          decision,
+          :fast_path_boundary_categories,
+          Map.get(decision, "fast_path_boundary_categories")
+        ),
+      "fast_path_boundary_claim_kinds" =>
+        Map.get(
+          decision,
+          :fast_path_boundary_claim_kinds,
+          Map.get(decision, "fast_path_boundary_claim_kinds")
+        ),
       "clarification_required" => Map.get(decision, :needs_clarification) == true,
       "simple_answer_available" => Map.get(decision, :completion_mode) == "answer_now"
     }

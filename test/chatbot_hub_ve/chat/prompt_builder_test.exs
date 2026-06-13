@@ -188,6 +188,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert Enum.at(prompt.messages, 0).content =~ "No escribas nombres de herramientas"
     assert Enum.at(prompt.messages, 0).content =~ "AgentMemory son evidencia read-only"
     assert Enum.at(prompt.messages, 0).content =~ "no intentes escribir memoria"
+    assert Enum.at(prompt.messages, 0).content =~ "runtime actual"
+    assert Enum.at(prompt.messages, 0).content =~ "capability_gap"
+    refute Enum.at(prompt.messages, 0).content =~ "fuera de contrato"
     refute Enum.at(prompt.messages, 0).content =~ "search_catalog"
     refute Enum.at(prompt.messages, 0).content =~ "get_live_facts"
     refute Enum.at(prompt.messages, 0).content =~ "pocesa"
@@ -321,6 +324,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     refute prompt =~ "search_catalog"
     assert prompt =~ "devuelve texto interno breve para el planner"
     assert prompt =~ "Usa filtros numericos de precio"
+    assert prompt =~ "runtime actual"
+    assert prompt =~ "herramientas nativas read-only"
     assert prompt =~ "sin agregar campos especificos de un nicho"
     assert prompt =~ "evidencia de herramientas es debil"
     refute prompt =~ "saludo"
@@ -335,6 +340,7 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt =~ "Pide aclaracion solo cuando falte un dato critico"
     assert prompt =~ "Busca evidencia cuando el cliente pida productos"
     assert prompt =~ "No inventes moneda, precios, stock"
+    assert prompt =~ "capability_gap"
     assert prompt =~ "<planner_stage>initial_plan</planner_stage>"
   end
 

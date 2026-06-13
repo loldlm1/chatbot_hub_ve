@@ -178,6 +178,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
            allow_initial_final_answer?: Map.get(opts, :allow_initial_final_answer?, false)
          ) do
       {:ok, decision} ->
+        decision = maybe_recover_fast_path_boundary(decision)
+
         {:ok, planner_attempt} =
           Attempts.mark_intermediate_succeeded(
             scope,
@@ -280,12 +282,53 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
             {:ok, decision}
 
           {:error, %LLMError{} = error} ->
-            {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
+            if RecommendationPresentation.recoverable_planner_fast_path_boundary?(error) do
+              {:ok, decision}
+            else
+              {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
+            end
         end
 
       {:error, %LLMError{} = error} ->
         {:error, planner_stage_error(error, planner_stage, allowed_next_actions)}
     end
+  end
+
+  defp maybe_recover_fast_path_boundary(%{} = decision) do
+    case validate_planner_fast_path_decision(decision) do
+      {:error, %LLMError{} = error} ->
+        if RecommendationPresentation.recoverable_planner_fast_path_boundary?(error) do
+          capability_gap_decision(decision, error)
+        else
+          decision
+        end
+
+      _ok ->
+        decision
+    end
+  end
+
+  defp maybe_recover_fast_path_boundary(decision), do: decision
+
+  defp capability_gap_decision(%{} = decision, %LLMError{} = error) do
+    metadata = error.metadata || %{}
+
+    Map.merge(decision, %{
+      turn_action: "capability_gap",
+      completion_mode: "needs_evidence",
+      needs_tools: false,
+      needs_clarification: false,
+      simple_answer_text: "",
+      clarification_question: "",
+      tool_objective: "",
+      evidence_gap: "none",
+      capability_gap_category:
+        RecommendationPresentation.planner_fast_path_capability_gap_category(error),
+      capability_gap_recovered: true,
+      capability_gap_recovery_reason: metadata["capability_gap_recovery_reason"],
+      fast_path_boundary_categories: metadata["unsupported_claim_categories"],
+      fast_path_boundary_claim_kinds: metadata["unsupported_claim_kinds"]
+    })
   end
 
   defp validate_planner_fast_path_decision(%{completion_mode: "answer_now"} = decision) do

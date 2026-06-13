@@ -119,6 +119,26 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       {:error,
        invalid_contract_error("Planner fast-path answer is invalid", "invalid_fast_path_answer")}
 
+  def recoverable_planner_fast_path_boundary?(%Error{metadata: metadata}) when is_map(metadata) do
+    metadata["planner_fast_path"] == true and metadata["capability_gap_recoverable"] == true
+  end
+
+  def recoverable_planner_fast_path_boundary?(_error), do: false
+
+  def planner_fast_path_capability_gap_category(%Error{metadata: metadata})
+      when is_map(metadata) do
+    case metadata["capability_gap_category"] do
+      category
+      when category in ["mutable_commerce", "read_only_volatile_facts", "security_boundary"] ->
+        category
+
+      _other ->
+        "other"
+    end
+  end
+
+  def planner_fast_path_capability_gap_category(_error), do: "other"
+
   def public_grounding_metadata(nil, _presentation), do: %{}
 
   def public_grounding_metadata(%RAGContext{} = context, presentation) do
@@ -512,6 +532,7 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   defp safe_unsupported_claim(claim) do
     %{
       "category" => claim["category"],
+      "claim_kind" => claim["claim_kind"],
       "polarity" => claim["polarity"],
       "values" => safe_claim_values(claim["values"]),
       "value_count" => claim["value_count"] || length(List.wrap(claim["values"]))
@@ -541,12 +562,15 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
 
+    claim_kinds = unsupported_claim_kinds(unsupported_claims)
+
     AnswerClaims.safe_metadata(claim_report)
     |> Map.merge(%{
       "contract_failure" => "unsupported_grounding_claims",
       "grounding_validation" => AnswerClaims.version(),
       "unsupported_claim_count" => length(unsupported_claims),
       "unsupported_claim_categories" => categories,
+      "unsupported_claim_kinds" => claim_kinds,
       "unsupported_claims" => unsupported_claims,
       "evidence_status" => evidence_status(context),
       "live_facts_status" => live_facts_status(context),
@@ -563,6 +587,9 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
 
+    claim_kinds = unsupported_claim_kinds(unsupported_claims)
+    recoverable? = recoverable_planner_fast_path_claims?(unsupported_claims)
+
     AnswerClaims.safe_metadata(claim_report)
     |> Map.merge(%{
       "grounding_validation" => AnswerClaims.version(),
@@ -570,7 +597,10 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
       "answer_source" => safe_answer_source(source),
       "unsupported_claim_count" => length(unsupported_claims),
       "unsupported_claim_categories" => categories,
-      "unsupported_claims" => unsupported_claims,
+      "unsupported_claim_kinds" => claim_kinds,
+      "capability_gap_recoverable" => recoverable?,
+      "capability_gap_category" => capability_gap_category(categories),
+      "capability_gap_recovery_reason" => capability_gap_recovery_reason(recoverable?),
       "evidence_status" => "planner_fast_path_no_grounding_context",
       "repair_instruction" =>
         "remove_or_qualify_unsupported_visible_claims_or_choose_evidence_path"
@@ -578,6 +608,30 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
     |> Map.new()
   end
+
+  defp unsupported_claim_kinds(unsupported_claims) do
+    unsupported_claims
+    |> Enum.map(& &1["claim_kind"])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp recoverable_planner_fast_path_claims?(unsupported_claims) do
+    Enum.any?(unsupported_claims, fn claim ->
+      claim["category"] in ["purchasability", "store_policy"]
+    end)
+  end
+
+  defp capability_gap_category(categories) do
+    cond do
+      "purchasability" in categories -> "mutable_commerce"
+      "store_policy" in categories -> "read_only_volatile_facts"
+      true -> "other"
+    end
+  end
+
+  defp capability_gap_recovery_reason(true), do: "planner_fast_path_current_runtime_boundary"
+  defp capability_gap_recovery_reason(false), do: nil
 
   defp safe_answer_source(source) do
     source

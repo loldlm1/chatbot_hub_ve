@@ -17,12 +17,18 @@ defmodule ChatbotHubVe.Chat.AnswerClaimsTest do
 
     price = Enum.find(report["claims"], &(&1["category"] == "price"))
     assert price["polarity"] == "positive"
+    assert price["claim_kind"] == "grounded_fact_claim"
+
+    purchasability = Enum.find(report["claims"], &(&1["category"] == "purchasability"))
+    assert purchasability["claim_kind"] == "purchase_action_invitation"
 
     assert [%{"amount" => "12", "currency" => "USD", "kind" => "currency_amount"}] =
              price["values"]
 
     safe = AnswerClaims.safe_metadata(report)
     assert safe["claim_categories"] == report["claim_categories"]
+    assert "purchase_action_invitation" in safe["claim_kinds"]
+    assert safe["claim_kind_counts"]["purchase_action_invitation"] == 1
     assert safe["claim_polarities"]["positive"] == 3
 
     refute inspect({report, safe}) =~ "manguera"
@@ -40,6 +46,18 @@ defmodule ChatbotHubVe.Chat.AnswerClaimsTest do
     assert "warranty" in report["claim_categories"]
     assert "payment_method" in report["claim_categories"]
     assert Enum.all?(report["claims"], &(&1["polarity"] == "limitation"))
+    assert Enum.all?(report["claims"], &(&1["claim_kind"] == "limitation_wording"))
+  end
+
+  test "separates grounded purchasability facts from purchase action invitations" do
+    fact_report = AnswerClaims.extract("La manguera se puede comprar en la tienda.")
+    action_report = AnswerClaims.extract("Agregala al carrito y completa el pedido.")
+
+    fact = Enum.find(fact_report["claims"], &(&1["category"] == "purchasability"))
+    action = Enum.find(action_report["claims"], &(&1["category"] == "purchasability"))
+
+    assert fact["claim_kind"] == "grounded_purchasability_fact"
+    assert action["claim_kind"] == "purchase_action_invitation"
   end
 
   test "normalizes negative stock signals without raw answer text" do
