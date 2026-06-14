@@ -8,6 +8,8 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
   metadata only.
   """
 
+  alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
+
   @redacted_context_limit 10
   @read_window_limit 80
 
@@ -18,6 +20,8 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
     :turns,
     :redacted_context,
     :memory_runtime,
+    :context_pressure,
+    :provider_spend,
     :safe_metadata,
     :retention
   ]
@@ -36,6 +40,8 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
       turns: turns(audit),
       redacted_context: redacted_context,
       memory_runtime: memory_runtime(audit),
+      context_pressure: context_pressure(audit),
+      provider_spend: LLMAttemptAudit.provider_spend_summary(Map.get(audit, :attempts, [])),
       safe_metadata: safe_metadata(audit, retention),
       retention: retention
     }
@@ -178,6 +184,7 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
       runtime_failure_summary: Map.get(audit, :runtime_failure_summary, %{}),
       context_budget: context_budget,
       context_audit: context_audit,
+      context_pressure: context_pressure(audit),
       retained_message_count: Map.get(context_audit, :retained_message_count, 0) || 0,
       retained_transcript_tokens: Map.get(context_audit, :retained_transcript_tokens, 0) || 0,
       budget_mode: Map.get(context_budget, :budget_mode)
@@ -239,6 +246,8 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
           :recommendation_card_uses,
           :turns_to_first_useful_answer
         ]),
+      context_pressure: context_pressure(audit),
+      provider_spend: LLMAttemptAudit.provider_spend_summary(Map.get(audit, :attempts, [])),
       evidence_levels: %{
         redacted_context: :diagnostics,
         memory_runtime: :diagnostics,
@@ -259,4 +268,110 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspace do
       raw_provider_payloads_available?: false
     }
   end
+
+  defp context_pressure(audit) do
+    context_budget = Map.get(audit, :context_budget, %{}) || %{}
+
+    retained_tokens = integer_or_nil(Map.get(context_budget, :total_input_tokens_estimate))
+    compaction_threshold = integer_or_nil(Map.get(context_budget, :session_compaction_min_tokens))
+    hard_cap = integer_or_nil(Map.get(context_budget, :hard_input_cap_tokens))
+    budget_mode = Map.get(context_budget, :budget_mode) || session_budget_mode(audit)
+
+    cond do
+      retained_tokens == nil ->
+        unknown_context_pressure("No safe session context-budget estimate is available.")
+
+      compaction_threshold == nil ->
+        %{
+          state: :unknown,
+          source: :session_context_budget,
+          source_label: "Session context estimate",
+          manifest_count: 0,
+          budget_mode: budget_mode || "unknown",
+          retained_context_tokens: retained_tokens,
+          input_token_estimate: retained_tokens,
+          before_window_tokens: nil,
+          omitted_token_estimate: nil,
+          compaction_threshold_tokens: nil,
+          hard_cap_tokens: hard_cap,
+          pressure_percent: nil,
+          hard_cap_percent: percent(retained_tokens, hard_cap),
+          unavailable_reason: "Compaction threshold is unavailable for this session."
+        }
+
+      true ->
+        %{
+          state: context_pressure_state(retained_tokens, compaction_threshold),
+          source: :session_context_budget,
+          source_label: "Session context estimate",
+          manifest_count: 0,
+          budget_mode: budget_mode || "unknown",
+          retained_context_tokens: retained_tokens,
+          input_token_estimate: retained_tokens,
+          before_window_tokens: nil,
+          omitted_token_estimate: nil,
+          compaction_threshold_tokens: compaction_threshold,
+          hard_cap_tokens: hard_cap,
+          pressure_percent: percent(retained_tokens, compaction_threshold),
+          hard_cap_percent: percent(retained_tokens, hard_cap),
+          unavailable_reason: nil
+        }
+    end
+  end
+
+  defp unknown_context_pressure(reason) do
+    %{
+      state: :unknown,
+      source: :unavailable,
+      source_label: "Context pressure unavailable",
+      manifest_count: 0,
+      budget_mode: "unknown",
+      retained_context_tokens: nil,
+      input_token_estimate: nil,
+      before_window_tokens: nil,
+      omitted_token_estimate: nil,
+      compaction_threshold_tokens: nil,
+      hard_cap_tokens: nil,
+      pressure_percent: nil,
+      hard_cap_percent: nil,
+      unavailable_reason: reason
+    }
+  end
+
+  defp session_budget_mode(audit) do
+    audit
+    |> Map.get(:session, %{})
+    |> Map.get(:metadata, %{})
+    |> metadata_value("prompt_budget_mode")
+  end
+
+  defp context_pressure_state(_tokens, nil), do: :unknown
+  defp context_pressure_state(nil, _threshold), do: :unknown
+
+  defp context_pressure_state(tokens, threshold) when tokens >= threshold, do: :compaction_due
+  defp context_pressure_state(tokens, threshold) when tokens >= threshold * 0.8, do: :watch
+  defp context_pressure_state(_tokens, _threshold), do: :healthy
+
+  defp percent(nil, _denominator), do: nil
+  defp percent(_numerator, nil), do: nil
+  defp percent(_numerator, 0), do: nil
+  defp percent(numerator, denominator), do: min(100, round(numerator * 100 / denominator))
+
+  defp integer_or_nil(nil), do: nil
+  defp integer_or_nil(""), do: nil
+  defp integer_or_nil(value) when is_integer(value) and value >= 0, do: value
+
+  defp integer_or_nil(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> integer
+      _other -> nil
+    end
+  end
+
+  defp integer_or_nil(_value), do: nil
+
+  defp metadata_value(map, key) when is_map(map),
+    do: Map.get(map, key) || Map.get(map, to_string(key))
+
+  defp metadata_value(_map, _key), do: nil
 end

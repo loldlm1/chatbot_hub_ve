@@ -206,6 +206,49 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
     end
   end
 
+  @doc """
+  Builds a safe provider-spend projection from already tenant-scoped attempt rows.
+
+  The projection separates provider token/cost counters from local estimates and
+  keeps failed-attempt spend explicit for retry-economics audits.
+  """
+  def provider_spend_summary(attempts, opts \\ [])
+
+  def provider_spend_summary(attempts, opts) when is_list(attempts) and is_list(opts) do
+    attempts =
+      attempts
+      |> Enum.map(&normalize_spend_attempt(&1, opts))
+      |> Enum.filter(&is_map/1)
+
+    total_provider_tokens = Enum.reduce(attempts, 0, &(&2 + provider_tokens(&1)))
+    total_input_tokens = Enum.reduce(attempts, 0, &(&2 + integer_field(&1, :input_tokens)))
+    total_output_tokens = Enum.reduce(attempts, 0, &(&2 + integer_field(&1, :output_tokens)))
+    failed_attempts = Enum.filter(attempts, &failed_spend_attempt?/1)
+    failed_provider_tokens = Enum.reduce(failed_attempts, 0, &(&2 + provider_tokens(&1)))
+
+    %{
+      state: if(attempts == [], do: :empty, else: :ready),
+      attempt_count: length(attempts),
+      failed_attempt_count: length(failed_attempts),
+      succeeded_attempt_count: Enum.count(attempts, &(field_value(&1, :status) == "succeeded")),
+      total_provider_tokens: total_provider_tokens,
+      total_input_tokens: total_input_tokens,
+      total_output_tokens: total_output_tokens,
+      failed_provider_tokens: failed_provider_tokens,
+      failed_token_share_percent: percent(failed_provider_tokens, total_provider_tokens),
+      estimated_cost_micros: sum_field(attempts, :estimated_cost_micros),
+      failed_estimated_cost_micros: sum_field(failed_attempts, :estimated_cost_micros),
+      provider_actual_cost_micros: sum_field(attempts, :provider_actual_cost_micros),
+      failed_provider_actual_cost_micros:
+        sum_field(failed_attempts, :provider_actual_cost_micros),
+      cost_basis: cost_basis(attempts),
+      phase_spend: phase_spend(attempts),
+      most_expensive_turn: most_expensive_turn(attempts)
+    }
+  end
+
+  def provider_spend_summary(_attempts, _opts), do: provider_spend_summary([])
+
   defp normalize_attempt_id(id) when is_integer(id), do: {:ok, id}
 
   defp normalize_attempt_id(id) when is_binary(id) do
@@ -376,6 +419,10 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
   defp attach_inspector_sections(audit) do
     audit
     |> Map.put(:summary, summary(audit))
+    |> Map.put(
+      :provider_spend,
+      provider_spend_summary(audit.sibling_attempts, turn_id: turn_id(audit))
+    )
     |> Map.put(:diagnostics, diagnostics(audit))
     |> Map.put(:provider_path, provider_path(audit))
     |> Map.put(:safe_structural_io, safe_structural_io(audit))
@@ -776,6 +823,7 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       id: attempt.id,
       attempt_number: attempt.attempt_number,
       workflow_phase: metadata["workflow_phase"],
+      turn_id: nil,
       route_id: metadata["route_id"],
       provider: attempt.provider,
       model: attempt.model,
@@ -788,6 +836,9 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       provider_time_ms: metadata["provider_elapsed_ms"],
       inserted_at: attempt.inserted_at,
       total_tokens: (attempt.input_tokens || 0) + (attempt.output_tokens || 0),
+      input_tokens: attempt.input_tokens || 0,
+      output_tokens: attempt.output_tokens || 0,
+      provider_usage_total_tokens: metadata["provider_usage_total_tokens"],
       estimated_cost_micros: attempt.estimated_cost_micros || 0,
       provider_actual_cost_micros: attempt.provider_actual_cost_micros,
       usage_source: metadata["usage_source"] || fallback_usage_source(attempt)
@@ -1014,4 +1065,112 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
   defp scoped_association(schema, %Scope{} = scope) do
     from(row in schema, where: row.tenant_id == ^scope.tenant_id)
   end
+
+  defp normalize_spend_attempt(%{} = attempt, opts) do
+    default_turn_id = Keyword.get(opts, :turn_id)
+
+    if present?(field_value(attempt, :turn_id)) or !present?(default_turn_id) do
+      attempt
+    else
+      Map.put(attempt, :turn_id, default_turn_id)
+    end
+  end
+
+  defp normalize_spend_attempt(_attempt, _opts), do: nil
+
+  defp failed_spend_attempt?(attempt), do: field_value(attempt, :status) in ["failed", "retrying"]
+
+  defp provider_tokens(attempt) do
+    case integer_field(attempt, :provider_usage_total_tokens) do
+      tokens when tokens > 0 ->
+        tokens
+
+      _tokens ->
+        integer_field(attempt, :input_tokens) + integer_field(attempt, :output_tokens)
+    end
+  end
+
+  defp phase_spend(attempts) do
+    attempts
+    |> Enum.group_by(&(field_value(&1, :workflow_phase) || "unavailable"))
+    |> Enum.map(fn {phase, rows} ->
+      failed_rows = Enum.filter(rows, &failed_spend_attempt?/1)
+
+      %{
+        phase: phase,
+        attempt_count: length(rows),
+        failed_attempt_count: length(failed_rows),
+        provider_tokens: Enum.reduce(rows, 0, &(&2 + provider_tokens(&1))),
+        failed_provider_tokens: Enum.reduce(failed_rows, 0, &(&2 + provider_tokens(&1))),
+        estimated_cost_micros: sum_field(rows, :estimated_cost_micros),
+        provider_actual_cost_micros: sum_field(rows, :provider_actual_cost_micros)
+      }
+    end)
+    |> Enum.sort_by(&{-&1.provider_tokens, &1.phase})
+  end
+
+  defp most_expensive_turn(attempts) do
+    attempts
+    |> Enum.group_by(&field_value(&1, :turn_id))
+    |> Enum.reject(fn {turn_id, _rows} -> turn_id in [nil, ""] end)
+    |> Enum.map(fn {turn_id, rows} ->
+      %{
+        turn_id: turn_id,
+        attempt_count: length(rows),
+        provider_tokens: Enum.reduce(rows, 0, &(&2 + provider_tokens(&1))),
+        estimated_cost_micros: sum_field(rows, :estimated_cost_micros),
+        provider_actual_cost_micros: sum_field(rows, :provider_actual_cost_micros)
+      }
+    end)
+    |> case do
+      [] ->
+        nil
+
+      rows ->
+        Enum.max_by(
+          rows,
+          &{&1.provider_actual_cost_micros, &1.estimated_cost_micros, &1.provider_tokens}
+        )
+    end
+  end
+
+  defp cost_basis([]), do: :no_spend
+
+  defp cost_basis(attempts) do
+    if Enum.any?(attempts, &(integer_field(&1, :provider_actual_cost_micros) > 0)) do
+      :provider_actual_available
+    else
+      :local_estimate_only
+    end
+  end
+
+  defp sum_field(rows, field), do: Enum.reduce(rows, 0, &(&2 + integer_field(&1, field)))
+
+  defp percent(_numerator, 0), do: nil
+  defp percent(numerator, denominator), do: min(100, round(numerator * 100 / denominator))
+
+  defp integer_field(map, field), do: map |> field_value(field) |> integer()
+
+  defp integer(value) when is_integer(value) and value >= 0, do: value
+
+  defp integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> integer
+      _other -> 0
+    end
+  end
+
+  defp integer(_value), do: 0
+
+  defp field_value(%{} = map, field) when is_atom(field) do
+    case Map.fetch(map, field) do
+      {:ok, value} -> value
+      :error -> Map.get(map, Atom.to_string(field))
+    end
+  end
+
+  defp field_value(_map, _field), do: nil
+
+  defp turn_id(%{turn: %{id: id}}), do: id
+  defp turn_id(_audit), do: nil
 end

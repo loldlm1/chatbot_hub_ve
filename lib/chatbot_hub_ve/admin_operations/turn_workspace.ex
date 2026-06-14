@@ -7,7 +7,9 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
   metadata into a deterministic timeline.
   """
 
+  alias ChatbotHubVe.AdminOperations.LLMAttemptAudit
   alias ChatbotHubVe.AdminOperations.PromptEvidence
+  alias ChatbotHubVe.LLM.PromptBudget
 
   @context_limit 24
 
@@ -21,6 +23,8 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
     :redacted_context,
     :assistant_response,
     :raw_safe_metadata,
+    :context_pressure,
+    :provider_spend,
     :evidence_levels
   ]
 
@@ -40,6 +44,11 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       redacted_context: redacted_context(audit),
       assistant_response: Map.get(audit, :assistant_message),
       raw_safe_metadata: raw_safe_metadata(audit),
+      context_pressure: context_pressure(audit),
+      provider_spend:
+        LLMAttemptAudit.provider_spend_summary(Map.get(audit, :attempts, []),
+          turn_id: value(Map.get(audit, :turn, %{}), :id)
+        ),
       evidence_levels: evidence_levels()
     }
   end
@@ -404,6 +413,11 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
         ]),
       session: Map.take(Map.get(audit, :session, %{}), [:id, :status, :origin, :last_seen_at]),
       usage: Map.get(audit, :usage, %{}),
+      context_pressure: context_pressure(audit),
+      provider_spend:
+        LLMAttemptAudit.provider_spend_summary(Map.get(audit, :attempts, []),
+          turn_id: value(Map.get(audit, :turn, %{}), :id)
+        ),
       evidence_levels: evidence_levels(),
       attempt_count: length(Map.get(audit, :attempts, [])),
       workflow_step_count: length(Map.get(audit, :workflow_steps, [])),
@@ -481,4 +495,139 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
 
   defp value(nil, _key), do: nil
   defp value(map, key) when is_map(map), do: Map.get(map, key)
+
+  defp context_pressure(audit) do
+    manifests = audit |> Map.get(:context_manifests, []) |> PromptEvidence.list()
+
+    case current_prompt_evidence(manifests) do
+      nil ->
+        unknown_context_pressure("No safe prompt manifest was captured for this turn.")
+
+      evidence ->
+        budget = Map.get(evidence, :budget, %{})
+        budget_mode = prompt_budget_mode(audit, evidence)
+        profile = prompt_budget_profile(budget_mode)
+
+        retained_tokens =
+          integer_or_nil(Map.get(budget, :after_window_tokens)) ||
+            Map.get(budget, :input_token_estimate)
+
+        hard_cap =
+          integer_or_nil(Map.get(budget, :hard_input_cap_tokens)) ||
+            profile_value(profile, :hard_input_cap_tokens)
+
+        compaction_threshold = profile_value(profile, :session_compaction_min_tokens)
+
+        %{
+          state: context_pressure_state(retained_tokens, compaction_threshold),
+          source: :prompt_manifest,
+          source_label: "Latest prompt manifest",
+          manifest_count: length(manifests),
+          budget_mode: budget_mode || "unknown",
+          retained_context_tokens: retained_tokens,
+          input_token_estimate: Map.get(budget, :input_token_estimate),
+          before_window_tokens: Map.get(budget, :before_window_tokens),
+          omitted_token_estimate: Map.get(budget, :omitted_token_estimate),
+          compaction_threshold_tokens: compaction_threshold,
+          hard_cap_tokens: hard_cap,
+          pressure_percent: percent(retained_tokens, compaction_threshold),
+          hard_cap_percent: percent(retained_tokens, hard_cap),
+          unavailable_reason: nil
+        }
+    end
+  end
+
+  defp unknown_context_pressure(reason) do
+    %{
+      state: :unknown,
+      source: :unavailable,
+      source_label: "Context pressure unavailable",
+      manifest_count: 0,
+      budget_mode: "unknown",
+      retained_context_tokens: nil,
+      input_token_estimate: nil,
+      before_window_tokens: nil,
+      omitted_token_estimate: nil,
+      compaction_threshold_tokens: nil,
+      hard_cap_tokens: nil,
+      pressure_percent: nil,
+      hard_cap_percent: nil,
+      unavailable_reason: reason
+    }
+  end
+
+  defp current_prompt_evidence([]), do: nil
+
+  defp current_prompt_evidence(manifests) do
+    Enum.max_by(manifests, fn evidence ->
+      {
+        evidence |> Map.get(:inserted_at) |> sortable_datetime(),
+        evidence |> Map.get(:id) |> sortable_id()
+      }
+    end)
+  end
+
+  defp prompt_budget_mode(audit, evidence) do
+    attempt_modes =
+      audit
+      |> Map.get(:attempts, [])
+      |> Enum.map(&value(&1, :prompt_budget_mode))
+
+    [
+      audit |> Map.get(:turn, %{}) |> value(:metadata) |> metadata_value("prompt_budget_mode"),
+      audit |> Map.get(:session, %{}) |> value(:metadata) |> metadata_value("prompt_budget_mode"),
+      evidence |> Map.get(:raw_safe_metadata, %{}) |> get_in([:metadata, "prompt_budget_mode"]),
+      evidence |> Map.get(:raw_safe_metadata, %{}) |> get_in([:metadata, "budget_mode"])
+    ]
+    |> Kernel.++(attempt_modes)
+    |> Enum.find(&(&1 in ["8k", "16k", "32k"]))
+  end
+
+  defp prompt_budget_profile(mode) when mode in ["8k", "16k", "32k"],
+    do: PromptBudget.new(mode: mode)
+
+  defp prompt_budget_profile(_mode), do: nil
+
+  defp profile_value(nil, _key), do: nil
+  defp profile_value(profile, key), do: Map.get(profile, key)
+
+  defp context_pressure_state(_tokens, nil), do: :unknown
+  defp context_pressure_state(nil, _threshold), do: :unknown
+
+  defp context_pressure_state(tokens, threshold) when tokens >= threshold, do: :compaction_due
+  defp context_pressure_state(tokens, threshold) when tokens >= threshold * 0.8, do: :watch
+  defp context_pressure_state(_tokens, _threshold), do: :healthy
+
+  defp percent(nil, _denominator), do: nil
+  defp percent(_numerator, nil), do: nil
+  defp percent(_numerator, 0), do: nil
+  defp percent(numerator, denominator), do: min(100, round(numerator * 100 / denominator))
+
+  defp integer_or_nil(nil), do: nil
+  defp integer_or_nil(""), do: nil
+  defp integer_or_nil(value) when is_integer(value) and value >= 0, do: value
+
+  defp integer_or_nil(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> integer
+      _other -> nil
+    end
+  end
+
+  defp integer_or_nil(_value), do: nil
+
+  defp metadata_value(map, key) when is_map(map),
+    do: Map.get(map, key) || Map.get(map, to_string(key))
+
+  defp metadata_value(_map, _key), do: nil
+
+  defp sortable_datetime(%DateTime{} = datetime), do: DateTime.to_unix(datetime, :microsecond)
+
+  defp sortable_datetime(%NaiveDateTime{} = datetime),
+    do: datetime |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:microsecond)
+
+  defp sortable_datetime(_datetime), do: 0
+
+  defp sortable_id(id) when is_integer(id), do: id
+  defp sortable_id(_id), do: 0
 end

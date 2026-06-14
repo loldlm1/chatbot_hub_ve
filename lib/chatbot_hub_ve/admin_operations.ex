@@ -625,11 +625,18 @@ defmodule ChatbotHubVe.AdminOperations do
 
   defp attempts_for_session(%Scope{} = scope, %Session{} = session) do
     Attempt
+    |> join(:left, [attempt], turn in Turn,
+      on:
+        turn.tenant_id == attempt.tenant_id and
+          turn.chat_session_id == attempt.chat_session_id and
+          turn.user_message_id == attempt.user_message_id
+    )
     |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
     |> where([attempt], attempt.chat_session_id == ^session.id)
     |> order_by([attempt], asc: attempt.inserted_at, asc: attempt.id)
-    |> select([attempt], %{
+    |> select([attempt, turn], %{
       id: attempt.id,
+      turn_id: turn.public_id,
       provider: attempt.provider,
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
@@ -706,7 +713,10 @@ defmodule ChatbotHubVe.AdminOperations do
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,
       output_tokens: attempt.output_tokens,
+      provider_usage_total_tokens:
+        fragment("?->>?", attempt.metadata, "provider_usage_total_tokens"),
       estimated_cost_micros: attempt.estimated_cost_micros,
+      provider_actual_cost_micros: attempt.provider_actual_cost_micros,
       latency_ms: attempt.latency_ms,
       wall_elapsed_ms: fragment("?->>?", attempt.metadata, "wall_elapsed_ms"),
       provider_elapsed_ms: fragment("?->>?", attempt.metadata, "provider_elapsed_ms"),
@@ -912,6 +922,8 @@ defmodule ChatbotHubVe.AdminOperations do
       normal_input_cap_tokens: prompt_budget.normal_input_cap_tokens,
       soft_overflow_tokens: prompt_budget.soft_overflow_tokens,
       hard_input_cap_tokens: prompt_budget.hard_input_cap_tokens,
+      session_compaction_min_tokens: prompt_budget.session_compaction_min_tokens,
+      session_compaction_max_tokens: prompt_budget.session_compaction_max_tokens,
       budget_mode: prompt_budget.metadata[:budget_mode] || "custom",
       sources: sources
     }
@@ -1406,6 +1418,7 @@ defmodule ChatbotHubVe.AdminOperations do
     |> order_by([attempt], asc: attempt.attempt_number, asc: attempt.id)
     |> select([attempt], %{
       id: attempt.id,
+      turn_id: ^turn.public_id,
       provider: attempt.provider,
       model: attempt.model,
       workflow_phase: fragment("?->>?", attempt.metadata, "workflow_phase"),
@@ -1482,7 +1495,10 @@ defmodule ChatbotHubVe.AdminOperations do
       input_message_count: attempt.input_message_count,
       input_tokens: attempt.input_tokens,
       output_tokens: attempt.output_tokens,
+      provider_usage_total_tokens:
+        fragment("?->>?", attempt.metadata, "provider_usage_total_tokens"),
       estimated_cost_micros: attempt.estimated_cost_micros,
+      provider_actual_cost_micros: attempt.provider_actual_cost_micros,
       latency_ms: attempt.latency_ms,
       inserted_at: attempt.inserted_at
     })

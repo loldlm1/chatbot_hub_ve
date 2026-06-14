@@ -213,6 +213,91 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
     assert workspace.summary.cancelled_turns == 0
   end
 
+  test "projects safe context pressure and provider spend meters" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    workspace =
+      TurnWorkspace.from_audit(%{
+        turn: %{
+          id: "chv_turn_budget",
+          status: "completed",
+          public_status: "answered",
+          metadata: %{"prompt_budget_mode" => "8k"}
+        },
+        session: %{id: "chv_session_budget", status: "active", metadata: %{}},
+        attempts: [
+          attempt(1,
+            status: "failed",
+            workflow_phase: "planner",
+            input_tokens: 80,
+            output_tokens: 20,
+            provider_usage_total_tokens: "100",
+            estimated_cost_micros: 20,
+            provider_actual_cost_micros: 15,
+            inserted_at: now
+          ),
+          attempt(2,
+            status: "succeeded",
+            workflow_phase: "answer",
+            input_tokens: 20,
+            output_tokens: 5,
+            estimated_cost_micros: 5,
+            provider_actual_cost_micros: 3,
+            inserted_at: DateTime.add(now, 1, :second)
+          )
+        ],
+        workflow_steps: [],
+        usage: %{},
+        context_messages: [],
+        runtime_diagnostics: [],
+        context_manifests: [
+          %{
+            id: 1,
+            llm_attempt_id: 1,
+            workflow_phase: "planner",
+            input_message_count: 8,
+            input_token_estimate: 7_000,
+            source_tokens: %{"planner_context" => 7_000},
+            layers: [
+              %{
+                "name" => "planner_context",
+                "token_estimate" => 7_000,
+                "messages" => [
+                  %{
+                    "role" => "system",
+                    "content_sha256" => String.duplicate("a", 64),
+                    "token_estimate" => 7_000
+                  }
+                ]
+              }
+            ],
+            metadata: %{
+              "prompt_window" => %{
+                "hard_input_cap_tokens" => 10_240,
+                "input_token_estimate_after_window" => 7_000
+              }
+            },
+            inserted_at: now
+          }
+        ]
+      })
+
+    assert workspace.context_pressure.state == :watch
+    assert workspace.context_pressure.retained_context_tokens == 7_000
+    assert workspace.context_pressure.compaction_threshold_tokens == 8_192
+    assert workspace.context_pressure.hard_cap_tokens == 10_240
+    assert workspace.context_pressure.pressure_percent == 85
+    assert workspace.context_pressure.hard_cap_percent == 68
+
+    assert workspace.provider_spend.attempt_count == 2
+    assert workspace.provider_spend.failed_attempt_count == 1
+    assert workspace.provider_spend.total_provider_tokens == 125
+    assert workspace.provider_spend.failed_provider_tokens == 100
+    assert workspace.provider_spend.failed_token_share_percent == 80
+    assert workspace.provider_spend.provider_actual_cost_micros == 18
+    assert workspace.provider_spend.most_expensive_turn.turn_id == "chv_turn_budget"
+  end
+
   defp attempt(id, attrs) do
     defaults = %{
       id: id,
@@ -240,7 +325,9 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
       attempt_number: id,
       input_tokens: 5,
       output_tokens: 2,
+      provider_usage_total_tokens: nil,
       estimated_cost_micros: 10,
+      provider_actual_cost_micros: 0,
       latency_ms: 50,
       inserted_at: ~U[2026-06-07 12:00:00Z]
     }

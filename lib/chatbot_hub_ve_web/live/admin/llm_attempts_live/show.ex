@@ -144,6 +144,29 @@ defmodule ChatbotHubVeWeb.Admin.LLMAttemptsLive.Show do
         </dl>
       </section>
 
+      <.admin_budget_meters
+        context={
+          %{
+            state: :unknown,
+            source: :attempt_prompt_manifest,
+            source_label: "Prompt manifest panel",
+            manifest_count: length(@audit.context_manifests),
+            budget_mode: @audit.attempt.metadata["prompt_budget_mode"] || "unknown",
+            retained_context_tokens: nil,
+            input_token_estimate: nil,
+            before_window_tokens: nil,
+            omitted_token_estimate: nil,
+            compaction_threshold_tokens: nil,
+            hard_cap_tokens: nil,
+            pressure_percent: nil,
+            hard_cap_percent: nil,
+            unavailable_reason:
+              "Attempt-level context pressure is shown in each prompt manifest below."
+          }
+        }
+        spend={@audit.provider_spend}
+      />
+
       <.diagnosis :if={@audit.diagnosis} diagnosis={@audit.diagnosis} />
 
       <.attempt_comparison comparison={@comparison} />

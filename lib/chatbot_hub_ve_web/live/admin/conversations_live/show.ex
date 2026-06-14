@@ -125,6 +125,11 @@ defmodule ChatbotHubVeWeb.Admin.ConversationsLive.Show do
         </p>
       </section>
 
+      <.admin_budget_meters
+        context={@workspace.context_pressure}
+        spend={@workspace.provider_spend}
+      />
+
       <.diagnosis :if={@workspace.primary_diagnosis} diagnosis={@workspace.primary_diagnosis} />
 
       <section class="rounded-lg border border-base-300 bg-base-100 p-4">

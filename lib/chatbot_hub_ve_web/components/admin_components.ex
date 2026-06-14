@@ -69,6 +69,165 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     """
   end
 
+  attr :context, :map, required: true
+  attr :spend, :map, required: true
+
+  def admin_budget_meters(assigns) do
+    assigns =
+      assigns
+      |> assign(:context, assigns.context || %{})
+      |> assign(:spend, assigns.spend || %{})
+
+    ~H"""
+    <section
+      class="rounded-lg border border-base-300 bg-base-100 p-4"
+      aria-labelledby="admin-budget-meters-title"
+      data-admin-budget-meters
+    >
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[0.1em] text-base-content/60">
+            Budget meters
+          </p>
+          <h2 id="admin-budget-meters-title" class="mt-1 font-semibold">
+            Context window and provider spend
+          </h2>
+          <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
+            Context pressure estimates compaction risk. Provider spend tracks cumulative LLM work,
+            including failed-attempt tokens and cost.
+          </p>
+        </div>
+        <.evidence_level level="diagnostics" />
+      </div>
+
+      <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <article
+          class="rounded-md border border-base-300 bg-base-200/25 p-3"
+          data-context-pressure
+        >
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 class="font-semibold">Context window</h3>
+              <p class="mt-1 text-xs leading-5 text-base-content/65">
+                Estimated retained prompt context against the compaction threshold.
+              </p>
+            </div>
+            <.status
+              value={budget_context_state(@context.state)}
+              tone={budget_context_tone(@context.state)}
+              compact
+            />
+          </div>
+
+          <div class="mt-4">
+            <p class="admin-technical-value text-2xl font-semibold tracking-tight">
+              {budget_tokens(@context.retained_context_tokens)}
+            </p>
+            <p class="mt-1 text-xs text-base-content/60">
+              Compaction threshold: {budget_tokens(@context.compaction_threshold_tokens)}
+            </p>
+          </div>
+
+          <.meter_bar
+            id="context-window-pressure-meter"
+            label="Context window pressure"
+            percent={@context.pressure_percent}
+            tone={budget_context_tone(@context.state)}
+          />
+
+          <p
+            :if={@context.unavailable_reason}
+            class="mt-2 text-xs leading-5 text-base-content/60"
+          >
+            {@context.unavailable_reason}
+          </p>
+
+          <dl class="mt-4 grid gap-2 text-xs sm:grid-cols-2">
+            <.budget_kv label="Budget mode" value={@context.budget_mode || "unknown"} />
+            <.budget_kv label="Hard cap" value={budget_tokens(@context.hard_cap_tokens)} />
+            <.budget_kv label="Hard-cap used" value={budget_percent(@context.hard_cap_percent)} />
+            <.budget_kv label="Source" value={@context.source_label || "Unavailable"} />
+          </dl>
+        </article>
+
+        <article
+          class="rounded-md border border-base-300 bg-base-200/25 p-3"
+          data-provider-spend
+        >
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 class="font-semibold">Provider spend</h3>
+              <p class="mt-1 text-xs leading-5 text-base-content/65">
+                Total provider work for this scope, separated from context-window pressure.
+              </p>
+            </div>
+            <.status
+              value={budget_cost_basis(@spend.cost_basis)}
+              tone={budget_spend_tone(@spend.failed_token_share_percent)}
+              compact
+            />
+          </div>
+
+          <div class="mt-4">
+            <p class="admin-technical-value text-2xl font-semibold tracking-tight">
+              {budget_tokens(@spend.total_provider_tokens)}
+            </p>
+            <p class="mt-1 text-xs text-base-content/60">
+              Failed-attempt tokens: {budget_tokens(@spend.failed_provider_tokens)}
+            </p>
+          </div>
+
+          <.meter_bar
+            id="provider-failed-token-share-meter"
+            label="Failed provider-token share"
+            percent={@spend.failed_token_share_percent}
+            tone={budget_spend_tone(@spend.failed_token_share_percent)}
+          />
+
+          <dl class="mt-4 grid gap-2 text-xs sm:grid-cols-2">
+            <.budget_kv
+              label="Attempts"
+              value={"#{budget_number(@spend.attempt_count)} total / #{budget_number(@spend.failed_attempt_count)} failed"}
+            />
+            <.budget_kv
+              label="Failed share"
+              value={budget_percent(@spend.failed_token_share_percent)}
+            />
+            <.budget_kv
+              label="Estimated cost"
+              value={format_money_micros(@spend.estimated_cost_micros || 0)}
+            />
+            <.budget_kv
+              label="Provider actual"
+              value={format_money_micros(@spend.provider_actual_cost_micros || 0)}
+            />
+          </dl>
+
+          <div :if={@spend.phase_spend not in [nil, []]} class="mt-4">
+            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-base-content/55">
+              Phase spend
+            </p>
+            <ul class="mt-2 flex flex-wrap gap-1.5">
+              <li
+                :for={phase <- Enum.take(@spend.phase_spend || [], 4)}
+                class="rounded-full border border-base-300 bg-base-100 px-2 py-1 text-xs"
+              >
+                {phase.phase}: {budget_tokens(phase.provider_tokens)}
+              </li>
+            </ul>
+          </div>
+
+          <p :if={@spend.most_expensive_turn} class="mt-3 text-xs text-base-content/60">
+            Most expensive turn:
+            <span class="font-semibold">{@spend.most_expensive_turn.turn_id}</span>
+            · {budget_tokens(@spend.most_expensive_turn.provider_tokens)}
+          </p>
+        </article>
+      </div>
+    </section>
+    """
+  end
+
   attr :value, :any, required: true
   attr :label, :string, default: nil
   attr :tone, :atom, default: nil
@@ -1113,6 +1272,50 @@ defmodule ChatbotHubVeWeb.AdminComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :percent, :integer, default: nil
+  attr :tone, :atom, default: :neutral
+
+  defp meter_bar(assigns) do
+    ~H"""
+    <div class="mt-3">
+      <div
+        :if={is_integer(@percent)}
+        id={@id}
+        role="meter"
+        aria-label={@label}
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={@percent}
+      >
+        <div class="h-2 overflow-hidden rounded-full bg-base-300">
+          <div
+            class={["h-full rounded-full", budget_meter_fill_class(@tone)]}
+            style={"width: #{budget_meter_width(@percent)}%"}
+          />
+        </div>
+        <p class="mt-1 text-xs text-base-content/60">{@percent}%</p>
+      </div>
+      <p :if={!is_integer(@percent)} class="text-xs text-base-content/60">
+        Meter unavailable until threshold and token counters are recorded.
+      </p>
+    </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :any, required: true
+
+  defp budget_kv(assigns) do
+    ~H"""
+    <div>
+      <dt class="text-base-content/60">{@label}</dt>
+      <dd class="break-words font-medium">{@value}</dd>
+    </div>
+    """
+  end
+
   attr :label, :string, required: true
   attr :ids, :list, required: true
 
@@ -1149,6 +1352,47 @@ defmodule ChatbotHubVeWeb.AdminComponents do
 
   def format_money_micros(micros),
     do: "$#{:erlang.float_to_binary(micros / 1_000_000, decimals: 4)}"
+
+  defp budget_context_state(:healthy), do: "Healthy"
+  defp budget_context_state(:watch), do: "Watch"
+  defp budget_context_state(:compaction_due), do: "Compaction due"
+  defp budget_context_state(_state), do: "Unknown"
+
+  defp budget_context_tone(:healthy), do: :success
+  defp budget_context_tone(:watch), do: :warning
+  defp budget_context_tone(:compaction_due), do: :error
+  defp budget_context_tone(_state), do: :neutral
+
+  defp budget_spend_tone(percent) when is_integer(percent) and percent >= 50, do: :error
+  defp budget_spend_tone(percent) when is_integer(percent) and percent >= 20, do: :warning
+  defp budget_spend_tone(percent) when is_integer(percent), do: :success
+  defp budget_spend_tone(_percent), do: :neutral
+
+  defp budget_cost_basis(:provider_actual_available), do: "Provider actual"
+  defp budget_cost_basis("provider_actual_available"), do: "Provider actual"
+  defp budget_cost_basis(:local_estimate_only), do: "Local estimate"
+  defp budget_cost_basis("local_estimate_only"), do: "Local estimate"
+  defp budget_cost_basis(_basis), do: "No spend"
+
+  defp budget_tokens(value) when is_integer(value), do: "#{value} tokens"
+  defp budget_tokens(value) when is_binary(value) and value != "", do: "#{value} tokens"
+  defp budget_tokens(_value), do: "Unavailable"
+
+  defp budget_number(value) when is_integer(value), do: Integer.to_string(value)
+  defp budget_number(value) when is_binary(value) and value != "", do: value
+  defp budget_number(_value), do: "0"
+
+  defp budget_percent(value) when is_integer(value), do: "#{value}%"
+  defp budget_percent(_value), do: "Unavailable"
+
+  defp budget_meter_width(percent) when is_integer(percent), do: percent |> max(0) |> min(100)
+  defp budget_meter_width(_percent), do: 0
+
+  defp budget_meter_fill_class(:success), do: "bg-success"
+  defp budget_meter_fill_class(:warning), do: "bg-warning"
+  defp budget_meter_fill_class(:error), do: "bg-error"
+  defp budget_meter_fill_class(:info), do: "bg-info"
+  defp budget_meter_fill_class(_tone), do: "bg-base-content/45"
 
   def safe_json(value) do
     value

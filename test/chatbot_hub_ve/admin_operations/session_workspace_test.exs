@@ -51,7 +51,13 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspaceTest do
         }
       ],
       memory: %{counts: %{summaries: 1, peer_cards: 2, observations: 3, conclusions: 4}},
-      context_budget: %{budget_mode: "8k"},
+      context_budget: %{
+        budget_mode: "8k",
+        total_input_tokens_estimate: 6_200,
+        session_compaction_min_tokens: 8_192,
+        session_compaction_max_tokens: 10_240,
+        hard_input_cap_tokens: 10_240
+      },
       context_audit: %{retained_message_count: 12, retained_transcript_tokens: 120},
       current_summary: %{content_redacted: "current [EMAIL] summary"},
       summaries: [],
@@ -78,6 +84,11 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspaceTest do
 
     assert workspace.memory_runtime.memory_counts.summaries == 1
     assert workspace.memory_runtime.budget_mode == "8k"
+    assert workspace.context_pressure.state == :healthy
+    assert workspace.context_pressure.retained_context_tokens == 6_200
+    assert workspace.context_pressure.compaction_threshold_tokens == 8_192
+    assert workspace.context_pressure.pressure_percent == 76
+    assert workspace.provider_spend.state == :empty
     assert workspace.overview.total_tokens == 41
     refute inspect(workspace) =~ "PRIVATE_FULL_TRANSCRIPT_SHOULD_NOT_RENDER"
   end
@@ -102,6 +113,9 @@ defmodule ChatbotHubVe.AdminOperations.SessionWorkspaceTest do
              observations: 0,
              conclusions: 0
            }
+
+    assert workspace.context_pressure.state == :unknown
+    assert workspace.context_pressure.unavailable_reason =~ "No safe session context-budget"
   end
 
   test "splits provider, workflow, runtime, watchdog, and visible turn failures" do
