@@ -444,7 +444,7 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
   await expect(
     page.getByText("Provider requests", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Estimated cost", { exact: true })).toBeVisible();
+  await expect(page.getByText("Estimated cost", { exact: true }).first()).toBeVisible();
 
   const turnRecord = page.locator("[data-session-turn]").last();
   await expect(turnRecord).toBeVisible();

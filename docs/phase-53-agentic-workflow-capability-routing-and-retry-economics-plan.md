@@ -956,6 +956,32 @@ facts.
     final-answer recovery without raw prompts, raw transcripts, provider
     bodies, secrets, or hidden reasoning.
 
+### Sprint 11 Validation Note
+
+Sprint 11 closed the Sprint 10 live staging failure on June 14, 2026:
+
+- Focused direct regression tests:
+  `mix test test/chatbot_hub_ve/chat/recommendation_presentation_test.exs test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  passed with `34 tests, 0 failures`.
+- Broader Phase 53 focused suite passed with `140 tests, 0 failures`.
+- `npm --prefix assets run typecheck`: passed.
+- `mix precommit`: passed with `993 tests, 0 failures`.
+- Local compact widget QA: `6 passed`.
+- `mix quality.agent`: passed size, dependency audit, Sobelow, Credo, and
+  Doctor; Dialyzer still failed on 13 pre-existing baseline warnings outside
+  the Sprint 11 change.
+- Staging deployed clean release
+  `e4d4b26ee960c44663329e5a055d3a02020e9617`.
+- Fresh live storefront invalid add-to-cart session
+  `chat_sess_m7kFHMWWvWmg5duJqoLyjsPX` completed successfully with turn
+  `chat_turn_favVUGyr_mmhwX6nXXXVma0R`.
+- Safe staging evidence: planner attempt `41` succeeded with
+  `capability_gap_category: mutable_commerce`; final-answer attempt `42`
+  succeeded; no unavailable tool call was recorded.
+- Admin/export correlation against the completed session passed:
+  `1 passed`, with `adminErrorCount: 0`, `requestFailureCount: 0`, and
+  `failedResponseCount: 0`.
+
 ## Testing Strategy
 
 - Use focused ExUnit tests per Sprint before broader checks.
