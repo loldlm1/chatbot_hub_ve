@@ -854,6 +854,43 @@ real widget sessions.
   - Safe export review.
   - Admin correlation notes.
 
+### Sprint 10 Validation Note
+
+Sprint 10 local validation passed on June 14, 2026:
+
+- Focused Phase 53 ExUnit suite: `113 tests, 0 failures`.
+- `npm --prefix assets run typecheck`: passed.
+- `mix precommit`: `991 tests, 0 failures`.
+- Local widget workflow QA: `6 passed`.
+- Local fixture-backed admin baseline/evidence QA: `4 passed`.
+- Staging release deployed healthy at
+  `54286b443af3b7b5ac3890ed68dd5404c78bf6ff`; available rollback image on
+  host includes `4b13f0dc87a0cb5420d04b27ef1793b09a6a1a98`.
+- Post-deploy staging storefront shell smoke:
+  `4 passed, 1 skipped`.
+
+The fresh staging invalid add-to-cart QA did not satisfy the Sprint 10 success
+criterion. Two fresh widget sessions were created from the real storefront:
+
+- `chat_sess_qXJc8h-_5kq6kh8nN8C9iuui` /
+  `chat_turn_IaQ0fG6rqOZnBpnIZv09HHOY`
+- `chat_sess_jAEwRBoigiaz8YWeM6bYVcfm` /
+  `chat_turn_GFFm9UZXAgMkGkGwI-EwJa-k`
+
+Safe staging evidence shows the planner did identify
+`capability_gap_category: mutable_commerce`, but the final-answer attempt then
+failed with `failure_category: claim_grounding_failure`,
+`terminal_reason: unsupported_grounding_claims`, and the widget rendered the
+generic terminal retry state. This is materially better than the June 9
+planner-retry loop because the planner gap is now explicit and only one
+final-answer failure follows, but the product goal remains incomplete until the
+capability-gap final-answer contract no longer gets rejected for explaining the
+current limitation.
+
+Follow-up Sprint 11 must fix the final-answer grounding contract/validator path
+for capability-gap limitation prose and include a quality-agent review task
+before rerunning the same live staging invalid-action QA.
+
 ## Testing Strategy
 
 - Use focused ExUnit tests per Sprint before broader checks.

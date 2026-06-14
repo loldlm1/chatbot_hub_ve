@@ -4,7 +4,7 @@
   "scripts": {
     "test": "playwright test",
     "test:admin-phase-51": "playwright test tests/admin-phase-51-baseline.spec.mjs",
-    "test:admin-evidence": "playwright test tests/admin-evidence-tools.spec.mjs --project=chromium --project=phone --reporter=dot",
+    "test:admin-evidence": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/admin-evidence-tools.spec.mjs --project=chromium --project=phone --reporter=dot",
     "test:admin-responsive": "playwright test tests/admin-phase-51-responsive.spec.mjs --reporter=dot",
     "test:admin-accessibility": "playwright test tests/admin-phase-51-accessibility.spec.mjs --reporter=dot",
     "test:admin-staging-correlation": "playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",

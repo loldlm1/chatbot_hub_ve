@@ -16,6 +16,9 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const TEST_PROMPT =
   process.env.WIDGET_TEST_PROMPT ||
   "Necesito un martillo para reparaciones domesticas. Recomiendame una opcion disponible del catalogo, indica su precio y explica brevemente por que conviene.";
+const EXPECT_PRODUCT_CARD = process.env.WIDGET_EXPECT_PRODUCT_CARD !== "false";
+const EXPECT_CAPABILITY_GAP =
+  process.env.WIDGET_EXPECT_CAPABILITY_GAP === "true";
 
 const requiredEnvironment = [TENANT_PUBLIC_ID, ADMIN_EMAIL, ADMIN_PASSWORD];
 const forbiddenStrings = [
@@ -62,6 +65,15 @@ function expectPublicBrowserSafe(content) {
     /OPENROUTER_API_KEY|authorization|provider_request|provider_response/i,
   );
   expect(content).not.toMatch(/hidden_reasoning|reasoning_details/i);
+}
+
+function expectCapabilityGapAnswer(content) {
+  expect(content).toMatch(
+    /no puedo|no tengo acceso|no estoy habilitado|por ahora|puedo ayudarte|recomendar|opciones|cat[aá]logo/i,
+  );
+  expect(content).not.toMatch(
+    /ya (?:lo )?(?:agregu[eé]|a[nñ]ad[ií])|he (?:agregado|a[nñ]adido)|pedido creado|compra completada|pago procesado|checkout listo/i,
+  );
 }
 
 async function expectSafePage(page) {
@@ -234,15 +246,26 @@ async function runWidgetWorkflow(page) {
       timeout: 120_000,
     })
     .toBeGreaterThan(0);
-  await expect
-    .poll(async () => assistant.locator(".chv-product-card").count(), {
-      message: "assistant renders catalog-backed recommendation cards",
-      timeout: 120_000,
-    })
-    .toBeGreaterThan(0);
+
+  if (EXPECT_PRODUCT_CARD) {
+    await expect
+      .poll(async () => assistant.locator(".chv-product-card").count(), {
+        message: "assistant renders catalog-backed recommendation cards",
+        timeout: 120_000,
+      })
+      .toBeGreaterThan(0);
+  }
+
   await expect(frame.locator("#chv-message-input")).toBeEnabled({
     timeout: 120_000,
   });
+
+  const assistantText = (await assistant.textContent()) || "";
+
+  if (EXPECT_CAPABILITY_GAP) {
+    expectCapabilityGapAnswer(assistantText);
+  }
+
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
   await page.waitForTimeout(2_000);
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
