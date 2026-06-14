@@ -50,11 +50,12 @@ name, module namespace, file paths, Mix aliases, release command names, deploy
 image/service names, database names, widget globals, storage keys, CSS hooks,
 tests, docs, and staging scripts all contain the current name.
 
-Phase 54 should rebrand product/docs/admin copy and create a technical rename
-inventory, but the full namespace/release rename should be a separate Phase 55
-unless the user explicitly chooses to trade Phase 54 velocity for rename churn.
-If Phase 55 does the rename, it must preserve public widget compatibility with
-aliases or an intentional migration plan.
+Phase 54 should rebrand product/docs/admin copy, stabilize the organization
+assistant platform path, and create a technical rename decision gate. The full
+namespace/release rename should be Phase 55 by default unless the user
+explicitly chooses to trade Phase 54 velocity for rename churn. If Phase 55 does
+the rename, it must preserve public widget compatibility with aliases or an
+intentional migration plan.
 
 ## Non-Goals
 
@@ -883,91 +884,492 @@ widget diagnostics operable by platform owners without adding Flutter APIs.
   - `mix test test/chatbot_hub_ve/organization_widget_test.exs`
   - `mix test test/chatbot_hub_ve_web/live/admin/organizations_live_test.exs`
 
-## Sprint 10: Staging Validation And Phase 55 Rename Gate
+## Sprint 10: Sprint 1-9 SWE Review And Stabilization
 
-**Goal**: Validate the complete Phase 54 organization widget path and decide
-whether full technical renaming moves into Phase 55.
+**Goal**: Review the completed Phase 54 foundation as a senior engineer before
+adding more behavior. Fix correctness, isolation, security, test, and naming
+issues found in Sprints 1-9 without expanding scope.
+
+**Demo/Validation**:
+
+- A reviewer can trace organization, assistant, knowledge-scope, RAG, widget,
+  and admin paths without unexplained cross-scope access.
+- Tenant widget behavior remains unchanged.
+- Organization widget behavior remains private to organization public ID,
+  organization widget token, enabled settings, active assistant, active
+  knowledge scope, and allowed origin.
+
+### Task 10.1: Review migration and schema integrity
+
+- **Location**:
+  - `priv/repo/migrations/`
+  - `lib/chatbot_hub_ve/organizations/`
+  - `lib/chatbot_hub_ve/assistants/`
+  - `lib/chatbot_hub_ve/chat/`
+- **Description**: Audit Phase 54 migrations, schemas, changesets, indexes,
+  constraints, defaults, and rollback paths created in Sprints 2-9.
+- **Dependencies**: Sprint 9.
+- **Acceptance Criteria**:
+  - Many-to-many organization membership cannot duplicate rows.
+  - Assistant ownership constraints still require exactly one owner scope.
+  - Chat ownership constraints allow tenant and organization sessions without
+    ownerless rows.
+  - Widget key tables store only digests and safe metadata.
+  - Any required fixes are narrowly patched and tested.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/organizations_test.exs`
+  - `mix test test/chatbot_hub_ve/assistants_test.exs`
+  - `mix test test/chatbot_hub_ve/chat_test.exs`
+  - `mix test test/chatbot_hub_ve/organization_widget_test.exs`
+
+### Task 10.2: Review cross-tenant isolation and runtime scope usage
+
+- **Location**:
+  - `lib/chatbot_hub_ve/assistants/runtime_scope.ex`
+  - `lib/chatbot_hub_ve/rag/`
+  - `lib/chatbot_hub_ve/chat/`
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/organization_widget/`
+- **Description**: Audit every organization runtime path to confirm allowed
+  tenant IDs are server-derived from active knowledge scopes and never trusted
+  from browser params.
+- **Dependencies**: Task 10.1.
+- **Acceptance Criteria**:
+  - Organization RAG never searches outside active knowledge-scope tenants.
+  - Disabled organizations, assistants, scopes, memberships, settings, and keys
+    block runtime access.
+  - Public responses do not expose internal database IDs, raw prompts, raw
+    messages, provider bodies, token prefixes, digests, or credentials.
+  - Any weak test coverage is strengthened with focused regression tests.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/rag/retriever_test.exs`
+  - `mix test test/chatbot_hub_ve/rag/query_test.exs`
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs`
+  - `mix test test/chatbot_hub_ve_web/plugs/organization_widget_auth_test.exs`
+
+### Task 10.3: Review admin UX, diagnostics, and audit metadata
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/organizations_live/`
+  - `lib/chatbot_hub_ve/admin_operations/organization_workspace.ex`
+  - `lib/chatbot_hub_ve/audit/`
+  - `.qa/web/tests/`
+- **Description**: Audit owner-admin organization controls and diagnostics for
+  clear staging operations without leaking sensitive runtime material.
+- **Dependencies**: Task 10.2.
+- **Acceptance Criteria**:
+  - Admin pages expose aggregate diagnostics only.
+  - Token creation/rotation still shows raw token once and never persists,
+    flashes, logs, audits, or re-renders it.
+  - Audit metadata is safe and useful for owner troubleshooting.
+  - Browser QA covers the highest-risk admin and widget paths.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/live/admin/organizations_live_test.exs`
+  - `mix test test/chatbot_hub_ve/admin_operations/organization_workspace_test.exs`
+  - `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs`
+
+### Task 10.4: Run stabilization quality gate
+
+- **Location**:
+  - Project root.
+- **Description**: Run the full local quality gate after any review fixes and
+  commit the Sprint 10 stabilization as one Sprint commit.
+- **Dependencies**: Tasks 10.1-10.3.
+- **Acceptance Criteria**:
+  - `git diff --check` passes.
+  - `mix precommit` passes or the exact environmental blocker is documented.
+  - The Sprint 10 diff contains only review fixes and test hardening.
+- **Validation**:
+  - `git diff --check`
+  - `mix precommit`
+
+## Sprint 11: Organization Agentic Runtime Completion
+
+**Goal**: Upgrade the organization widget from the first deterministic
+RAG-grounded path into the proper organization-scoped agentic assistant runtime
+while preserving the current simple fallback and tenant widget behavior.
+
+**Demo/Validation**:
+
+- An organization widget turn can use the planned workflow and read-only tools
+  under an organization assistant runtime scope.
+- Tool calls and telemetry identify safe scope type and bounded tenant counts,
+  not raw user text, internal IDs, credentials, or provider bodies.
+- If the LLM/provider path is unavailable, the organization widget degrades to a
+  safe deterministic RAG-grounded response instead of failing open.
+
+### Task 11.1: Model organization LLM attempt ownership
+
+- **Location**:
+  - `priv/repo/migrations/`
+  - `lib/chatbot_hub_ve/llm/`
+  - `lib/chatbot_hub_ve/chat/runtime/`
+  - `test/chatbot_hub_ve/llm/`
+- **Description**: Extend the LLM attempt/runtime ownership model so
+  organization assistant turns can be recorded and inspected without pretending
+  to be tenant-owned attempts.
+- **Dependencies**: Sprint 10.
+- **Acceptance Criteria**:
+  - Existing tenant LLM attempt behavior remains unchanged.
+  - Organization attempts can reference organization and assistant ownership
+    safely where durable storage is needed.
+  - Check constraints prevent ownerless or mixed invalid ownership.
+  - Public/admin projections remain redacted.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/llm/`
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+
+### Task 11.2: Wire planned workflow to assistant runtime scopes
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/planned_workflow.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/native_tool_orchestrator_phase.ex`
+  - `lib/chatbot_hub_ve/llm/tools.ex`
+  - `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `test/chatbot_hub_ve/llm/tools_test.exs`
+- **Description**: Make the planned workflow and read-only commerce tools accept
+  organization assistant runtime scopes as first-class inputs.
+- **Dependencies**: Task 11.1.
+- **Acceptance Criteria**:
+  - Tenant workflow path remains unchanged.
+  - Organization workflow uses scoped RAG and live facts only through the
+    resolved assistant runtime scope.
+  - Tool arguments cannot inject tenant IDs from browser input.
+  - Tool telemetry and errors expose safe scope metadata only.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `mix test test/chatbot_hub_ve/llm/tools_test.exs`
+
+### Task 11.3: Integrate organization widget turn streaming with runtime result
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/controllers/api/v1/organization_widget/turn_stream_controller.ex`
+  - `assets/js/widget_frame.ts`
+  - `test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs`
+  - `.qa/web/tests/organization-widget.spec.mjs`
+- **Description**: Use the organization planned-workflow result from the widget
+  turn endpoint while preserving public SSE/event shapes and safe fallback.
+- **Dependencies**: Task 11.2.
+- **Acceptance Criteria**:
+  - Existing tenant widget SSE/event contract is unchanged.
+  - Organization widget returns grounded citations across allowed tenants.
+  - Runtime failure degrades safely without exposing provider errors, prompts,
+    tool args, credentials, or stack traces.
+  - Browser storage remains scoped by tenant versus organization.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs`
+  - `mix assets.build`
+  - `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs`
+
+### Task 11.4: Run runtime completion quality gate
+
+- **Location**:
+  - Project root.
+- **Description**: Validate the organization agentic runtime completion and
+  commit it as one Sprint.
+- **Dependencies**: Tasks 11.1-11.3.
+- **Acceptance Criteria**:
+  - Focused runtime, LLM, RAG, org widget, and tenant widget tests pass.
+  - `mix precommit` passes or exact blocker is documented.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs test/chatbot_hub_ve/llm/tools_test.exs test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  - `git diff --check`
+  - `mix precommit`
+
+## Sprint 12: Product-Facing Rebrand Completion
+
+**Goal**: Complete the Agentic Assistant Platform VE product-facing rebrand
+inside Phase 54 without doing the high-churn OTP/module namespace rename.
+
+**Demo/Validation**:
+
+- Owner-facing docs and admin copy describe the platform as Agentic Assistant
+  Platform VE.
+- E-commerce remains clearly described as the first vertical, not the platform
+  boundary.
+- Public widget compatibility names remain stable unless explicitly versioned.
+
+### Task 12.1: Audit and update product-facing documentation
+
+- **Location**:
+  - `README.md`
+  - `docs/architecture.md`
+  - `docs/platform-rebrand.md`
+  - `docs/organization-tenant-model.md`
+  - `docs/security.md`
+  - `docs/ecommerce-integration-contract.md`
+  - `docs/next-integration-roadmap.md`
+- **Description**: Update human-facing language so the product identity is
+  Agentic Assistant Platform VE while technical names remain documented as
+  current runtime identifiers.
+- **Dependencies**: Sprint 11.
+- **Acceptance Criteria**:
+  - Docs consistently distinguish product name, OTP app name, Elixir namespace,
+    and public widget compatibility names.
+  - No docs imply unrestricted cross-tenant search.
+  - Flutter API scope remains explicitly deferred.
+- **Validation**:
+  - Proofread changed docs.
+  - `rg -n "chatbot hub|Chatbot Hub|Agentic Assistant Platform VE|Flutter|technical rename" README.md docs`
+
+### Task 12.2: Audit and update owner-admin copy
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/live/admin/`
+  - `lib/chatbot_hub_ve_web/components/`
+  - `test/chatbot_hub_ve_web/live/admin/`
+- **Description**: Update visible owner-admin copy to reflect organizations,
+  agentic assistants, and platform ownership without renaming technical modules.
+- **Dependencies**: Task 12.1.
+- **Acceptance Criteria**:
+  - Admin copy uses Organization, Tenant, Agentic Assistant, Knowledge Scope,
+    and Organization Widget consistently.
+  - Tenant/storefront wording remains where the workflow is specifically
+    tenant-scoped.
+  - Tests assert key labels where copy is workflow-critical.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/live/admin/organizations_live_test.exs`
+  - Browser QA if layout or navigation copy changes.
+
+### Task 12.3: Audit widget snippets, globals, and compatibility copy
+
+- **Location**:
+  - `lib/chatbot_hub_ve_web/controllers/widget/`
+  - `assets/js/widget_loader.ts`
+  - `assets/js/widget_frame.ts`
+  - `test/chatbot_hub_ve_web/controllers/widget/embed_controller_test.exs`
+  - `.qa/web/tests/organization-widget.spec.mjs`
+- **Description**: Make organization widget snippet/copy product-facing while
+  preserving existing tenant widget contracts and compatibility names.
+- **Dependencies**: Task 12.2.
+- **Acceptance Criteria**:
+  - Existing `/widget/v1/embed.js`, `window.ChatbotHubVeWidget`, `chv:*`
+    storage keys, and `.chv-*` hooks continue to work unless a compatibility
+    alias is intentionally added.
+  - Organization widget examples use organization-specific attributes and safe
+    installation guidance.
+  - Raw tokens never appear in iframe URLs or persisted browser storage.
+- **Validation**:
+  - `mix test test/chatbot_hub_ve_web/controllers/widget/embed_controller_test.exs`
+  - `mix assets.build`
+  - `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs`
+
+### Task 12.4: Run rebrand quality gate
+
+- **Location**:
+  - Project root.
+- **Description**: Validate the product-facing rebrand and commit it as one
+  Sprint.
+- **Dependencies**: Tasks 12.1-12.3.
+- **Acceptance Criteria**:
+  - No accidental technical namespace rename is mixed into Sprint 12.
+  - `mix precommit` passes or exact blocker is documented.
+- **Validation**:
+  - `git diff --check`
+  - `mix precommit`
+
+## Sprint 13: Technical Rename Gate And Phase 55 Plan
+
+**Goal**: Decide whether the full technical rename belongs in Phase 55 and, by
+default, produce a precise Phase 55 execution plan instead of mixing rename
+churn into Phase 54.
+
+**Demo/Validation**:
+
+- The team has a reviewed inventory of every technical identifier affected by
+  a full rename from `chatbot_hub_ve` / `ChatbotHubVe` to
+  `agentic_assistant_platform_ve` / `AgenticAssistantPlatformVe`.
+- Phase 54 can proceed to final QA without hidden rename scope.
+- If the user explicitly chooses to execute the full rename immediately, the
+  plan is revised before code changes.
+
+### Task 13.1: Inventory technical rename blast radius
+
+- **Location**:
+  - `docs/platform-rebrand.md`
+  - `docs/archive/phase-55-technical-namespace-rebrand-plan.md`
+  - Project-wide search results captured as concise notes.
+- **Description**: Inventory all technical surfaces that include current app,
+  namespace, release, deploy, database, widget, CSS, storage, test, doc, and
+  script names.
+- **Dependencies**: Sprint 12.
+- **Acceptance Criteria**:
+  - Inventory covers OTP app, Mix config, module namespace, file paths, release
+    binary, deploy config, image/service names, database/env defaults, asset
+    build config, widget globals, storage keys, CSS hooks, test module names,
+    docs, scripts, QA harnesses, and staging runbooks.
+  - Inventory marks which names are internal-only versus public compatibility
+    contracts.
+- **Validation**:
+  - `rg -n "chatbot_hub_ve|ChatbotHubVe|ChatbotHub|Chatbot Hub|chv:|chv-|ChatbotHubVeWidget" .`
+  - Proofread changed docs.
+
+### Task 13.2: Draft Phase 55 technical namespace rebrand plan
+
+- **Location**:
+  - `docs/archive/phase-55-technical-namespace-rebrand-plan.md`
+  - `docs/next-integration-roadmap.md`
+- **Description**: Create a separate Sprint-based Phase 55 plan for the full
+  technical rename, including compatibility aliases and rollback strategy.
+- **Dependencies**: Task 13.1.
+- **Acceptance Criteria**:
+  - Phase 55 is split into small, independently committable Sprints.
+  - Public widget compatibility policy is explicit.
+  - Deploy/staging/database rename risks are isolated from product behavior.
+  - Roadmap points to Phase 55 as planned or deferred.
+- **Validation**:
+  - Proofread changed docs.
+
+### Task 13.3: Record Phase 54 rename decision
+
+- **Location**:
+  - `docs/platform-rebrand.md`
+  - `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`
+  - `docs/next-integration-roadmap.md`
+- **Description**: Record the final Phase 54 decision: default to Phase 55 for
+  technical rename, unless the user explicitly directs a Phase 54 plan revision
+  before implementation.
+- **Dependencies**: Task 13.2.
+- **Acceptance Criteria**:
+  - Docs state whether Phase 54 stops at product-facing rebrand or expands into
+    technical rename.
+  - If technical rename remains Phase 55, Sprint 14 final QA does not include
+    namespace rename assertions.
+  - If technical rename is pulled into Phase 54, this plan is revised before
+    implementation starts.
+- **Validation**:
+  - Proofread changed docs.
+
+### Task 13.4: Run rename-gate quality check
+
+- **Location**:
+  - Project root.
+- **Description**: Validate docs and commit the technical rename gate as one
+  Sprint.
+- **Dependencies**: Tasks 13.1-13.3.
+- **Acceptance Criteria**:
+  - The Sprint is documentation/inventory only unless the user explicitly
+    approved technical rename implementation.
+  - `git diff --check` passes.
+- **Validation**:
+  - `git diff --check`
+  - `mix format --check-formatted` if Elixir files changed.
+
+## Sprint 14: Full QA Audit, Deploy, And Staging QA
+
+**Goal**: Treat the completed Phase 54 organization platform work as a release
+candidate: run full local QA, quality-agent review, deploy to staging, verify
+tenant and organization widgets, and hand off safe evidence.
 
 **Demo/Validation**:
 
 - Staging has one organization with at least two tenant stores.
-- Organization widget answers a product question across both tenant catalogs.
+- Organization widget answers product questions across allowed tenant catalogs.
 - Disallowed origins are blocked.
 - Tenant widget path still works.
+- No raw tokens, credentials, prompts, provider bodies, tool payloads, internal
+  IDs, or raw transcripts are exposed in browser payloads, logs, audit, or
+  owner diagnostics reviewed during QA.
 
-### Task 10.1: Add seeds or staging setup helpers
+### Task 14.1: Add or update safe staging setup helpers
 
 - **Location**:
   - `priv/repo/seeds.exs`
   - Optional Mix task under `lib/mix/tasks/`
   - `test/chatbot_hub_ve/seeds_test.exs`
+  - `docs/deployment/staging-runbook.md`
 - **Description**: Add safe local/staging setup helpers for an organization,
-  tenant memberships, default assistant, knowledge scope, origins, and widget
-  settings.
-- **Dependencies**: Sprint 9.
+  tenant memberships, default assistant, knowledge scope, origins, widget
+  settings, and one-time org widget token handoff.
+- **Dependencies**: Sprint 13.
 - **Acceptance Criteria**:
   - Helpers are idempotent.
-  - Helpers do not create or print real secrets except one-time generated widget
-    tokens when explicitly requested.
+  - Helpers do not print or persist real secrets except one-time generated
+    widget tokens when explicitly requested.
   - Tests cover local-safe seed behavior.
+  - Staging runbook explains setup and secret-handling boundaries.
 - **Validation**:
   - `mix test test/chatbot_hub_ve/seeds_test.exs`
 
-### Task 10.2: Run focused native validation
+### Task 14.2: Run focused Phase 54 native validation
 
 - **Location**:
   - Tests touched by Phase 54.
-- **Description**: Run the focused Phase 54 test suite and fix regressions
-  before browser/staging QA.
-- **Dependencies**: Task 10.1.
+- **Description**: Run focused native validation across organizations,
+  assistants, RAG, live facts, chat ownership, organization widget, tenant
+  widget, admin diagnostics, and runtime completion.
+- **Dependencies**: Task 14.1.
 - **Acceptance Criteria**:
-  - Organization, assistant, RAG, live facts, chat scope, org widget, and tenant
-    widget focused tests pass.
-  - `mix precommit` passes or exact blocker is documented.
+  - Focused tests pass before browser/staging QA.
+  - Any regression is fixed in Sprint 14 only if it is required for release
+    readiness and remains in scope.
 - **Validation**:
   - `mix test test/chatbot_hub_ve/organizations_test.exs`
   - `mix test test/chatbot_hub_ve/assistants_test.exs`
   - `mix test test/chatbot_hub_ve/rag/retriever_test.exs`
   - `mix test test/chatbot_hub_ve/rag/live_facts_test.exs`
   - `mix test test/chatbot_hub_ve/chat_test.exs`
+  - `mix test test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+  - `mix test test/chatbot_hub_ve/organization_widget_test.exs`
   - `mix test test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs`
   - `mix test test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
-  - `mix precommit`
+  - `mix test test/chatbot_hub_ve_web/live/admin/organizations_live_test.exs`
 
-### Task 10.3: Run browser and staging smoke
+### Task 14.3: Run full local quality and quality-agent review
 
 - **Location**:
-  - Browser QA harness/scripts if present.
-  - Staging runbook docs.
+  - Project root.
+  - Quality/audit docs if findings require documentation.
+- **Description**: Run the broad local quality gate, then perform a quality
+  agent review focused on security, tenant isolation, token secrecy, runtime
+  correctness, and browser boundaries.
+- **Dependencies**: Task 14.2.
+- **Acceptance Criteria**:
+  - `mix precommit` passes or exact environmental blocker is documented.
+  - Quality review findings are fixed, deferred with rationale, or documented
+    as non-blocking.
+  - No new scope is added during QA unless required to fix a release blocker.
+- **Validation**:
+  - `git diff --check`
+  - `mix precommit`
+  - Quality review notes in the Sprint 14 handoff.
+
+### Task 14.4: Run browser QA and staging smoke
+
+- **Location**:
+  - `.qa/web/`
+  - `docs/deployment/staging-runbook.md`
 - **Description**: Run compact browser QA for tenant and organization widgets,
-  then run a staging smoke with a real organization/tenant setup.
-- **Dependencies**: Task 10.2.
+  deploy to staging, and run the staging smoke with a real organization/tenant
+  setup.
+- **Dependencies**: Task 14.3.
 - **Acceptance Criteria**:
   - Tenant widget still loads and starts a session.
   - Organization widget loads from an allowed origin.
   - Organization widget rejects a disallowed origin.
-  - Organization widget returns grounded product citations from allowed tenants.
-  - No raw tokens, prompts, credentials, provider bodies, internal IDs, or raw
-    tool payloads appear in browser payloads or logs reviewed for the smoke.
+  - Organization widget returns grounded citations from allowed tenants.
+  - Owner admin diagnostics show safe aggregate state only.
+  - Staging `/up` passes.
 - **Validation**:
-  - Compact browser QA pass/fail summary.
+  - `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs`
+  - Staging deploy command from `docs/deployment/staging-runbook.md`
   - Staging `/up` check.
   - One organization widget turn with safe audit proof.
 
-### Task 10.4: Write Phase 55 technical rename recommendation
+### Task 14.5: Write final Phase 54 handoff
 
 - **Location**:
-  - `docs/platform-rebrand.md`
-  - Optional new `docs/archive/phase-55-technical-namespace-rebrand-plan.md`
-- **Description**: Based on Phase 54 stability, write the final recommendation
-  for whether to fully rename the OTP app/module namespace in Phase 55.
-- **Dependencies**: Task 10.3.
+  - `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`
+  - `docs/next-integration-roadmap.md`
+  - `docs/deployment/staging-runbook.md`
+- **Description**: Record final Phase 54 status, commits, validation evidence,
+  staging result, remaining risks, and Phase 55 recommendation.
+- **Dependencies**: Task 14.4.
 - **Acceptance Criteria**:
-  - Inventory includes module namespace, OTP app, file paths, release binary,
-    deploy config, image names, DB names, widget globals, storage keys, CSS
-    hooks, test module names, docs, scripts, and staging runbooks.
-  - If Phase 55 is recommended, it includes compatibility policy for public
-    widget contracts.
+  - Phase 54 plan status is updated to completed or blocked with exact reason.
+  - Roadmap reflects final Phase 54 state and Phase 55 technical rename path.
+  - Handoff avoids raw secrets, prompts, provider bodies, transcripts, and
+    credential-bearing URLs.
 - **Validation**:
   - Proofread changed docs.
 
@@ -992,6 +1394,16 @@ whether full technical renaming moves into Phase 55.
   - no raw secret leakage in errors.
 - For browser-facing changes, run native Mix checks first, then compact
   token-efficient browser QA.
+- Sprint 10 is a review Sprint: fixes should be narrow and backed by focused
+  regression tests rather than broad refactors.
+- Sprint 11 must prove organization agentic runtime behavior without weakening
+  tenant widget runtime behavior.
+- Sprint 12 must not include full OTP/module namespace rename work.
+- Sprint 13 is documentation/inventory only unless the user explicitly revises
+  this plan to execute the technical rename in Phase 54.
+- Sprint 14 is the release-candidate QA Sprint: focused native tests,
+  `mix precommit`, browser QA, quality-agent review, staging deploy, and staging
+  smoke all belong there.
 - At each Sprint handoff, run the Sprint's focused tests and `mix precommit`
   unless blocked.
 
@@ -1008,9 +1420,15 @@ whether full technical renaming moves into Phase 55.
 - **Organization widget token handling must not weaken tenant widget tokens**:
   keep org widget credentials separate unless a future plan deliberately
   unifies token tables with strong tests.
+- **Organization LLM attempt ownership can be more expensive than expected**:
+  Sprint 11 must stop and revise the plan if the existing attempt schema cannot
+  support organization ownership without a risky rewrite.
+- **Product rebrand can accidentally become technical rename**: Sprint 12 must
+  keep `chatbot_hub_ve`, `ChatbotHubVe`, existing widget globals, storage keys,
+  and CSS hooks intact unless a compatibility migration is explicitly planned.
 - **Full technical rename is high-churn**: development/staging-only status
   reduces operational risk, but it does not reduce code review and regression
-  cost. Keep it as Phase 55 by default.
+  cost. Keep it as Phase 55 by default through Sprint 13.
 - **Many assistants can become abstract too early**: Phase 54 should implement
   only `tenant_ecommerce` and `organization_catalog` roles, while the schema
   leaves room for future roles.
@@ -1018,10 +1436,12 @@ whether full technical renaming moves into Phase 55.
   this phase. Document boundaries and leave transport choice for a future plan.
 - **Admin UI can grow too much**: owner admin screens should be minimal staging
   operations surfaces, not a full organization CRM.
+- **Final QA may reveal release blockers**: Sprint 14 may fix blockers required
+  for staging readiness, but should not add new product scope.
 
 ## Rollback Plan
 
-- Sprints 1 and 10 docs can be reverted directly if terminology changes.
+- Sprint 1 docs can be reverted directly if terminology changes.
 - Sprints 2, 3, and 7 add mostly independent tables; rollback by reverting code
   and rolling back migrations before dependent data is relied on.
 - Sprint 4 chat ownership changes require extra caution. If Sprint 4 fails,
@@ -1030,5 +1450,13 @@ whether full technical renaming moves into Phase 55.
   runtime paths disabled while tenant RAG remains active.
 - Sprints 7 and 8 can be disabled by not enabling organization widget routes or
   settings; tenant widget routes must remain untouched.
-- If staging validation fails after Sprint 10, disable organization widget
+- Sprint 10 review fixes should be reverted individually if they introduce
+  regressions; do not revert unrelated completed Sprint history.
+- Sprint 11 can fall back to the deterministic organization RAG-grounded path
+  from Sprint 8 if the full organization agentic runtime is not stable.
+- Sprint 12 product-facing rebrand can be reverted without changing durable
+  data if copy changes create confusion.
+- Sprint 13 is documentation/inventory only by default and can be revised
+  before Phase 55 execution.
+- If staging validation fails after Sprint 14, disable organization widget
   settings and leave tenant widgets operating on the existing path.
