@@ -147,6 +147,35 @@ defmodule ChatbotHubVe.OrganizationWidget do
     end
   end
 
+  def diagnose_install(%Organization{} = organization, attrs \\ %{}) do
+    attrs = Map.new(attrs || %{})
+    organization_public_id = string_param(attrs, :organization_public_id)
+    origin = string_param(attrs, :origin)
+    raw_token = string_param(attrs, :token)
+    token_digest = diagnostic_token_digest(raw_token)
+    widget_key = diagnostic_widget_key(token_digest)
+    settings = get_settings(organization)
+    assistant = diagnostic_assistant(settings)
+
+    checks = [
+      organization_public_id_check(organization, organization_public_id),
+      origin_check(organization, origin),
+      token_format_check(raw_token, token_digest),
+      token_lookup_check(organization, widget_key),
+      token_status_check(widget_key),
+      token_scope_check(widget_key),
+      widget_settings_check(settings),
+      assistant_status_check(organization, assistant)
+    ]
+
+    %{
+      status: diagnostic_status(checks),
+      organization_public_id: organization.public_id,
+      origin: origin,
+      checks: checks
+    }
+  end
+
   defp create_default_settings(%Organization{} = organization) do
     with {:ok, organization} <- ensure_active_organization(organization),
          {:ok, assistant} <- Assistants.ensure_default_organization_assistant(organization) do
@@ -430,6 +459,223 @@ defmodule ChatbotHubVe.OrganizationWidget do
   end
 
   defp org_token_digest(_raw_token), do: {:error, :invalid_token}
+
+  defp diagnostic_token_digest(raw_token) when is_binary(raw_token) and raw_token != "" do
+    case org_token_digest(raw_token) do
+      {:ok, digest} -> digest
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp diagnostic_token_digest(_raw_token), do: nil
+
+  defp diagnostic_widget_key(nil), do: nil
+
+  defp diagnostic_widget_key(token_digest) do
+    WidgetKey
+    |> Repo.get_by(token_digest: token_digest)
+    |> case do
+      %WidgetKey{} = widget_key -> Repo.preload(widget_key, [:organization, :assistant])
+      nil -> nil
+    end
+  end
+
+  defp diagnostic_assistant(nil), do: nil
+
+  defp diagnostic_assistant(%WidgetSettings{} = settings) do
+    settings = Repo.preload(settings, :assistant)
+    settings.assistant
+  end
+
+  defp organization_public_id_check(%Organization{} = organization, public_id) do
+    cond do
+      public_id in [nil, ""] ->
+        diagnostic_check(:organization_public_id, "Organization public ID", "error", "Missing")
+
+      public_id == organization.public_id ->
+        diagnostic_check(
+          :organization_public_id,
+          "Organization public ID",
+          "ok",
+          "Matches this organization"
+        )
+
+      true ->
+        diagnostic_check(
+          :organization_public_id,
+          "Organization public ID",
+          "error",
+          "Does not match this organization"
+        )
+    end
+  end
+
+  defp origin_check(%Organization{} = organization, origin) do
+    cond do
+      origin in [nil, ""] ->
+        diagnostic_check(:origin, "Origin", "error", "Missing")
+
+      Organizations.origin_allowed?(organization, origin) ->
+        diagnostic_check(:origin, "Origin", "ok", "Allowed origin")
+
+      true ->
+        diagnostic_check(:origin, "Origin", "error", "Origin is not allowed")
+    end
+  end
+
+  defp token_format_check(raw_token, token_digest) do
+    cond do
+      raw_token in [nil, ""] ->
+        diagnostic_check(:token_format, "Token format", "error", "Missing token")
+
+      is_binary(token_digest) ->
+        diagnostic_check(
+          :token_format,
+          "Token format",
+          "ok",
+          "Organization widget token prefix is valid"
+        )
+
+      true ->
+        diagnostic_check(:token_format, "Token format", "error", "Token prefix is invalid")
+    end
+  end
+
+  defp token_lookup_check(_organization, nil) do
+    diagnostic_check(
+      :token_lookup,
+      "Token lookup",
+      "error",
+      "No matching organization widget token"
+    )
+  end
+
+  defp token_lookup_check(%Organization{} = organization, %WidgetKey{} = widget_key) do
+    if widget_key.organization_id == organization.id do
+      diagnostic_check(
+        :token_lookup,
+        "Token lookup",
+        "ok",
+        "Token prefix #{widget_key.token_prefix}"
+      )
+    else
+      diagnostic_check(
+        :token_lookup,
+        "Token lookup",
+        "error",
+        "Token belongs to another organization"
+      )
+    end
+  end
+
+  defp token_status_check(nil) do
+    diagnostic_check(:token_status, "Token status", "error", "Token was not found")
+  end
+
+  defp token_status_check(%WidgetKey{} = widget_key) do
+    cond do
+      widget_key.status == "revoked" ->
+        diagnostic_check(:token_status, "Token status", "error", "Token is revoked")
+
+      expired_key?(widget_key) ->
+        diagnostic_check(:token_status, "Token status", "error", "Token is expired")
+
+      widget_key.status == "active" ->
+        diagnostic_check(:token_status, "Token status", "ok", "Token is active")
+
+      true ->
+        diagnostic_check(:token_status, "Token status", "error", "Token is not usable")
+    end
+  end
+
+  defp token_scope_check(nil) do
+    diagnostic_check(:token_scope, "Token scope", "error", "Token was not found")
+  end
+
+  defp token_scope_check(%WidgetKey{} = widget_key) do
+    if MapSet.subset?(MapSet.new(@widget_scopes), MapSet.new(widget_key.scopes || [])) do
+      diagnostic_check(
+        :token_scope,
+        "Token scope",
+        "ok",
+        "Organization widget chat scope is present"
+      )
+    else
+      diagnostic_check(
+        :token_scope,
+        "Token scope",
+        "error",
+        "Required organization widget scope is missing"
+      )
+    end
+  end
+
+  defp widget_settings_check(nil) do
+    diagnostic_check(:widget_settings, "Widget settings", "error", "Settings are not configured")
+  end
+
+  defp widget_settings_check(%WidgetSettings{enabled: true}) do
+    diagnostic_check(:widget_settings, "Widget settings", "ok", "Widget is enabled")
+  end
+
+  defp widget_settings_check(%WidgetSettings{}) do
+    diagnostic_check(:widget_settings, "Widget settings", "warning", "Widget is disabled")
+  end
+
+  defp assistant_status_check(_organization, nil) do
+    diagnostic_check(:assistant_status, "Assistant status", "error", "Assistant is missing")
+  end
+
+  defp assistant_status_check(%Organization{} = organization, %Assistant{} = assistant) do
+    cond do
+      assistant.scope_type != "organization" or assistant.organization_id != organization.id ->
+        diagnostic_check(
+          :assistant_status,
+          "Assistant status",
+          "error",
+          "Assistant does not belong to this organization"
+        )
+
+      assistant.status == "active" ->
+        diagnostic_check(:assistant_status, "Assistant status", "ok", "Assistant is active")
+
+      true ->
+        diagnostic_check(:assistant_status, "Assistant status", "error", "Assistant is disabled")
+    end
+  end
+
+  defp diagnostic_check(key, label, status, message) do
+    %{
+      key: key,
+      label: label,
+      status: status,
+      message: message
+    }
+  end
+
+  defp diagnostic_status(checks) do
+    cond do
+      Enum.any?(checks, &(&1.status == "error")) -> "error"
+      Enum.any?(checks, &(&1.status == "warning")) -> "warning"
+      true -> "ok"
+    end
+  end
+
+  defp expired_key?(%WidgetKey{expires_at: %DateTime{} = expires_at}) do
+    DateTime.compare(expires_at, utc_now()) != :gt
+  end
+
+  defp expired_key?(%WidgetKey{}), do: false
+
+  defp string_param(attrs, key) do
+    value = attrs[key] || attrs[Atom.to_string(key)]
+
+    if is_binary(value) do
+      String.trim(value)
+    else
+      nil
+    end
+  end
 
   defp generate_token do
     random =

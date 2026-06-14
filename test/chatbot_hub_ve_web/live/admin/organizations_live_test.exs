@@ -2,6 +2,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLiveTest do
   use ChatbotHubVeWeb.ConnCase, async: true
 
   alias ChatbotHubVe.Audit
+  alias ChatbotHubVe.Assistants
   alias ChatbotHubVe.OrganizationWidget
   alias ChatbotHubVe.Organizations
 
@@ -247,5 +248,128 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLiveTest do
 
     assert Enum.any?(settings_events, &(&1.metadata["organization_id"] == organization.id))
     refute inspect(settings_events) =~ "aap_org_wgt_"
+  end
+
+  test "owner can manage organization assistant expertise and knowledge scope", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Scope Store")
+    organization = organization_fixture(name: "Assistant Group")
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/organizations/#{organization.id}")
+
+    assert html =~ "Organization assistant"
+    assert html =~ "Knowledge scope tenants"
+
+    html =
+      render_submit(view, "update_assistant", %{
+        "assistant" => %{"name" => "Mall concierge", "status" => "disabled"}
+      })
+
+    assert html =~ "Organization assistant saved."
+    assert Assistants.get_assistant!(assistant.id).status == "disabled"
+
+    html =
+      render_submit(view, "update_assistant", %{
+        "assistant" => %{"name" => "Mall concierge", "status" => "active"}
+      })
+
+    assert html =~ "Mall concierge"
+    assert Assistants.get_assistant!(assistant.id).status == "active"
+
+    html =
+      render_submit(view, "update_expertise", %{
+        "expertise" => %{
+          "enabled" => "true",
+          "store_domain" => " Moda ",
+          "customer_segments" => "Regalos\nEjecutivos",
+          "jobs_to_be_done" => "Comprar regalos",
+          "language_guidance" => "Usar terminos locales",
+          "selection_dimensions" => "Talla\nColor",
+          "disambiguation_policy" => "Preguntar talla si falta",
+          "niche_boundaries" => "No inventar marcas",
+          "operator_notes" => "Private admin note"
+        }
+      })
+
+    assert html =~ "Organization assistant expertise saved."
+
+    profile = assistant.id |> Assistants.get_assistant!() |> Assistants.get_expertise_profile()
+    assert profile.enabled
+    assert profile.store_domain == "Moda"
+    assert profile.customer_segments == ["Regalos", "Ejecutivos"]
+
+    html =
+      render_submit(view, "add_scope_tenant", %{
+        "scope_tenant" => %{"tenant_id" => tenant.id, "priority" => "3"}
+      })
+
+    assert html =~ "Knowledge scope tenant saved."
+    assert html =~ "Scope Store"
+
+    scope =
+      assistant.id |> Assistants.get_assistant!() |> Assistants.get_default_knowledge_scope()
+
+    [scope_tenant] = Assistants.list_scope_tenants(scope, status: "active")
+    assert scope_tenant.tenant_id == tenant.id
+    assert scope_tenant.priority == 3
+
+    html = render_click(view, "remove_scope_tenant", %{"tenant-id" => tenant.id})
+
+    assert html =~ "Knowledge scope tenant disabled."
+    assert Assistants.list_knowledge_scope_tenant_ids(scope, status: "active") == []
+
+    actions =
+      Audit.list_events()
+      |> Enum.map(& &1.action)
+
+    assert "admin.organization_assistant.update" in actions
+    assert "admin.organization_assistant_expertise.update" in actions
+    assert "admin.organization_knowledge_scope_tenant.add" in actions
+    assert "admin.organization_knowledge_scope_tenant.remove" in actions
+
+    refute inspect(Audit.list_events(action: "admin.organization_assistant_expertise.update")) =~
+             "Private admin note"
+  end
+
+  test "owner can run safe organization widget install diagnostics", %{conn: conn} do
+    operator = operator_fixture()
+    organization = organization_fixture(name: "Diagnostic Group")
+    organization_origin_fixture(organization, origin: "https://mall.example.com")
+    %{raw_token: raw_token} = organization_widget_key_fixture(organization)
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/organizations/#{organization.id}")
+
+    assert html =~ "Install diagnostics"
+
+    html =
+      render_submit(view, "diagnose_widget", %{
+        "widget_diagnostic" => %{
+          "organization_public_id" => organization.public_id,
+          "origin" => "https://mall.example.com",
+          "token" => raw_token
+        }
+      })
+
+    assert html =~ "Diagnostic result"
+    assert html =~ "Token is active"
+    assert html =~ "Widget is enabled"
+    refute html =~ raw_token
+
+    [event] =
+      Audit.list_events(
+        action: "admin.organization_widget.diagnose",
+        target_type: "organization_widget_diagnostic"
+      )
+
+    assert event.metadata["status"] == "ok"
+    refute inspect(event.metadata) =~ raw_token
   end
 end

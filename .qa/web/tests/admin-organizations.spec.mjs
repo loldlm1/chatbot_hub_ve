@@ -54,6 +54,9 @@ test("admin organizations page creates an organization and manages its scope", a
   await expect(page.getByRole("heading", { name: organizationName })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Tenant memberships" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Allowed origins" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization assistant" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Knowledge scope tenants" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization RAG readiness" })).toBeVisible();
 
   const membershipForm = page.locator('form[phx-submit="add_tenant"]');
   await membershipForm.getByLabel("Tenant").selectOption(TENANT_ID);
@@ -61,8 +64,18 @@ test("admin organizations page creates an organization and manages its scope", a
   await membershipForm.getByLabel("Order").fill("1");
   await membershipForm.getByRole("button", { name: "Save" }).click();
 
-  await expect(page.getByText(TENANT_NAME, { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".admin-table-region table").first().getByText(TENANT_NAME, { exact: true })
+  ).toBeVisible();
   await expect(page.getByRole("cell", { name: "managed" })).toBeVisible();
+
+  const scopeForm = page.locator('form[phx-submit="add_scope_tenant"]');
+  await scopeForm.getByLabel("Tenant").selectOption(TENANT_ID);
+  await scopeForm.getByLabel("Priority").fill("2");
+  await scopeForm.getByRole("button", { name: "Add" }).click();
+
+  await expect(page.getByText("Knowledge scope tenant saved.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization RAG readiness" })).toBeVisible();
 
   const originForm = page.locator('form[phx-submit="add_origin"]');
   await originForm.getByLabel("Origin").fill("https://phase54-mall.example.test");
@@ -72,12 +85,24 @@ test("admin organizations page creates an organization and manages its scope", a
   await expect(page.getByText("integration credentials")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Organization widget tokens" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Install diagnostics" })).toBeVisible();
   const tokenForm = page.locator('form[phx-submit="create_widget_key"]');
   await tokenForm.getByLabel("Token name").fill(`Phase 54 Browser Token ${Date.now()}`);
   await tokenForm.getByRole("button", { name: "Create token" }).click();
-  await expect(page.locator('[data-test-id="organization-widget-token"]')).toContainText(
-    "aap_org_wgt_"
-  );
+  const tokenLocator = page.locator('[data-test-id="organization-widget-token"]');
+  await expect(tokenLocator).toContainText("aap_org_wgt_");
+  const rawToken = (await tokenLocator.innerText()).trim();
+
+  const diagnosticForm = page.locator('form[phx-submit="diagnose_widget"]');
+  await diagnosticForm.getByLabel("Origin").fill("https://phase54-mall.example.test");
+  await diagnosticForm.getByLabel("Organization widget token").fill(rawToken);
+  await diagnosticForm.getByRole("button", { name: "Run diagnostics" }).click();
+
+  const diagnostics = page.locator('[data-test-id="organization-widget-diagnostics"]');
+  await expect(diagnostics).toContainText("Diagnostic result");
+  await expect(diagnostics).toContainText("Token is active");
+  await expect(diagnostics).toContainText("Widget is enabled");
+  await expect(diagnostics).not.toContainText(rawToken);
   await expect(page.locator("body")).not.toContainText("chv_");
   await expectNoDocumentOverflow(page);
 

@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.AdminOperations.Filters
   alias ChatbotHubVe.AdminOperations.OperationsOverview
   alias ChatbotHubVe.AdminOperations.OperationsOverview.Filters, as: OperationsFilters
+  alias ChatbotHubVe.AdminOperations.OrganizationWorkspace
   alias ChatbotHubVe.AdminOperations.SessionWorkspace
   alias ChatbotHubVe.AdminOperations.TenantWorkspace
   alias ChatbotHubVe.AdminOperations.TurnWorkspace
@@ -112,6 +113,9 @@ defmodule ChatbotHubVe.AdminOperations do
   end
 
   def tenant_workspace(%Scope{} = scope), do: TenantWorkspace.load(scope)
+
+  def organization_workspace(%Organization{} = organization),
+    do: OrganizationWorkspace.load(organization)
 
   def conversation_explorer(%Scope{} = scope, %Filters{} = filters) do
     ConversationExplorer.list(scope, filters)

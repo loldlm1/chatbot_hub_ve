@@ -267,4 +267,73 @@ defmodule ChatbotHubVe.OrganizationWidgetTest do
                )
     end
   end
+
+  describe "diagnose_install/2" do
+    test "returns safe owner diagnostics for a valid organization widget install" do
+      organization = organization_fixture()
+      organization_origin_fixture(organization, origin: "https://mall.example.com")
+
+      %{widget_key: widget_key, raw_token: raw_token} =
+        organization_widget_key_fixture(organization)
+
+      diagnostics =
+        OrganizationWidget.diagnose_install(organization, %{
+          organization_public_id: organization.public_id,
+          origin: "https://mall.example.com",
+          token: raw_token
+        })
+
+      assert diagnostics.status == "ok"
+      assert diagnostics.organization_public_id == organization.public_id
+
+      checks_by_key = Map.new(diagnostics.checks, &{&1.key, &1})
+      assert checks_by_key.organization_public_id.status == "ok"
+      assert checks_by_key.origin.status == "ok"
+      assert checks_by_key.token_format.status == "ok"
+      assert checks_by_key.token_lookup.message == "Token prefix #{widget_key.token_prefix}"
+      assert checks_by_key.token_status.status == "ok"
+      assert checks_by_key.token_scope.status == "ok"
+      assert checks_by_key.widget_settings.status == "ok"
+      assert checks_by_key.assistant_status.status == "ok"
+
+      safe_dump = inspect(diagnostics)
+      refute safe_dump =~ raw_token
+      refute safe_dump =~ Base.encode16(widget_key.token_digest)
+      refute safe_dump =~ inspect(widget_key.token_digest)
+      refute Map.has_key?(diagnostics, :token)
+      refute Map.has_key?(diagnostics, :token_digest)
+    end
+
+    test "diagnoses wrong origin, wrong public id, revoked token, and disabled settings safely" do
+      organization = organization_fixture()
+      organization_origin_fixture(organization, origin: "https://mall.example.com")
+
+      %{widget_key: widget_key, raw_token: raw_token} =
+        organization_widget_key_fixture(organization)
+
+      {:ok, _revoked_key} = OrganizationWidget.revoke_key(organization, widget_key.id)
+      settings = OrganizationWidget.get_settings(organization)
+
+      {:ok, _settings} =
+        OrganizationWidget.update_settings(organization, settings, %{enabled: false})
+
+      diagnostics =
+        OrganizationWidget.diagnose_install(organization, %{
+          organization_public_id: "org_wrong",
+          origin: "https://evil.example.com",
+          token: raw_token
+        })
+
+      assert diagnostics.status == "error"
+      checks_by_key = Map.new(diagnostics.checks, &{&1.key, &1})
+      assert checks_by_key.organization_public_id.status == "error"
+      assert checks_by_key.origin.status == "error"
+      assert checks_by_key.token_status.message == "Token is revoked"
+      assert checks_by_key.widget_settings.status == "warning"
+
+      safe_dump = inspect(diagnostics)
+      refute safe_dump =~ raw_token
+      refute safe_dump =~ inspect(widget_key.token_digest)
+    end
+  end
 end
