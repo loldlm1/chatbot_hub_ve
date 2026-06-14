@@ -1,0 +1,43 @@
+erDiagram
+    ORGANIZATIONS ||--o{ ORGANIZATION_TENANTS : has
+    TENANTS ||--o{ ORGANIZATION_TENANTS : joins
+    ORGANIZATIONS ||--o{ ORGANIZATION_ORIGINS : allows
+    ORGANIZATIONS ||--o{ AGENTIC_ASSISTANTS : owns
+    TENANTS ||--o{ AGENTIC_ASSISTANTS : owns
+    AGENTIC_ASSISTANTS ||--o{ ASSISTANT_EXPERTISE_PROFILES : configures
+    AGENTIC_ASSISTANTS ||--o{ KNOWLEDGE_SCOPES : uses
+    KNOWLEDGE_SCOPES ||--o{ KNOWLEDGE_SCOPE_TENANTS : includes
+    TENANTS ||--o{ KNOWLEDGE_SCOPE_TENANTS : searched_by
+    ORGANIZATIONS ||--o{ ORGANIZATION_WIDGET_KEYS : authenticates
+    ORGANIZATIONS ||--o{ ORGANIZATION_WIDGET_SETTINGS : configures
+    TENANTS ||--o{ ECOMMERCE_CONNECTION_SETTINGS : connects
+    TENANTS ||--o{ CATALOG_PRODUCTS : owns
+    TENANTS ||--o{ RAG_CHUNKS : owns
+
+    ORGANIZATIONS {
+      string public_id
+      string name
+      string status
+      string kind
+    }
+
+    ORGANIZATION_TENANTS {
+      int organization_id
+      int tenant_id
+      string relationship_type
+      string status
+    }
+
+    AGENTIC_ASSISTANTS {
+      string public_id
+      string scope_type
+      string role
+      string status
+    }
+
+    KNOWLEDGE_SCOPE_TENANTS {
+      int knowledge_scope_id
+      int tenant_id
+      string status
+      int priority
+    }

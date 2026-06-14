@@ -1,0 +1,24 @@
+flowchart TB
+    Owner[Platform Owner Admin<br/>Phoenix LiveView] --> Phoenix[Agentic Assistant Platform VE<br/>Phoenix app]
+    OrgWidget[Private Organization Widget] --> Phoenix
+    TenantWidget[Private Tenant Widget] --> Phoenix
+    FutureFlutter[Future Flutter App<br/>API undecided] -. future .-> Phoenix
+
+    Phoenix --> Org[Organizations<br/>malls franchises networks]
+    Phoenix --> Tenant[Tenants<br/>store assistant boundaries]
+    Phoenix --> Assistant[Agentic Assistants<br/>role specific]
+    Phoenix --> RAG[RAG and Catalog<br/>tenant scoped rows]
+    Phoenix --> LLM[LLM Providers]
+    Phoenix --> Ecommerce[E-commerce Connections<br/>Spree custom APIs]
+
+    Ecommerce --> StoreA[Spree Store A]
+    Ecommerce --> StoreB[Spree Store B]
+    Ecommerce --> StoreC[Spree Store C]
+
+    subgraph Platform["Phoenix Modular Monolith"]
+        Org
+        Tenant
+        Assistant
+        RAG
+        Ecommerce
+    end

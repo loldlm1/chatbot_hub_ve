@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Browser as Organization Widget
+    participant Phoenix as Phoenix Platform
+    participant Auth as Organization Widget Auth
+    participant Assistant as Assistant Runtime Scope
+    participant RAG as RAG Retriever
+    participant Live as Live Facts
+    participant Store as Owning E-commerce APIs
+    participant LLM as LLM Provider
+
+    Browser->>Phoenix: message + organization_public_id + org widget token
+    Phoenix->>Auth: validate token, origin, organization, assistant
+    Auth-->>Phoenix: assistant runtime scope
+    Phoenix->>Assistant: load active knowledge scope
+    Assistant-->>Phoenix: allowed tenant IDs
+    Phoenix->>RAG: search query within allowed tenant IDs
+    RAG-->>Phoenix: tenant-scoped product candidates
+    Phoenix->>Live: group candidates by owning connection
+    Live->>Store: bounded read-only live facts
+    Store-->>Live: price stock availability
+    Live-->>Phoenix: enriched candidates
+    Phoenix->>LLM: prompt with safe evidence and scope labels
+    LLM-->>Phoenix: validated final answer
+    Phoenix-->>Browser: safe text and public product citations

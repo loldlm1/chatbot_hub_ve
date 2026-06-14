@@ -1,0 +1,17 @@
+flowchart TB
+    Request[Browser request] --> Kind{Widget kind}
+
+    Kind -->|tenant| TenantAuth[Validate tenant_public_id<br/>widget token<br/>tenant origin]
+    TenantAuth --> TenantScope[Tenants.Scope]
+    TenantScope --> TenantChat[Tenant widget chat]
+
+    Kind -->|organization| OrgAuth[Validate organization_public_id<br/>organization widget token<br/>organization origin]
+    OrgAuth --> OrgState[Active organization<br/>active assistant<br/>enabled widget settings]
+    OrgState --> RuntimeScope[Assistant Runtime Scope]
+    RuntimeScope --> KnowledgeScope[Load active knowledge scope]
+    KnowledgeScope --> OrgChat[Organization widget chat]
+
+    OrgAuth -->|invalid| SafeError[Safe public error]
+    TenantAuth -->|invalid| SafeError
+
+    SafeError -. no secrets .-> Request

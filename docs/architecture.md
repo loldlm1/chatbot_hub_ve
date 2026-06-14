@@ -1,20 +1,52 @@
 # Architecture
 
-`ChatbotHubVe` is a private multi-tenant chatbot hub for Venezuela. The MVP is focused on e-commerce because the first workflows are product discovery, stock/price facts, store policies, recommendations, and custom store APIs.
+`ChatbotHubVe` is the current Phoenix runtime for **Agentic Assistant Platform
+VE**, a private multi-tenant agentic assistant platform for Venezuela. The MVP
+is focused on e-commerce because the first workflows are product discovery,
+stock/price facts, store policies, recommendations, and custom store APIs.
 
-The app name stays broader than e-commerce so the core can support future verticals without a rename. Keep reusable concerns in hub contexts and isolate e-commerce code under explicit contexts.
+The product name is broader than e-commerce so the core can support future
+verticals without another product rebrand. Keep reusable concerns in core
+platform contexts and isolate e-commerce code under explicit contexts.
+
+The OTP app name remains `chatbot_hub_ve` and the Elixir namespace remains
+`ChatbotHubVe` during Phase 54. See `docs/platform-rebrand.md` for the technical
+rename gate.
 
 ## Core Boundaries
 
 - `Accounts`: internal operators and admin authentication.
+- `Organizations`: malls, franchises, networks, allowed organization origins,
+  and many-to-many organization/tenant membership.
 - `Tenants`: tenant records, status, tiers, origins, and settings.
 - `ApiKeys`: widget keys, integration/admin keys, scopes, digests, rotation, and revocation.
 - `Widget`: tenant-scoped storefront widget settings, public config projection, iframe runtime contract, and install snippet support.
+- `Assistants`: role-specific agentic assistants, bounded expertise profiles,
+  and explicit knowledge scopes.
 - `Chat`: sessions, recent redacted messages, summaries, response lifecycle.
 - `LLM`: provider routing, model catalog, usage normalization, cost accounting.
 - `RAG`: retrieval, grounding traces, prompt context assembly.
 - `Usage`: message/token/cost events and daily rollups.
 - `Audit`: operator and security events.
+
+## Phase 54 Organization Architecture
+
+Phase 54 introduces the organization model that lets a tenant belong to many
+groups, such as both a mall and a franchise. Organization membership must use an
+explicit join table; do not add `tenants.organization_id`.
+
+Agentic assistants are role-specific. The current storefront assistant maps to a
+tenant e-commerce assistant. Organization assistants use explicit knowledge
+scopes that list the tenant catalogs they may search. Cross-tenant retrieval is
+allowed only through those active knowledge scopes, and live facts are still
+resolved from each product's owning e-commerce connection.
+
+Phase 54 architecture references:
+
+- `docs/platform-rebrand.md`
+- `docs/organization-tenant-model.md`
+- `docs/db-architecture-v1.md`
+- `docs/diagrams/phase-54/`
 
 ## Phase 51 Admin Baseline
 
@@ -54,6 +86,11 @@ Browser chat identity uses:
 - anonymous `session_id`
 
 The current widget API exposes public config, session start/resume, synchronous user-message submit, and SSE streaming submit routes under `/api/v1/widget`. Requests must pass widget token verification and tenant-origin validation before a trusted tenant scope reaches the `Widget` or `Chat` contexts.
+
+Future organization widget identity uses an organization public ID, an
+organization widget token, the effective parent browser origin, and a
+server-derived assistant runtime scope. Organization widget traffic must not
+reuse tenant widget tokens to impersonate tenant widgets.
 
 The storefront embed uses `/widget/v1/embed.js` to inject a hub-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
 

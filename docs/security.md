@@ -10,6 +10,27 @@ Security decisions are part of the architecture, not optional hardening.
 - Future private contexts should accept a trusted `ChatbotHubVe.Tenants.Scope` rather than raw tenant IDs from params. Browser/API identity must be resolved to a scope before private data is queried.
 - Tenant browser origins are allowlist data for future widget requests. They complement widget tokens, but they do not authenticate server-to-server integrations.
 
+## Organization Isolation
+
+- Organization records are security boundaries for malls, franchises, networks,
+  and future organization admins.
+- A tenant may belong to many organizations, so organization access must be
+  represented by membership rows and not by a single tenant parent column.
+- Organization-scoped reads must filter by organization and active
+  organization/tenant membership inside context/query functions.
+- Organization assistants may search only tenants included in their active
+  knowledge scope. Do not turn organization retrieval into global tenant search.
+- Browser clients must never authorize cross-tenant retrieval by submitting raw
+  tenant IDs. The server must derive allowed tenant IDs from the authenticated
+  organization widget token, active organization, active assistant, and active
+  knowledge scope.
+- Organization widget origins are organization allowlist data. They do not
+  authorize tenant widget APIs or server-to-server integrations.
+- Public organization widget responses may include safe store display labels
+  but must not expose tenant database IDs, organization database IDs,
+  connection setting IDs, token prefixes, digests, raw metadata, credentials,
+  raw tool payloads, prompts, provider bodies, or hidden reasoning.
+
 ## Tokens
 
 - Widget tokens are browser-safe, origin-restricted, and low privilege.
@@ -106,6 +127,14 @@ tenant workspace.
 - Workflow contracts, route lists, tenant expertise text, provider prompts, and
   read-only tool payloads remain server-owned and are not exposed through public
   widget config.
+
+Organization widget routes are a separate boundary from tenant widget routes.
+They require an organization public ID, an organization widget token, an allowed
+organization origin, an active organization, an active organization assistant,
+and enabled organization widget settings before an assistant runtime scope can
+reach `Chat` or `RAG`. Organization widget credentials are browser-safe only for
+their organization widget scope; they must not authenticate tenant widget APIs,
+integration APIs, admin APIs, or e-commerce source APIs.
 
 ## Message Data
 
@@ -252,6 +281,9 @@ allowlisted structured-output retention policies.
 ## RAG Boundary
 
 - RAG retrieval must require a trusted tenant scope and filter by tenant at the context/query layer.
+- Organization RAG retrieval must require a trusted assistant runtime scope and
+  filter by the active tenant IDs in that assistant's knowledge scope at the
+  context/query layer.
 - Retrieval traces may store query hashes, bounded redacted query text, retrieval mode, scores, citation keys, external product IDs, and safe citation metadata.
 - Retrieval traces must not store raw prompts, unredacted customer messages, provider request/response bodies, widget tokens, integration/admin tokens, provider keys, or raw e-commerce credentials.
 - Product citations exposed to the widget may include browser-safe product titles, URLs, images, and confirmed live-fact fields.

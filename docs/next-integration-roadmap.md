@@ -171,10 +171,24 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Phase 51 Admin LLM Operations UX And Audit Alignment:
   complete. Detailed implementation plan archived at
   `docs/archive/phase-51-admin-llm-operations-ux-and-audit-alignment-plan.md`.
+- Phase 52 Workflow Reliability, Prompt Visibility, And Widget Progress UX:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-52-workflow-reliability-ux-plan.md`.
+- Phase 53 Agentic Workflow Capability Routing And Retry Economics:
+  complete. Detailed implementation plan archived at
+  `docs/archive/phase-53-agentic-workflow-capability-routing-and-retry-economics-plan.md`.
+- Phase 54 Agentic Assistant Platform Organization Architecture:
+  in progress. Sprint 1 records the product rebrand, organization/tenant model,
+  DB architecture V1, and compact diagrams. Later Sprints add Organizations,
+  agentic assistants, runtime assistant scopes, and cross-tenant RAG. Detailed
+  implementation plan lives at
+  `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`.
 
 ## Planning Principles
 
 - Build tenant isolation before user-facing or provider-facing features.
+- Build organization membership and explicit knowledge scopes before any
+  cross-tenant assistant behavior.
 - Build token and security boundaries before browser chat or admin screens.
 - Build fake/local behaviours before real external providers.
 - Keep the first e-commerce contract read-only.
