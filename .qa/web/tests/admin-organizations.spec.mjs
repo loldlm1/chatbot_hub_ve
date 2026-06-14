@@ -69,8 +69,16 @@ test("admin organizations page creates an organization and manages its scope", a
   await originForm.getByRole("button", { name: "Add" }).click();
 
   await expect(page.getByText("https://phase54-mall.example.test")).toBeVisible();
-  await expect(page.getByText("widget tokens")).toBeVisible();
   await expect(page.getByText("integration credentials")).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Organization widget tokens" })).toBeVisible();
+  const tokenForm = page.locator('form[phx-submit="create_widget_key"]');
+  await tokenForm.getByLabel("Token name").fill(`Phase 54 Browser Token ${Date.now()}`);
+  await tokenForm.getByRole("button", { name: "Create token" }).click();
+  await expect(page.locator('[data-test-id="organization-widget-token"]')).toContainText(
+    "aap_org_wgt_"
+  );
+  await expect(page.locator("body")).not.toContainText("chv_");
   await expectNoDocumentOverflow(page);
 
   await page.setViewportSize({ width: 375, height: 667 });

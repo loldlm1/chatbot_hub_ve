@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.OrganizationsFixtures do
+  alias ChatbotHubVe.OrganizationWidget
   alias ChatbotHubVe.Organizations
 
   def unique_organization_name do
@@ -37,5 +38,24 @@ defmodule ChatbotHubVe.OrganizationsFixtures do
     attrs = Enum.into(attrs, %{origin: unique_organization_origin()})
     {:ok, origin} = Organizations.add_origin(organization, attrs)
     origin
+  end
+
+  def organization_widget_settings_fixture(organization, attrs \\ %{}) do
+    attrs = Map.new(attrs)
+
+    {:ok, settings} =
+      organization
+      |> OrganizationWidget.get_or_create_settings()
+      |> then(fn {:ok, settings} ->
+        OrganizationWidget.update_settings(organization, settings, attrs)
+      end)
+
+    settings
+  end
+
+  def organization_widget_key_fixture(organization, attrs \\ %{}) do
+    attrs = Enum.into(attrs, %{name: "Organization widget #{System.unique_integer([:positive])}"})
+    {:ok, result} = OrganizationWidget.create_key(organization, attrs)
+    result
   end
 end

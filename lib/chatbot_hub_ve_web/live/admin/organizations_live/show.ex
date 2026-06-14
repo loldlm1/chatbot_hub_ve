@@ -3,8 +3,11 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
 
   import ChatbotHubVeWeb.AdminComponents
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.OrganizationWidget
   alias ChatbotHubVe.Organizations
   alias ChatbotHubVe.Organizations.OrganizationTenant
+  alias ChatbotHubVe.Organizations.WidgetSettings
   alias ChatbotHubVe.Tenants
   alias ChatbotHubVeWeb.AdminAudit
 
@@ -18,6 +21,8 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
      |> assign(:organization, organization)
      |> assign(:membership_form, membership_form())
      |> assign(:origin_form, origin_form())
+     |> assign(:widget_key_form, widget_key_form())
+     |> assign(:new_widget_token, nil)
      |> load_workspace()}
   end
 
@@ -109,16 +114,155 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
     end
   end
 
+  def handle_event("update_widget_settings", %{"widget_settings" => attrs}, socket) do
+    organization = socket.assigns.organization
+    settings = socket.assigns.organization_widget_settings
+
+    case OrganizationWidget.update_settings(organization, settings, attrs) do
+      {:ok, settings} ->
+        AdminAudit.record_socket(socket, "admin.organization_widget_settings.update",
+          target_type: "organization_widget_settings",
+          target_id: settings.id,
+          metadata: %{
+            organization_id: organization.id,
+            assistant_id: settings.assistant_id,
+            enabled: settings.enabled
+          }
+        )
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "Organization widget settings saved.")
+         |> assign(:new_widget_token, nil)
+         |> load_workspace()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> assign(:organization_widget_settings_form, to_form(changeset, as: :widget_settings))}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> put_flash(:error, "Organization widget settings could not be saved.")}
+    end
+  end
+
+  def handle_event("create_widget_key", %{"widget_key" => attrs}, socket) do
+    organization = socket.assigns.organization
+
+    case OrganizationWidget.create_key(organization, attrs) do
+      {:ok, %{widget_key: widget_key, raw_token: raw_token}} ->
+        AdminAudit.record_socket(socket, "admin.organization_widget_key.create",
+          target_type: "organization_widget_key",
+          target_id: widget_key.id,
+          metadata: %{
+            organization_id: organization.id,
+            assistant_id: widget_key.assistant_id,
+            status: widget_key.status,
+            scope_count: length(widget_key.scopes)
+          }
+        )
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "Organization widget token created.")
+         |> assign(:new_widget_token, raw_token)
+         |> assign(:widget_key_form, widget_key_form())
+         |> load_workspace()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> assign(:widget_key_form, to_form(changeset, as: :widget_key))}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> put_flash(:error, "Organization widget token could not be created.")}
+    end
+  end
+
+  def handle_event("rotate_widget_key", %{"id" => key_id}, socket) do
+    organization = socket.assigns.organization
+
+    with {:ok, key_id} <- parse_id(key_id),
+         {:ok, %{widget_key: widget_key, raw_token: raw_token, replaced_key: replaced_key}} <-
+           OrganizationWidget.rotate_key(organization, key_id) do
+      AdminAudit.record_socket(socket, "admin.organization_widget_key.rotate",
+        target_type: "organization_widget_key",
+        target_id: widget_key.id,
+        metadata: %{
+          organization_id: organization.id,
+          assistant_id: widget_key.assistant_id,
+          replaced_key_id: replaced_key.id,
+          scope_count: length(widget_key.scopes)
+        }
+      )
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Organization widget token rotated.")
+       |> assign(:new_widget_token, raw_token)
+       |> load_workspace()}
+    else
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> put_flash(:error, "Organization widget token could not be rotated.")}
+    end
+  end
+
+  def handle_event("revoke_widget_key", %{"id" => key_id}, socket) do
+    organization = socket.assigns.organization
+
+    with {:ok, key_id} <- parse_id(key_id),
+         {:ok, widget_key} <- OrganizationWidget.revoke_key(organization, key_id) do
+      AdminAudit.record_socket(socket, "admin.organization_widget_key.revoke",
+        target_type: "organization_widget_key",
+        target_id: widget_key.id,
+        metadata: %{
+          organization_id: organization.id,
+          assistant_id: widget_key.assistant_id,
+          status: widget_key.status
+        }
+      )
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Organization widget token revoked.")
+       |> assign(:new_widget_token, nil)
+       |> load_workspace()}
+    else
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:new_widget_token, nil)
+         |> put_flash(:error, "Organization widget token was not found.")}
+    end
+  end
+
   defp load_workspace(socket) do
     organization = socket.assigns.organization
     memberships = Organizations.list_memberships(organization)
     origins = Organizations.list_origins(organization)
     tenants = Tenants.list_tenants(status: "active")
+    {widget_settings, widget_settings_form} = widget_settings_assigns(organization)
+    widget_keys = OrganizationWidget.list_keys(organization)
 
     socket
     |> assign(:memberships, memberships)
     |> assign(:origins, origins)
     |> assign(:tenant_options, tenant_options(tenants))
+    |> assign(:assistant_options, assistant_options(organization, widget_settings))
+    |> assign(:organization_widget_settings, widget_settings)
+    |> assign(:organization_widget_settings_form, widget_settings_form)
+    |> assign(:organization_widget_keys, widget_keys)
   end
 
   defp membership_form(attrs \\ %{}) do
@@ -142,8 +286,58 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
     |> to_form(as: :origin)
   end
 
+  defp widget_key_form(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{"name" => "Organization widget"})
+    |> to_form(as: :widget_key)
+  end
+
+  defp widget_settings_assigns(organization) do
+    case OrganizationWidget.get_or_create_settings(organization) do
+      {:ok, %WidgetSettings{} = settings} ->
+        {settings,
+         settings |> OrganizationWidget.change_settings() |> to_form(as: :widget_settings)}
+
+      {:error, _reason} ->
+        settings = %WidgetSettings{organization_id: organization.id}
+
+        {settings,
+         settings |> OrganizationWidget.change_settings() |> to_form(as: :widget_settings)}
+    end
+  end
+
   defp tenant_options(tenants) do
     [{"Select tenant", ""} | Enum.map(tenants, &{"#{&1.name} (#{&1.public_id})", &1.id})]
+  end
+
+  defp assistant_options(organization, %WidgetSettings{} = settings) do
+    assistants =
+      Assistants.list_assistants(
+        scope_type: "organization",
+        organization_id: organization.id,
+        status: "active"
+      )
+
+    options =
+      Enum.map(assistants, fn assistant ->
+        {"#{assistant.name} (#{assistant.role})", assistant.id}
+      end)
+
+    current_selected? = Enum.any?(assistants, &(&1.id == settings.assistant_id))
+
+    cond do
+      options == [] ->
+        [{"No active organization assistant", ""}]
+
+      current_selected? ->
+        options
+
+      is_integer(settings.assistant_id) ->
+        [{"Current assistant", settings.assistant_id} | options]
+
+      true ->
+        options
+    end
   end
 
   defp parse_id(value) when is_integer(value), do: {:ok, value}
@@ -293,13 +487,120 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
       </section>
 
       <p class="rounded-lg border border-base-300 bg-base-100 p-4 text-xs leading-5 text-base-content/60">
-        This workspace stores organization membership and origin allowlists only. It does not expose
-        widget tokens, integration credentials, prompts, transcripts, provider payloads, or raw tool
-        data.
+        This workspace stores organization membership, origin allowlists, and widget token digests.
+        It does not expose integration credentials, prompts, transcripts, provider payloads, or raw
+        tool data.
       </p>
+
+      <section class="rounded-lg border border-base-300 bg-base-100 p-4">
+        <div class="flex flex-col gap-1">
+          <h2 class="font-semibold">Organization widget tokens</h2>
+          <p class="text-sm text-base-content/60">
+            Tokens authorize the private organization assistant widget for allowed origins.
+          </p>
+        </div>
+
+        <div
+          :if={@new_widget_token}
+          class="mt-4 rounded-md border border-success/30 bg-success/10 p-3"
+        >
+          <p class="text-sm font-medium text-success">New token</p>
+          <code
+            class="mt-2 block overflow-x-auto rounded bg-base-200 p-2 font-mono text-xs"
+            data-test-id="organization-widget-token"
+          >
+            {@new_widget_token}
+          </code>
+        </div>
+
+        <div class="mt-4 grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+          <div class="space-y-4">
+            <.form
+              :let={f}
+              for={@organization_widget_settings_form}
+              phx-submit="update_widget_settings"
+              class="grid gap-3"
+            >
+              <.input
+                field={f[:assistant_id]}
+                type="select"
+                label="Assistant"
+                options={@assistant_options}
+              />
+              <.input field={f[:enabled]} type="checkbox" label="Widget enabled" />
+              <.input field={f[:launcher_label]} label="Launcher label" />
+              <.input field={f[:primary_color]} label="Primary color" />
+              <button type="submit" class="btn btn-primary">Save settings</button>
+            </.form>
+
+            <.form
+              :let={f}
+              for={@widget_key_form}
+              phx-submit="create_widget_key"
+              class="grid gap-3"
+            >
+              <.input field={f[:name]} label="Token name" />
+              <button type="submit" class="btn btn-secondary">Create token</button>
+            </.form>
+          </div>
+
+          <div class="admin-table-region">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>Prefix</th>
+                  <th>Assistant</th>
+                  <th>Last used</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={key <- @organization_widget_keys}>
+                  <td>{key.name}</td>
+                  <td><.badge value={key.status} /></td>
+                  <td class="font-mono text-xs">{key.token_prefix}</td>
+                  <td>{key.assistant && key.assistant.role}</td>
+                  <td>{timestamp_label(key.last_used_at)}</td>
+                  <td class="text-right">
+                    <div class="join">
+                      <button
+                        type="button"
+                        class="btn join-item btn-ghost btn-xs"
+                        phx-click="rotate_widget_key"
+                        phx-value-id={key.id}
+                      >
+                        Rotate
+                      </button>
+                      <button
+                        :if={key.status == "active"}
+                        type="button"
+                        class="btn join-item btn-ghost btn-xs text-error"
+                        phx-click="revoke_widget_key"
+                        phx-value-id={key.id}
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr :if={@organization_widget_keys == []}>
+                  <td colspan="6" class="text-base-content/60">
+                    No organization widget tokens have been created.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </Layouts.app>
     """
   end
+
+  defp timestamp_label(nil), do: "Never"
+  defp timestamp_label(%DateTime{} = datetime), do: Calendar.strftime(datetime, "%Y-%m-%d %H:%M")
 
   defp option_labels(values), do: Enum.map(values, &{String.capitalize(&1), &1})
 end
