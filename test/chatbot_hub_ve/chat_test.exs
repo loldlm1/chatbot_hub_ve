@@ -5,6 +5,9 @@ defmodule ChatbotHubVe.ChatTest do
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
+  alias ChatbotHubVe.Tenants
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -209,6 +212,67 @@ defmodule ChatbotHubVe.ChatTest do
       assert "is invalid" in errors_on(changeset).role
       assert "must be greater than 0" in errors_on(changeset).sequence
       assert "can't be blank" in errors_on(changeset).retention_until
+    end
+  end
+
+  describe "runtime scopes" do
+    test "organization runtime sessions and messages are isolated from tenants and other organizations" do
+      tenant = tenant_fixture()
+      organization = organization_fixture()
+      organization_tenant_fixture(organization, tenant)
+      {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+      knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+      {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
+      {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
+
+      other_organization = organization_fixture()
+
+      {:ok, other_assistant} =
+        Assistants.ensure_default_organization_assistant(other_organization)
+
+      {:ok, other_runtime_scope} = RuntimeScope.from_organization_assistant(other_assistant)
+      tenant_scope = Tenants.scope_for_tenant(tenant)
+
+      assert {:ok, %Session{} = session} =
+               Chat.start_session(runtime_scope, %{
+                 origin: "https://mall.example.com",
+                 metadata: %{locale: "es-VE", unsafe: "not stored"}
+               })
+
+      assert session.scope_type == "organization"
+      assert session.tenant_id == nil
+      assert session.organization_id == organization.id
+      assert session.assistant_id == assistant.id
+      assert session.metadata == %{"locale" => "es-VE"}
+
+      assert Chat.get_session_by_public_id(runtime_scope, session.public_id).id == session.id
+      assert Chat.get_session_by_public_id(tenant_scope, session.public_id) == nil
+      assert Chat.get_session_by_public_id(other_runtime_scope, session.public_id) == nil
+
+      assert {:ok, %{message: user_message}} =
+               Chat.append_user_message(runtime_scope, session, "Mi correo es ana@example.com")
+
+      assert user_message.scope_type == "organization"
+      assert user_message.tenant_id == nil
+      assert user_message.organization_id == organization.id
+      assert user_message.assistant_id == assistant.id
+      assert user_message.content_redacted =~ "[EMAIL]"
+
+      assert {:ok, %{message: assistant_message}} =
+               Chat.append_assistant_message(runtime_scope, session.public_id, "**Hola** [P1]")
+
+      assert assistant_message.content_redacted == "Hola"
+
+      assert Enum.map(Chat.list_recent_messages(runtime_scope, session), & &1.role) == [
+               "user",
+               "assistant"
+             ]
+
+      assert {:error, :not_found} =
+               Chat.append_user_message(other_runtime_scope, session.public_id, "Cross scope")
+
+      assert {:error, :not_found} = Chat.list_recent_messages(other_runtime_scope, session)
+      assert {:error, :not_found} = Chat.list_recent_messages(tenant_scope, session)
     end
   end
 end

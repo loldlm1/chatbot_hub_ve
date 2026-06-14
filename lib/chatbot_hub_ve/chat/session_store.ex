@@ -1,16 +1,31 @@
 defmodule ChatbotHubVe.Chat.SessionStore do
+  import Ecto.Query
+
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
   @session_collision_attempts 3
 
-  def start_session(%Scope{} = scope, attrs \\ %{}) do
+  def start_session(scope, attrs \\ %{})
+
+  def start_session(%Scope{} = scope, attrs) do
+    do_start_session(scope, attrs, @session_collision_attempts)
+  end
+
+  def start_session(%RuntimeScope{} = scope, attrs) do
     do_start_session(scope, attrs, @session_collision_attempts)
   end
 
   def get(%Scope{} = scope, id) do
     Repo.get_by(Session, id: id, tenant_id: scope.tenant_id)
+  end
+
+  def get(%RuntimeScope{} = scope, id) do
+    Session
+    |> where_runtime_scope(scope)
+    |> Repo.get(id)
   end
 
   def get_by_public_id(%Scope{} = scope, public_id) when is_binary(public_id) do
@@ -19,7 +34,24 @@ defmodule ChatbotHubVe.Chat.SessionStore do
 
   def get_by_public_id(%Scope{}, _public_id), do: nil
 
-  def resume(%Scope{} = scope, public_id, attrs \\ %{}) when is_binary(public_id) do
+  def get_by_public_id(%RuntimeScope{} = scope, public_id) when is_binary(public_id) do
+    Session
+    |> where_runtime_scope(scope)
+    |> Repo.get_by(public_id: public_id)
+  end
+
+  def get_by_public_id(%RuntimeScope{}, _public_id), do: nil
+
+  def resume(scope, public_id, attrs \\ %{})
+
+  def resume(%Scope{} = scope, public_id, attrs) when is_binary(public_id) do
+    case get_by_public_id(scope, public_id) do
+      %Session{} = session -> touch(session, attrs)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  def resume(%RuntimeScope{} = scope, public_id, attrs) when is_binary(public_id) do
     case get_by_public_id(scope, public_id) do
       %Session{} = session -> touch(session, attrs)
       nil -> {:error, :not_found}
@@ -37,6 +69,18 @@ defmodule ChatbotHubVe.Chat.SessionStore do
   def resume_widget(%Scope{}, _public_id, _origin), do: {:error, :not_found}
 
   def close(%Scope{} = scope, public_id) do
+    case get_by_public_id(scope, public_id) do
+      %Session{} = session ->
+        session
+        |> Session.update_changeset(%{status: "closed"})
+        |> Repo.update()
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  def close(%RuntimeScope{} = scope, public_id) do
     case get_by_public_id(scope, public_id) do
       %Session{} = session ->
         session
@@ -66,6 +110,12 @@ defmodule ChatbotHubVe.Chat.SessionStore do
     if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
+  def ensure_scope(%Scope{} = scope, %Session{} = session), do: ensure_tenant(scope, session)
+
+  def ensure_scope(%RuntimeScope{} = scope, %Session{} = session) do
+    if runtime_session?(scope, session), do: :ok, else: {:error, :not_found}
+  end
+
   def ensure_origin(%Session{origin: session_origin}, request_origin) do
     if session_origin == request_origin, do: :ok, else: {:error, :not_found}
   end
@@ -87,13 +137,12 @@ defmodule ChatbotHubVe.Chat.SessionStore do
 
   def utc_now, do: DateTime.utc_now(:second)
 
-  defp do_start_session(%Scope{} = scope, attrs, attempts) when attempts > 0 do
+  defp do_start_session(scope, attrs, attempts) when attempts > 0 do
     now = utc_now()
 
     attrs =
       Map.merge(
         %{
-          tenant_id: scope.tenant_id,
           public_id: Session.generate_public_id(),
           status: "active",
           started_at: now,
@@ -101,8 +150,9 @@ defmodule ChatbotHubVe.Chat.SessionStore do
           metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
           expires_at: expires_at(now)
         },
-        Map.take(Map.new(attrs), [:origin, :anonymous_ref])
+        owner_attrs(scope)
       )
+      |> Map.merge(Map.take(Map.new(attrs), [:origin, :anonymous_ref]))
 
     %Session{}
     |> Session.create_changeset(attrs)
@@ -121,6 +171,37 @@ defmodule ChatbotHubVe.Chat.SessionStore do
   end
 
   defp do_start_session(_scope, _attrs, 0), do: {:error, :public_id_collision}
+
+  defp owner_attrs(%Scope{} = scope), do: %{scope_type: "tenant", tenant_id: scope.tenant_id}
+  defp owner_attrs(%RuntimeScope{} = scope), do: RuntimeScope.owner_attrs(scope)
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    tenant_id = scope.tenant_id
+
+    where(query, [session], session.scope_type == "tenant" and session.tenant_id == ^tenant_id)
+  end
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    organization_id = scope.organization_id
+    assistant_id = scope.assistant_id
+
+    where(
+      query,
+      [session],
+      session.scope_type == "organization" and
+        session.organization_id == ^organization_id and
+        session.assistant_id == ^assistant_id
+    )
+  end
+
+  defp runtime_session?(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do
+    session.scope_type == "tenant" and session.tenant_id == scope.tenant_id
+  end
+
+  defp runtime_session?(%RuntimeScope{scope_type: "organization"} = scope, %Session{} = session) do
+    session.scope_type == "organization" and session.organization_id == scope.organization_id and
+      session.assistant_id == scope.assistant_id
+  end
 
   defp safe_metadata(metadata) when is_map(metadata) do
     metadata

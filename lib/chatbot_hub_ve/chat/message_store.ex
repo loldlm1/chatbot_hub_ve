@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.MessageStore do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.Chat.Session
@@ -27,6 +28,22 @@ defmodule ChatbotHubVe.Chat.MessageStore do
     end
   end
 
+  def append_user(%RuntimeScope{} = scope, %Session{} = session, content, attrs) do
+    with :ok <- SessionStore.ensure_scope(scope, session),
+         {:ok, session} <- SessionStore.ensure_active(session),
+         {:ok, content} <- validate_user_message(content) do
+      append(scope, session, "user", content, attrs)
+    end
+  end
+
+  def append_user(%RuntimeScope{} = scope, session_public_id, content, attrs)
+      when is_binary(session_public_id) do
+    case SessionStore.get_by_public_id(scope, session_public_id) do
+      %Session{} = session -> append_user(scope, session, content, attrs)
+      nil -> {:error, :not_found}
+    end
+  end
+
   def append_assistant(scope, session_or_public_id, content, attrs \\ [])
 
   def append_assistant(%Scope{} = scope, %Session{} = session, content, attrs) do
@@ -45,12 +62,53 @@ defmodule ChatbotHubVe.Chat.MessageStore do
     end
   end
 
-  def list_recent(%Scope{} = scope, %Session{} = session, opts \\ []) do
+  def append_assistant(%RuntimeScope{} = scope, %Session{} = session, content, attrs) do
+    with :ok <- SessionStore.ensure_scope(scope, session),
+         {:ok, session} <- SessionStore.ensure_active(session),
+         {:ok, content} <- validate_assistant_message(normalize_assistant_output(content)) do
+      append(scope, session, "assistant", content, attrs)
+    end
+  end
+
+  def append_assistant(%RuntimeScope{} = scope, session_public_id, content, attrs)
+      when is_binary(session_public_id) do
+    case SessionStore.get_by_public_id(scope, session_public_id) do
+      %Session{} = session -> append_assistant(scope, session, content, attrs)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  def list_recent(scope, session, opts \\ [])
+
+  def list_recent(%Scope{} = scope, %Session{} = session, opts) do
     with :ok <- SessionStore.ensure_tenant(scope, session) do
       base_query =
         Message
         |> where([message], message.tenant_id == ^scope.tenant_id)
         |> where([message], message.chat_session_id == ^session.id)
+
+      case Keyword.get(opts, :limit) do
+        limit when is_integer(limit) and limit > 0 ->
+          base_query
+          |> order_by([message], desc: message.sequence)
+          |> limit(^limit)
+          |> Repo.all()
+          |> Enum.reverse()
+
+        _other ->
+          base_query
+          |> order_by([message], asc: message.sequence)
+          |> Repo.all()
+      end
+    end
+  end
+
+  def list_recent(%RuntimeScope{} = scope, %Session{} = session, opts) do
+    with :ok <- SessionStore.ensure_scope(scope, session) do
+      base_query =
+        Message
+        |> where([message], message.chat_session_id == ^session.id)
+        |> where_runtime_scope(scope)
 
       case Keyword.get(opts, :limit) do
         limit when is_integer(limit) and limit > 0 ->
@@ -117,7 +175,7 @@ defmodule ChatbotHubVe.Chat.MessageStore do
 
   def validate_user_message(_content), do: {:error, :message_required}
 
-  defp append(%Scope{} = scope, %Session{} = session, role, content, attrs) do
+  defp append(scope, %Session{} = session, role, content, attrs) do
     Repo.transaction(fn ->
       session = Repo.get!(Session, session.id)
 
@@ -127,17 +185,19 @@ defmodule ChatbotHubVe.Chat.MessageStore do
           {content_redacted, redaction_metadata} = Redactor.redact(content)
           now = SessionStore.utc_now()
 
-          message_attrs = %{
-            tenant_id: scope.tenant_id,
-            chat_session_id: session.id,
-            role: role,
-            sequence: sequence,
-            content_redacted: content_redacted,
-            content_hash: :crypto.hash(:sha256, content_redacted),
-            redaction_metadata: redaction_metadata,
-            metadata: safe_message_metadata(role, fetch_attr(attrs, :metadata, %{})),
-            retention_until: SessionStore.retention_until(now)
-          }
+          message_attrs =
+            scope
+            |> owner_attrs()
+            |> Map.merge(%{
+              chat_session_id: session.id,
+              role: role,
+              sequence: sequence,
+              content_redacted: content_redacted,
+              content_hash: :crypto.hash(:sha256, content_redacted),
+              redaction_metadata: redaction_metadata,
+              metadata: safe_message_metadata(role, fetch_attr(attrs, :metadata, %{})),
+              retention_until: SessionStore.retention_until(now)
+            })
 
           with {:ok, message} <-
                  %Message{}
@@ -162,12 +222,39 @@ defmodule ChatbotHubVe.Chat.MessageStore do
     end)
     |> case do
       {:ok, result} ->
-        _ignored = Usage.record_message(scope, result.message)
+        _ignored = record_message(scope, result.message)
         {:ok, result}
 
       {:error, error} ->
         {:error, error}
     end
+  end
+
+  defp owner_attrs(%Scope{} = scope), do: %{scope_type: "tenant", tenant_id: scope.tenant_id}
+  defp owner_attrs(%RuntimeScope{} = scope), do: RuntimeScope.owner_attrs(scope)
+
+  defp record_message(%Scope{} = scope, %Message{} = message),
+    do: Usage.record_message(scope, message)
+
+  defp record_message(%RuntimeScope{}, %Message{}), do: :ok
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    tenant_id = scope.tenant_id
+
+    where(query, [message], message.scope_type == "tenant" and message.tenant_id == ^tenant_id)
+  end
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    organization_id = scope.organization_id
+    assistant_id = scope.assistant_id
+
+    where(
+      query,
+      [message],
+      message.scope_type == "organization" and
+        message.organization_id == ^organization_id and
+        message.assistant_id == ^assistant_id
+    )
   end
 
   defp validate_assistant_message(content) when is_binary(content) do

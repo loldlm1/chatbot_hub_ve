@@ -7,10 +7,54 @@ defmodule ChatbotHubVe.ChatTurnTest do
   alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.Chat.Workers.TurnWorker
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.LLM.Attempts
+
+  test "runtime turns can be persisted for organization assistants without tenant worker enqueue" do
+    tenant = tenant_fixture()
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
+    {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
+    {:ok, session} = Chat.start_session(runtime_scope, origin: "https://mall.example.com")
+
+    assert {:ok, %{turn: turn, created?: true}} =
+             Chat.start_runtime_turn(runtime_scope, session.public_id, "Hola mall",
+               client_turn_id: "org_runtime_turn_123"
+             )
+
+    assert turn.scope_type == "organization"
+    assert turn.tenant_id == nil
+    assert turn.organization_id == organization.id
+    assert turn.assistant_id == assistant.id
+    assert turn.user_message.scope_type == "organization"
+
+    assert %Turn{id: turn_id} = Chat.get_turn(runtime_scope, turn.id)
+    assert turn_id == turn.id
+    assert Chat.get_turn_by_public_id(runtime_scope, session, turn.public_id).id == turn.id
+    assert Enum.map(Chat.list_recent_turns(runtime_scope, session), & &1.id) == [turn.id]
+
+    assert {:ok, %{turn: same_turn, created?: false}} =
+             Chat.start_runtime_turn(runtime_scope, session.public_id, "Hola repetido",
+               client_turn_id: "org_runtime_turn_123"
+             )
+
+    assert same_turn.id == turn.id
+    assert Enum.map(Chat.list_recent_messages(runtime_scope, session), & &1.role) == ["user"]
+
+    other_organization = organization_fixture()
+    {:ok, other_assistant} = Assistants.ensure_default_organization_assistant(other_organization)
+    {:ok, other_runtime_scope} = RuntimeScope.from_organization_assistant(other_assistant)
+
+    assert Chat.get_turn(other_runtime_scope, turn.id) == nil
+    assert {:error, :not_found} = Chat.list_recent_turns(other_runtime_scope, session)
+  end
 
   test "widget turns dedupe repeated client ids and complete through one durable job" do
     scope = scope_fixture()

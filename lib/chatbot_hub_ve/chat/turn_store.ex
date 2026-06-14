@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.Chat.TurnStore do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.MessageStore
   alias ChatbotHubVe.Chat.Redactor
@@ -37,6 +38,20 @@ defmodule ChatbotHubVe.Chat.TurnStore do
   end
 
   def start(%Scope{}, _session_public_id, _content, _attrs), do: {:error, :not_found}
+
+  def start(%RuntimeScope{} = scope, session_public_id, content, attrs)
+      when is_binary(session_public_id) do
+    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
+         {:ok, client_turn_id} <- validate_client_turn_id(fetch_attr(attrs, :client_turn_id)),
+         {:ok, content} <- MessageStore.validate_user_message(content) do
+      create_or_get(scope, session, content, client_turn_id, attrs)
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def start(%RuntimeScope{}, _session_public_id, _content, _attrs), do: {:error, :not_found}
 
   def retry(%Scope{} = scope, session_public_id, turn_public_id)
       when is_binary(session_public_id) and is_binary(turn_public_id) do
@@ -78,6 +93,16 @@ defmodule ChatbotHubVe.Chat.TurnStore do
 
   def get(%Scope{}, _id), do: nil
 
+  def get(%RuntimeScope{} = scope, id) when is_integer(id) do
+    Turn
+    |> where([turn], turn.id == ^id)
+    |> where_runtime_scope(scope)
+    |> preload([:session, :user_message, :assistant_message])
+    |> Repo.one()
+  end
+
+  def get(%RuntimeScope{}, _id), do: nil
+
   def get_by_public_id(%Scope{} = scope, %Session{} = session, public_id)
       when is_binary(public_id) do
     Turn
@@ -92,7 +117,20 @@ defmodule ChatbotHubVe.Chat.TurnStore do
 
   def get_by_public_id(%Scope{}, %Session{}, _public_id), do: nil
 
-  def list_recent(%Scope{} = scope, %Session{} = session, opts \\ []) do
+  def get_by_public_id(%RuntimeScope{} = scope, %Session{} = session, public_id)
+      when is_binary(public_id) do
+    Turn
+    |> where([turn], turn.chat_session_id == ^session.id and turn.public_id == ^public_id)
+    |> where_runtime_scope(scope)
+    |> preload([:session, :user_message, :assistant_message])
+    |> Repo.one()
+  end
+
+  def get_by_public_id(%RuntimeScope{}, %Session{}, _public_id), do: nil
+
+  def list_recent(scope, session, opts \\ [])
+
+  def list_recent(%Scope{} = scope, %Session{} = session, opts) do
     with :ok <- SessionStore.ensure_tenant(scope, session) do
       Turn
       |> where([turn], turn.tenant_id == ^scope.tenant_id)
@@ -104,8 +142,20 @@ defmodule ChatbotHubVe.Chat.TurnStore do
     end
   end
 
+  def list_recent(%RuntimeScope{} = scope, %Session{} = session, opts) do
+    with :ok <- SessionStore.ensure_scope(scope, session) do
+      Turn
+      |> where([turn], turn.chat_session_id == ^session.id)
+      |> where_runtime_scope(scope)
+      |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
+      |> limit(^Keyword.get(opts, :limit, 12))
+      |> preload([:user_message, :assistant_message])
+      |> Repo.all()
+    end
+  end
+
   defp create_or_get(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          content,
          client_turn_id,
@@ -119,11 +169,7 @@ defmodule ChatbotHubVe.Chat.TurnStore do
         |> Repo.one!()
 
       with {:ok, session} <- SessionStore.ensure_active(session) do
-        case Repo.get_by(Turn,
-               tenant_id: scope.tenant_id,
-               chat_session_id: session.id,
-               client_turn_id: client_turn_id
-             ) do
+        case get_existing_turn(scope, session, client_turn_id) do
           %Turn{} = turn ->
             {:existing, TurnLifecycle.preload(turn)}
 
@@ -132,10 +178,9 @@ defmodule ChatbotHubVe.Chat.TurnStore do
             {content_redacted, redaction_metadata} = Redactor.redact(content)
 
             message_attrs =
-              MessageStore.widget_user_attrs(
+              user_message_attrs(
                 scope,
                 session,
-                MessageStore.next_sequence(session),
                 content_redacted,
                 redaction_metadata,
                 now,
@@ -148,13 +193,15 @@ defmodule ChatbotHubVe.Chat.TurnStore do
                    |> Repo.insert(),
                  {:ok, turn} <-
                    %Turn{}
-                   |> Turn.create_changeset(%{
-                     tenant_id: scope.tenant_id,
-                     chat_session_id: session.id,
-                     user_message_id: user_message.id,
-                     client_turn_id: client_turn_id,
-                     metadata: safe_metadata(fetch_attr(attrs, :metadata, %{}))
-                   })
+                   |> Turn.create_changeset(
+                     owner_attrs(scope)
+                     |> Map.merge(%{
+                       chat_session_id: session.id,
+                       user_message_id: user_message.id,
+                       client_turn_id: client_turn_id,
+                       metadata: safe_metadata(fetch_attr(attrs, :metadata, %{}))
+                     })
+                   )
                    |> Repo.insert(),
                  {:ok, session} <-
                    session
@@ -178,9 +225,9 @@ defmodule ChatbotHubVe.Chat.TurnStore do
         {:ok, %{turn: turn, created?: false}}
 
       {:ok, {:created, turn, _session, user_message}} ->
-        _ignored = Usage.record_message(scope, user_message)
+        _ignored = record_message(scope, user_message)
 
-        if fetch_attr(attrs, :enqueue?, true) == false do
+        if enqueue_turn?(scope, attrs) == false do
           {:ok, %{turn: turn, created?: true}}
         else
           with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
@@ -191,6 +238,95 @@ defmodule ChatbotHubVe.Chat.TurnStore do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  defp get_existing_turn(%Scope{} = scope, %Session{} = session, client_turn_id) do
+    Repo.get_by(Turn,
+      tenant_id: scope.tenant_id,
+      chat_session_id: session.id,
+      client_turn_id: client_turn_id
+    )
+  end
+
+  defp get_existing_turn(%RuntimeScope{} = scope, %Session{} = session, client_turn_id) do
+    Turn
+    |> where(
+      [turn],
+      turn.chat_session_id == ^session.id and turn.client_turn_id == ^client_turn_id
+    )
+    |> where_runtime_scope(scope)
+    |> Repo.one()
+  end
+
+  defp user_message_attrs(
+         %Scope{} = scope,
+         session,
+         content_redacted,
+         redaction_metadata,
+         now,
+         attrs
+       ) do
+    MessageStore.widget_user_attrs(
+      scope,
+      session,
+      MessageStore.next_sequence(session),
+      content_redacted,
+      redaction_metadata,
+      now,
+      attrs
+    )
+  end
+
+  defp user_message_attrs(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         content_redacted,
+         redaction_metadata,
+         now,
+         attrs
+       ) do
+    scope
+    |> owner_attrs()
+    |> Map.merge(%{
+      chat_session_id: session.id,
+      role: "user",
+      sequence: MessageStore.next_sequence(session),
+      content_redacted: content_redacted,
+      content_hash: :crypto.hash(:sha256, content_redacted),
+      redaction_metadata: redaction_metadata,
+      metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
+      retention_until: SessionStore.retention_until(now)
+    })
+  end
+
+  defp owner_attrs(%Scope{} = scope), do: %{scope_type: "tenant", tenant_id: scope.tenant_id}
+  defp owner_attrs(%RuntimeScope{} = scope), do: RuntimeScope.owner_attrs(scope)
+
+  defp record_message(%Scope{} = scope, %Message{} = message),
+    do: Usage.record_message(scope, message)
+
+  defp record_message(%RuntimeScope{}, %Message{}), do: :ok
+
+  defp enqueue_turn?(%Scope{}, attrs), do: fetch_attr(attrs, :enqueue?, true)
+  defp enqueue_turn?(%RuntimeScope{}, _attrs), do: false
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    tenant_id = scope.tenant_id
+
+    where(query, [turn], turn.scope_type == "tenant" and turn.tenant_id == ^tenant_id)
+  end
+
+  defp where_runtime_scope(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    organization_id = scope.organization_id
+    assistant_id = scope.assistant_id
+
+    where(
+      query,
+      [turn],
+      turn.scope_type == "organization" and
+        turn.organization_id == ^organization_id and
+        turn.assistant_id == ^assistant_id
+    )
   end
 
   defp validate_client_turn_id(value) when is_binary(value) do
