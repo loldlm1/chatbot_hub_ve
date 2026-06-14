@@ -162,6 +162,7 @@
 
 .admin-topbar__inner {
   display: flex;
+  min-width: 0;
   min-height: var(--admin-topbar-height);
   max-width: var(--admin-content-max);
   align-items: center;
@@ -173,7 +174,9 @@
 
 .admin-brand {
   display: inline-flex;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 0.75rem;
   color: var(--color-base-content);
@@ -221,6 +224,8 @@
 
 .admin-topbar__controls {
   display: flex;
+  flex: none;
+  min-width: 0;
   align-items: center;
   gap: 0.5rem;
 }
@@ -524,6 +529,7 @@
   position: absolute;
   top: calc(100% + 0.625rem);
   right: 0;
+  box-sizing: border-box;
   width: min(22rem, calc(100vw - 2rem));
   max-height: calc(100vh - 6rem);
   overflow: auto;
@@ -532,6 +538,24 @@
   padding: 0.75rem;
   background: var(--admin-surface);
   box-shadow: var(--admin-shadow);
+}
+
+@media (max-width: 30rem) {
+  .admin-topbar__inner {
+    gap: 0.5rem;
+  }
+
+  .admin-brand__context {
+    display: none;
+  }
+
+  .admin-mobile-menu__panel {
+    position: fixed;
+    top: calc(var(--admin-topbar-height) - 0.25rem);
+    right: var(--admin-space-page);
+    left: var(--admin-space-page);
+    width: auto;
+  }
 }
 
 .admin-mobile-menu__session {

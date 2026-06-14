@@ -29,6 +29,7 @@ defmodule ChatbotHubVe.DataCase do
       import ChatbotHubVe.ApiKeysFixtures
       import ChatbotHubVe.ChatFixtures
       import ChatbotHubVe.EcommerceFixtures
+      import ChatbotHubVe.OrganizationsFixtures
       import ChatbotHubVe.TenantsFixtures
       import ChatbotHubVe.WidgetFixtures
     end

@@ -110,6 +110,8 @@ defmodule ChatbotHubVeWeb.Router do
       on_mount: [{ChatbotHubVeWeb.AdminAuth, :ensure_owner}] do
       live "/", OperationsLive.Index
       live "/tenants", TenantsLive.Index
+      live "/organizations", OrganizationsLive.Index
+      live "/organizations/:organization_id", OrganizationsLive.Show
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
       live "/runtime/models", Runtime.ModelsLive

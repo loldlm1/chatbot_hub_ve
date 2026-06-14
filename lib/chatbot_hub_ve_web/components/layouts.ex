@@ -52,12 +52,16 @@ defmodule ChatbotHubVeWeb.Layouts do
     <div :if={@section == :admin} class="admin-shell">
       <header class="admin-topbar">
         <div class="admin-topbar__inner">
-          <.link navigate={~p"/admin"} class="admin-brand" aria-label="Chatbot Hub operations home">
+          <.link
+            navigate={~p"/admin"}
+            class="admin-brand"
+            aria-label="Agentic Assistant Platform operations home"
+          >
             <span class="admin-brand__mark" aria-hidden="true">
               <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
             </span>
             <span class="min-w-0">
-              <span class="admin-brand__name">Chatbot Hub</span>
+              <span class="admin-brand__name">Agentic Assistant Platform</span>
               <span class="admin-brand__context">Operations console</span>
             </span>
           </.link>
@@ -171,7 +175,7 @@ defmodule ChatbotHubVeWeb.Layouts do
         <span class="admin-brand__mark" aria-hidden="true">
           <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
         </span>
-        <span class="admin-brand__name">Chatbot Hub Operations</span>
+        <span class="admin-brand__name">Agentic Assistant Platform Operations</span>
       </.link>
       <.theme_toggle />
     </header>
@@ -313,6 +317,12 @@ defmodule ChatbotHubVeWeb.Layouts do
         match: :prefix
       },
       %{
+        label: "Organizations",
+        href: "/admin/organizations",
+        icon: "hero-building-office-2",
+        match: :prefix
+      },
+      %{
         label: "Analytics",
         href: "/admin/analytics",
         icon: "hero-presentation-chart-line",
@@ -351,6 +361,17 @@ defmodule ChatbotHubVeWeb.Layouts do
 
   defp admin_breadcrumbs("/admin/tenants"),
     do: [%{label: "Overview", href: "/admin"}, %{label: "Tenants", href: nil}]
+
+  defp admin_breadcrumbs("/admin/organizations"),
+    do: [%{label: "Overview", href: "/admin"}, %{label: "Organizations", href: nil}]
+
+  defp admin_breadcrumbs("/admin/organizations/" <> _organization_path) do
+    [
+      %{label: "Overview", href: "/admin"},
+      %{label: "Organizations", href: "/admin/organizations"},
+      %{label: "Organization workspace", href: nil}
+    ]
+  end
 
   defp admin_breadcrumbs("/admin/tenants/" <> tenant_path) do
     [

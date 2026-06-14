@@ -43,6 +43,10 @@ defmodule ChatbotHubVe.AdminOperations do
   alias ChatbotHubVe.LLM.ProviderPathEvents
   alias ChatbotHubVe.LLM.StructuredOutputAudits
   alias ChatbotHubVe.LLM.ToolLoopAudits
+  alias ChatbotHubVe.Organizations
+  alias ChatbotHubVe.Organizations.Organization
+  alias ChatbotHubVe.Organizations.OrganizationOrigin
+  alias ChatbotHubVe.Organizations.OrganizationTenant
   alias ChatbotHubVe.RAG.Chunk
   alias ChatbotHubVe.RAG.Embeddings.Health, as: EmbeddingHealth
   alias ChatbotHubVe.RAG.RetrievalTrace
@@ -71,6 +75,33 @@ defmodule ChatbotHubVe.AdminOperations do
     Tenants.list_tenants(opts)
     |> Enum.map(fn tenant ->
       %{tenant: tenant, origin_count: Map.get(origin_counts, tenant.id, 0)}
+    end)
+  end
+
+  def list_organization_rows(opts \\ []) do
+    membership_counts =
+      OrganizationTenant
+      |> where([membership], membership.status == "active")
+      |> group_by([membership], membership.organization_id)
+      |> select([membership], {membership.organization_id, count(membership.id)})
+      |> Repo.all()
+      |> Map.new()
+
+    origin_counts =
+      OrganizationOrigin
+      |> where([origin], origin.status == "active")
+      |> group_by([origin], origin.organization_id)
+      |> select([origin], {origin.organization_id, count(origin.id)})
+      |> Repo.all()
+      |> Map.new()
+
+    Organizations.list_organizations(opts)
+    |> Enum.map(fn %Organization{} = organization ->
+      %{
+        organization: organization,
+        tenant_count: Map.get(membership_counts, organization.id, 0),
+        origin_count: Map.get(origin_counts, organization.id, 0)
+      }
     end)
   end
 

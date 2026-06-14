@@ -8,6 +8,7 @@ defmodule ChatbotHubVeWeb.AdminRoutesTest do
   test "canonical global and tenant admin routes mount for an owner", %{conn: conn} do
     operator = operator_fixture()
     scope = scope_fixture(name: "Canonical Route Tenant")
+    organization = organization_fixture(name: "Canonical Route Organization")
     setting = connection_setting_fixture(scope)
     tenant_id = scope.tenant_id
 
@@ -39,6 +40,8 @@ defmodule ChatbotHubVeWeb.AdminRoutesTest do
     routes = [
       {~p"/admin", "Operations overview"},
       {~p"/admin/tenants", "Tenants"},
+      {~p"/admin/organizations", "Organizations"},
+      {~p"/admin/organizations/#{organization.id}", "Canonical Route Organization"},
       {~p"/admin/analytics", "Analytics"},
       {~p"/admin/economics", "Economics calculator"},
       {~p"/admin/runtime/models", "OpenRouter models"},
