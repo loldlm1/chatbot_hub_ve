@@ -13,6 +13,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.LLM
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
+  alias ChatbotHubVe.LLM.AttemptRetryPolicy
   alias ChatbotHubVe.LLM.BudgetPolicy
   alias ChatbotHubVe.LLM.ConcurrencyLimiter
   alias ChatbotHubVe.LLM.Error, as: LLMError
@@ -355,6 +356,39 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   def with_attempt_io(llm_opts, _attempt), do: llm_opts
 
+  def enforce_failed_attempt_count_guard(prior_attempt_count, llm_opts)
+      when is_integer(prior_attempt_count) and is_list(llm_opts) do
+    limit = failed_attempt_count_limit(llm_opts)
+
+    if prior_attempt_count >= limit do
+      {:error,
+       LLMError.budget_exceeded("LLM failed-attempt guardrail exceeded", %{
+         "contract_failure" => "failed_attempt_guardrail_exceeded",
+         "failure_category" => "retry_economics",
+         "retry_economics" => "failed_attempt_count_guard",
+         "failed_attempt_count" => prior_attempt_count,
+         "max_failed_attempts" => limit,
+         "response_retry_decision" => "terminal_phase_failure",
+         "terminal_failure_reason" => "failed_attempt_guardrail_exceeded"
+       })}
+    else
+      :ok
+    end
+  end
+
+  def enforce_failed_attempt_count_guard(_prior_attempt_count, _llm_opts), do: :ok
+
+  def failed_attempt_count_limit(llm_opts) when is_list(llm_opts) do
+    case Keyword.get(llm_opts, :max_failed_phase_attempts) ||
+           Keyword.get(llm_opts, :failed_attempt_count_limit) do
+      value when is_integer(value) and value > 0 -> min(value, 12)
+      value when is_binary(value) -> parse_failed_attempt_count_limit(value, llm_opts)
+      _other -> AttemptRetryPolicy.max_attempts(llm_opts)
+    end
+  end
+
+  def failed_attempt_count_limit(_llm_opts), do: 2
+
   defp complete_prepared_with_timeout_guard(route, llm_opts) do
     case provider_call_timeout_ms(route.provider_name, llm_opts) do
       timeout_ms when is_integer(timeout_ms) and timeout_ms > 0 ->
@@ -406,6 +440,13 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   defp provider_call_timeout_ms(_provider, _llm_opts), do: nil
+
+  defp parse_failed_attempt_count_limit(value, llm_opts) do
+    case Integer.parse(String.trim(value)) do
+      {integer, ""} when integer > 0 -> min(integer, 12)
+      _other -> AttemptRetryPolicy.max_attempts(llm_opts)
+    end
+  end
 
   defp configured_or_default_provider_timeout(timeout, _provider)
        when is_integer(timeout) and timeout > 0,

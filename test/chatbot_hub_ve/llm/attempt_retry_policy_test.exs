@@ -23,6 +23,7 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     assert decision.action == :retry_same_route
     assert decision.retry_policy == "structured_contract_retry"
     assert decision.consume_response_retry_budget? == true
+    assert decision.metadata["retry_economics"] == nil
     assert Keyword.fetch!(decision.llm_opts, :llm_response_retry_budget_remaining) == 0
     assert Keyword.fetch!(decision.llm_opts, :route_id) == @primary_route
     assert Keyword.fetch!(decision.llm_opts, :route_retry_index) == 1
@@ -129,7 +130,7 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     assert Keyword.fetch!(decision.llm_opts, :llm_response_retry_budget_remaining) == 0
   end
 
-  test "grounding failures retry same route but do not route fallback after budget is spent" do
+  test "repairable grounding wording retries same route but does not route fallback after budget is spent" do
     result = contract_result("unsupported_grounding_claims")
 
     decision =
@@ -142,6 +143,8 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     assert decision.action == :retry_same_route
     assert decision.retry_policy == "structured_contract_retry"
     assert decision.failure == "unsupported_grounding_claims"
+    assert decision.metadata["failure_subcategory"] == "repairable_wording"
+    assert decision.metadata["retry_economics"] == "same_route_retry"
     assert Keyword.fetch!(decision.llm_opts, :llm_response_retry_budget_remaining) == 0
 
     retried_result =
@@ -156,11 +159,55 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicyTest do
     refute Keyword.get(stop_decision.llm_opts, :retry_policy) == "ordered_route_fallback"
   end
 
-  defp contract_result(failure) do
-    error =
-      Error.invalid_response("Contract failed", %{
-        "contract_failure" => failure
+  test "unsupported current capability grounding failures stop without same-route retry" do
+    result =
+      contract_result("unsupported_grounding_claims", %{
+        "planner_fast_path" => true,
+        "capability_gap_recoverable" => true,
+        "unsupported_claim_categories" => ["purchasability"]
       })
+
+    decision =
+      AttemptRetryPolicy.decide(result,
+        route_id: @primary_route,
+        route_ids: [@primary_route, @fallback_route],
+        llm_response_retry_budget: 1
+      )
+
+    assert decision.action == :stop
+    assert decision.terminal? == true
+    assert decision.reason == "unsupported_grounding_claims"
+    assert decision.metadata["failure_subcategory"] == "unsupported_current_capability"
+    assert decision.metadata["retry_economics"] == "stop"
+  end
+
+  test "unsupported evidence facts use ordered route fallback without same-route retry" do
+    result =
+      contract_result("unsupported_grounding_claims", %{
+        "unsupported_claim_categories" => ["price", "availability"]
+      })
+
+    decision =
+      AttemptRetryPolicy.decide(result,
+        route_id: @primary_route,
+        route_ids: [@primary_route, @fallback_route],
+        llm_response_retry_budget: 1
+      )
+
+    assert decision.action == :ordered_route_fallback
+    assert decision.retry_policy == "ordered_route_fallback"
+    assert decision.metadata["failure_subcategory"] == "unsupported_evidence_fact"
+    assert decision.metadata["retry_economics"] == "route_fallback"
+    assert Keyword.fetch!(decision.llm_opts, :route_id) == @fallback_route
+    refute Keyword.get(decision.llm_opts, :structured_contract_retry)
+  end
+
+  defp contract_result(failure, metadata \\ %{}) do
+    error =
+      Error.invalid_response(
+        "Contract failed",
+        Map.put(metadata, "contract_failure", failure)
+      )
 
     %Result{
       status: :contract_error,

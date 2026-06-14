@@ -47,7 +47,10 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
   defstruct [
     :failure,
     :category,
+    :failure_subcategory,
+    :retry_economics,
     retryable: false,
+    same_route_retry: false,
     route_fallback: false,
     terminal: true,
     message_refusal: false
@@ -56,7 +59,10 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
   @type t :: %__MODULE__{
           failure: String.t(),
           category: String.t(),
+          failure_subcategory: String.t() | nil,
+          retry_economics: String.t() | nil,
           retryable: boolean(),
+          same_route_retry: boolean(),
           route_fallback: boolean(),
           terminal: boolean(),
           message_refusal: boolean()
@@ -75,7 +81,7 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
         terminal(Atom.to_string(error.type), Error.failure_category(error))
 
       failure = contract_failure(error) ->
-        classify_contract_failure(failure, opts)
+        classify_contract_failure(failure, opts, error.metadata || %{})
 
       Error.retryable?(error) ->
         retryable(Atom.to_string(error.type), Error.failure_category(error), opts)
@@ -121,17 +127,35 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
   def message_refusal?(_value), do: false
 
   defp classify_contract_failure(failure, opts) do
+    classify_contract_failure(failure, opts, %{})
+  end
+
+  defp classify_contract_failure(failure, opts, metadata) do
     failure = normalized_failure(failure)
     category = category(failure)
-    retryable = failure in @retryable_contract_failures and Keyword.get(opts, :retryable, true)
+    grounding_economics = grounding_retry_economics(failure, metadata)
+
+    retryable =
+      failure in @retryable_contract_failures and Keyword.get(opts, :retryable, true) and
+        grounding_retryable?(grounding_economics)
+
+    same_route_retry =
+      retryable and
+        Keyword.get(opts, :same_route_retry, true) and
+        grounding_same_route_retry?(grounding_economics)
 
     route_fallback =
-      retryable and not grounding_failure?(failure) and Keyword.get(opts, :route_fallback, true)
+      retryable and
+        Keyword.get(opts, :route_fallback, true) and
+        grounding_route_fallback?(failure, grounding_economics)
 
     %__MODULE__{
       failure: failure,
       category: category,
+      failure_subcategory: grounding_failure_subcategory(grounding_economics),
+      retry_economics: grounding_retry_economics_name(grounding_economics),
       retryable: retryable,
+      same_route_retry: same_route_retry,
       route_fallback: route_fallback,
       terminal: not retryable
     }
@@ -142,6 +166,7 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
       failure: failure,
       category: category,
       retryable: true,
+      same_route_retry: false,
       route_fallback: Keyword.get(opts, :route_fallback, true),
       terminal: false
     }
@@ -239,4 +264,54 @@ defmodule ChatbotHubVe.LLM.ContractFailure do
 
   defp grounding_failure?("unsupported_grounding_claims"), do: true
   defp grounding_failure?(_failure), do: false
+
+  defp grounding_retry_economics("unsupported_grounding_claims", metadata)
+       when is_map(metadata) do
+    categories = safe_string_list(metadata["unsupported_claim_categories"])
+
+    cond do
+      metadata["capability_gap_recoverable"] == true or "purchasability" in categories ->
+        {:stop, "unsupported_current_capability"}
+
+      "store_policy" in categories ->
+        {:stop, "unsupported_store_policy"}
+
+      metadata["planner_fast_path"] == true ->
+        {:same_route_retry, "repairable_wording"}
+
+      Enum.any?(categories, &(&1 in ["price", "stock", "availability"])) ->
+        {:route_fallback, "unsupported_evidence_fact"}
+
+      true ->
+        {:same_route_retry, "repairable_wording"}
+    end
+  end
+
+  defp grounding_retry_economics(_failure, _metadata), do: nil
+
+  defp grounding_retryable?(nil), do: true
+  defp grounding_retryable?({:stop, _subcategory}), do: false
+  defp grounding_retryable?({_strategy, _subcategory}), do: true
+
+  defp grounding_same_route_retry?(nil), do: true
+  defp grounding_same_route_retry?({:same_route_retry, _subcategory}), do: true
+  defp grounding_same_route_retry?({_strategy, _subcategory}), do: false
+
+  defp grounding_route_fallback?(failure, nil), do: not grounding_failure?(failure)
+  defp grounding_route_fallback?(_failure, {:route_fallback, _subcategory}), do: true
+  defp grounding_route_fallback?(_failure, _economics), do: false
+
+  defp grounding_failure_subcategory(nil), do: nil
+  defp grounding_failure_subcategory({_strategy, subcategory}), do: subcategory
+
+  defp grounding_retry_economics_name(nil), do: nil
+  defp grounding_retry_economics_name({strategy, _subcategory}), do: Atom.to_string(strategy)
+
+  defp safe_string_list(values) when is_list(values) do
+    values
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.slice(&1, 0, 80))
+  end
+
+  defp safe_string_list(_values), do: []
 end

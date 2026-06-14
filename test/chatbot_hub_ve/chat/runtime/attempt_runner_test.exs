@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
   alias ChatbotHubVe.Chat.Runtime.AttemptRunner
+  alias ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter
   alias ChatbotHubVe.LLM.Error
   alias ChatbotHubVe.LLM.Message, as: LLMMessage
   alias ChatbotHubVe.LLM.Request
@@ -48,6 +49,24 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
            "transport_reason" => "recv_timeout"
          })}
       end
+    end
+
+    @impl true
+    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
+  end
+
+  defmodule InvalidContractProvider do
+    @behaviour ChatbotHubVe.LLM.Provider
+
+    @impl true
+    def complete(request, _opts) do
+      {:ok,
+       %Response{
+         content: "not valid json",
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 9, output_tokens: 3})
+       }}
     end
 
     @impl true
@@ -121,6 +140,53 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
     assert fallback_attempt.metadata["ordered_route_fallback_reason"] == "timeout"
   end
 
+  test "strict runtime failed-attempt guard blocks repeated provider spending" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    user_message = chat_message_fixture(scope, session, "Dame una recomendacion")
+
+    assert {:error, %{attempts: [contract_attempt, guard_attempt], reason: reason}} =
+             complete_strict_phase(
+               scope,
+               session,
+               user_message,
+               strict_openrouter_request(scope, session),
+               openrouter_opts(
+                 provider_module: InvalidContractProvider,
+                 llm_response_retry_budget: 1,
+                 max_failed_phase_attempts: 1,
+                 reasoning_policy: "request_metadata"
+               ),
+               fn _response ->
+                 {:error,
+                  Error.invalid_response("Assistant answer contract is invalid JSON", %{
+                    "contract_failure" => "invalid_json"
+                  })}
+               end
+             )
+
+    assert reason.type == :budget_exceeded
+    assert reason.metadata["failure_category"] == "retry_economics"
+    assert reason.metadata["contract_failure"] == "failed_attempt_guardrail_exceeded"
+
+    assert contract_attempt.status == "failed"
+    assert contract_attempt.error_type == "invalid_response"
+    assert contract_attempt.input_tokens == 9
+    assert contract_attempt.output_tokens == 3
+    assert contract_attempt.metadata["response_retry_decision"] == "route_retry"
+
+    assert guard_attempt.status == "failed"
+    assert guard_attempt.error_type == "budget_exceeded"
+    assert guard_attempt.input_tokens in [nil, 0]
+    assert guard_attempt.output_tokens in [nil, 0]
+    assert guard_attempt.metadata["failure_category"] == "retry_economics"
+    assert guard_attempt.metadata["contract_failure"] == "failed_attempt_guardrail_exceeded"
+    assert guard_attempt.metadata["retry_economics"] == "failed_attempt_count_guard"
+    assert guard_attempt.metadata["failed_attempt_count"] == 1
+    assert guard_attempt.metadata["max_failed_attempts"] == 1
+    assert guard_attempt.metadata["response_retry_decision"] == "terminal_phase_failure"
+  end
+
   defp complete_phase(scope, session, user_message, request, llm_opts) do
     AttemptRunner.complete_phase(%{
       scope: scope,
@@ -131,6 +197,20 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunnerTest do
       grounding_context: nil,
       retrieval_trace: nil,
       attempt_number: 1
+    })
+  end
+
+  defp complete_strict_phase(scope, session, user_message, request, llm_opts, validator) do
+    ChatAttemptRuntimeAdapter.complete_phase(%{
+      scope: scope,
+      session: session,
+      user_message: user_message,
+      request: request,
+      llm_opts: llm_opts,
+      grounding_context: nil,
+      retrieval_trace: nil,
+      attempt_number: 1,
+      validator: validator
     })
   end
 

@@ -113,11 +113,13 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp before_attempt(route, route_opts, %AttemptPlan{}, %{} = attrs) do
-    :counters.add(attrs.counter, 1, 1)
-    runtime_index = :counters.get(attrs.counter, 1)
+    prior_attempt_count = :counters.get(attrs.counter, 1)
+    runtime_index = prior_attempt_count + 1
     attempt_number = attrs.attempt_number + runtime_index - 1
 
-    with :ok <- AttemptRunner.check_budget(attrs.scope, route, route_opts),
+    with :ok <-
+           AttemptRunner.enforce_failed_attempt_count_guard(prior_attempt_count, attrs.llm_opts),
+         :ok <- AttemptRunner.check_budget(attrs.scope, route, route_opts),
          {:ok, %Attempt{} = attempt} <-
            AttemptRunner.create_started(
              attrs.scope,
@@ -129,6 +131,8 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
              attrs.retrieval_trace,
              route_opts
            ) do
+      :counters.add(attrs.counter, 1, 1)
+
       {:ok, AttemptRunner.with_attempt_io(route_opts, attempt),
        %{
          attempt: attempt,
@@ -371,10 +375,23 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
     |> Map.new()
   end
 
-  defp classification_metadata(%Result{classification: %ContractFailure{} = classification}) do
+  defp classification_metadata(%Result{
+         classification: %ContractFailure{} = classification,
+         error: error
+       }) do
+    error_metadata =
+      case error do
+        %LLMError{metadata: metadata} when is_map(metadata) -> metadata
+        _other -> %{}
+      end
+
     %{
-      "contract_failure" => classification.failure,
-      "failure_category" => classification.category
+      "contract_failure" => error_metadata["contract_failure"] || classification.failure,
+      "failure_category" => classification.category,
+      "failure_subcategory" => classification.failure_subcategory,
+      "retry_economics" => classification.retry_economics,
+      "same_route_retry" => classification.same_route_retry,
+      "route_fallback" => classification.route_fallback
     }
   end
 

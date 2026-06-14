@@ -15,6 +15,7 @@ defmodule ChatbotHubVe.LLM.ContractFailureTest do
     assert classification.failure == "invalid_json"
     assert classification.category == "invalid_structured_output"
     assert classification.retryable == true
+    assert classification.same_route_retry == true
     assert classification.route_fallback == true
     assert classification.terminal == false
 
@@ -84,7 +85,7 @@ defmodule ChatbotHubVe.LLM.ContractFailureTest do
     refute inspect(classification) =~ "new_memory"
   end
 
-  test "classifies unsupported grounding claims as same-route repairable only" do
+  test "classifies unsupported grounding claims with safe retry economics" do
     error =
       Error.invalid_response("Assistant answer includes unsupported grounded claims", %{
         "contract_failure" => "unsupported_grounding_claims",
@@ -96,9 +97,65 @@ defmodule ChatbotHubVe.LLM.ContractFailureTest do
 
     assert classification.failure == "unsupported_grounding_claims"
     assert classification.category == "claim_grounding_failure"
+    assert classification.failure_subcategory == "unsupported_evidence_fact"
+    assert classification.retry_economics == "route_fallback"
     assert classification.retryable == true
-    assert classification.route_fallback == false
+    assert classification.same_route_retry == false
+    assert classification.route_fallback == true
     assert classification.terminal == false
     refute inspect(classification) =~ "Assistant answer"
+  end
+
+  test "stops unsupported current capability and store policy grounding failures" do
+    capability =
+      Error.invalid_response("grounding failed", %{
+        "contract_failure" => "unsupported_grounding_claims",
+        "planner_fast_path" => true,
+        "capability_gap_recoverable" => true,
+        "unsupported_claim_categories" => ["purchasability"],
+        "unsupported_claim_count" => 1
+      })
+
+    store_policy =
+      Error.invalid_response("grounding failed", %{
+        "contract_failure" => "unsupported_grounding_claims",
+        "unsupported_claim_categories" => ["store_policy"],
+        "unsupported_claim_count" => 1
+      })
+
+    assert %{
+             failure_subcategory: "unsupported_current_capability",
+             retry_economics: "stop",
+             retryable: false,
+             same_route_retry: false,
+             route_fallback: false,
+             terminal: true
+           } = ContractFailure.classify(capability)
+
+    assert %{
+             failure_subcategory: "unsupported_store_policy",
+             retry_economics: "stop",
+             retryable: false,
+             terminal: true
+           } = ContractFailure.classify(store_policy)
+  end
+
+  test "keeps planner fast-path wording repairable without route fallback" do
+    error =
+      Error.invalid_response("grounding failed", %{
+        "contract_failure" => "unsupported_grounding_claims",
+        "planner_fast_path" => true,
+        "unsupported_claim_categories" => ["availability", "delivery"],
+        "unsupported_claim_count" => 2
+      })
+
+    classification = ContractFailure.classify(error)
+
+    assert classification.failure_subcategory == "repairable_wording"
+    assert classification.retry_economics == "same_route_retry"
+    assert classification.retryable == true
+    assert classification.same_route_retry == true
+    assert classification.route_fallback == false
+    assert classification.terminal == false
   end
 end

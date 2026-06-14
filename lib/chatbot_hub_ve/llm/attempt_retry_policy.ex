@@ -164,6 +164,7 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
   defp same_route_retry_allowed?(%Result{} = result, classification, llm_opts, _prior_results) do
     structured_contract_failure?(result) and
       classification.retryable and
+      classification.same_route_retry and
       not classification.message_refusal and
       response_retry_remaining(llm_opts) > 0
   end
@@ -202,13 +203,17 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
       llm_opts: llm_opts,
       route_ids: plan.candidate_route_ids,
       consume_response_retry_budget?: true,
-      metadata: %{
-        "retry_policy" => @same_route_retry_policy,
-        "failure" => classification.failure,
-        "phase_retry_index" => plan.phase_retry_index + 1,
-        "route_retry_index" => plan.route_retry_index + 1,
-        "llm_response_retry_remaining" => response_retry_remaining(llm_opts)
-      }
+      metadata:
+        %{
+          "retry_policy" => @same_route_retry_policy,
+          "failure" => classification.failure,
+          "failure_subcategory" => classification.failure_subcategory,
+          "retry_economics" => classification.retry_economics,
+          "phase_retry_index" => plan.phase_retry_index + 1,
+          "route_retry_index" => plan.route_retry_index + 1,
+          "llm_response_retry_remaining" => response_retry_remaining(llm_opts)
+        }
+        |> compact_metadata()
     }
   end
 
@@ -242,14 +247,18 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
       retry_policy: @ordered_route_fallback_policy,
       llm_opts: llm_opts,
       route_ids: remaining_route_ids,
-      metadata: %{
-        "retry_policy" => @ordered_route_fallback_policy,
-        "failure" => classification.failure,
-        "fallback_from_route_id" => plan.route_id,
-        "route_ids" => remaining_route_ids,
-        "phase_retry_index" => plan.phase_retry_index + 1,
-        "route_retry_index" => 0
-      }
+      metadata:
+        %{
+          "retry_policy" => @ordered_route_fallback_policy,
+          "failure" => classification.failure,
+          "failure_subcategory" => classification.failure_subcategory,
+          "retry_economics" => classification.retry_economics,
+          "fallback_from_route_id" => plan.route_id,
+          "route_ids" => remaining_route_ids,
+          "phase_retry_index" => plan.phase_retry_index + 1,
+          "route_retry_index" => 0
+        }
+        |> compact_metadata()
     }
   end
 
@@ -260,10 +269,15 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
       failure: result.classification && result.classification.failure,
       llm_opts: llm_opts,
       terminal?: true,
-      metadata: %{
-        "retry_policy" => "stop",
-        "reason" => reason
-      }
+      metadata:
+        %{
+          "retry_policy" => "stop",
+          "reason" => reason,
+          "failure_subcategory" =>
+            result.classification && result.classification.failure_subcategory,
+          "retry_economics" => result.classification && result.classification.retry_economics
+        }
+        |> compact_metadata()
     }
   end
 
@@ -277,4 +291,10 @@ defmodule ChatbotHubVe.LLM.AttemptRetryPolicy do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, _key, []), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+
+  defp compact_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
 end
