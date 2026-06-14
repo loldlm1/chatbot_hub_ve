@@ -1506,8 +1506,6 @@ defmodule ChatbotHubVeWeb.AdminComponents do
   defp runtime_capability_ids(evidence, :never_allowed),
     do: evidence |> runtime_capabilities() |> Map.get(:never_allowed_ids, [])
 
-  defp runtime_capability_ids(_evidence, _kind), do: []
-
   defp runtime_capabilities(evidence) when is_map(evidence) do
     evidence
     |> Map.get(:diagnostics, %{})

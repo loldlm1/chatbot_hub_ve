@@ -451,8 +451,6 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
     }
   end
 
-  defp context_pressure_export(nil), do: nil
-
   defp context_pressure_export(context) do
     take(context, [
       :state,
@@ -474,8 +472,6 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
       export_value(Map.get(context, :omitted_token_estimate))
     )
   end
-
-  defp provider_spend_export(nil), do: nil
 
   defp provider_spend_export(spend) do
     take(spend, [

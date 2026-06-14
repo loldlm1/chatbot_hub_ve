@@ -308,10 +308,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannerPhase do
     end
   end
 
-  defp maybe_recover_fast_path_boundary(decision), do: decision
-
   defp capability_gap_decision(%{} = decision, %LLMError{} = error) do
-    metadata = error.metadata || %{}
+    metadata = error.metadata
 
     Map.merge(decision, %{
       turn_action: "capability_gap",

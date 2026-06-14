@@ -982,6 +982,79 @@ Sprint 11 closed the Sprint 10 live staging failure on June 14, 2026:
   `1 passed`, with `adminErrorCount: 0`, `requestFailureCount: 0`, and
   `failedResponseCount: 0`.
 
+## Sprint 12: Dialyzer Baseline Cleanup And Phase Closure
+
+**Goal**: Close the remaining Phase 53 quality-agent Dialyzer baseline without
+changing assistant behavior, widget contracts, tenant boundaries, prompt
+preview security, or export semantics.
+
+**Review Finding**:
+
+- Severity: Medium.
+- Area: static analysis / quality gate.
+- Evidence: Sprint 11 `mix quality.agent` passed size, dependency audit,
+  Sobelow, Credo, and Doctor, but Dialyzer still reported 13 baseline warnings.
+- Cause: Dialyzer narrowed module-attribute `MapSet` literals, struct-like
+  admin/export maps, and already-covered function clauses more aggressively
+  than the source intended.
+
+### Task 12.1: Fix opaque MapSet membership warnings
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations/prompt_preview.ex`
+  - `lib/chatbot_hub_ve/chat/prompt_layer_registry.ex`
+- **Description**: Replace constant `MapSet` module attributes used only for
+  membership checks with list membership or another Dialyzer-friendly constant
+  form.
+- **Acceptance Criteria**:
+  - Prompt preview availability and deterministic-preview behavior remain the
+    same.
+  - No prompt content, raw provider body, hidden reasoning, transcript,
+    credential, or token is exposed.
+
+### Task 12.2: Remove impossible branches and unreachable clauses
+
+- **Location**:
+  - `lib/chatbot_hub_ve/admin_operations/prompt_preview.ex`
+  - `lib/chatbot_hub_ve/admin_operations/sanitized_export.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/planner_phase.ex`
+  - `lib/chatbot_hub_ve/chat/turn_lifecycle.ex`
+  - `lib/chatbot_hub_ve_web/components/admin_components.ex`
+- **Description**: Remove or narrow branches Dialyzer proves unreachable while
+  preserving public behavior and safe fallback behavior where the caller can
+  still pass unknown data.
+- **Acceptance Criteria**:
+  - No behavior-changing shortcut, warning ignore, or widened `any()` escape is
+    added.
+  - Admin prompt preview and export safety remain allowlisted and bounded.
+
+### Task 12.3: Quality-agent validation, staging deploy, and archive
+
+- **Location**:
+  - local quality gates
+  - staging deployment
+  - `docs/archive`
+- **Description**: Run focused checks, `mix precommit`, and
+  `mix quality.agent`; deploy the passing release to staging; verify health;
+  mark Phase 53 complete and archive the plan.
+- **Acceptance Criteria**:
+  - `mix quality.dialyzer` passes.
+  - `mix quality.agent` passes.
+  - Staging `/up` is healthy after deploy.
+  - Phase 53 plan is moved to `docs/archive/` with completed status.
+
+### Sprint 12 Local Validation Note
+
+Sprint 12 local quality cleanup passed on June 14, 2026:
+
+- Focused compile gate: `mix compile --warnings-as-errors` passed.
+- Focused regression tests for prompt preview, sanitized export, planner phase,
+  and turn lifecycle passed with `17 tests, 0 failures`.
+- `mix quality.dialyzer`: passed with `Total errors: 0`.
+- `mix precommit`: passed with `993 tests, 0 failures`.
+- `mix quality.agent`: passed all six checks: size, dependency audit, Sobelow,
+  Credo, Dialyzer, and Doctor.
+
 ## Testing Strategy
 
 - Use focused ExUnit tests per Sprint before broader checks.

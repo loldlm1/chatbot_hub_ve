@@ -27,7 +27,7 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     not_reconstructable
   )a
 
-  @dynamic_preview_layers MapSet.new(~w(
+  @dynamic_preview_layers ~w(
     evidence_review_context
     final_answer_tenant_expertise
     latest_user_message
@@ -42,28 +42,28 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     runtime_capabilities
     terminal_decision_context
     workflow_state
-  ))
+  )
 
-  @memory_preview_layers MapSet.new(~w(
+  @memory_preview_layers ~w(
     agent_memory_current_state
     agent_memory_summary
     current_state
     summary
-  ))
+  )
 
-  @workflow_preview_layers MapSet.new(~w(
+  @workflow_preview_layers ~w(
     evidence_review_context
     legacy_planner_decision
     legacy_tool_orchestrator_tool_state
     planner_state
     terminal_decision_context
     workflow_state
-  ))
+  )
 
-  @evidence_preview_layers MapSet.new(~w(
+  @evidence_preview_layers ~w(
     planner_grounding
     rag_or_tool_evidence
-  ))
+  )
 
   @max_preview_chars 6_000
   @contract "prompt_preview_v1"
@@ -325,19 +325,19 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
       name == "runtime_capabilities" ->
         runtime_capability_preview(message)
 
-      MapSet.member?(@workflow_preview_layers, name) ->
+      name in @workflow_preview_layers ->
         safe_payload_preview(%{
           "workflow_state_snapshots" => value(context, :workflow_state_snapshots, [])
         })
 
-      MapSet.member?(@evidence_preview_layers, name) ->
+      name in @evidence_preview_layers ->
         safe_payload_preview(%{
           "rendered_grounding" => value(context, :rendered_grounding, %{}),
           "retrieval_traces" => value(context, :retrieval_traces, []),
           "tool_calls" => value(context, :tool_calls, [])
         })
 
-      MapSet.member?(@memory_preview_layers, name) ->
+      name in @memory_preview_layers ->
         safe_payload_preview(%{"current_summary" => value(context, :current_summary)})
 
       dynamic_layer?(layer) ->
@@ -441,8 +441,8 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     name = value(layer, :name, "")
     tier = value(layer, :tier, "")
 
-    MapSet.member?(@dynamic_preview_layers, name) or
-      MapSet.member?(@memory_preview_layers, name) or
+    name in @dynamic_preview_layers or
+      name in @memory_preview_layers or
       tier in ["context", "volatile"]
   end
 
@@ -513,9 +513,6 @@ defmodule ChatbotHubVe.AdminOperations.PromptPreview do
     )
     |> Enum.reverse()
   end
-
-  defp availability_copy(:deterministic_exact),
-    do: "Deterministic registry text matched the persisted hash and version."
 
   defp availability_copy(:deterministic_current_registry),
     do:

@@ -8,7 +8,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
   alias ChatbotHubVe.Chat.PromptSpec
 
   @version "phase_50_prompt_layers_v1"
-  @deterministic_preview_ids MapSet.new(~w(
+  @deterministic_preview_ids ~w(
     assistant_voice
     final_answer_contract
     planner_contract_after_tools
@@ -16,7 +16,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
     planner_contract_terminal_decision
     tool_orchestrator_contract
     tool_orchestrator_preview
-  ))
+  )
 
   def version, do: @version
 
@@ -90,7 +90,7 @@ defmodule ChatbotHubVe.Chat.PromptLayerRegistry do
     do: deterministic_preview_supported?(spec.id)
 
   def deterministic_preview_supported?(id) when is_binary(id),
-    do: MapSet.member?(@deterministic_preview_ids, id)
+    do: id in @deterministic_preview_ids
 
   def deterministic_preview_supported?(_id), do: false
 

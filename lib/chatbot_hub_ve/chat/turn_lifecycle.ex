@@ -285,8 +285,6 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     Map.drop(metadata, @cancellation_metadata_keys)
   end
 
-  defp clear_cancellation_metadata(_metadata), do: %{}
-
   defp put_cancellation_request(metadata, opts) when is_map(metadata) do
     metadata
     |> Map.merge(%{
