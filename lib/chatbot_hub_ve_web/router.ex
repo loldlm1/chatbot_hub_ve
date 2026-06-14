@@ -64,6 +64,10 @@ defmodule ChatbotHubVeWeb.Router do
     plug ChatbotHubVeWeb.Plugs.WidgetAuth
   end
 
+  pipeline :organization_widget_auth do
+    plug ChatbotHubVeWeb.Plugs.OrganizationWidgetAuth
+  end
+
   pipeline :integration_catalog_events do
     plug ChatbotHubVeWeb.Plugs.IntegrationAuth, scopes: ["integration:catalog:events"]
     plug ChatbotHubVeWeb.Plugs.IntegrationTimestamp
@@ -185,6 +189,7 @@ defmodule ChatbotHubVeWeb.Router do
     pipe_through [:api, :widget_cors]
 
     options "/widget/*path", Widget.PreflightController, :options
+    options "/organization_widget/*path", Widget.PreflightController, :options
   end
 
   scope "/api/v1/widget", ChatbotHubVeWeb.Api.V1, as: :api_v1_widget do
@@ -198,6 +203,23 @@ defmodule ChatbotHubVeWeb.Router do
     post "/sessions/:session_id/turns/stream", Widget.TurnStreamController, :create
     post "/sessions/:session_id/turns/:turn_id/cancel", Widget.TurnStreamController, :cancel
     post "/sessions/:session_id/turns/:turn_id/retry/stream", Widget.TurnStreamController, :retry
+  end
+
+  scope "/api/v1/organization_widget", ChatbotHubVeWeb.Api.V1, as: :api_v1_organization_widget do
+    pipe_through [:api, :widget_cors, :organization_widget_auth]
+
+    get "/config", OrganizationWidget.ConfigController, :show
+    post "/sessions", OrganizationWidget.SessionController, :create
+    get "/sessions/:session_id", OrganizationWidget.SessionController, :show
+    post "/sessions/:session_id/turns/stream", OrganizationWidget.TurnStreamController, :create
+
+    post "/sessions/:session_id/turns/:turn_id/cancel",
+         OrganizationWidget.TurnStreamController,
+         :cancel
+
+    post "/sessions/:session_id/turns/:turn_id/retry/stream",
+         OrganizationWidget.TurnStreamController,
+         :retry
   end
 
   scope "/api/v1/integrations/catalog", ChatbotHubVeWeb.Api.V1.Integrations,

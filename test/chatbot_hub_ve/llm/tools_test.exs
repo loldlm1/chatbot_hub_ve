@@ -37,11 +37,13 @@ defmodule ChatbotHubVe.LLM.ToolsTest do
     query = tool.parameters["properties"]["query"]
 
     assert tool.description =~ "read-only"
+    assert tool.description =~ "ambito actual"
     assert query["description"] =~ "Busqueda semantica corta"
     assert query["description"] =~ "intencion del cliente, restricciones, problema, uso"
     assert query["description"] =~ "compatibilidad y preferencias de presupuesto"
     assert query["description"] =~ "destinatario"
     refute tool.description =~ "boda"
+    refute tool.description =~ "tenant actual"
     refute inspect(tool.parameters) =~ "recommendation_context"
   end
 

@@ -1,4 +1,10 @@
 alias ChatbotHubVe.Accounts
+alias ChatbotHubVe.Assistants
+alias ChatbotHubVe.Catalog
+alias ChatbotHubVe.Ecommerce
+alias ChatbotHubVe.Ecommerce.Product
+alias ChatbotHubVe.OrganizationWidget
+alias ChatbotHubVe.Organizations
 alias ChatbotHubVe.Repo
 alias ChatbotHubVe.Tenants
 
@@ -50,12 +56,45 @@ defmodule Phase54BrowserEndpoint do
   end
 end
 
-for relative_path <- ["assets/css/app.css.gz", "assets/js/app.js.gz"],
+for relative_path <- [
+      "assets/css/app.css.gz",
+      "assets/css/widget.css.gz",
+      "assets/js/app.js.gz",
+      "assets/js/widget_frame.js.gz",
+      "assets/js/widget_loader.js.gz"
+    ],
     static_root <- [
       Path.join(project_root, "priv/static"),
       Application.app_dir(:chatbot_hub_ve, "priv/static")
     ] do
   _ignored = File.rm(Path.join(static_root, relative_path))
+end
+
+for relative_path <- [
+      "assets/css/app.css",
+      "assets/css/widget.css",
+      "assets/js/app.js",
+      "assets/js/widget_frame.js",
+      "assets/js/widget_loader.js"
+    ] do
+  source = Path.join([project_root, "priv/static", relative_path])
+  destination = Path.join([Application.app_dir(:chatbot_hub_ve, "priv/static"), relative_path])
+
+  same_file? =
+    case {File.stat(source), File.stat(destination)} do
+      {{:ok, source_stat}, {:ok, destination_stat}} ->
+        source_stat.major_device == destination_stat.major_device and
+          source_stat.minor_device == destination_stat.minor_device and
+          source_stat.inode == destination_stat.inode
+
+      _other ->
+        false
+    end
+
+  if File.exists?(source) and not same_file? do
+    File.mkdir_p!(Path.dirname(destination))
+    File.cp!(source, destination)
+  end
 end
 
 endpoint_config =
@@ -95,10 +134,79 @@ password = "phase54-valid-password"
     settings: %{}
   })
 
+tenant_scope = Tenants.scope_for_tenant(tenant)
+widget_origin = "http://localhost:#{port}"
+
+{:ok, organization} =
+  Organizations.create_organization(%{
+    name: "Phase 54 Browser Organization",
+    status: "active",
+    kind: "mall",
+    settings: %{},
+    metadata: %{}
+  })
+
+{:ok, _membership} = Organizations.add_tenant(organization, tenant)
+{:ok, _origin} = Organizations.add_origin(organization, %{origin: widget_origin})
+{:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+{:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant.id)
+
+{:ok, connection_setting} =
+  Ecommerce.create_connection_setting(tenant_scope, %{
+    name: "Phase 54 Widget Store",
+    provider: "custom",
+    base_url: "https://phase54-store.example.test",
+    status: "active",
+    auth_strategy: "bearer",
+    credential_hint: "phase54-browser",
+    raw_credential: "phase54-browser-token-#{unique}-long-enough",
+    source_store_id: "phase54-widget-store",
+    settings: %{},
+    metadata: %{}
+  })
+
+{:ok, {:inserted, _product}} =
+  Catalog.upsert_product(
+    tenant_scope,
+    connection_setting,
+    struct!(Product, %{
+      contract_version: "2026-05-07",
+      external_id: "phase54_widget_red_shoes",
+      variant_ids: ["phase54_widget_red_shoes_default"],
+      locale: "es-VE",
+      slug: "phase54-widget-red-shoes",
+      name: "Zapatos rojos Phase 54",
+      description: "Zapatos rojos livianos para probar el widget de organizacion.",
+      sku: "PHASE54-RED-SHOES",
+      categories: ["Calzado"],
+      tags: ["zapatos", "rojo"],
+      options: [],
+      status: "active",
+      purchasable: true,
+      in_stock: true,
+      currency: "USD",
+      price_min: "42.00",
+      price_max: "42.00",
+      popularity_score: "10.0",
+      updated_at: ~U[2026-06-14 00:00:00Z],
+      checksum: "sha256:phase54_widget_red_shoes",
+      url: "https://phase54-store.example.test/products/phase54-widget-red-shoes",
+      image_urls: [],
+      metadata: %{}
+    }),
+    enqueue_chunk_index?: false
+  )
+
+{:ok, %{raw_token: organization_widget_token}} =
+  OrganizationWidget.create_key(organization, %{name: "Phase 54 browser widget"})
+
 env = [
   {"BASE_URL", "http://localhost:#{port}"},
   {"PHASE54_TENANT_ID", to_string(tenant.id)},
   {"PHASE54_TENANT_NAME", tenant.name},
+  {"PHASE54_ORGANIZATION_PUBLIC_ID", organization.public_id},
+  {"PHASE54_ORGANIZATION_WIDGET_TOKEN", organization_widget_token},
   {"PHASE54_ADMIN_EMAIL", email},
   {"PHASE54_ADMIN_PASSWORD", password}
 ]
@@ -113,6 +221,7 @@ System.put_env("FORCE_COLOR", "0")
       "playwright",
       "test",
       "tests/admin-organizations.spec.mjs",
+      "tests/organization-widget.spec.mjs",
       "--project",
       "chromium",
       "--reporter",

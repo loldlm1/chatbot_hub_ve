@@ -68,6 +68,16 @@ defmodule ChatbotHubVe.Chat.SessionStore do
 
   def resume_widget(%Scope{}, _public_id, _origin), do: {:error, :not_found}
 
+  def resume_widget(%RuntimeScope{} = scope, public_id, origin)
+      when is_binary(public_id) and is_binary(origin) do
+    with {:ok, %Session{} = session} <- resume(scope, public_id),
+         :ok <- ensure_origin(session, origin) do
+      {:ok, session}
+    end
+  end
+
+  def resume_widget(%RuntimeScope{}, _public_id, _origin), do: {:error, :not_found}
+
   def close(%Scope{} = scope, public_id) do
     case get_by_public_id(scope, public_id) do
       %Session{} = session ->

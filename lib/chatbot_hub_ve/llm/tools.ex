@@ -42,7 +42,7 @@ defmodule ChatbotHubVe.LLM.Tools do
   defp search_catalog do
     Tool.new!(%{
       name: "search_catalog",
-      description: "Busca productos read-only del catalogo conectado del tenant actual.",
+      description: "Busca productos read-only del catalogo conectado del ambito actual.",
       parameters: %{
         "type" => "object",
         "additionalProperties" => false,
@@ -137,7 +137,7 @@ defmodule ChatbotHubVe.LLM.Tools do
   defp search_products do
     Tool.new!(%{
       name: "search_products",
-      description: "Busca productos del catalogo local sincronizado para el tenant actual.",
+      description: "Busca productos del catalogo local sincronizado para el ambito actual.",
       parameters: %{
         "type" => "object",
         "additionalProperties" => false,

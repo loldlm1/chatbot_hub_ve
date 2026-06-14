@@ -303,6 +303,9 @@ defmodule ChatbotHubVeWeb.Api.V1.Widget.TurnStreamController do
       |> Enum.map(
         &Map.take(&1, [
           "title",
+          "store_name",
+          "source_label",
+          "source_store_id",
           "url",
           "image_url",
           "price",

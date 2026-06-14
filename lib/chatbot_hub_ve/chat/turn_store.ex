@@ -68,6 +68,20 @@ defmodule ChatbotHubVe.Chat.TurnStore do
 
   def retry(%Scope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
 
+  def retry(%RuntimeScope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
+         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
+         {:ok, turn} <- TurnLifecycle.requeue_failed(scope, turn) do
+      {:ok, turn}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def retry(%RuntimeScope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
+
   def request_cancellation(%Scope{} = scope, session_public_id, turn_public_id)
       when is_binary(session_public_id) and is_binary(turn_public_id) do
     with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
@@ -82,6 +96,22 @@ defmodule ChatbotHubVe.Chat.TurnStore do
   end
 
   def request_cancellation(%Scope{}, _session_public_id, _turn_public_id),
+    do: {:error, :not_found}
+
+  def request_cancellation(%RuntimeScope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
+         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
+         {:ok, turn, transition} <-
+           TurnLifecycle.request_cancellation(scope, turn, source: "widget") do
+      {:ok, turn, transition}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def request_cancellation(%RuntimeScope{}, _session_public_id, _turn_public_id),
     do: {:error, :not_found}
 
   def get(%Scope{} = scope, id) when is_integer(id) do

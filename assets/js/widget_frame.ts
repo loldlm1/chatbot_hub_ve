@@ -75,8 +75,19 @@ import {
     return Math.min(PREVIEW_PRODUCT_MAX, Math.max(PREVIEW_PRODUCT_MIN, count));
   };
 
+  const normalizeWidgetKind = (value) => (value === "organization" ? "organization" : "tenant");
+
+  const initialOrganizationPublicId =
+    script.dataset.organizationPublicId || root.dataset.organizationPublicId || "";
+  const initialWidgetKind = normalizeWidgetKind(
+    script.dataset.widgetKind || root.dataset.widgetKind || (initialOrganizationPublicId ? "organization" : "tenant")
+  );
+
   const state = {
+    widgetKind: initialWidgetKind,
     tenantPublicId: script.dataset.tenantPublicId || root.dataset.tenantPublicId || "",
+    organizationPublicId: initialOrganizationPublicId,
+    assistantPublicId: script.dataset.assistantPublicId || root.dataset.assistantPublicId || "",
     preview: script.dataset.preview === "true" || root.dataset.preview === "true",
     previewProductCount: boundedPreviewProductCount(
       script.dataset.previewProductCount || root.dataset.previewProductCount,
@@ -123,6 +134,14 @@ import {
   };
 
   const apiUrl = (path) => `${window.location.origin}${path}`;
+  const scopePublicId = () =>
+    state.widgetKind === "organization" ? state.organizationPublicId : state.tenantPublicId;
+  const scopeParamName = () =>
+    state.widgetKind === "organization" ? "organization_public_id" : "tenant_public_id";
+  const scopePayload = () => ({ [scopeParamName()]: scopePublicId() });
+  const scopeQuery = () => `${scopeParamName()}=${encodeURIComponent(scopePublicId())}`;
+  const apiBasePath = () =>
+    state.widgetKind === "organization" ? "/api/v1/organization_widget" : "/api/v1/widget";
   const CONFIG_TTL_MS = 5 * 60 * 1000;
   const UI_TTL_MS = 15 * 60 * 1000;
   const CLOSE_RENDER_DELAY_MS = 220;
@@ -135,17 +154,29 @@ import {
 
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
-    return `chv:session:${state.tenantPublicId}:${origin}`;
+    if (state.widgetKind === "tenant") {
+      return `chv:session:${state.tenantPublicId}:${origin}`;
+    }
+
+    return `chv:session:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const configStorageKey = () => {
     const origin = state.parentOrigin || "preview";
-    return `chv:config:${state.tenantPublicId}:${origin}`;
+    if (state.widgetKind === "tenant") {
+      return `chv:config:${state.tenantPublicId}:${origin}`;
+    }
+
+    return `chv:config:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const uiStorageKey = () => {
     const origin = state.parentOrigin || "preview";
-    return `chv:ui:${state.tenantPublicId}:${origin}`;
+    if (state.widgetKind === "tenant") {
+      return `chv:ui:${state.tenantPublicId}:${origin}`;
+    }
+
+    return `chv:ui:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const layoutFromViewport = (viewport) => {
@@ -1382,12 +1413,12 @@ import {
   const requestTurnCancellation = async (sessionId, turnId) => {
     const response = await fetch(
       apiUrl(
-        `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`
+        `${apiBasePath()}/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`
       ),
       {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify({ tenant_public_id: state.tenantPublicId })
+        body: JSON.stringify(scopePayload())
       }
     );
 
@@ -1443,12 +1474,12 @@ import {
 
     const existing = readStoredText(storageKey());
     const payload = {
-      tenant_public_id: state.tenantPublicId,
+      ...scopePayload(),
       session_id: existing || undefined,
       metadata: { locale: state.config?.locale || "es-VE" }
     };
 
-    const response = await fetch(apiUrl("/api/v1/widget/sessions"), {
+    const response = await fetch(apiUrl(`${apiBasePath()}/sessions`), {
       method: "POST",
       headers: headers(),
       body: JSON.stringify(payload)
@@ -1495,7 +1526,7 @@ import {
     state.restorePromise = (async () => {
       const response = await fetch(
         apiUrl(
-          `/api/v1/widget/sessions/${encodeURIComponent(existing)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
+          `${apiBasePath()}/sessions/${encodeURIComponent(existing)}?${scopeQuery()}`
         ),
         { headers: headers() }
       );
@@ -1547,7 +1578,7 @@ import {
       const hadRestoredPending = hasRestoredPendingTurn();
       const response = await fetch(
         apiUrl(
-          `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`
+          `${apiBasePath()}/sessions/${encodeURIComponent(sessionId)}?${scopeQuery()}`
         ),
         { headers: headers(), signal: controller.signal }
       );
@@ -2077,11 +2108,11 @@ import {
   const streamTurn = async (sessionId, content, assistant, clientTurnId) => {
     state.abortController = new AbortController();
 
-    const response = await fetch(apiUrl(`/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/stream`), {
+    const response = await fetch(apiUrl(`${apiBasePath()}/sessions/${encodeURIComponent(sessionId)}/turns/stream`), {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({
-        tenant_public_id: state.tenantPublicId,
+        ...scopePayload(),
         message: content,
         client_turn_id: clientTurnId,
         metadata: { locale: state.config?.locale || "es-VE" }
@@ -2101,12 +2132,12 @@ import {
 
     const response = await fetch(
       apiUrl(
-        `/api/v1/widget/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/retry/stream`
+        `${apiBasePath()}/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/retry/stream`
       ),
       {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify({ tenant_public_id: state.tenantPublicId }),
+        body: JSON.stringify(scopePayload()),
         signal: state.abortController.signal
       }
     );
@@ -2232,7 +2263,7 @@ import {
     }
 
     const response = await fetch(
-      apiUrl(`/api/v1/widget/config?tenant_public_id=${encodeURIComponent(state.tenantPublicId)}`),
+      apiUrl(`${apiBasePath()}/config?${scopeQuery()}`),
       { headers: headers() }
     );
 
@@ -2270,12 +2301,19 @@ import {
     event.source === window.parent && state.parentOrigin && event.origin === state.parentOrigin;
 
   const validInitMessage = (event, data) => {
+    const incomingWidgetKind = normalizeWidgetKind(
+      data?.widgetKind || (data?.organizationPublicId ? "organization" : "tenant")
+    );
+
     if (
       event.source !== window.parent ||
       !data ||
       typeof data !== "object" ||
       data.type !== "chv:init" ||
+      incomingWidgetKind !== state.widgetKind ||
       data.tenantPublicId !== state.tenantPublicId ||
+      (data.organizationPublicId || "") !== state.organizationPublicId ||
+      (data.assistantPublicId || "") !== state.assistantPublicId ||
       typeof data.widgetToken !== "string" ||
       data.widgetToken.length === 0
     ) {

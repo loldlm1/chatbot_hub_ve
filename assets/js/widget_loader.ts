@@ -18,6 +18,10 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   script.setAttribute(SCRIPT_ATTR, "true");
 
   const tenantPublicId = (script.dataset.tenantPublicId || "").trim();
+  const organizationPublicId = (script.dataset.organizationPublicId || "").trim();
+  const assistantPublicId = (script.dataset.assistantPublicId || "").trim();
+  const widgetKind = organizationPublicId ? "organization" : "tenant";
+  const scopePublicId = widgetKind === "organization" ? organizationPublicId : tenantPublicId;
   const widgetToken = (script.dataset.widgetToken || "").trim();
   const hubOrigin = script.dataset.hubOrigin || new URL(script.src, window.location.href).origin;
   const framePath = script.dataset.framePath || "/widget/v1/frame";
@@ -29,7 +33,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   const usesStablePlacement =
     !usesCompactHidePolicy && (clearancePolicy === "ecommerce-stable-v2" || protectedContentSelector.length > 0);
 
-  if (!tenantPublicId || !widgetToken) {
+  if (!scopePublicId || !widgetToken) {
     return;
   }
 
@@ -37,7 +41,15 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   if (
     previous &&
     typeof previous.matches === "function" &&
-    previous.matches({ tenantPublicId, widgetToken, hubOrigin, framePath }) &&
+    previous.matches({
+      widgetKind,
+      tenantPublicId,
+      organizationPublicId,
+      assistantPublicId,
+      widgetToken,
+      hubOrigin,
+      framePath
+    }) &&
     typeof previous.isMounted === "function" &&
     previous.isMounted()
   ) {
@@ -66,7 +78,20 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
 
   const iframe = document.createElement("iframe");
   iframe.title = script.dataset.title || "Chat de soporte";
-  iframe.src = `${hubOrigin}${framePath}?tenant_public_id=${encodeURIComponent(tenantPublicId)}`;
+  const frameParams = new URLSearchParams();
+
+  if (widgetKind === "organization") {
+    frameParams.set("widget_kind", "organization");
+    frameParams.set("organization_public_id", organizationPublicId);
+
+    if (assistantPublicId) {
+      frameParams.set("assistant_public_id", assistantPublicId);
+    }
+  } else {
+    frameParams.set("tenant_public_id", tenantPublicId);
+  }
+
+  iframe.src = `${hubOrigin}${framePath}?${frameParams.toString()}`;
   iframe.allow = "clipboard-write";
   iframe.referrerPolicy = "no-referrer";
   iframe.style.width = "100%";
@@ -512,7 +537,10 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
     if (data.type === "chv:ready") {
       postToFrame({
         type: "chv:init",
+        widgetKind,
         tenantPublicId,
+        organizationPublicId,
+        assistantPublicId,
         widgetToken,
         ...pageContext(),
         parentViewport: viewport(),
@@ -616,7 +644,10 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   window.ChatbotHubVeWidget = {
     matches(config: Partial<LoaderConfig> = {}) {
       return (
+        (config.widgetKind || "tenant") === widgetKind &&
         config.tenantPublicId === tenantPublicId &&
+        (config.organizationPublicId || "") === organizationPublicId &&
+        (config.assistantPublicId || "") === assistantPublicId &&
         config.widgetToken === widgetToken &&
         config.hubOrigin === hubOrigin &&
         config.framePath === framePath

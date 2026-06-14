@@ -9,7 +9,10 @@
       defer
       type="text/javascript"
       src={~p"/assets/js/widget_frame.js"}
+      data-widget-kind={@widget_kind}
       data-tenant-public-id={@tenant_public_id}
+      data-organization-public-id={@organization_public_id}
+      data-assistant-public-id={@assistant_public_id}
       data-preview={if @preview, do: "true", else: "false"}
       data-preview-product-count={@preview_product_count}
     >
@@ -18,7 +21,10 @@
   <body>
     <div
       id="chv-widget-root"
+      data-widget-kind={@widget_kind}
       data-tenant-public-id={@tenant_public_id}
+      data-organization-public-id={@organization_public_id}
+      data-assistant-public-id={@assistant_public_id}
       data-preview={@preview}
       data-preview-product-count={@preview_product_count}
       data-preview-config={@preview_config}

@@ -1,6 +1,7 @@
 defmodule ChatbotHubVeWeb.Plugs.WidgetCors do
   import Plug.Conn
 
+  alias ChatbotHubVe.Organizations
   alias ChatbotHubVe.Tenants
 
   @parent_origin_header "x-widget-parent-origin"
@@ -33,10 +34,10 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetCors do
   defp maybe_put_cors_headers(conn) do
     origin = request_origin(conn)
     parent_origin = parent_origin(conn)
-    tenant_public_id = tenant_public_id(conn)
+    scope = widget_scope(conn)
 
     cond do
-      allowed_origin?(tenant_public_id, origin) ->
+      allowed_origin?(scope, origin) ->
         conn
         |> put_resp_header("access-control-allow-origin", origin)
         |> put_resp_header(
@@ -48,24 +49,22 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetCors do
         |> put_resp_header("vary", "origin")
         |> assign(:widget_cors_allowed?, true)
         |> assign(:widget_cors_mode, :direct)
-        |> assign(:widget_origin, origin)
-        |> assign(:tenant_public_id, tenant_public_id)
+        |> assign_scope_origin(scope, origin)
 
-      allowed_origin?(tenant_public_id, parent_origin) ->
+      allowed_origin?(scope, parent_origin) ->
         conn
         |> put_resp_header("vary", "origin, #{@parent_origin_header}")
         |> assign(:widget_cors_allowed?, true)
         |> assign(:widget_cors_mode, :iframe)
-        |> assign(:widget_origin, parent_origin)
         |> assign(:widget_request_origin, origin)
-        |> assign(:tenant_public_id, tenant_public_id)
+        |> assign_scope_origin(scope, parent_origin)
 
       true ->
         assign(conn, :widget_cors_allowed?, false)
     end
   end
 
-  defp allowed_origin?(tenant_public_id, origin)
+  defp allowed_origin?({:tenant, tenant_public_id}, origin)
        when is_binary(tenant_public_id) and is_binary(origin) do
     with {:ok, scope} <- Tenants.fetch_scope_by_public_id(tenant_public_id),
          {:ok, scope} <- Tenants.ensure_active_scope(scope) do
@@ -75,15 +74,54 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetCors do
     end
   end
 
-  defp allowed_origin?(_tenant_public_id, _origin), do: false
+  defp allowed_origin?({:organization, organization_public_id}, origin)
+       when is_binary(organization_public_id) and is_binary(origin) do
+    case Organizations.get_organization_by_public_id(organization_public_id) do
+      %{status: "active"} = organization -> Organizations.origin_allowed?(organization, origin)
+      _other -> false
+    end
+  end
+
+  defp allowed_origin?(_scope, _origin), do: false
+
+  defp assign_scope_origin(conn, {:tenant, tenant_public_id}, origin) do
+    conn
+    |> assign(:widget_origin, origin)
+    |> assign(:tenant_public_id, tenant_public_id)
+  end
+
+  defp assign_scope_origin(conn, {:organization, organization_public_id}, origin) do
+    conn
+    |> assign(:organization_widget_origin, origin)
+    |> assign(:organization_public_id, organization_public_id)
+  end
+
+  defp assign_scope_origin(conn, _scope, _origin), do: conn
 
   defp request_origin(conn), do: conn |> get_req_header("origin") |> List.first()
 
   defp parent_origin(conn), do: conn |> get_req_header(@parent_origin_header) |> List.first()
 
-  defp tenant_public_id(conn) do
-    conn.params["tenant_public_id"] ||
-      conn.query_params["tenant_public_id"] ||
-      conn.body_params["tenant_public_id"]
+  defp widget_scope(conn) do
+    organization_public_id =
+      conn.params["organization_public_id"] ||
+        conn.query_params["organization_public_id"] ||
+        conn.body_params["organization_public_id"]
+
+    tenant_public_id =
+      conn.params["tenant_public_id"] ||
+        conn.query_params["tenant_public_id"] ||
+        conn.body_params["tenant_public_id"]
+
+    cond do
+      is_binary(organization_public_id) and organization_public_id != "" ->
+        {:organization, organization_public_id}
+
+      is_binary(tenant_public_id) and tenant_public_id != "" ->
+        {:tenant, tenant_public_id}
+
+      true ->
+        :unknown
+    end
   end
 end

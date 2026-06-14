@@ -1,5 +1,8 @@
 export interface LoaderConfig {
+  widgetKind?: "tenant" | "organization";
   tenantPublicId: string;
+  organizationPublicId?: string;
+  assistantPublicId?: string;
   widgetToken: string;
   hubOrigin: string;
   framePath: string;

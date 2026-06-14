@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   alias ChatbotHubVe.Chat.ToolActivity
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.AgentMemory.Workers.IngestTurnWorker
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.LLM.Error, as: LLMError
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
@@ -26,11 +27,49 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
+  def ensure_scope(%Scope{} = scope, %Turn{} = turn), do: ensure_tenant(scope, turn)
+
+  def ensure_scope(%RuntimeScope{} = scope, %Turn{} = turn) do
+    if runtime_turn?(scope, turn), do: :ok, else: {:error, :not_found}
+  end
+
   def preload(%Turn{} = turn),
     do: Repo.preload(turn, [:session, :user_message, :assistant_message])
 
   def requeue_failed(%Scope{} = scope, %Turn{} = turn) do
     with :ok <- ensure_tenant(scope, turn),
+         %Turn{} = turn <- preload(turn),
+         true <- turn.status in ["failed", "cancelled"] do
+      turn
+      |> Turn.update_changeset(%{
+        status: "queued",
+        public_status: "searching",
+        retry_count: turn.retry_count + 1,
+        error_type: nil,
+        error_message: nil,
+        started_at: nil,
+        deadline_at: nil,
+        completed_at: nil,
+        metadata:
+          turn.metadata
+          |> Kernel.||(%{})
+          |> clear_failure_metadata()
+          |> clear_cancellation_metadata()
+          |> ToolActivity.clear_metadata()
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload(turn)}
+        error -> error
+      end
+    else
+      false -> {:error, :turn_not_retryable}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def requeue_failed(%RuntimeScope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_scope(scope, turn),
          %Turn{} = turn <- preload(turn),
          true <- turn.status in ["failed", "cancelled"] do
       turn
@@ -94,7 +133,42 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     end
   end
 
-  def request_cancellation(%Scope{} = scope, %Turn{} = turn, opts \\ []) do
+  def mark_running(%RuntimeScope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = turn <- preload(turn),
+         true <- turn.status in ["queued", "failed"] do
+      now = utc_now()
+
+      turn
+      |> Turn.update_changeset(%{
+        status: "running",
+        public_status: "searching",
+        started_at: now,
+        deadline_at: deadline_at(now),
+        completed_at: nil,
+        error_type: nil,
+        error_message: nil,
+        metadata:
+          turn.metadata
+          |> Kernel.||(%{})
+          |> clear_failure_metadata()
+          |> clear_cancellation_metadata()
+          |> ToolActivity.clear_metadata()
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload(turn)}
+        error -> error
+      end
+    else
+      false -> {:skip, preload(turn)}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def request_cancellation(scope, turn, opts \\ [])
+
+  def request_cancellation(%Scope{} = scope, %Turn{} = turn, opts) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = current_turn <- Repo.reload!(turn),
          :ok <- ensure_tenant(scope, current_turn) do
@@ -128,10 +202,63 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     end
   end
 
-  def mark_cancelled(%Scope{} = scope, %Turn{} = turn, opts \\ []) do
+  def request_cancellation(%RuntimeScope{} = scope, %Turn{} = turn, opts) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_scope(scope, current_turn) do
+      cond do
+        current_turn.status == "cancelled" ->
+          {:ok, preload(current_turn), :noop}
+
+        terminal?(current_turn) ->
+          {:ok, preload(current_turn), :noop}
+
+        current_turn.status == "queued" ->
+          case do_mark_cancelled(current_turn, opts) do
+            {:ok, turn} -> {:ok, turn, :cancelled}
+            {:error, _reason} = error -> error
+          end
+
+        current_turn.status == "running" ->
+          metadata = put_cancellation_request(current_turn.metadata || %{}, opts)
+
+          current_turn
+          |> Turn.update_changeset(%{metadata: metadata})
+          |> Repo.update()
+          |> case do
+            {:ok, turn} -> {:ok, preload(turn), :requested}
+            {:error, _reason} = error -> error
+          end
+
+        true ->
+          {:ok, preload(current_turn), :noop}
+      end
+    end
+  end
+
+  def mark_cancelled(scope, turn, opts \\ [])
+
+  def mark_cancelled(%Scope{} = scope, %Turn{} = turn, opts) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = current_turn <- Repo.reload!(turn),
          :ok <- ensure_tenant(scope, current_turn) do
+      cond do
+        current_turn.status == "cancelled" ->
+          {:ok, preload(current_turn)}
+
+        current_turn.status in ["queued", "running"] ->
+          do_mark_cancelled(current_turn, opts)
+
+        true ->
+          {:ok, preload(current_turn)}
+      end
+    end
+  end
+
+  def mark_cancelled(%RuntimeScope{} = scope, %Turn{} = turn, opts) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_scope(scope, current_turn) do
       cond do
         current_turn.status == "cancelled" ->
           {:ok, preload(current_turn)}
@@ -159,16 +286,49 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     end
   end
 
+  def cancellation_requested?(%RuntimeScope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_scope(scope, current_turn) do
+      cancellation_requested?(current_turn)
+    else
+      _error -> false
+    end
+  end
+
   def cancellation_requested_metadata?(metadata) when is_map(metadata) do
     metadata["cancellation_requested"] == true or metadata[:cancellation_requested] == true
   end
 
   def cancellation_requested_metadata?(_metadata), do: false
 
-  def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status, metadata \\ %{}) do
+  def update_public_status(scope, turn, public_status, metadata \\ %{})
+
+  def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status, metadata) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = current_turn <- Repo.reload!(turn),
          :ok <- ensure_tenant(scope, current_turn) do
+      if terminal?(current_turn) do
+        {:ok, preload(current_turn)}
+      else
+        current_turn
+        |> Turn.update_changeset(%{
+          public_status: public_status,
+          metadata: public_status_metadata(current_turn.metadata || %{}, public_status, metadata)
+        })
+        |> Repo.update()
+        |> case do
+          {:ok, turn} -> {:ok, preload(turn)}
+          error -> error
+        end
+      end
+    end
+  end
+
+  def update_public_status(%RuntimeScope{} = scope, %Turn{} = turn, public_status, metadata) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         :ok <- ensure_scope(scope, current_turn) do
       if terminal?(current_turn) do
         {:ok, preload(current_turn)}
       else
@@ -226,6 +386,41 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
     end
   end
 
+  def mark_completed(
+        %RuntimeScope{} = scope,
+        %Turn{} = turn,
+        %Message{} = assistant_message,
+        opts
+      ) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         true <- completable?(current_turn, turn) do
+      current_turn
+      |> Turn.update_changeset(%{
+        assistant_message_id: assistant_message.id,
+        status: "completed",
+        public_status: "completed",
+        completed_at: utc_now(),
+        error_type: nil,
+        error_message: nil,
+        metadata:
+          current_turn.metadata
+          |> Kernel.||(%{})
+          |> clear_failure_metadata()
+          |> ToolActivity.clear_metadata()
+          |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
+      })
+      |> Repo.update()
+      |> case do
+        {:ok, turn} -> {:ok, preload(turn)}
+        error -> error
+      end
+    else
+      false -> {:ok, preload(Repo.reload!(turn))}
+      {:error, _reason} = error -> error
+    end
+  end
+
   defp completable?(%Turn{status: "running"}, _started_turn), do: true
 
   defp completable?(_current_turn, _started_turn), do: false
@@ -263,6 +458,42 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
       false -> {:ok, preload(Repo.reload!(turn))}
       {:error, _reason} = error -> error
     end
+  end
+
+  def fail(%RuntimeScope{} = scope, %Turn{} = turn, %LLMError{} = error) do
+    with :ok <- ensure_scope(scope, turn),
+         %Turn{} = current_turn <- Repo.reload!(turn),
+         true <- current_turn.status in ["queued", "running"],
+         {:ok, turn} <-
+           current_turn
+           |> Turn.update_changeset(%{
+             status: "failed",
+             public_status: "failed",
+             completed_at: utc_now(),
+             error_type: Atom.to_string(error.type),
+             error_message: LLMError.sanitize_message(error.message),
+             metadata:
+               current_turn.metadata
+               |> Kernel.||(%{})
+               |> ToolActivity.clear_metadata()
+               |> put_failure_metadata(error)
+           })
+           |> Repo.update() do
+      {:ok, preload(turn)}
+    else
+      false -> {:ok, preload(Repo.reload!(turn))}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp runtime_turn?(%RuntimeScope{scope_type: "tenant"} = scope, %Turn{} = turn) do
+    turn.scope_type == "tenant" and turn.tenant_id == scope.tenant_id and
+      turn.assistant_id == scope.assistant_id
+  end
+
+  defp runtime_turn?(%RuntimeScope{scope_type: "organization"} = scope, %Turn{} = turn) do
+    turn.scope_type == "organization" and turn.organization_id == scope.organization_id and
+      turn.assistant_id == scope.assistant_id
   end
 
   defp put_failure_metadata(metadata, %LLMError{} = error) do

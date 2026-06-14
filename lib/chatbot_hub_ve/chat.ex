@@ -84,6 +84,13 @@ defmodule ChatbotHubVe.Chat do
 
   def resume_widget_session(%Scope{}, _public_id, _origin), do: {:error, :not_found}
 
+  def resume_widget_session(%RuntimeScope{} = scope, public_id, origin)
+      when is_binary(public_id) and is_binary(origin) do
+    SessionStore.resume_widget(scope, public_id, origin)
+  end
+
+  def resume_widget_session(%RuntimeScope{}, _public_id, _origin), do: {:error, :not_found}
+
   def close_session(%Scope{} = scope, public_id) do
     SessionStore.close(scope, public_id)
   end
@@ -213,6 +220,14 @@ defmodule ChatbotHubVe.Chat do
   def retry_widget_turn(%Scope{}, _session_public_id, _turn_public_id),
     do: {:error, :not_found}
 
+  def retry_runtime_turn(%RuntimeScope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    TurnStore.retry(scope, session_public_id, turn_public_id)
+  end
+
+  def retry_runtime_turn(%RuntimeScope{}, _session_public_id, _turn_public_id),
+    do: {:error, :not_found}
+
   def cancel_widget_turn(%Scope{} = scope, session_public_id, turn_public_id)
       when is_binary(session_public_id) and is_binary(turn_public_id) do
     case TurnStore.request_cancellation(scope, session_public_id, turn_public_id) do
@@ -233,6 +248,28 @@ defmodule ChatbotHubVe.Chat do
   end
 
   def cancel_widget_turn(%Scope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
+
+  def cancel_runtime_turn(%RuntimeScope{} = scope, session_public_id, turn_public_id)
+      when is_binary(session_public_id) and is_binary(turn_public_id) do
+    case TurnStore.request_cancellation(scope, session_public_id, turn_public_id) do
+      {:ok, %Turn{} = turn, :requested} ->
+        safe_turn_event_broadcast(turn, TurnEvents.cancelling_event(turn))
+        {:ok, turn}
+
+      {:ok, %Turn{} = turn, :cancelled} ->
+        safe_turn_event_broadcast(turn, TurnEvents.cancelled_event(turn))
+        {:ok, turn}
+
+      {:ok, %Turn{} = turn, :noop} ->
+        {:ok, turn}
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  def cancel_runtime_turn(%RuntimeScope{}, _session_public_id, _turn_public_id),
+    do: {:error, :not_found}
 
   def get_turn(%Scope{} = scope, id) when is_integer(id) do
     TurnStore.get(scope, id)
@@ -355,6 +392,71 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
+  def run_runtime_turn(%RuntimeScope{} = scope, %Turn{} = turn, attrs_override \\ []) do
+    with {:ok, %Turn{} = turn} <- TurnLifecycle.mark_running(scope, turn),
+         {:ok, attrs} <- runtime_turn_attrs(scope, turn),
+         attrs <- merge_widget_turn_attrs(attrs, attrs_override) do
+      turn = publish_turn_started(scope, turn)
+      :ok = publish_turn_workflow_progress(scope, turn, "checking_catalog")
+
+      result =
+        with :ok <- maybe_cancel_workflow(scope, attrs, "before_retrieval"),
+             {:ok, grounding_context, retrieval_trace} <-
+               build_grounding_context(scope, turn.session, turn.user_message, attrs),
+             :ok <- maybe_cancel_workflow(scope, attrs, "after_retrieval") do
+          generate_runtime_rag_response(
+            scope,
+            turn.session,
+            turn.user_message,
+            attrs,
+            grounding_context,
+            retrieval_trace
+          )
+        end
+
+      case result do
+        {:cancelled, %Turn{} = turn} ->
+          {:ok, turn}
+
+        {:ok, result} ->
+          case maybe_cancel_workflow(scope, attrs, "before_turn_completion") do
+            {:cancelled, %Turn{} = turn} ->
+              {:ok, turn}
+
+            :ok ->
+              with {:ok, turn} <-
+                     TurnLifecycle.mark_completed(scope, turn, result.assistant_message,
+                       runtime_warnings: result.runtime_warnings
+                     ) do
+                if turn.status == "completed" do
+                  TurnEvents.broadcast(turn, completed_turn_event(turn, result.assistant_message))
+                end
+
+                {:ok, turn}
+              end
+          end
+
+        {:error, %{reason: %LLMError{} = error}} ->
+          fail_runtime_turn(scope, turn, error)
+
+        {:error, %LLMError{} = error} ->
+          fail_runtime_turn(scope, turn, error)
+
+        {:error, reason} ->
+          fail_runtime_turn(scope, turn, FailureMetadata.assistant_turn_failed(reason))
+      end
+    else
+      {:skip, %Turn{} = turn} ->
+        {:ok, turn}
+
+      {:error, %LLMError{} = error} ->
+        fail_runtime_turn(scope, turn, error)
+
+      {:error, reason} ->
+        fail_runtime_turn(scope, turn, FailureMetadata.assistant_turn_failed(reason))
+    end
+  end
+
   def list_recent_messages(scope, session, opts \\ [])
 
   def list_recent_messages(%Scope{} = scope, %Session{} = session, opts) do
@@ -366,6 +468,20 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp publish_turn_started(%Scope{} = scope, %Turn{} = turn) do
+    metadata = ToolActivity.progress_metadata("understanding")
+
+    turn =
+      case TurnLifecycle.update_public_status(scope, turn, "thinking", metadata) do
+        {:ok, updated_turn} -> updated_turn
+        {:error, _reason} -> turn
+      end
+
+    safe_turn_event_broadcast(turn, TurnEvents.started_event())
+    safe_turn_event_broadcast(turn, TurnEvents.progress_event("understanding"))
+    turn
+  end
+
+  defp publish_turn_started(%RuntimeScope{} = scope, %Turn{} = turn) do
     metadata = ToolActivity.progress_metadata("understanding")
 
     turn =
@@ -392,6 +508,20 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp publish_turn_workflow_progress(%Scope{} = scope, %Turn{} = turn, phase_id) do
+    metadata = ToolActivity.progress_metadata(phase_id)
+    public_status = public_status_for_progress(phase_id)
+
+    turn =
+      case TurnLifecycle.update_public_status(scope, turn, public_status, metadata) do
+        {:ok, updated_turn} -> updated_turn
+        {:error, _reason} -> turn
+      end
+
+    safe_turn_event_broadcast(turn, TurnEvents.progress_event(phase_id))
+    :ok
+  end
+
+  defp publish_turn_workflow_progress(%RuntimeScope{} = scope, %Turn{} = turn, phase_id) do
     metadata = ToolActivity.progress_metadata(phase_id)
     public_status = public_status_for_progress(phase_id)
 
@@ -452,8 +582,50 @@ defmodule ChatbotHubVe.Chat do
     _kind, _reason -> :ok
   end
 
+  defp maybe_cancel_workflow(%RuntimeScope{} = scope, attrs, checkpoint) do
+    case fetch_attr(attrs, :turn) do
+      %Turn{} = turn ->
+        if TurnLifecycle.cancellation_requested?(scope, turn) do
+          case TurnLifecycle.mark_cancelled(scope, turn,
+                 checkpoint: checkpoint,
+                 source: "widget"
+               ) do
+            {:ok, %Turn{status: "cancelled"} = cancelled_turn} ->
+              safe_turn_event_broadcast(
+                cancelled_turn,
+                TurnEvents.cancelled_event(cancelled_turn)
+              )
+
+              {:cancelled, cancelled_turn}
+
+            {:ok, _turn} ->
+              :ok
+
+            {:error, _reason} ->
+              :ok
+          end
+        else
+          :ok
+        end
+
+      _other ->
+        :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
+
   defp fail_widget_turn(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
     FailureMetadata.fail_widget_turn(scope, turn, error)
+  end
+
+  defp fail_runtime_turn(%RuntimeScope{} = scope, %Turn{} = turn, %LLMError{} = error) do
+    with {:ok, %Turn{} = failed_turn} <- TurnLifecycle.fail(scope, turn, error) do
+      safe_turn_event_broadcast(failed_turn, TurnEvents.failed_event(failed_turn))
+      {:ok, failed_turn}
+    end
   end
 
   defp widget_turn_attrs(%Scope{} = scope, %Turn{} = turn) do
@@ -469,6 +641,15 @@ defmodule ChatbotHubVe.Chat do
 
       {:ok, attrs}
     end
+  end
+
+  defp runtime_turn_attrs(%RuntimeScope{} = _scope, %Turn{} = turn) do
+    {:ok,
+     [
+       turn: turn,
+       rag_opts: [use_embeddings: false],
+       llm_opts: []
+     ]}
   end
 
   defp merge_widget_turn_attrs(attrs, override) when override in [nil, [], %{}], do: attrs
@@ -576,6 +757,118 @@ defmodule ChatbotHubVe.Chat do
         {:ok, nil, nil}
     end
   end
+
+  defp build_grounding_context(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         attrs
+       ) do
+    rag_opts = fetch_attr(attrs, :rag_opts, [])
+
+    case RAG.build_grounding(scope, session, user_message, rag_opts) do
+      {:ok, %RAGContext{} = context, %RetrievalTrace{} = trace} ->
+        {:ok, context, trace}
+
+      {:error, :not_found} ->
+        {:error, :not_found}
+
+      {:error, _reason} ->
+        {:ok, nil, nil}
+    end
+  end
+
+  defp generate_runtime_rag_response(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         attrs,
+         grounding_context,
+         retrieval_trace
+       ) do
+    answer_text = runtime_rag_answer(grounding_context)
+    presentation = runtime_rag_presentation(grounding_context)
+
+    public_grounding =
+      RecommendationPresentation.public_grounding_metadata(grounding_context, presentation)
+
+    response =
+      %LLM.Response{
+        content: answer_text,
+        provider: "agentic_assistant_platform",
+        model: "organization-rag-grounded-v1",
+        usage: LLM.Usage.estimate([%{content: user_message.content_redacted}], answer_text),
+        metadata: %{
+          "scope_type" => scope.scope_type,
+          "assistant_role" => scope.role,
+          "allowed_tenant_count" => length(scope.allowed_tenant_ids || []),
+          "retrieval_mode" => grounding_context && grounding_context.retrieval_mode
+        }
+      }
+
+    with {:ok, %{message: assistant_message}} <-
+           append_assistant_message(scope, session, response.content,
+             metadata: assistant_metadata(response, public_grounding)
+           ) do
+      maybe_mark_trace_completed(scope, retrieval_trace, nil, response)
+
+      {:ok,
+       %{
+         session: session,
+         user_message: user_message,
+         assistant_message: assistant_message,
+         response: response,
+         grounding_context: grounding_context,
+         retrieval_trace: retrieval_trace,
+         runtime_warnings: runtime_rag_warnings(grounding_context, attrs)
+       }}
+    end
+  end
+
+  defp runtime_rag_answer(%RAGContext{citations: citations})
+       when is_list(citations) and citations != [] do
+    product_names =
+      citations
+      |> Enum.map(& &1.title)
+      |> Enum.filter(&is_binary/1)
+      |> Enum.take(3)
+
+    case product_names do
+      [] ->
+        "Encontre opciones en las tiendas conectadas. Revisa las recomendaciones para comparar disponibilidad y precio segun la informacion sincronizada."
+
+      [single] ->
+        "Encontre una opcion relevante en las tiendas conectadas: #{single}. Revisa la tarjeta para ver la informacion sincronizada disponible."
+
+      names ->
+        "Encontre opciones relevantes en las tiendas conectadas: #{Enum.join(names, ", ")}. Revisa las recomendaciones para comparar la informacion sincronizada disponible."
+    end
+  end
+
+  defp runtime_rag_answer(_grounding_context) do
+    "No encontre productos relevantes en las tiendas conectadas para esa busqueda. Puedo intentar con otra descripcion, categoria o marca."
+  end
+
+  defp runtime_rag_presentation(%RAGContext{citations: citations})
+       when is_list(citations) and citations != [] do
+    %{
+      mode: "recommended",
+      selected_products: [],
+      selected_citation_keys:
+        citations
+        |> Enum.map(& &1.key)
+        |> Enum.filter(&is_binary/1)
+        |> Enum.take(5)
+    }
+  end
+
+  defp runtime_rag_presentation(_grounding_context), do: RecommendationPresentation.none()
+
+  defp runtime_rag_warnings(%RAGContext{citations: citations}, _attrs)
+       when is_list(citations) and citations != [],
+       do: []
+
+  defp runtime_rag_warnings(_grounding_context, _attrs), do: ["organization_rag_no_results"]
 
   defp generate_assistant_response(
          %Scope{} = scope,
