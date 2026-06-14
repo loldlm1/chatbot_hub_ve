@@ -233,6 +233,80 @@ defmodule ChatbotHubVe.AgentMemory.ContextAssemblerTest do
     refute safe_manifest_dump =~ "previously listed plumbing"
   end
 
+  test "marks compacted summaries as reference-only under latest turn authority", context do
+    %{event: event, message: first_message} =
+      append_event(context, "Agrega la poceta anterior al carrito cuando puedas")
+
+    {:ok, _summary} =
+      AgentMemory.create_session_summary(context.scope, context.memory_session, %{
+        summary_type: "current_state",
+        status: "current",
+        content_redacted:
+          "El cliente pidio agregar una poceta anterior al carrito y revisar checkout.",
+        summary_token_estimate: 18,
+        source_start_sequence: first_message.sequence,
+        source_end_sequence: first_message.sequence,
+        source_message_ids: [first_message.id],
+        source_event_ids: [event.id],
+        privacy_class: "derived",
+        retention_policy: "rolling_30d"
+      })
+
+    assert {:ok, %{message: latest_message}} =
+             Chat.append_user_message(
+               context.scope,
+               context.chat_session,
+               "De esas opciones, solo recomiendame una poceta; no compres nada"
+             )
+
+    assert {:ok, result} =
+             ContextAssembler.assemble(
+               context.scope,
+               context.chat_session,
+               Chat.list_recent_messages(context.scope, context.chat_session),
+               phase: :planner,
+               prompt_budget: PromptBudget.new(target_input_tokens: 500),
+               max_context_tokens: 600,
+               latest_message: latest_message
+             )
+
+    summary_message =
+      Enum.find(result.messages, &(&1.metadata["context_layer"] == "current_state"))
+
+    assert summary_message
+    assert summary_message.content =~ "Referencia de fondo solamente"
+    assert summary_message.content =~ "El ultimo mensaje del cliente prevalece"
+    assert summary_message.content =~ "manifest de capacidades actual"
+    assert summary_message.content =~ "carrito"
+    assert summary_message.metadata["authority"] == "reference_only"
+
+    assert get_in(result.context_manifest_metadata, [
+             "context_assembler",
+             "authority_order"
+           ]) == [
+             %{
+               "rank" => 1,
+               "source" => "latest_user_message",
+               "policy" => "authoritative_current_turn"
+             },
+             %{
+               "rank" => 2,
+               "source" => "runtime_capabilities",
+               "policy" => "authoritative_current_runtime"
+             },
+             %{
+               "rank" => 3,
+               "source" => "workflow_state",
+               "policy" => "authoritative_current_workflow"
+             },
+             %{
+               "rank" => 4,
+               "source" => "agent_memory",
+               "policy" => "reference_only_background"
+             }
+           ]
+  end
+
   test "tool orchestrator receives only minimal query-relevant memory", context do
     %{event: event, message: first_message} =
       append_event(context, "Necesito una bomba sumergible")

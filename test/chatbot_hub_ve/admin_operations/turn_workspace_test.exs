@@ -305,6 +305,76 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
     assert workspace.provider_spend.most_expensive_turn.turn_id == "chv_turn_budget"
   end
 
+  test "keeps context pressure independent from high provider spend" do
+    now = ~U[2026-06-07 12:00:00Z]
+
+    workspace =
+      TurnWorkspace.from_audit(%{
+        turn: %{
+          id: "chv_turn_low_context_high_spend",
+          status: "completed",
+          public_status: "answered",
+          metadata: %{"prompt_budget_mode" => "8k"}
+        },
+        session: %{id: "chv_session_low_context_high_spend", status: "active", metadata: %{}},
+        attempts: [
+          attempt(1,
+            status: "failed",
+            workflow_phase: "planner",
+            input_tokens: 4_000,
+            output_tokens: 1_000,
+            provider_usage_total_tokens: "5000",
+            estimated_cost_micros: 200,
+            provider_actual_cost_micros: 150,
+            inserted_at: now
+          ),
+          attempt(2,
+            status: "succeeded",
+            workflow_phase: "final_answer",
+            input_tokens: 3_000,
+            output_tokens: 2_000,
+            provider_usage_total_tokens: "5000",
+            estimated_cost_micros: 180,
+            provider_actual_cost_micros: 125,
+            inserted_at: DateTime.add(now, 1, :second)
+          )
+        ],
+        workflow_steps: [],
+        usage: %{},
+        context_messages: [],
+        runtime_diagnostics: [],
+        context_manifests: [
+          %{
+            id: 10,
+            llm_attempt_id: 2,
+            workflow_phase: "final_answer",
+            input_message_count: 4,
+            input_token_estimate: 900,
+            source_tokens: %{"summary" => 240, "recent_transcript" => 660},
+            layers: [
+              %{"name" => "summary", "token_estimate" => 240, "messages" => []},
+              %{"name" => "recent_transcript", "token_estimate" => 660, "messages" => []}
+            ],
+            metadata: %{
+              "prompt_window" => %{
+                "hard_input_cap_tokens" => 10_240,
+                "input_token_estimate_after_window" => 900
+              }
+            },
+            inserted_at: now
+          }
+        ]
+      })
+
+    assert workspace.context_pressure.state == :healthy
+    assert workspace.context_pressure.retained_context_tokens == 900
+    assert workspace.context_pressure.pressure_percent == 11
+    assert workspace.provider_spend.total_provider_tokens == 10_000
+    assert workspace.provider_spend.failed_provider_tokens == 5_000
+    assert workspace.provider_spend.failed_token_share_percent == 50
+    assert workspace.provider_spend.provider_actual_cost_micros == 275
+  end
+
   defp attempt(id, attrs) do
     defaults = %{
       id: id,

@@ -124,6 +124,15 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowState do
   def evidence_review_stage, do: "evidence_review"
   def terminal_decision_stage, do: "terminal_decision"
 
+  def authority_policy do
+    %{
+      "latest_user_message" => "authoritative_current_turn",
+      "runtime_capabilities" => "authoritative_current_runtime",
+      "workflow_state" => "authoritative_current_workflow",
+      "agent_memory" => "reference_only_background"
+    }
+  end
+
   def planner_attempts_remaining(%__MODULE__{} = state),
     do: max(state.max_planner_attempts - state.planner_attempts_used, 0)
 

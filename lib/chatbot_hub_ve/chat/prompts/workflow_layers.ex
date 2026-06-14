@@ -16,11 +16,17 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
     [
       layer(
         :system,
-        CapabilityManifest.render(manifest),
+        """
+        #{CapabilityManifest.render(manifest)}
+        #{PromptXml.rules("runtime_capability_manifest_policy", ["Este manifest describe el runtime actual y prevalece sobre memorias, resumenes o mensajes historicos.", "No busques herramientas que no esten en el inventario actual.", "Si una memoria historica menciona carrito, checkout, reserva o soporte, responde desde las capacidades actuales."])}
+        """
+        |> String.trim(),
         "runtime_capabilities",
         workflow_phase,
         %{
           "capability_manifest" => CapabilityManifest.audit_projection(manifest),
+          "authority" => "authoritative_current_runtime",
+          "authority_policy" => WorkflowState.authority_policy(),
           "source" => "runtime_capability_manifest"
         }
       )
@@ -32,7 +38,22 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
   def workflow_state_layers(%WorkflowState{} = state, workflow_phase) do
     case WorkflowState.render(workflow_phase, state) do
       content when is_binary(content) and content != "" ->
-        [layer(:system, content, "workflow_state", :shared)]
+        [
+          layer(
+            :system,
+            """
+            #{content}
+            #{PromptXml.rules("workflow_state_policy", ["Este estado es propiedad del servidor y describe el flujo actual.", "El ultimo mensaje del cliente y el manifest de capacidades actual prevalecen sobre memoria compactada.", "Usa memoria compactada solo como referencia de fondo cuando no contradiga este estado."])}
+            """
+            |> String.trim(),
+            "workflow_state",
+            :shared,
+            %{
+              "authority" => "authoritative_current_workflow",
+              "authority_policy" => WorkflowState.authority_policy()
+            }
+          )
+        ]
 
       _empty ->
         []

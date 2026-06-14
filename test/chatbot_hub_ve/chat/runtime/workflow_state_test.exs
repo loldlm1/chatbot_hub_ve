@@ -92,6 +92,15 @@ defmodule ChatbotHubVe.Chat.Runtime.WorkflowStateTest do
            ]
   end
 
+  test "declares current workflow authority over compacted memory" do
+    assert WorkflowState.authority_policy() == %{
+             "latest_user_message" => "authoritative_current_turn",
+             "runtime_capabilities" => "authoritative_current_runtime",
+             "workflow_state" => "authoritative_current_workflow",
+             "agent_memory" => "reference_only_background"
+           }
+  end
+
   test "removes tool assessment from allowed next actions when round limit is reached" do
     state =
       [max_native_tool_rounds: 1]

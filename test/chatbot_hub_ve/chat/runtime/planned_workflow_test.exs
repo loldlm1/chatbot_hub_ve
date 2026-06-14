@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   import Mox
 
+  alias ChatbotHubVe.AgentMemory
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.TurnEvents
   alias ChatbotHubVe.Chat.Workers.TurnDeadlineWorker
@@ -458,6 +459,106 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
              "planner",
              "final_answer"
            ]
+  end
+
+  test "compacted stale commerce summary stays below current capabilities and latest turn" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+
+    assert {:ok, %{message: old_message}} =
+             Chat.append_user_message(scope, session, "Agrega la poceta anterior al carrito")
+
+    assert {:ok, _summary} =
+             create_agent_memory_summary(
+               scope,
+               session,
+               "El cliente pidio agregar una poceta anterior al carrito y revisar checkout.",
+               old_message.sequence,
+               24
+             )
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(
+               scope,
+               session.public_id,
+               "De esas opciones, solo recomiendame una poceta; no compres nada",
+               client_turn_id: "planned_stale_compacted_cart_summary_123",
+               enqueue?: false
+             )
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "planner"
+      assert Keyword.get(opts, :phase_call_index) == 1
+
+      runtime_capabilities =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "runtime_capabilities"))
+
+      summary_layer =
+        Enum.find(request.messages, &(&1.metadata["context_layer"] == "current_state"))
+
+      latest_user_message = List.last(request.messages)
+
+      assert runtime_capabilities
+      assert runtime_capabilities.content =~ "<runtime_capability_manifest>"
+      assert runtime_capabilities.content =~ "runtime_capability_manifest_policy"
+      assert runtime_capabilities.content =~ "add_to_cart"
+      assert runtime_capabilities.content =~ "currently_unavailable"
+      assert runtime_capabilities.metadata["authority"] == "authoritative_current_runtime"
+
+      assert summary_layer
+      assert summary_layer.content =~ "carrito"
+      assert summary_layer.content =~ "Referencia de fondo solamente"
+      assert summary_layer.content =~ "manifest de capacidades actual"
+      assert summary_layer.metadata["authority"] == "reference_only"
+
+      assert latest_user_message.metadata["context_layer"] == "latest_user_message"
+      assert latest_user_message.content =~ "no compres nada"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content(
+             "capability_gap",
+             "other",
+             "recomendar poceta",
+             capability_gap_category: "mutable_commerce"
+           ),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 16, output_tokens: 6})
+       }}
+    end)
+
+    expect(ChatbotHubVe.LLM.MockProvider, :complete, fn request, opts ->
+      assert request.metadata["workflow_phase"] == "final_answer"
+      assert Keyword.get(opts, :phase_call_index) == 2
+
+      {:ok,
+       %Response{
+         content:
+           Jason.encode!(%{
+             "answer_text" =>
+               "Puedo ayudarte a elegir una poceta del catalogo con la informacion disponible.",
+             "card_mode" => "none",
+             "selected_products" => []
+           }),
+         provider: "openrouter",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
+       }}
+    end)
+
+    assert {:ok, completed_turn} =
+             Chat.run_widget_turn(scope, turn,
+               workflow_contract: "planned_tool_answer",
+               llm_opts: native_llm_opts(llm_response_retry_budget: 0)
+             )
+
+    assert completed_turn.status == "completed"
+
+    assert [planner_attempt, final_attempt] = Attempts.list_for_session(scope, session)
+    assert planner_attempt.metadata["workflow_phase"] == "planner"
+    assert final_attempt.metadata["workflow_phase"] == "final_answer"
   end
 
   test "same evidence-review query routes to terminal_decision instead of a second tool round" do
@@ -1253,6 +1354,30 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
 
   defp capability_gap_category("capability_gap"), do: "mutable_commerce"
   defp capability_gap_category(_turn_action), do: "none"
+
+  defp create_agent_memory_summary(
+         scope,
+         session,
+         content,
+         source_end_sequence,
+         token_estimate
+       ) do
+    {:ok, memory_session} = AgentMemory.upsert_session(scope, session)
+    source_messages = Chat.list_recent_messages(scope, session)
+
+    AgentMemory.create_session_summary(scope, memory_session, %{
+      summary_type: "current_state",
+      status: "current",
+      content_redacted: content,
+      summary_token_estimate: token_estimate,
+      source_start_sequence: 1,
+      source_end_sequence: source_end_sequence,
+      source_message_ids: Enum.map(source_messages, & &1.id),
+      privacy_class: "derived",
+      retention_policy: "rolling_30d",
+      metadata: %{"schema_name" => "agent_memory_summary", "schema_version" => "v1"}
+    })
+  end
 
   defp default_query_revision, do: %{"reason" => "none", "revised_query" => ""}
 end
