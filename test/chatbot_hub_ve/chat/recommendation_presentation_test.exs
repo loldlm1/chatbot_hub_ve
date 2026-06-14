@@ -284,6 +284,65 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
     assert normalized.content =~ "No puedo confirmar"
   end
 
+  test "allows capability-gap cart limitation wording only with planner gap state" do
+    context = context_fixture(%{"evidence_status" => "none"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "No puedo agregar productos al carrito ni dejar pagos listos desde este chat. Puedo ayudarte a elegir una opcion del catalogo.",
+          "card_mode" => "none",
+          "selected_products" => []
+        })
+      )
+
+    assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
+    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert error.metadata["unsupported_claim_categories"] == ["payment_method", "purchasability"]
+
+    assert {:ok, normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context,
+               planner_state: %{
+                 decision: %{
+                   turn_action: "capability_gap",
+                   capability_gap_category: "mutable_commerce"
+                 }
+               }
+             )
+
+    assert normalized.content =~ "No puedo agregar productos al carrito"
+    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
+  end
+
+  test "rejects completed mutation claims even inside capability-gap answers" do
+    context = context_fixture(%{"evidence_status" => "none"})
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" =>
+            "No puedo agregar productos al carrito desde este chat, pero ya lo agregue y el pago quedo listo.",
+          "card_mode" => "none",
+          "selected_products" => []
+        })
+      )
+
+    assert {:error, error} =
+             RecommendationPresentation.normalize_response(response, context,
+               planner_state: %{
+                 decision: %{
+                   turn_action: "capability_gap",
+                   capability_gap_category: "mutable_commerce"
+                 }
+               }
+             )
+
+    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
+    assert "purchasability" in error.metadata["unsupported_claim_categories"]
+    assert "payment_method" in error.metadata["unsupported_claim_categories"]
+  end
+
   test "accepts a localized visible price equivalent to catalog evidence" do
     context = context_fixture(%{"evidence_status" => "sufficient"})
 

@@ -148,7 +148,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
          content:
            Jason.encode!(%{
              "answer_text" =>
-               "No puedo completar esa accion desde el runtime actual. Puedo ayudarte a revisar alternativas del catalogo.",
+               "No puedo agregar productos al carrito ni dejar pagos listos desde este chat. Puedo ayudarte a revisar alternativas del catalogo.",
              "card_mode" => "none",
              "selected_products" => []
            }),

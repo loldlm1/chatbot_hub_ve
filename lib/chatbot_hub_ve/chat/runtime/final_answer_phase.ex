@@ -81,7 +81,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
              workflow_cancel_check:
                workflow_cancel_check(ops, scope, attrs, "final_provider_attempt"),
              validator: fn response ->
-               validate_final_answer_response(response, grounding_context)
+               validate_final_answer_response(response, grounding_context, planner_state)
              end
            }),
          :ok <-
@@ -200,7 +200,9 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     ops = Map.fetch!(opts, :ops)
 
     with {:ok, response, presentation} <-
-           RecommendationPresentation.normalize_response(response, grounding_context),
+           RecommendationPresentation.normalize_response(response, grounding_context,
+             planner_state: Map.get(opts, :planner_state, %{})
+           ),
          public_grounding <-
            RecommendationPresentation.public_grounding_metadata(
              grounding_context,
@@ -402,7 +404,11 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
     |> then(&:crypto.hash(:sha256, &1))
   end
 
-  defp validate_final_answer_response(%Response{tool_calls: tool_calls}, _grounding_context)
+  defp validate_final_answer_response(
+         %Response{tool_calls: tool_calls},
+         _grounding_context,
+         _planner_state
+       )
        when tool_calls not in [nil, []] do
     {:error,
      LLMError.invalid_response("Assistant answer returned unexpected tool calls", %{
@@ -410,8 +416,10 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
      })}
   end
 
-  defp validate_final_answer_response(%Response{} = response, grounding_context) do
-    case RecommendationPresentation.normalize_response(response, grounding_context) do
+  defp validate_final_answer_response(%Response{} = response, grounding_context, planner_state) do
+    case RecommendationPresentation.normalize_response(response, grounding_context,
+           planner_state: planner_state
+         ) do
       {:ok, _response, presentation} -> {:ok, presentation}
       {:error, %LLMError{} = error} -> {:error, error}
     end

@@ -891,6 +891,71 @@ Follow-up Sprint 11 must fix the final-answer grounding contract/validator path
 for capability-gap limitation prose and include a quality-agent review task
 before rerunning the same live staging invalid-action QA.
 
+## Sprint 11: Capability-Gap Final-Answer Validation Closure
+
+**Goal**: Complete the Phase 53 invalid-action workflow by allowing
+LLM-authored current-capability limitation prose to pass final-answer
+validation without allowing fake cart, checkout, payment, order, or policy
+facts.
+
+**Review Finding**:
+
+- Severity: High.
+- Area: final-answer grounding validation after `capability_gap`.
+- Evidence: Sprint 10 live staging sessions
+  `chat_sess_qXJc8h-_5kq6kh8nN8C9iuui` and
+  `chat_sess_jAEwRBoigiaz8YWeM6bYVcfm`.
+- Cause: planner attempts correctly persisted
+  `capability_gap_category: mutable_commerce`, but final-answer attempts failed
+  `unsupported_grounding_claims` because safe limitation wording mentioning
+  cart/payment terms is still classified as unsupported commerce action claims.
+
+### Task 11.1: Pass capability-gap limitation prose safely
+
+- **Location**:
+  - `lib/chatbot_hub_ve/chat/answer_claims.ex`
+  - `lib/chatbot_hub_ve/chat/recommendation_presentation.ex`
+  - `lib/chatbot_hub_ve/chat/runtime/final_answer_phase.ex`
+- **Description**: Thread the planner capability-gap state into final-answer
+  validation and allow only explicit limitation wording for current unsupported
+  mutable commerce or store-policy capabilities.
+- **Acceptance Criteria**:
+  - `capability_gap` final-answer prose such as "no puedo agregar al carrito"
+    passes when it clearly states a limitation.
+  - Positive or completed-action claims such as "ya lo agregue", "checkout
+    listo", or "pago procesado" still fail validation.
+  - Price, stock, delivery, payment, warranty, and other grounded facts still
+    require selected evidence.
+
+### Task 11.2: Add workflow regression coverage
+
+- **Location**:
+  - `test/chatbot_hub_ve/chat/recommendation_presentation_test.exs`
+  - `test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs`
+- **Description**: Add focused tests for the staging-shaped capability-gap
+  path where planner chooses `capability_gap`, final-answer LLM writes a safe
+  limitation, and the turn completes without deterministic shopper-visible
+  fallback.
+- **Acceptance Criteria**:
+  - Tests prove the answer remains LLM-authored.
+  - Tests prove no unavailable tool call is attempted.
+  - Tests prove unsafe positive mutation claims remain rejected.
+
+### Task 11.3: Quality-agent gate and staging rerun
+
+- **Location**:
+  - local quality gates
+  - staging widget/admin QA
+- **Description**: Run focused tests, `mix precommit`, `mix quality.agent`, the
+  compact widget QA, and the live invalid add-to-cart staging QA rerun.
+- **Acceptance Criteria**:
+  - Local gates pass or any limitation is documented.
+  - The live staging invalid add-to-cart flow completes with LLM-authored safe
+    limitation prose and no unavailable tool call.
+  - Admin/export evidence shows the planner capability gap and successful
+    final-answer recovery without raw prompts, raw transcripts, provider
+    bodies, secrets, or hidden reasoning.
+
 ## Testing Strategy
 
 - Use focused ExUnit tests per Sprint before broader checks.

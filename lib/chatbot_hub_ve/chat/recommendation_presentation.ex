@@ -84,15 +84,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     }
   end
 
-  def normalize_response(%Response{tool_calls: [_ | _]} = response, _context),
+  def normalize_response(response, context, opts \\ [])
+
+  def normalize_response(%Response{tool_calls: [_ | _]} = response, _context, _opts),
     do: {:ok, response, none()}
 
-  def normalize_response(%Response{} = response, context) do
+  def normalize_response(%Response{} = response, context, opts) do
     with {:ok, answer_text, requested_presentation} <- answer_parts(response),
          {:ok, presentation, presentation_issue} <-
            validate_presentation(requested_presentation, context),
          {:ok, answer_text, presentation, presentation_issue} <-
-           grounded_answer(answer_text, presentation, presentation_issue, context) do
+           grounded_answer(answer_text, presentation, presentation_issue, context, opts) do
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
@@ -324,9 +326,11 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     end
   end
 
-  defp grounded_answer(answer_text, presentation, presentation_issue, context) do
+  defp grounded_answer(answer_text, presentation, presentation_issue, context, opts) do
     claim_report = AnswerClaims.extract(answer_text)
-    unsupported_claims = unsupported_claims(claim_report, presentation, context)
+
+    unsupported_claims =
+      unsupported_claims(claim_report, presentation, context, answer_text, opts)
 
     if unsupported_claims == [] do
       {:ok, answer_text, presentation, presentation_issue}
@@ -382,13 +386,17 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
     |> Map.take(@public_card_fields)
   end
 
-  defp unsupported_claims(%{"claims" => claims}, presentation, context) when is_list(claims) do
+  defp unsupported_claims(%{"claims" => claims}, presentation, context, answer_text, opts)
+       when is_list(claims) do
     claims
-    |> Enum.reject(&claim_supported?(&1, presentation, context))
+    |> Enum.reject(
+      &(claim_supported?(&1, presentation, context) or
+          capability_gap_limitation_claim_allowed?(&1, answer_text, opts))
+    )
     |> Enum.map(&safe_unsupported_claim/1)
   end
 
-  defp unsupported_claims(_claim_report, _presentation, _context), do: []
+  defp unsupported_claims(_claim_report, _presentation, _context, _answer_text, _opts), do: []
 
   defp validate_planner_fast_path_claims(answer_text, source) do
     claim_report = AnswerClaims.extract(answer_text)
@@ -458,6 +466,41 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
        do: false
 
   defp claim_supported?(_claim, _presentation, _context), do: true
+
+  defp capability_gap_limitation_claim_allowed?(%{"category" => category}, answer_text, opts)
+       when category in ["purchasability", "payment_method", "store_policy"] do
+    capability_gap_context?(opts) and AnswerClaims.capability_limitation_text?(answer_text)
+  end
+
+  defp capability_gap_limitation_claim_allowed?(_claim, _answer_text, _opts), do: false
+
+  defp capability_gap_context?(opts) when is_list(opts) do
+    opts
+    |> Keyword.get(:planner_state, %{})
+    |> planner_state_decision()
+    |> capability_gap_decision?()
+  end
+
+  defp capability_gap_context?(_opts), do: false
+
+  defp planner_state_decision(%{decision: decision}) when is_map(decision), do: decision
+  defp planner_state_decision(%{"decision" => decision}) when is_map(decision), do: decision
+  defp planner_state_decision(decision) when is_map(decision), do: decision
+  defp planner_state_decision(_planner_state), do: %{}
+
+  defp capability_gap_decision?(decision) when is_map(decision) do
+    action = Map.get(decision, :turn_action, Map.get(decision, "turn_action"))
+
+    category =
+      Map.get(
+        decision,
+        :capability_gap_category,
+        Map.get(decision, "capability_gap_category")
+      )
+
+    action == "capability_gap" and
+      category in ["mutable_commerce", "read_only_volatile_facts", "security_boundary", "other"]
+  end
 
   defp selected_citations_for_grounding(%RAGContext{} = context, presentation) do
     selected_citations(context, presentation)
