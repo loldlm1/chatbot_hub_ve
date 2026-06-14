@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.RAG.Grounding do
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.RAG.Context
@@ -7,10 +8,25 @@ defmodule ChatbotHubVe.RAG.Grounding do
   alias ChatbotHubVe.RAG.Traces
   alias ChatbotHubVe.Tenants.Scope
 
-  def build(%Scope{} = scope, %Session{} = session, %Message{} = user_message, opts \\ []) do
+  def build(scope, session, user_message, opts \\ [])
+
+  def build(%Scope{} = scope, %Session{} = session, %Message{} = user_message, opts) do
     with {:ok, context} <-
            Retriever.retrieve_products(scope, user_message.content_redacted, opts),
          {:ok, context} <- maybe_enrich_live_facts(scope, context, opts),
+         {:ok, trace} <- Traces.create(scope, session, user_message, context) do
+      {:ok, Context.with_trace(context, trace.public_id), trace}
+    end
+  end
+
+  def build(
+        %RuntimeScope{} = scope,
+        %Session{} = session,
+        %Message{} = user_message,
+        opts
+      ) do
+    with {:ok, context} <-
+           Retriever.retrieve_products(scope, user_message.content_redacted, opts),
          {:ok, trace} <- Traces.create(scope, session, user_message, context) do
       {:ok, Context.with_trace(context, trace.public_id), trace}
     end

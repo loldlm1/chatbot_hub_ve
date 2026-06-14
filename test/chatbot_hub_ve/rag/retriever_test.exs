@@ -1,8 +1,11 @@
 defmodule ChatbotHubVe.RAG.RetrieverTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.RAG
+  alias ChatbotHubVe.Tenants
 
   test "retrieve_products/3 returns tenant-scoped active product citations" do
     scope = scope_fixture()
@@ -95,6 +98,116 @@ defmodule ChatbotHubVe.RAG.RetrieverTest do
     assert chunk.chunk_kind == "description"
     assert context.prompt_text =~ "<chunk>"
     assert context.prompt_text =~ "Amortiguacion especial"
+  end
+
+  test "retrieve_products/3 searches only organization knowledge-scope tenants" do
+    tenant = tenant_fixture()
+    member_tenant = tenant_fixture()
+    outside_tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    member_scope = Tenants.scope_for_tenant(member_tenant)
+    outside_scope = Tenants.scope_for_tenant(outside_tenant)
+    organization = organization_fixture()
+
+    organization_tenant_fixture(organization, tenant)
+    organization_tenant_fixture(organization, member_tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, scope.tenant_id)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, member_scope.tenant_id)
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+
+    setting = connection_setting_fixture(scope, source_store_id: "store-main")
+    member_setting = connection_setting_fixture(member_scope, source_store_id: "store-member")
+    outside_setting = connection_setting_fixture(outside_scope, source_store_id: "store-outside")
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(external_id: "prod_main", name: "Zapatos rojos principal")
+             )
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               member_scope,
+               member_setting,
+               ecommerce_product(external_id: "prod_member", name: "Zapatos rojos sucursal")
+             )
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               outside_scope,
+               outside_setting,
+               ecommerce_product(external_id: "prod_outside", name: "Zapatos rojos externo")
+             )
+
+    assert {:ok, context} =
+             RAG.retrieve_products(runtime_scope, "zapatos rojos", use_chunks: false)
+
+    external_ids = Enum.map(context.results, & &1.product.external_id)
+    assert "prod_main" in external_ids
+    assert "prod_member" in external_ids
+    refute "prod_outside" in external_ids
+
+    assert context.query.allowed_tenant_ids ==
+             Enum.sort([scope.tenant_id, member_scope.tenant_id])
+
+    assert context.prompt_text =~ scope.tenant_public_id
+    assert context.prompt_text =~ member_scope.tenant_public_id
+    assert context.prompt_text =~ "store-main"
+    assert context.prompt_text =~ "store-member"
+    refute context.prompt_text =~ "store-outside"
+  end
+
+  test "retrieve_products/3 searches scoped organization chunks without leaking outside tenants" do
+    tenant = tenant_fixture()
+    outside_tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    outside_scope = Tenants.scope_for_tenant(outside_tenant)
+    organization = organization_fixture()
+
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, scope.tenant_id)
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+
+    setting = connection_setting_fixture(scope)
+    outside_setting = connection_setting_fixture(outside_scope)
+
+    assert {:ok, {:inserted, scoped_document}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_scoped_chunk",
+                 name: "Tenis deportivos",
+                 description: "Amortiguacion ultra suave para correr"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    assert {:ok, {:inserted, outside_document}} =
+             Catalog.upsert_product(
+               outside_scope,
+               outside_setting,
+               ecommerce_product(
+                 external_id: "prod_outside_chunk",
+                 name: "Tenis deportivos externos",
+                 description: "Amortiguacion ultra suave para correr"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    assert {:ok, _result} = RAG.refresh_product_chunks(scope, scoped_document)
+    assert {:ok, _result} = RAG.refresh_product_chunks(outside_scope, outside_document)
+
+    assert {:ok, context} =
+             RAG.retrieve_products(runtime_scope, "amortiguacion correr", use_embeddings: false)
+
+    assert context.metadata["source"] == "rag_chunks"
+    assert Enum.map(context.results, & &1.product.external_id) == ["prod_scoped_chunk"]
   end
 
   test "retrieve_products/3 uses the configured store scheme for same-endpoint product cards" do

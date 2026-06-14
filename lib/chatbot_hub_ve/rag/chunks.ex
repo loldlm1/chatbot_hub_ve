@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.RAG.Chunks do
   alias ChatbotHubVe.RAG.Chunkers.CatalogProduct
   alias ChatbotHubVe.RAG.Embeddings
   alias ChatbotHubVe.RAG.Embeddings.Error
+  alias ChatbotHubVe.RAG.RetrievalScope
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
@@ -86,9 +87,19 @@ defmodule ChatbotHubVe.RAG.Chunks do
   end
 
   def cache_version(%Scope{} = scope) do
+    cache_version_for_tenant_ids([scope.tenant_id])
+  end
+
+  def cache_version(%RetrievalScope{allowed_tenant_ids: []}), do: "0:none"
+
+  def cache_version(%RetrievalScope{allowed_tenant_ids: tenant_ids}) do
+    cache_version_for_tenant_ids(tenant_ids)
+  end
+
+  defp cache_version_for_tenant_ids(tenant_ids) do
     {count, updated_at} =
       Chunk
-      |> where([chunk], chunk.tenant_id == ^scope.tenant_id)
+      |> where([chunk], chunk.tenant_id in ^tenant_ids)
       |> where([chunk], chunk.chunk_status == "active")
       |> select([chunk], {count(chunk.id), max(chunk.updated_at)})
       |> Repo.one()

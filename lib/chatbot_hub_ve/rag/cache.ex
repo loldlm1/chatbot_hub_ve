@@ -3,6 +3,7 @@ defmodule ChatbotHubVe.RAG.Cache do
 
   alias ChatbotHubVe.RAG.Embeddings
   alias ChatbotHubVe.RAG.Query
+  alias ChatbotHubVe.RAG.RetrievalScope
 
   @default_table :chatbot_hub_ve_rag_cache
 
@@ -47,7 +48,7 @@ defmodule ChatbotHubVe.RAG.Cache do
   def key(%Query{} = query, version, opts \\ []) do
     {
       :rag_retrieval,
-      query.tenant_scope.tenant_id,
+      RetrievalScope.cache_identity(query.retrieval_scope),
       query.query_hash,
       query.top_k,
       Keyword.get(opts, :embedding_model) || Embeddings.embedding_model(opts),

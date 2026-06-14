@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
   import Ecto.Query
   import Pgvector.Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.RAG.Cache
   alias ChatbotHubVe.RAG.Chunk
@@ -10,30 +11,43 @@ defmodule ChatbotHubVe.RAG.Retriever do
   alias ChatbotHubVe.RAG.Embeddings
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.RAG.Query
+  alias ChatbotHubVe.RAG.RetrievalScope
   alias ChatbotHubVe.RAG.Scorer
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
-  def retrieve_products(%Scope{} = scope, text, opts \\ []) when is_binary(text) do
+  def retrieve_products(scope, text, opts \\ [])
+
+  def retrieve_products(%Scope{} = scope, text, opts) when is_binary(text) do
+    with {:ok, query} <- Query.new(scope, text, opts) do
+      do_retrieve_products(query, opts)
+    end
+  end
+
+  def retrieve_products(%RuntimeScope{} = scope, text, opts) when is_binary(text) do
     with {:ok, query} <- Query.new(scope, text, opts) do
       do_retrieve_products(query, opts)
     end
   end
 
   def do_retrieve_products(%Query{} = query, opts) do
-    if Query.searchable?(query) do
-      if use_chunks?(opts) do
+    cond do
+      not Query.searchable?(query) ->
+        {:ok, Context.empty(query)}
+
+      RetrievalScope.empty?(query.retrieval_scope) ->
+        {:ok, Context.empty(query, %{"retrieval_scope_empty" => true})}
+
+      use_chunks?(opts) ->
         chunk_context_with_fallback(query, opts)
-      else
+
+      true ->
         {:ok, product_document_context(query, opts)}
-      end
-    else
-      {:ok, Context.empty(query)}
     end
   end
 
   defp chunk_context_with_fallback(%Query{} = query, opts) do
-    cache_version = Chunks.cache_version(query.tenant_scope)
+    cache_version = Chunks.cache_version(query.retrieval_scope)
     cache_key = Cache.key(query, cache_version, opts)
 
     case Cache.get(cache_key, opts) do
@@ -99,8 +113,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     |> join(:inner, [chunk], product in ProductDocument,
       on: product.id == chunk.catalog_product_id
     )
-    |> where([chunk, product], chunk.tenant_id == ^query.tenant_scope.tenant_id)
-    |> where([_chunk, product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> scope_chunk_products(query)
     |> where(
       [chunk, product],
       chunk.chunk_status == "active" and product.catalog_status == "active"
@@ -135,23 +148,38 @@ defmodule ChatbotHubVe.RAG.Retriever do
   end
 
   defp maybe_dense_chunk_entries(%Query{} = query, opts) do
-    if Keyword.get(opts, :use_embeddings, true) do
-      case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
-        {:ok, response} ->
-          [vector] = response.vectors
-
-          {dense_chunk_entries(query, vector),
-           %{
-             "embedding_status" => "succeeded",
-             "embedding_provider" => response.provider,
-             "embedding_model" => response.model
-           }}
-
-        {:error, error} ->
-          {[], %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
-      end
+    if RetrievalScope.organization?(query.retrieval_scope) do
+      {[], %{"embedding_status" => "skipped", "embedding_skip_reason" => "organization_scope"}}
     else
-      {[], %{"embedding_status" => "disabled"}}
+      maybe_tenant_dense_chunk_entries(query, opts)
+    end
+  end
+
+  defp maybe_tenant_dense_chunk_entries(%Query{} = query, opts) do
+    cond do
+      is_nil(query.tenant_scope) ->
+        {[],
+         %{"embedding_status" => "skipped", "embedding_skip_reason" => "tenant_scope_missing"}}
+
+      Keyword.get(opts, :use_embeddings, true) ->
+        case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
+          {:ok, response} ->
+            [vector] = response.vectors
+
+            {dense_chunk_entries(query, vector),
+             %{
+               "embedding_status" => "succeeded",
+               "embedding_provider" => response.provider,
+               "embedding_model" => response.model
+             }}
+
+          {:error, error} ->
+            {[],
+             %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
+        end
+
+      true ->
+        {[], %{"embedding_status" => "disabled"}}
     end
   end
 
@@ -163,8 +191,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     |> join(:inner, [chunk], product in ProductDocument,
       on: product.id == chunk.catalog_product_id
     )
-    |> where([chunk, product], chunk.tenant_id == ^query.tenant_scope.tenant_id)
-    |> where([_chunk, product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> scope_chunk_products(query)
     |> where(
       [chunk, product],
       chunk.chunk_status == "active" and product.catalog_status == "active"
@@ -197,7 +224,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     limit = query.top_k
 
     ProductDocument
-    |> where([product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> scope_products(query)
     |> where([product], product.catalog_status == "active")
     |> where(
       [product],
@@ -254,17 +281,32 @@ defmodule ChatbotHubVe.RAG.Retriever do
   end
 
   defp maybe_vector_results(%Query{} = query, opts) do
-    if Keyword.get(opts, :use_embeddings, true) do
-      case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
-        {:ok, response} ->
-          [vector] = response.vectors
-          {vector_results(query, vector), %{"embedding_status" => "succeeded"}}
-
-        {:error, error} ->
-          {[], %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
-      end
+    if RetrievalScope.organization?(query.retrieval_scope) do
+      {[], %{"embedding_status" => "skipped", "embedding_skip_reason" => "organization_scope"}}
     else
-      {[], %{"embedding_status" => "disabled"}}
+      maybe_tenant_vector_results(query, opts)
+    end
+  end
+
+  defp maybe_tenant_vector_results(%Query{} = query, opts) do
+    cond do
+      is_nil(query.tenant_scope) ->
+        {[],
+         %{"embedding_status" => "skipped", "embedding_skip_reason" => "tenant_scope_missing"}}
+
+      Keyword.get(opts, :use_embeddings, true) ->
+        case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
+          {:ok, response} ->
+            [vector] = response.vectors
+            {vector_results(query, vector), %{"embedding_status" => "succeeded"}}
+
+          {:error, error} ->
+            {[],
+             %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
+        end
+
+      true ->
+        {[], %{"embedding_status" => "disabled"}}
     end
   end
 
@@ -273,7 +315,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     limit = query.top_k
 
     ProductDocument
-    |> where([product], product.tenant_id == ^query.tenant_scope.tenant_id)
+    |> scope_products(query)
     |> where([product], product.catalog_status == "active")
     |> where([product], product.embedding_status == "ready")
     |> where([product], not is_nil(product.embedding))
@@ -314,7 +356,7 @@ defmodule ChatbotHubVe.RAG.Retriever do
     products =
       results
       |> Enum.map(& &1.product)
-      |> Repo.preload(:ecommerce_connection_setting)
+      |> Repo.preload([:ecommerce_connection_setting, :tenant])
       |> Map.new(&{&1.id, &1})
 
     Enum.map(results, fn %ProductResult{} = result ->
@@ -362,6 +404,40 @@ defmodule ChatbotHubVe.RAG.Retriever do
 
   defp use_chunks?(opts) do
     Keyword.get(opts, :use_chunks, rag_config()[:use_chunks] != false)
+  end
+
+  defp scope_chunk_products(queryable, %Query{
+         retrieval_scope: %RetrievalScope{scope_type: "tenant", tenant_id: tenant_id}
+       }) do
+    queryable
+    |> where([chunk, _product], chunk.tenant_id == ^tenant_id)
+    |> where([_chunk, product], product.tenant_id == ^tenant_id)
+  end
+
+  defp scope_chunk_products(queryable, %Query{
+         retrieval_scope: %RetrievalScope{
+           scope_type: "organization",
+           allowed_tenant_ids: tenant_ids
+         }
+       }) do
+    queryable
+    |> where([chunk, _product], chunk.tenant_id in ^tenant_ids)
+    |> where([_chunk, product], product.tenant_id in ^tenant_ids)
+  end
+
+  defp scope_products(queryable, %Query{
+         retrieval_scope: %RetrievalScope{scope_type: "tenant", tenant_id: tenant_id}
+       }) do
+    where(queryable, [product], product.tenant_id == ^tenant_id)
+  end
+
+  defp scope_products(queryable, %Query{
+         retrieval_scope: %RetrievalScope{
+           scope_type: "organization",
+           allowed_tenant_ids: tenant_ids
+         }
+       }) do
+    where(queryable, [product], product.tenant_id in ^tenant_ids)
   end
 
   defp to_error_type(%{type: type}) when is_atom(type), do: Atom.to_string(type)

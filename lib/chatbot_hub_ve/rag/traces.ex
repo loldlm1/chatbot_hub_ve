@@ -1,10 +1,12 @@
 defmodule ChatbotHubVe.RAG.Traces do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.RAG.Context
+  alias ChatbotHubVe.RAG.RetrievalScope
   alias ChatbotHubVe.RAG.RetrievalTrace
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
@@ -23,26 +25,31 @@ defmodule ChatbotHubVe.RAG.Traces do
         %Context{} = context
       ) do
     with :ok <- ensure_session_tenant(scope, session),
-         :ok <- ensure_message_tenant(scope, user_message) do
-      attrs =
-        %{
-          tenant_id: scope.tenant_id,
-          chat_session_id: session.id,
-          user_message_id: user_message.id,
-          query_hash: context.query.query_hash,
-          query_redacted: String.slice(context.query.text_redacted, 0, 1_500),
-          retrieval_mode: context.retrieval_mode,
-          top_k: context.query.top_k,
-          result_count: length(context.results),
-          live_facts_status: context.live_facts_status,
-          items: Context.trace_items(context),
-          metadata: safe_metadata(context.metadata)
-        }
+         :ok <- ensure_message_tenant(scope, user_message),
+         {:ok, retrieval_scope} <- RetrievalScope.from(scope) do
+      attrs = trace_attrs(retrieval_scope, session, user_message, context)
 
       %RetrievalTrace{}
       |> RetrievalTrace.create_changeset(attrs)
       |> Repo.insert()
       |> tap_usage(scope)
+    end
+  end
+
+  def create(
+        %RuntimeScope{} = scope,
+        %Session{} = session,
+        %Message{} = user_message,
+        %Context{} = context
+      ) do
+    with :ok <- ensure_runtime_session(scope, session),
+         :ok <- ensure_runtime_message(scope, user_message),
+         {:ok, retrieval_scope} <- RetrievalScope.from(scope) do
+      attrs = trace_attrs(retrieval_scope, session, user_message, context)
+
+      %RetrievalTrace{}
+      |> RetrievalTrace.create_changeset(attrs)
+      |> Repo.insert()
     end
   end
 
@@ -69,6 +76,14 @@ defmodule ChatbotHubVe.RAG.Traces do
     RetrievalTrace
     |> where([trace], trace.tenant_id == ^scope.tenant_id)
     |> where([trace], trace.chat_session_id == ^session.id)
+    |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
+    |> Repo.all()
+  end
+
+  def list_for_session(%RuntimeScope{} = scope, %Session{} = session) do
+    RetrievalTrace
+    |> where([trace], trace.chat_session_id == ^session.id)
+    |> scope_runtime_trace(scope)
     |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
     |> Repo.all()
   end
@@ -103,11 +118,90 @@ defmodule ChatbotHubVe.RAG.Traces do
     if trace.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
+  defp ensure_runtime_session(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do
+    if session.scope_type == "tenant" and session.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_runtime_session(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Session{} = session
+       ) do
+    if session.scope_type == "organization" and session.organization_id == scope.organization_id and
+         session.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_runtime_message(%RuntimeScope{scope_type: "tenant"} = scope, %Message{} = message) do
+    if message.scope_type == "tenant" and message.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_runtime_message(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Message{} = message
+       ) do
+    if message.scope_type == "organization" and message.organization_id == scope.organization_id and
+         message.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
   defp maybe_scope_tenant(query, opts) do
     case Keyword.get(opts, :tenant_id) do
       id when is_integer(id) -> where(query, [trace], trace.tenant_id == ^id)
       _other -> query
     end
+  end
+
+  defp scope_runtime_trace(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(query, [trace], trace.scope_type == "tenant" and trace.tenant_id == ^scope.tenant_id)
+  end
+
+  defp scope_runtime_trace(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [trace],
+      trace.scope_type == "organization" and trace.organization_id == ^scope.organization_id and
+        trace.assistant_id == ^scope.assistant_id
+    )
+  end
+
+  defp trace_attrs(
+         %RetrievalScope{} = retrieval_scope,
+         %Session{} = session,
+         user_message,
+         context
+       ) do
+    retrieval_scope
+    |> RetrievalScope.trace_owner_attrs()
+    |> Map.merge(%{
+      chat_session_id: session.id,
+      user_message_id: user_message.id,
+      query_hash: context.query.query_hash,
+      query_redacted: String.slice(context.query.text_redacted, 0, 1_500),
+      retrieval_mode: context.retrieval_mode,
+      top_k: context.query.top_k,
+      result_count: length(context.results),
+      live_facts_status: context.live_facts_status,
+      items: Context.trace_items(context),
+      metadata: safe_metadata(trace_metadata(context))
+    })
+  end
+
+  defp trace_metadata(%Context{} = context) do
+    Map.merge(context.query.metadata || %{}, context.metadata || %{})
   end
 
   defp safe_metadata(metadata) when is_map(metadata) do

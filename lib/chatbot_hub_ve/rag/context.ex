@@ -117,6 +117,9 @@ defmodule ChatbotHubVe.RAG.Context do
         "score" => Float.round(result.score, 6),
         "retrieval_mode" => result.retrieval_mode,
         "facts_source" => citation.facts_source,
+        "tenant_public_id" => tenant_public_id(result.product),
+        "tenant_name" => tenant_name(result.product),
+        "source_store_id" => source_store_id(result.product),
         "url_present" => not is_nil(citation.url),
         "chunk_key" => result.chunk && result.chunk.chunk_key,
         "chunk_kind" => result.chunk && result.chunk.chunk_kind,
@@ -145,6 +148,9 @@ defmodule ChatbotHubVe.RAG.Context do
           "chunk" => result.chunk_content,
           "description" => product.description,
           "categories" => product.categories || [],
+          "tenant_public_id" => tenant_public_id(product),
+          "tenant_name" => tenant_name(product),
+          "source_store_id" => source_store_id(product),
           "price" => citation.price,
           "currency" => citation.currency,
           "reference_price" => reference_price_text(citation),
@@ -228,4 +234,18 @@ defmodule ChatbotHubVe.RAG.Context do
     |> String.replace(~r/\s+/, " ")
     |> String.trim()
   end
+
+  defp tenant_public_id(%{tenant: %{public_id: public_id}}) when is_binary(public_id),
+    do: public_id
+
+  defp tenant_public_id(_product), do: nil
+
+  defp tenant_name(%{tenant: %{name: name}}) when is_binary(name), do: one_line(name)
+  defp tenant_name(_product), do: nil
+
+  defp source_store_id(%{ecommerce_connection_setting: %{source_store_id: source_store_id}})
+       when is_binary(source_store_id) and source_store_id != "",
+       do: source_store_id
+
+  defp source_store_id(_product), do: nil
 end
