@@ -27,6 +27,7 @@ defmodule ChatbotHubVe.RAG.Grounding do
       ) do
     with {:ok, context} <-
            Retriever.retrieve_products(scope, user_message.content_redacted, opts),
+         {:ok, context} <- maybe_enrich_live_facts(scope, context, opts),
          {:ok, trace} <- Traces.create(scope, session, user_message, context) do
       {:ok, Context.with_trace(context, trace.public_id), trace}
     end
@@ -41,4 +42,14 @@ defmodule ChatbotHubVe.RAG.Grounding do
       _other -> {:ok, context}
     end
   end
+
+  defp maybe_enrich_live_facts(%RuntimeScope{scope_type: "organization"} = scope, context, opts) do
+    if Keyword.get(opts, :live_facts_enabled, false) or Keyword.get(opts, :live_facts) == true do
+      LiveFacts.enrich(scope, context, opts)
+    else
+      {:ok, context}
+    end
+  end
+
+  defp maybe_enrich_live_facts(%RuntimeScope{}, %Context{} = context, _opts), do: {:ok, context}
 end

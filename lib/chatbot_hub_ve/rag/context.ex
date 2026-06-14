@@ -150,6 +150,8 @@ defmodule ChatbotHubVe.RAG.Context do
           "categories" => product.categories || [],
           "tenant_public_id" => tenant_public_id(product),
           "tenant_name" => tenant_name(product),
+          "store_name" => citation.store_name,
+          "source_label" => citation.source_label,
           "source_store_id" => source_store_id(product),
           "price" => citation.price,
           "currency" => citation.currency,

@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifestTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Runtime.CapabilityManifest
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
 
@@ -93,6 +95,38 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifestTest do
     assert manifest["tool_inventory"]["tool_names"] == []
     assert manifest["available_capabilities"] == []
     assert "add_to_cart" in capability_ids(manifest["currently_unavailable"])
+  end
+
+  test "builds organization runtime manifest with safe assistant scope labels" do
+    tenant = tenant_fixture()
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant.id)
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+
+    manifest =
+      CapabilityManifest.build(runtime_scope,
+        llm_opts: [native_tool_orchestration: true, live_facts_enabled: true]
+      )
+
+    assert manifest["scope"]["scope_type"] == "organization"
+    assert manifest["scope"]["assistant_role"] == "organization_catalog"
+    assert manifest["scope"]["allowed_tenant_count"] == 1
+    assert manifest["scope"]["knowledge_scope_mode"] == "allowed_tenant_set"
+    assert manifest["scope"]["organization_public_id_sha256"] =~ ~r/^[a-f0-9]{64}$/
+    assert manifest["scope"]["assistant_public_id_sha256"] =~ ~r/^[a-f0-9]{64}$/
+    assert manifest["commerce_contract"]["mode"] == "read_only"
+    assert "checkout" in capability_ids(manifest["currently_unavailable"])
+    assert "raw_credentials" in capability_ids(manifest["never_allowed"])
+
+    rendered = CapabilityManifest.render(manifest)
+    assert rendered =~ "<scope_type>organization</scope_type>"
+    assert rendered =~ "<assistant_role>organization_catalog</assistant_role>"
+    assert rendered =~ "<allowed_tenant_count>1</allowed_tenant_count>"
+    refute rendered =~ organization.public_id
+    refute rendered =~ assistant.public_id
   end
 
   test "renders bounded XML and an audit projection without raw identifiers" do

@@ -1,5 +1,6 @@
 defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.AgentMemory.ContextAssembler
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.Message, as: ChatMessage
   alias ChatbotHubVe.Chat.AssistantVoice
@@ -15,7 +16,9 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
   alias ChatbotHubVe.LLM.PromptBudget
   alias ChatbotHubVe.Tenants.Scope
 
-  def build(%Scope{} = scope, %Session{} = session, chat_messages, opts \\ [])
+  def build(scope, session, chat_messages, opts \\ [])
+
+  def build(%Scope{} = scope, %Session{} = session, chat_messages, opts)
       when is_list(chat_messages) do
     budget = Keyword.get(opts, :prompt_budget, PromptBudget.new())
     max_characters = Keyword.get(opts, :max_input_characters, target_character_budget(budget))
@@ -83,6 +86,72 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
           metadata:
             %{"prompt_kind" => "final_answer"}
             |> Map.merge(assembled_context.context_manifest_metadata)
+            |> Map.merge(prompt_window_metadata(window))
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
+  end
+
+  def build(%RuntimeScope{} = scope, %Session{} = session, chat_messages, opts)
+      when is_list(chat_messages) do
+    budget = Keyword.get(opts, :prompt_budget, PromptBudget.new())
+    max_characters = Keyword.get(opts, :max_input_characters, target_character_budget(budget))
+
+    system_message =
+      tagged_message(
+        :system,
+        Contracts.final_answer(),
+        "final_answer_contract",
+        safe_runtime_metadata(scope),
+        :final_answer
+      )
+
+    voice_messages = build_final_voice_messages()
+
+    runtime_capability_messages =
+      pack_layers(WorkflowLayers.runtime_capability_layers(scope, opts, :final_answer))
+
+    fixed_messages = [system_message | voice_messages ++ runtime_capability_messages]
+    fixed_characters = fixed_character_count(fixed_messages)
+    remaining_after_fixed = max(max_characters - fixed_characters, 0)
+
+    grounding_messages =
+      opts
+      |> EvidenceLayers.final_grounding_layers(remaining_after_fixed)
+      |> pack_layers()
+
+    recent_messages =
+      chat_messages
+      |> Enum.take(-8)
+      |> Enum.map(&recent_runtime_message/1)
+      |> Enum.reject(&is_nil/1)
+
+    messages =
+      fixed_messages ++
+        grounding_messages ++
+        recent_messages
+
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
+
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: [],
+          metadata:
+            %{
+              "prompt_kind" => "final_answer",
+              "runtime_scope" => safe_runtime_metadata(scope),
+              "agent_memory_context_read_only" => true,
+              "organization_memory_write_allowed" => false
+            }
             |> Map.merge(prompt_window_metadata(window))
         )
 
@@ -543,6 +612,35 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
       _other ->
         []
     end
+  end
+
+  defp recent_runtime_message(%ChatMessage{} = message) do
+    role =
+      case message.role do
+        "assistant" -> :assistant
+        "user" -> :user
+        _other -> :user
+      end
+
+    tagged_message(role, message.content_redacted, "recent_transcript", %{}, :shared)
+  end
+
+  defp recent_runtime_message(_message), do: nil
+
+  defp safe_runtime_metadata(%RuntimeScope{scope_type: "organization"} = scope) do
+    %{
+      "scope_type" => "organization",
+      "assistant_role" => scope.role,
+      "allowed_tenant_count" => length(scope.allowed_tenant_ids)
+    }
+  end
+
+  defp safe_runtime_metadata(%RuntimeScope{scope_type: "tenant"} = scope) do
+    %{
+      "scope_type" => "tenant",
+      "assistant_role" => scope.role,
+      "allowed_tenant_count" => length(scope.allowed_tenant_ids)
+    }
   end
 
   defp planner_review_context_layers(opts, "terminal_decision") do

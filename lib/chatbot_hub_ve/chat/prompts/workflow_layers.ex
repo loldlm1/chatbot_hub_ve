@@ -7,10 +7,18 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
   alias ChatbotHubVe.Chat.Prompts.EvidenceLayers
   alias ChatbotHubVe.Chat.Runtime.CapabilityManifest
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Tenants.Scope
 
-  def runtime_capability_layers(%Scope{} = scope, opts, workflow_phase)
-      when is_list(opts) or is_map(opts) do
+  def runtime_capability_layers(scope, opts, workflow_phase)
+      when is_struct(scope, Scope) or is_struct(scope, RuntimeScope) do
+    build_runtime_capability_layers(scope, opts, workflow_phase)
+  end
+
+  def runtime_capability_layers(_scope, _opts, _workflow_phase), do: []
+
+  defp build_runtime_capability_layers(scope, opts, workflow_phase)
+       when is_list(opts) or is_map(opts) do
     manifest = CapabilityManifest.build(scope, opts)
 
     [
@@ -33,7 +41,7 @@ defmodule ChatbotHubVe.Chat.Prompts.WorkflowLayers do
     ]
   end
 
-  def runtime_capability_layers(_scope, _opts, _workflow_phase), do: []
+  defp build_runtime_capability_layers(_scope, _opts, _workflow_phase), do: []
 
   def workflow_state_layers(%WorkflowState{} = state, workflow_phase) do
     case WorkflowState.render(workflow_phase, state) do

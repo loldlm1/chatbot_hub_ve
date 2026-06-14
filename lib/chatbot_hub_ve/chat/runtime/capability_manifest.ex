@@ -6,6 +6,7 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifest do
   shopper-visible answer and it is not a permanent product roadmap restriction.
   """
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.PromptXml
   alias ChatbotHubVe.Chat.Runtime.WorkflowState
   alias ChatbotHubVe.LLM.Tools
@@ -31,7 +32,17 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifest do
     raw_provider_payloads
   )
 
-  def build(%Scope{} = scope, opts \\ []) when is_list(opts) or is_map(opts) do
+  def build(scope, opts \\ [])
+
+  def build(%Scope{} = scope, opts) when is_list(opts) or is_map(opts) do
+    do_build(scope_payload(scope), opts)
+  end
+
+  def build(%RuntimeScope{} = scope, opts) when is_list(opts) or is_map(opts) do
+    do_build(scope_payload(scope), opts)
+  end
+
+  defp do_build(scope_payload, opts) do
     opts = Map.new(opts)
     llm_opts = normalize_keyword(fetch(opts, :llm_opts, []))
     workflow_state = fetch(opts, :workflow_state)
@@ -42,11 +53,7 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifest do
 
     base = %{
       "version" => @version,
-      "scope" => %{
-        "tenant_public_id_sha256" => sha256(scope.tenant_public_id),
-        "tenant_status" => safe_string(scope.status),
-        "tenant_tier" => safe_string(scope.tier)
-      },
+      "scope" => scope_payload,
       "runtime" => %{
         "workflow_contract" => workflow_contract,
         "planner_stage" => planner_stage(workflow_state),
@@ -75,27 +82,23 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifest do
   end
 
   def render(%{} = manifest) do
-    manifest
-    |> Map.take([
-      "version",
-      "runtime",
-      "commerce_contract",
-      "tool_inventory",
-      "available_capabilities",
-      "currently_unavailable",
-      "never_allowed",
-      "handling_hints"
-    ])
-    |> then(fn payload ->
-      PromptXml.render("runtime_capability_manifest", payload,
-        item_tags: %{
-          "available_capabilities" => "capability",
-          "currently_unavailable" => "capability",
-          "never_allowed" => "capability",
-          "tool_names" => "tool"
-        }
-      )
-    end)
+    payload =
+      Map.take(manifest, [
+        "version",
+        "runtime",
+        "commerce_contract",
+        "tool_inventory",
+        "available_capabilities",
+        "currently_unavailable",
+        "never_allowed",
+        "handling_hints"
+      ])
+
+    """
+    #{PromptXml.render("runtime_scope", prompt_scope(manifest["scope"] || %{}))}
+    #{PromptXml.render("runtime_capability_manifest", payload, item_tags: %{"available_capabilities" => "capability", "currently_unavailable" => "capability", "never_allowed" => "capability", "tool_names" => "tool"})}
+    """
+    |> String.trim()
     |> String.slice(0, @max_prompt_chars)
   end
 
@@ -116,6 +119,50 @@ defmodule ChatbotHubVe.Chat.Runtime.CapabilityManifest do
   end
 
   def prompt_character_budget, do: @max_prompt_chars
+
+  defp prompt_scope(%{} = scope) do
+    scope
+    |> Map.take([
+      "scope_type",
+      "tenant_status",
+      "tenant_tier",
+      "assistant_role",
+      "allowed_tenant_count",
+      "knowledge_scope_mode"
+    ])
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp scope_payload(%Scope{} = scope) do
+    %{
+      "scope_type" => "tenant",
+      "tenant_public_id_sha256" => sha256(scope.tenant_public_id),
+      "tenant_status" => safe_string(scope.status),
+      "tenant_tier" => safe_string(scope.tier)
+    }
+  end
+
+  defp scope_payload(%RuntimeScope{scope_type: "tenant"} = scope) do
+    %{
+      "scope_type" => "tenant",
+      "tenant_public_id_sha256" => sha256(scope.tenant_public_id),
+      "assistant_public_id_sha256" => sha256(scope.assistant_public_id),
+      "assistant_role" => safe_string(scope.role),
+      "allowed_tenant_count" => length(scope.allowed_tenant_ids)
+    }
+  end
+
+  defp scope_payload(%RuntimeScope{scope_type: "organization"} = scope) do
+    %{
+      "scope_type" => "organization",
+      "organization_public_id_sha256" => sha256(scope.organization_public_id),
+      "assistant_public_id_sha256" => sha256(scope.assistant_public_id),
+      "assistant_role" => safe_string(scope.role),
+      "allowed_tenant_count" => length(scope.allowed_tenant_ids),
+      "knowledge_scope_mode" => "allowed_tenant_set"
+    }
+  end
 
   defp tool_names(llm_opts, max_rounds, live_facts_enabled?) do
     if native_tool_orchestration_enabled?(llm_opts) and tools_enabled?(llm_opts) and

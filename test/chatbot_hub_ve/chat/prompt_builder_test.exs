@@ -2,6 +2,8 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.AgentMemory
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.PromptBuilder
   alias ChatbotHubVe.Chat.PromptLayerRegistry
@@ -202,6 +204,45 @@ defmodule ChatbotHubVe.Chat.PromptBuilderTest do
     assert prompt.context_manifest["metadata"]["planner_stage"] == "initial_plan"
     assert prompt.context_manifest["metadata"]["agent_memory_context_read_only"] == true
     assert prompt.context_manifest["metadata"]["planner_memory_write_allowed"] == false
+  end
+
+  test "builds final prompt for organization runtime without raw scope identifiers" do
+    tenant = tenant_fixture()
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant.id)
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+
+    assert {:ok, session} =
+             Chat.start_session(runtime_scope, %{origin: "https://org.example.com"})
+
+    assert {:ok, %{message: user_message}} =
+             Chat.append_user_message(runtime_scope, session, "Busco zapatos rojos")
+
+    assert {:ok, prompt} =
+             PromptBuilder.build(
+               runtime_scope,
+               session,
+               Chat.list_recent_messages(runtime_scope, session),
+               grounding_context: %{prompt_text: "<retrieved_products_context />"}
+             )
+
+    layer_names = Enum.map(prompt.messages, & &1.metadata["context_layer"])
+    assert "final_answer_contract" in layer_names
+    assert "assistant_voice" in layer_names
+    assert "runtime_capabilities" in layer_names
+    assert "grounding_context" in layer_names
+    assert "recent_transcript" in layer_names
+    assert Enum.any?(prompt.messages, &(&1.content =~ "<scope_type>organization</scope_type>"))
+    assert Enum.any?(prompt.messages, &(&1.content =~ "organization_catalog"))
+    assert Enum.any?(prompt.messages, &(&1.content =~ user_message.content_redacted))
+    assert prompt.context_manifest["metadata"]["runtime_scope"]["scope_type"] == "organization"
+    assert prompt.context_manifest["metadata"]["runtime_scope"]["allowed_tenant_count"] == 1
+    refute inspect(prompt) =~ organization.public_id
+    refute inspect(prompt) =~ assistant.public_id
+    refute inspect(prompt) =~ tenant.public_id
   end
 
   test "builds planner prompt with read-only AgentMemory commitments and current state" do

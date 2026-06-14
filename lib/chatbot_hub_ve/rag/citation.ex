@@ -10,6 +10,9 @@ defmodule ChatbotHubVe.RAG.Citation do
     :url,
     :image_url,
     :description_excerpt,
+    :store_name,
+    :source_store_id,
+    :source_label,
     :external_id,
     :sku,
     :facts_source,
@@ -33,6 +36,9 @@ defmodule ChatbotHubVe.RAG.Citation do
           url: String.t() | nil,
           image_url: String.t() | nil,
           description_excerpt: String.t() | nil,
+          store_name: String.t() | nil,
+          source_store_id: String.t() | nil,
+          source_label: String.t() | nil,
           external_id: String.t() | nil,
           sku: String.t() | nil,
           facts_source: String.t() | nil,
@@ -63,6 +69,9 @@ defmodule ChatbotHubVe.RAG.Citation do
       image_url:
         product.image_urls |> List.wrap() |> List.first() |> safe_url(connection_base_url),
       description_excerpt: ProductDocument.description_excerpt(product),
+      store_name: store_name(product),
+      source_store_id: source_store_id(product),
+      source_label: source_label(product),
       external_id: product.external_id,
       sku: product.sku,
       facts_source: facts_source(live_fact),
@@ -141,6 +150,30 @@ defmodule ChatbotHubVe.RAG.Citation do
     case Map.get(product, :ecommerce_connection_setting) do
       %{base_url: base_url} when is_binary(base_url) and base_url != "" -> base_url
       _other -> nil
+    end
+  end
+
+  defp store_name(%{tenant: %{name: name}}) when is_binary(name) do
+    name
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+    |> String.slice(0, 120)
+  end
+
+  defp store_name(_product), do: nil
+
+  defp source_store_id(%{ecommerce_connection_setting: %{source_store_id: source_store_id}})
+       when is_binary(source_store_id) and source_store_id != "",
+       do: String.slice(source_store_id, 0, 160)
+
+  defp source_store_id(_product), do: nil
+
+  defp source_label(product) do
+    [store_name(product), source_store_id(product)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> nil
+      values -> Enum.join(values, " / ")
     end
   end
 

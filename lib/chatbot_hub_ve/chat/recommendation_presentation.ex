@@ -14,6 +14,9 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentation do
   @contract_issue_metadata_key "recommendation_presentation_issue"
   @public_card_fields ~w(
     title
+    store_name
+    source_label
+    source_store_id
     url
     image_url
     currency

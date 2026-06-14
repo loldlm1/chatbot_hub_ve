@@ -20,6 +20,8 @@ defmodule ChatbotHubVe.Chat.PromptManifest do
     context_assembler_version
     prompt_window
     tier_hashes
+    runtime_scope
+    organization_memory_write_allowed
   )
 
   def build(messages, opts \\ []) when is_list(messages) do

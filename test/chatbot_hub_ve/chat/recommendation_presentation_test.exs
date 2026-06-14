@@ -2,10 +2,12 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat.RecommendationPresentation
+  alias ChatbotHubVe.Ecommerce.ConnectionSetting
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.RAG.Context
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.RAG.Query
+  alias ChatbotHubVe.Tenants.Tenant
 
   test "normalizes a structured OpenRouter answer and exposes only selected ordered cards" do
     context = context_fixture()
@@ -77,6 +79,32 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
              selected_products: [%{"external_id" => "prod_manguera"}],
              selected_citation_keys: ["P3"]
            }
+  end
+
+  test "public grounding metadata includes safe store source fields only" do
+    context = store_context_fixture()
+
+    response =
+      response_fixture(
+        Jason.encode!(%{
+          "answer_text" => "Los zapatos rojos son una buena opcion.",
+          "card_mode" => "recommended",
+          "selected_products" => [%{"external_id" => "prod_store"}]
+        })
+      )
+
+    assert {:ok, _normalized, presentation} =
+             RecommendationPresentation.normalize_response(response, context)
+
+    assert %{"citations" => [card]} =
+             RecommendationPresentation.public_grounding_metadata(context, presentation)
+
+    assert card["store_name"] == "Store A"
+    assert card["source_store_id"] == "source-store-a"
+    assert card["source_label"] == "Store A / source-store-a"
+    refute inspect(card) =~ "987"
+    refute inspect(card) =~ "654"
+    refute inspect(card) =~ "secret"
   end
 
   test "rejects invalid or unsupported selected products for contract retry" do
@@ -571,6 +599,41 @@ defmodule ChatbotHubVe.Chat.RecommendationPresentationTest do
       )
 
     ProductResult.new(product, 1.0, "lexical")
+  end
+
+  defp store_context_fixture do
+    scope = scope_fixture()
+    {:ok, query} = Query.new(scope, "zapatos")
+
+    product =
+      struct(ChatbotHubVe.Catalog.ProductDocument,
+        id: System.unique_integer([:positive]),
+        external_id: "prod_store",
+        sku: "SKU-STORE",
+        name: "Zapatos rojos",
+        url: "https://store.example.com/products/prod_store",
+        categories: [],
+        currency: "USD",
+        price_min: Decimal.new("12.00"),
+        price_max: Decimal.new("12.00"),
+        in_stock: true,
+        purchasable: true,
+        tenant_id: 987,
+        ecommerce_connection_setting_id: 654,
+        tenant: struct(Tenant, id: 987, public_id: "ten_public", name: "Store A"),
+        ecommerce_connection_setting:
+          struct(ConnectionSetting,
+            id: 654,
+            source_store_id: "source-store-a",
+            base_url: "https://store.example.com",
+            encrypted_credential: "secret"
+          ),
+        metadata: %{}
+      )
+
+    Context.from_results(query, [ProductResult.new(product, 1.0, "lexical")],
+      retrieval_mode: "lexical"
+    )
   end
 
   defp response_fixture(content, opts \\ []) do
