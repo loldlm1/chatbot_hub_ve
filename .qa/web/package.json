@@ -10,6 +10,7 @@
     "test:admin-staging-correlation": "playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
     "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot",
     "test:sprint-7-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts --project=chromium --project=phone --reporter=dot",
+    "test:sprint-8-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts --project=chromium --project=phone --reporter=dot",
     "test:live-widget": "playwright test tests/widget-live-workflow.spec.ts --project=chromium --reporter=dot"
   },
   "devDependencies": {

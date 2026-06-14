@@ -34,18 +34,21 @@ import {
   const DEFAULT_PLACEHOLDER = "Pregunta por productos...";
   const DEFAULT_TOOL_ACTIVITY_TEXT = "Estoy revisando informacion disponible para responder mejor.";
   const DEFAULT_WORKFLOW_PHASE = "understanding";
-  const WORKFLOW_TRAIL_LIMIT = 5;
-  const WORKFLOW_LONG_WAIT_MS = 30_000;
-  const WORKFLOW_DEGRADED_WAIT_MS = 60_000;
+  const WORKFLOW_TRAIL_LIMIT = 6;
+  const WORKFLOW_LONG_WAIT_MS = 70_000;
+  const WORKFLOW_DEGRADED_WAIT_MS = 100_000;
   const WORKFLOW_PROGRESS_LABELS = {
     understanding: "Entendiendo tu consulta",
     planning: "Organizando la mejor respuesta",
+    capability_review: "Revisando capacidades disponibles",
     checking_catalog: "Consultando el catalogo",
     validating_options: "Validando opciones",
+    validating_evidence: "Validando evidencia disponible",
     preparing_answer: "Preparando respuesta",
     cancelling: "Deteniendo respuesta",
     long_wait: "Esto esta tardando mas de lo normal",
-    degraded_wait: "Seguimos trabajando; no hace falta reenviar"
+    degraded_wait: "Seguimos trabajando; puedes detener si lo prefieres",
+    recovery_check: "Revisando una ruta segura"
   };
   const WORKFLOW_PROGRESS_STATES = {
     cancelling: "waiting",

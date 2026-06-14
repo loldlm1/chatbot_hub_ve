@@ -345,7 +345,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
     assert "understanding" in progress_phases
     assert "planning" in progress_phases
     assert "checking_catalog" in progress_phases
-    assert "validating_options" in progress_phases
+    assert "validating_evidence" in progress_phases
     assert "preparing_answer" in progress_phases
 
     attempts = Attempts.list_for_session(scope, session)
@@ -433,6 +433,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
        }}
     end)
 
+    assert :ok = TurnEvents.subscribe(turn)
+
     assert {:ok, completed_turn} =
              Chat.run_widget_turn(scope, turn,
                workflow_contract: "planned_tool_answer",
@@ -440,6 +442,11 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflowTest do
              )
 
     assert completed_turn.status == "completed"
+
+    progress_phases = collect_workflow_progress_phases()
+    assert "planning" in progress_phases
+    assert "capability_review" in progress_phases
+    assert "preparing_answer" in progress_phases
 
     assert [planner_attempt, final_attempt] = Attempts.list_for_session(scope, session)
     assert planner_attempt.metadata["workflow_phase"] == "planner"

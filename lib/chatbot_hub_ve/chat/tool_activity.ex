@@ -9,11 +9,14 @@ defmodule ChatbotHubVe.Chat.ToolActivity do
   @progress_labels %{
     "understanding" => "Entendiendo tu consulta",
     "planning" => "Organizando la mejor respuesta",
+    "capability_review" => "Revisando capacidades disponibles",
     "checking_catalog" => "Consultando el catalogo",
     "validating_options" => "Validando opciones",
+    "validating_evidence" => "Validando evidencia disponible",
     "preparing_answer" => "Preparando respuesta",
     "long_wait" => "Esto esta tardando mas de lo normal",
-    "degraded_wait" => "Seguimos trabajando; no hace falta reenviar"
+    "degraded_wait" => "Seguimos trabajando; puedes detener si lo prefieres",
+    "recovery_check" => "Revisando una ruta segura"
   }
   @progress_states %{
     "long_wait" => "waiting",

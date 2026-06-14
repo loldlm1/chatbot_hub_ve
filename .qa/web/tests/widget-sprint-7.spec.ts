@@ -8,11 +8,12 @@ const NOW = "2026-06-09T12:00:00Z";
 type MockOptions = {
   accelerateWaitTimers?: boolean;
   cancelDelayMs?: number;
+  terminalError?: boolean;
 };
 
 async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
   await page.addInitScript(
-    ({ accelerateWaitTimers, cancelDelayMs, expiresAt, now, sessionId, turnId }) => {
+    ({ accelerateWaitTimers, cancelDelayMs, expiresAt, now, sessionId, terminalError, turnId }) => {
       const nativeFetch = window.fetch.bind(window);
       const nativeSetTimeout = window.setTimeout.bind(window);
       const encoder = new TextEncoder();
@@ -28,9 +29,9 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
         window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
           const requested = timeout || 0;
           const accelerated =
-            requested >= 25_000 && requested <= 35_000
+            requested >= 65_000 && requested <= 75_000
               ? 80
-              : requested >= 55_000 && requested <= 65_000
+              : requested >= 95_000 && requested <= 105_000
                 ? 180
                 : requested;
 
@@ -93,12 +94,46 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
 
               enqueue("workflow_progress", {
                 progress: {
+                  phase_id: "capability_review",
+                  label: "Revisando capacidades disponibles",
+                  state: "active"
+                },
+                turn: { id: turnId, status: "running", public_status: "thinking" }
+              });
+
+              enqueue("workflow_progress", {
+                progress: {
                   phase_id: "checking_catalog",
                   label: "Consultando el catalogo",
                   state: "active"
                 },
                 turn: { id: turnId, status: "running", public_status: "tool_running" }
               });
+
+              enqueue("workflow_progress", {
+                progress: {
+                  phase_id: "validating_evidence",
+                  label: "Validando evidencia disponible",
+                  state: "active"
+                },
+                turn: { id: turnId, status: "running", public_status: "thinking" }
+              });
+
+              if (terminalError) {
+                nativeSetTimeout(() => {
+                  enqueue("error", {
+                    turn: { id: turnId, status: "failed", public_status: "failed" },
+                    error: {
+                      code: "assistant_unavailable",
+                      message: "Assistant unavailable"
+                    }
+                  });
+                  state.streamController?.close();
+                  state.streamController = null;
+                }, 1_000);
+
+                return;
+              }
 
               if (accelerateWaitTimers) {
                 nativeSetTimeout(() => {
@@ -116,7 +151,7 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
                   enqueue("workflow_progress", {
                     progress: {
                       phase_id: "degraded_wait",
-                      label: "Seguimos trabajando; no hace falta reenviar",
+                      label: "Seguimos trabajando; puedes detener si lo prefieres",
                       state: "degraded"
                     },
                     turn: { id: turnId, status: "running", public_status: "thinking" }
@@ -222,6 +257,7 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
       expiresAt: "2026-06-16T12:00:00Z",
       now: NOW,
       sessionId: SESSION_ID,
+      terminalError: options.terminalError === true,
       turnId: TURN_ID
     }
   );
@@ -339,11 +375,32 @@ test("widget progress trail and long-wait states stay stable on active workflow"
   const assistant = await openWidgetAndSend(page);
 
   await expect(assistant).toContainText("Organizando la mejor respuesta");
+  await expect(assistant).toContainText("Revisando capacidades disponibles");
   await expect(assistant).toContainText("Consultando el catalogo");
+  await expect(assistant).toContainText("Validando evidencia disponible");
   await expect(assistant).toContainText("Esto esta tardando mas de lo normal");
-  await expect(assistant).toContainText("Seguimos trabajando; no hace falta reenviar");
+  await expect(assistant).toContainText("Seguimos trabajando; puedes detener si lo prefieres");
+  await expect(assistant).not.toContainText("Pensando...");
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
   await assertWidgetLayoutStable(page, assistant);
+});
+
+test("widget keeps retry hidden while running and shows it after terminal error", async ({
+  page
+}) => {
+  await installMockWidgetApi(page, { terminalError: true });
+
+  const assistant = await openWidgetAndSend(page);
+
+  await expect(assistant).toContainText("Revisando capacidades disponibles");
+  await expect(assistant).toContainText("Validando evidencia disponible");
+  await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
+  await expect(page.locator("[data-action='cancel']")).toBeVisible();
+
+  await expect(assistant).toContainText("No pude completar la respuesta ahora");
+  await expect(page.locator("[data-action='cancel']")).toHaveCount(0);
+  await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
+  await assertWidgetLayoutStable(page, assistant, { expectWorkflowTrail: false });
 });
 
 test("widget cancel request settles before terminal retry is available", async ({ page }) => {

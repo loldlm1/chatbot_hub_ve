@@ -219,6 +219,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
 
         "capability_gap" ->
+          notify_workflow_progress(opts, "capability_review")
           complete_from_native_tools(opts, empty_tool_state(planner_state, opts), workflow_state)
 
         "tool_assessment" ->
@@ -264,6 +265,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
           complete_from_native_tools(opts, tool_state, workflow_state)
 
         "capability_gap" ->
+          notify_workflow_progress(opts, "capability_review")
           complete_from_native_tools(opts, tool_state, workflow_state)
 
         "tool_assessment" ->
@@ -360,7 +362,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
       allowed_next_actions =
         WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
-      notify_workflow_progress(opts, "validating_options")
+      notify_workflow_progress(opts, "validating_evidence")
 
       with :ok <- maybe_cancel_workflow(opts, "before_tool_planner"),
            {:ok, after_prompt} <-
@@ -466,6 +468,8 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
          %{attempts: attempts, reason: %LLMError{} = error} = failure
        ) do
     if recoverable_evidence_review_failure?(planner_stage, workflow_state, tool_state, error) do
+      notify_workflow_progress(opts, "recovery_check")
+
       decision = Map.get(planner_state, :decision) || Map.get(tool_state, :planner_decision)
 
       planner_state =
@@ -594,7 +598,7 @@ defmodule ChatbotHubVe.Chat.Runtime.PlannedWorkflow do
     allowed_next_actions =
       WorkflowState.allowed_next_actions_for_planner_stage(planner_stage, workflow_state)
 
-    notify_workflow_progress(opts, "validating_options")
+    notify_workflow_progress(opts, "validating_evidence")
 
     with :ok <- maybe_cancel_workflow(opts, "before_terminal_planner"),
          {:ok, terminal_prompt} <-

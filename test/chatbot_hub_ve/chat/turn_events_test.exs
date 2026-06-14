@@ -34,6 +34,47 @@ defmodule ChatbotHubVe.Chat.TurnEventsTest do
            } = ToolActivity.progress_metadata("raw_provider_payload")["workflow_progress"]
   end
 
+  test "phase 53 workflow progress phases expose only fixed public labels" do
+    assert %{
+             "capability_review" => %{
+               "phase_id" => "capability_review",
+               "label" => "Revisando capacidades disponibles",
+               "state" => "active"
+             },
+             "validating_evidence" => %{
+               "phase_id" => "validating_evidence",
+               "label" => "Validando evidencia disponible",
+               "state" => "active"
+             },
+             "preparing_answer" => %{
+               "phase_id" => "preparing_answer",
+               "label" => "Preparando respuesta",
+               "state" => "active"
+             },
+             "long_wait" => %{
+               "phase_id" => "long_wait",
+               "label" => "Esto esta tardando mas de lo normal",
+               "state" => "waiting"
+             },
+             "degraded_wait" => %{
+               "phase_id" => "degraded_wait",
+               "label" => "Seguimos trabajando; puedes detener si lo prefieres",
+               "state" => "degraded"
+             },
+             "recovery_check" => %{
+               "phase_id" => "recovery_check",
+               "label" => "Revisando una ruta segura",
+               "state" => "active"
+             }
+           } =
+             Map.new(
+               ~w(capability_review validating_evidence preparing_answer long_wait degraded_wait recovery_check),
+               fn phase ->
+                 {phase, ToolActivity.progress_metadata(phase)["workflow_progress"]}
+               end
+             )
+  end
+
   test "initial tool-running events preserve old tool event and add progress" do
     turn = %ChatbotHubVe.Chat.Turn{
       status: "running",
