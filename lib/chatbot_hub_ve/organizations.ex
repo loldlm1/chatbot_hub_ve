@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Organizations do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants
   alias ChatbotHubVe.Organizations.Organization
   alias ChatbotHubVe.Organizations.OrganizationOrigin
   alias ChatbotHubVe.Organizations.OrganizationTenant
@@ -24,6 +25,10 @@ defmodule ChatbotHubVe.Organizations do
   end
 
   def get_organization_by_public_id(_public_id), do: nil
+
+  def ensure_default_assistant(%Organization{} = organization) do
+    Assistants.ensure_default_organization_assistant(organization)
+  end
 
   def create_organization(attrs \\ %{}) do
     do_create_organization(attrs, @public_id_collision_attempts)

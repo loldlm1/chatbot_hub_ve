@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Tenants do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants
   alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.AssistantProfile
   alias ChatbotHubVe.Tenants.Scope
@@ -47,6 +48,14 @@ defmodule ChatbotHubVe.Tenants do
   end
 
   def scope_for_tenant(%Tenant{} = tenant), do: Scope.from_tenant(tenant)
+
+  def ensure_default_assistant(%Scope{} = scope) do
+    Assistants.ensure_default_tenant_assistant(scope)
+  end
+
+  def ensure_default_assistant(%Tenant{} = tenant) do
+    Assistants.ensure_default_tenant_assistant(tenant)
+  end
 
   def fetch_scope_by_public_id(public_id) do
     case get_tenant_by_public_id(public_id) do
