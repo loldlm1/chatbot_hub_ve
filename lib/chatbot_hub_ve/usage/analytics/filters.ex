@@ -16,10 +16,15 @@ defmodule ChatbotHubVe.Usage.Analytics.Filters do
     provider_transport
     structured_contract
     grounding_validation
+    capability_gap_routing
+    non_repairable_grounding
+    retry_economics_stop
+    final_answer_fallback_recovered
     route_exhausted
     tool_or_live_fact
     memory_or_context
     cancelled_or_superseded
+    workflow_step_failed
     unknown
   )
 

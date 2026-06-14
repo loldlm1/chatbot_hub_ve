@@ -247,6 +247,18 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
                   Phase {event.phase || "-"} · Route {event.route_id || "-"} · Model {event.model ||
                     "-"}
                 </p>
+                <div
+                  :if={timeline_evidence_badges(event) != []}
+                  class="mt-2 flex min-w-0 flex-wrap gap-1.5"
+                  aria-label="Safe timeline evidence"
+                >
+                  <span
+                    :for={{label, value} <- timeline_evidence_badges(event)}
+                    class="rounded-md bg-base-300/70 px-2 py-1 text-xs text-base-content/75"
+                  >
+                    <span class="font-semibold">{label}:</span> {value}
+                  </span>
+                </div>
               </div>
               <.link
                 :if={event.attempt_id}
@@ -425,6 +437,17 @@ defmodule ChatbotHubVeWeb.Admin.TurnsLive.Show do
       />
     </Layouts.app>
     """
+  end
+
+  defp timeline_evidence_badges(event) do
+    [
+      {"Failure", Map.get(event, :failure_category)},
+      {"Subcategory", Map.get(event, :failure_subcategory)},
+      {"Retry economics", Map.get(event, :retry_economics)},
+      {"Retry decision", Map.get(event, :retry_decision)},
+      {"Recovery", Map.get(event, :recovery_state)}
+    ]
+    |> Enum.reject(fn {_label, value} -> value in [nil, "", "unavailable"] end)
   end
 
   attr :title, :string, required: true

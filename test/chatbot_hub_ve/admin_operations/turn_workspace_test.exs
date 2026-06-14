@@ -20,6 +20,9 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
           attempt_number: 3,
           status: "failed",
           workflow_phase: "answer",
+          failure_category: "retry_economics",
+          failure_subcategory: "unsupported_current_capability",
+          retry_economics: "failed_attempt_count_guard",
           response_retry_decision: "retry_next_route",
           ordered_route_exhausted: true,
           ordered_route_fallback_reason: "provider_timeout",
@@ -104,6 +107,10 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
     assert tool_event.wall_elapsed_ms == 900
     assert tool_event.provider_elapsed_ms == 650
     assert retry_event.detail =~ "route_exhausted"
+    assert retry_event.failure_category == "retry_economics"
+    assert retry_event.failure_subcategory == "unsupported_current_capability"
+    assert retry_event.retry_economics == "failed_attempt_count_guard"
+    assert retry_event.safe_evidence.failure_category == "retry_economics"
 
     assert workspace.summary.workflow_events == 3
     assert workspace.summary.strict_schema_events == 1
@@ -319,6 +326,11 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspaceTest do
       structured_output_schema_sha256: nil,
       contract_failure: nil,
       failure_category: nil,
+      failure_subcategory: nil,
+      retry_economics: nil,
+      same_route_retry: nil,
+      route_fallback: nil,
+      capability_gap_category: nil,
       error_type: nil,
       tools_sent: nil,
       status: "succeeded",

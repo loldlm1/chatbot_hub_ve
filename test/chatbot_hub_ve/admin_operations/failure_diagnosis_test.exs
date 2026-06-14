@@ -17,6 +17,27 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
      }},
     {"grounding_validation",
      %{status: "failed", contract_failure: "unsupported_grounding_claims"}},
+    {"capability_gap_routing",
+     %{
+       status: "failed",
+       contract_failure: "unsupported_grounding_claims",
+       failure_subcategory: "unsupported_current_capability",
+       retry_economics: "stop",
+       capability_gap_recoverable: true
+     }},
+    {"non_repairable_grounding",
+     %{
+       status: "failed",
+       contract_failure: "unsupported_grounding_claims",
+       failure_subcategory: "unsupported_store_policy",
+       retry_economics: "stop"
+     }},
+    {"retry_economics_stop",
+     %{
+       status: "failed",
+       failure_category: "retry_economics",
+       retry_economics: "failed_attempt_count_guard"
+     }},
     {"route_exhausted",
      %{
        status: "failed",
@@ -109,6 +130,28 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
     assert tool.rule_id == :tool_or_live_fact
     assert structured.rule_id == :structured_contract
 
+    workflow_grounding =
+      FailureDiagnosis.diagnose(%{
+        origin: "hub_workflow_step",
+        state: "failed",
+        stage: "final_answer",
+        contract_failure: "unsupported_grounding_claims",
+        failure_subcategory: "unsupported_store_policy",
+        retry_economics: "stop"
+      })
+
+    workflow_retry_economics =
+      FailureDiagnosis.diagnose(%{
+        origin: "hub_workflow_step",
+        state: "failed",
+        stage: "answer",
+        failure_category: "retry_economics",
+        retry_economics: "failed_attempt_count_guard"
+      })
+
+    assert workflow_grounding.rule_id == :non_repairable_grounding
+    assert workflow_retry_economics.rule_id == :retry_economics_stop
+
     timeout =
       FailureDiagnosis.diagnose(%{
         status: "failed",
@@ -122,7 +165,10 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
              :cancelled_or_superseded,
              :backend_watchdog_timeout,
              :runtime_worker_crash,
-             :workflow_step_failed,
+             :capability_gap_routing,
+             :non_repairable_grounding,
+             :retry_economics_stop,
+             :final_answer_fallback_recovered,
              :authorization_or_configuration,
              :grounding_validation,
              :tool_or_live_fact,
@@ -132,6 +178,7 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
              :provider_timeout,
              :provider_transport,
              :route_exhausted,
+             :workflow_step_failed,
              :unknown
            ]
   end
@@ -148,6 +195,19 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosisTest do
     assert recovered.severity == :warning
     assert recovered.summary =~ "later stored attempt completed successfully"
     assert "attempt.siblings.status" in recovered.evidence
+  end
+
+  test "advisory-only evidence is explicit and non-terminal" do
+    advisory =
+      FailureDiagnosis.diagnose(%{
+        status: "failed",
+        error_type: "timeout",
+        recovery_state: "advisory_only"
+      })
+
+    assert advisory.recovery_state == :advisory_only
+    assert advisory.severity == :info
+    assert advisory.summary =~ "advisory-only"
   end
 
   test "missing failure evidence does not create a diagnosis" do

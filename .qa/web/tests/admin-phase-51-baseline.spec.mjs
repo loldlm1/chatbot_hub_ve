@@ -346,6 +346,14 @@ async function verifyTurnPromptPreview(page, path) {
   await expect(
     page.getByRole("heading", { name: "Prompt, workflow, and structured evidence", exact: true })
   ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow timeline", exact: true })).toBeVisible();
+
+  const timelineEvidence = page.getByLabel("Safe timeline evidence").first();
+  await expect(timelineEvidence).toBeVisible();
+  await expect(timelineEvidence).toContainText("Failure:");
+  await expect(timelineEvidence).toContainText("provider_timeout");
+  await expect(timelineEvidence).toContainText("Retry economics:");
+  await expect(timelineEvidence).toContainText("route_fallback");
 
   await page.getByRole("button", { name: "Reveal system prompt preview" }).first().click();
   await expect(page.locator("[data-prompt-preview-state='deterministic_exact']").first()).toBeVisible();

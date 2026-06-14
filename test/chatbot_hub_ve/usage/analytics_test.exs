@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Usage.AnalyticsTest do
   use ChatbotHubVe.DataCase, async: true
 
   alias ChatbotHubVe.Chat
+  alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
@@ -109,6 +110,78 @@ defmodule ChatbotHubVe.Usage.AnalyticsTest do
     assert analytics.summary.first_pass_success_percent == nil
     assert analytics.summary.recovered_success_percent == nil
     assert Enum.all?(analytics.coverage, &(&1.state == :unavailable))
+  end
+
+  test "daily trends distinguish provider, workflow, recovery, visible turn, and retry economics failures" do
+    today = Date.utc_today()
+    scope = scope_fixture(name: "Analytics Failure Tenant")
+
+    {visible_turn, visible_session} = turn_fixture(scope, "ANALYTICS_VISIBLE_FAILURE_PRIVATE")
+
+    _provider_failed =
+      attempt_fixture(scope, visible_session, visible_turn, 1, %{
+        status: "failed",
+        error_type: "provider_unavailable",
+        latency_ms: 90,
+        input_tokens: 10,
+        output_tokens: 0,
+        estimated_cost_micros: 4,
+        provider_actual_cost_micros: nil,
+        metadata: %{
+          "workflow_phase" => "answer",
+          "route_id" => "openrouter:provider",
+          "failure_category" => "provider_unavailable"
+        }
+      })
+
+    mark_turn_failed!(visible_turn)
+
+    {gap_turn, gap_session} = turn_fixture(scope, "ANALYTICS_GAP_RECOVERY_PRIVATE")
+
+    failed_gap =
+      attempt_fixture(scope, gap_session, gap_turn, 1, %{
+        status: "failed",
+        error_type: "invalid_response",
+        latency_ms: 110,
+        input_tokens: 12,
+        output_tokens: 0,
+        estimated_cost_micros: 5,
+        provider_actual_cost_micros: nil,
+        metadata: %{
+          "workflow_phase" => "final_answer",
+          "route_id" => "openrouter:capability",
+          "contract_failure" => "unsupported_grounding_claims",
+          "failure_subcategory" => "unsupported_current_capability",
+          "retry_economics" => "stop",
+          "capability_gap_recoverable" => true
+        }
+      })
+
+    _recovered_gap =
+      attempt_fixture(scope, gap_session, gap_turn, 2, %{
+        status: "succeeded",
+        latency_ms: 130,
+        input_tokens: 14,
+        output_tokens: 5,
+        estimated_cost_micros: 8,
+        provider_actual_cost_micros: 6,
+        metadata: %{
+          "workflow_phase" => "final_answer",
+          "route_id" => "openrouter:capability"
+        }
+      })
+
+    analytics = Analytics.tenant(scope, Filters.default(today))
+    row = Enum.find(analytics.trends, &(&1.date == today))
+
+    assert row.provider_failures == 1
+    assert row.workflow_failures == 1
+    assert row.retry_economics_stops == 1
+    assert row.recovered_capability_gaps == 1
+    assert row.user_visible_turn_failures == 1
+
+    issue = Enum.find(analytics.recent_issues, &(&1.attempt_id == failed_gap.id))
+    assert issue.diagnosis.category == "capability_gap_routing"
   end
 
   test "analytics boundary rejects directly constructed unbounded filters" do
@@ -237,6 +310,19 @@ defmodule ChatbotHubVe.Usage.AnalyticsTest do
 
     started
     |> Attempt.update_changeset(attrs)
+    |> Repo.update!()
+  end
+
+  defp mark_turn_failed!(%Turn{} = turn) do
+    now = DateTime.utc_now(:second)
+
+    turn
+    |> Turn.update_changeset(%{
+      status: "failed",
+      public_status: "failed",
+      completed_at: now,
+      error_type: "provider_unavailable"
+    })
     |> Repo.update!()
   end
 

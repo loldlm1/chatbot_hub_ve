@@ -13,7 +13,10 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     :cancelled_or_superseded,
     :backend_watchdog_timeout,
     :runtime_worker_crash,
-    :workflow_step_failed,
+    :capability_gap_routing,
+    :non_repairable_grounding,
+    :retry_economics_stop,
+    :final_answer_fallback_recovered,
     :authorization_or_configuration,
     :grounding_validation,
     :tool_or_live_fact,
@@ -23,6 +26,7 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     :provider_timeout,
     :provider_transport,
     :route_exhausted,
+    :workflow_step_failed,
     :unknown
   ]
 
@@ -86,6 +90,38 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       action_title: "Review evidence support",
       action:
         "Inspect retrieval, selected-product, and grounding evidence. Change prompts or validators only after confirming the cited safe evidence cannot support the answer."
+    },
+    "capability_gap_routing" => %{
+      label: "Capability-gap routing",
+      summary:
+        "The workflow reached a current capability boundary and routed the turn through the agentic capability-gap path.",
+      action_title: "Review capability boundary",
+      action:
+        "Inspect planner action, capability-gap category, and final-answer evidence. Keep the shopper-visible response LLM-authored unless a new workflow contract expands the supported capability."
+    },
+    "non_repairable_grounding" => %{
+      label: "Non-repairable grounding",
+      summary:
+        "Grounding validation failed with safe retry-economics evidence that another same-route attempt was unlikely to repair the answer.",
+      action_title: "Review grounding economics",
+      action:
+        "Compare failure subcategory, retry-economics decision, retrieval support, and sibling attempts before increasing retry budgets or changing validators."
+    },
+    "retry_economics_stop" => %{
+      label: "Retry economics stop",
+      summary:
+        "The workflow stopped additional LLM attempts because the stored retry-economics evidence classified more attempts as wasteful or unsafe.",
+      action_title: "Review retry budget evidence",
+      action:
+        "Inspect failure subcategory, retry-economics label, attempt counts, and route coverage before increasing retry limits."
+    },
+    "final_answer_fallback_recovered" => %{
+      label: "Recovered final-answer fallback",
+      summary:
+        "An earlier final-answer or fallback attempt failed, but a later stored attempt completed the turn.",
+      action_title: "Review recovered fallback path",
+      action:
+        "Compare the failed attempt with the later successful sibling and confirm the recovery path did not rely on deterministic shopper-visible fallback text."
     },
     "route_exhausted" => %{
       label: "Route attempts exhausted",
@@ -182,7 +218,7 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
           category: String.t(),
           label: String.t(),
           severity: :critical | :warning | :info,
-          recovery_state: :recovered | :unrecovered | :unknown,
+          recovery_state: :recovered | :unrecovered | :advisory_only | :unknown,
           summary: String.t(),
           next_action: %{title: String.t(), message: String.t()},
           evidence: [String.t()]
@@ -242,8 +278,17 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       runtime_worker_crash?(evidence) ->
         {:runtime_worker_crash, "runtime_worker_crash"}
 
-      workflow_step_failed?(evidence) ->
-        {:workflow_step_failed, "workflow_step_failed"}
+      capability_gap_routing?(evidence) ->
+        {:capability_gap_routing, "capability_gap_routing"}
+
+      non_repairable_grounding?(evidence) ->
+        {:non_repairable_grounding, "non_repairable_grounding"}
+
+      retry_economics_stop?(evidence) ->
+        {:retry_economics_stop, "retry_economics_stop"}
+
+      final_answer_fallback_recovered?(evidence, recovery_state) ->
+        {:final_answer_fallback_recovered, "final_answer_fallback_recovered"}
 
       authorization_or_configuration?(evidence) ->
         {:authorization_or_configuration, "authorization_or_configuration"}
@@ -272,6 +317,9 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       route_exhausted?(evidence, recovery_state) ->
         {:route_exhausted, "route_exhausted"}
 
+      workflow_step_failed?(evidence) ->
+        {:workflow_step_failed, "workflow_step_failed"}
+
       true ->
         {:unknown, "unknown"}
     end
@@ -283,8 +331,11 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       runtime_origin?(evidence["origin"]) or
       present?(evidence["error_type"]) or
       present?(evidence["failure_category"]) or
+      present?(evidence["failure_subcategory"]) or
       present?(evidence["contract_failure"]) or
       present?(evidence["strict_schema_failure_category"]) or
+      present?(evidence["retry_economics"]) or
+      present?(evidence["response_retry_decision"]) or
       present?(evidence["terminal_failure_reason"])
   end
 
@@ -342,12 +393,61 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
   defp grounding_validation?(evidence) do
     matches_any?(
       evidence,
-      ["failure_category", "contract_failure", "terminal_failure_reason"],
+      ["failure_category", "failure_subcategory", "contract_failure", "terminal_failure_reason"],
       fn value ->
         contains_any?(value, ["grounding", "unsupported_grounding_claim", "evidence_integrity"])
       end
     )
   end
+
+  defp capability_gap_routing?(evidence) do
+    truthy?(evidence["capability_gap_recoverable"]) or
+      truthy?(evidence["capability_gap_recovered"]) or
+      present_capability_gap_category?(evidence["capability_gap_category"]) or
+      matches_any?(
+        evidence,
+        [
+          "failure_category",
+          "failure_subcategory",
+          "contract_failure",
+          "terminal_failure_reason",
+          "capability_gap_recovery_reason"
+        ],
+        fn value ->
+          contains_any?(value, [
+            "capability_gap",
+            "unsupported_current_capability",
+            "planner_fast_path_current_runtime_boundary"
+          ])
+        end
+      )
+  end
+
+  defp non_repairable_grounding?(evidence) do
+    evidence["failure_subcategory"] == "unsupported_store_policy" or
+      (grounding_validation?(evidence) and evidence["retry_economics"] == "stop")
+  end
+
+  defp retry_economics_stop?(evidence) do
+    evidence["failure_category"] == "retry_economics" or
+      evidence["retry_economics"] in ["stop", "failed_attempt_count_guard"] or
+      contains_any?(evidence["terminal_failure_reason"], [
+        "failed_attempt_guardrail",
+        "retry_economics"
+      ])
+  end
+
+  defp final_answer_fallback_recovered?(evidence, :recovered) do
+    contains_any?(evidence["workflow_phase"], ["final_answer", "answer"]) and
+      (contains_any?(evidence["response_retry_decision"], [
+         "ordered_route_fallback",
+         "retry_next_route"
+       ]) or
+         present?(evidence["ordered_route_fallback_reason"]) or
+         truthy?(evidence["route_fallback"]) or truthy?(evidence["capability_gap_recovered"]))
+  end
+
+  defp final_answer_fallback_recovered?(_evidence, _recovery_state), do: false
 
   defp tool_or_live_fact?(evidence) do
     matches_any?(
@@ -409,18 +509,31 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
   end
 
   defp recovery_state(evidence, opts) do
-    case Keyword.get(opts, :recovered) do
-      true -> :recovered
-      false -> :unrecovered
-      nil -> normalize_recovery(evidence["recovery_state"])
+    cond do
+      Keyword.get(opts, :advisory_only) == true ->
+        :advisory_only
+
+      Keyword.get(opts, :recovered) == true ->
+        :recovered
+
+      Keyword.get(opts, :recovered) == false ->
+        :unrecovered
+
+      true ->
+        normalize_recovery(evidence["recovery_state"])
     end
   end
 
   defp normalize_recovery(value) when value in [:recovered, "recovered"], do: :recovered
   defp normalize_recovery(value) when value in [:unrecovered, "unrecovered"], do: :unrecovered
+
+  defp normalize_recovery(value) when value in [:advisory_only, "advisory_only", "advisory-only"],
+    do: :advisory_only
+
   defp normalize_recovery(_value), do: :unknown
 
   defp severity(_category, :recovered), do: :warning
+  defp severity(_category, :advisory_only), do: :info
   defp severity("cancelled_or_superseded", _recovery), do: :info
   defp severity("unknown", _recovery), do: :info
   defp severity(_category, :unknown), do: :warning
@@ -428,6 +541,9 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
 
   defp recovery_summary(summary, :recovered),
     do: summary <> " A later stored attempt completed successfully, so this is a recovered event."
+
+  defp recovery_summary(summary, :advisory_only),
+    do: summary <> " This is advisory-only evidence and does not by itself mark the turn failed."
 
   defp recovery_summary(summary, :unrecovered),
     do: summary <> " No later stored success currently resolves this failure."
@@ -469,6 +585,7 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
   defp recovery_priority(:unrecovered), do: 0
   defp recovery_priority(:unknown), do: 1
   defp recovery_priority(:recovered), do: 2
+  defp recovery_priority(:advisory_only), do: 3
   defp severity_priority(:critical), do: 0
   defp severity_priority(:warning), do: 1
   defp severity_priority(:info), do: 2
@@ -486,6 +603,15 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       "stage" => normalized_value(evidence, "stage"),
       "error_type" => normalized_value(evidence, "error_type"),
       "failure_category" => normalized_value(evidence, "failure_category"),
+      "failure_subcategory" => normalized_value(evidence, "failure_subcategory"),
+      "retry_economics" => normalized_value(evidence, "retry_economics"),
+      "same_route_retry" => map_value(evidence, "same_route_retry"),
+      "route_fallback" => map_value(evidence, "route_fallback"),
+      "capability_gap_recoverable" => map_value(evidence, "capability_gap_recoverable"),
+      "capability_gap_recovered" => map_value(evidence, "capability_gap_recovered"),
+      "capability_gap_category" => normalized_value(evidence, "capability_gap_category"),
+      "capability_gap_recovery_reason" =>
+        normalized_value(evidence, "capability_gap_recovery_reason"),
       "timeout_layer" => normalized_value(evidence, "timeout_layer"),
       "latest_error" => normalized_value(evidence, "latest_error"),
       "contract_failure" => normalized_value(evidence, "contract_failure"),
@@ -495,6 +621,8 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       "structured_output_requested" => map_value(evidence, "structured_output_requested"),
       "response_retry_decision" => normalized_value(evidence, "response_retry_decision"),
       "ordered_route_exhausted" => map_value(evidence, "ordered_route_exhausted"),
+      "ordered_route_fallback_reason" =>
+        normalized_value(evidence, "ordered_route_fallback_reason"),
       "terminal_failure_reason" => normalized_value(evidence, "terminal_failure_reason"),
       "provider_http_status" =>
         integer_value(evidence, "provider_http_status") ||
@@ -539,8 +667,14 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       {"stage", "runtime.stage"},
       {"error_type", "runtime.error_type"},
       {"failure_category", "runtime.failure_category"},
+      {"failure_subcategory", "runtime.failure_subcategory"},
+      {"retry_economics", "runtime.retry_economics"},
+      {"capability_gap_recoverable", "runtime.capability_gap_recoverable"},
+      {"capability_gap_recovered", "runtime.capability_gap_recovered"},
+      {"capability_gap_category", "runtime.capability_gap_category"},
       {"timeout_layer", "runtime.timeout_layer"},
-      {"latest_error", "runtime.latest_error_type"}
+      {"latest_error", "runtime.latest_error_type"},
+      {"recovery_state", "runtime.recovery_state"}
     ]
   end
 
@@ -549,13 +683,22 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
       {"status", "attempt.status"},
       {"error_type", "attempt.error_type"},
       {"failure_category", "attempt.metadata.failure_category"},
+      {"failure_subcategory", "attempt.metadata.failure_subcategory"},
+      {"retry_economics", "attempt.metadata.retry_economics"},
+      {"same_route_retry", "attempt.metadata.same_route_retry"},
+      {"route_fallback", "attempt.metadata.route_fallback"},
+      {"capability_gap_recoverable", "attempt.metadata.capability_gap_recoverable"},
+      {"capability_gap_recovered", "attempt.metadata.capability_gap_recovered"},
+      {"capability_gap_category", "attempt.metadata.capability_gap_category"},
       {"contract_failure", "attempt.metadata.contract_failure"},
       {"strict_schema_failure_category", "attempt.metadata.strict_schema_failure_category"},
       {"workflow_phase", "attempt.metadata.workflow_phase"},
       {"response_retry_decision", "attempt.metadata.response_retry_decision"},
       {"ordered_route_exhausted", "attempt.metadata.ordered_route_exhausted"},
+      {"ordered_route_fallback_reason", "attempt.metadata.ordered_route_fallback_reason"},
       {"terminal_failure_reason", "attempt.metadata.terminal_failure_reason"},
-      {"provider_http_status", "attempt.io.provider_http_status"}
+      {"provider_http_status", "attempt.io.provider_http_status"},
+      {"recovery_state", "attempt.metadata.recovery_state"}
     ]
   end
 
@@ -570,6 +713,12 @@ defmodule ChatbotHubVe.AdminOperations.FailureDiagnosis do
     do: Enum.any?(needles, &String.contains?(value, &1))
 
   defp contains_any?(_value, _needles), do: false
+
+  defp present_capability_gap_category?(value)
+       when is_binary(value) and value not in ["none", "unavailable"],
+       do: true
+
+  defp present_capability_gap_category?(_value), do: false
 
   defp runtime_origin?(value)
        when value in ["hub_runtime_job", "hub_turn_lifecycle", "hub_workflow_step"],

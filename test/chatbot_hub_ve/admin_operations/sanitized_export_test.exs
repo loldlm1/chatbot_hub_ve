@@ -63,6 +63,30 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
     assert attempt_resource["attempt"]["reasoning_format"] == "hidden"
     assert attempt_resource["attempt"]["reasoning_exclude"] == true
     assert attempt_resource["attempt"]["reasoning_policy"] == "tenant_phase_reasoning"
+    assert attempt_resource["provider_spend"]["attempt_count"] == 1
+
+    assert {:ok, turn_export} = SanitizedExport.turn(scope, turn.public_id)
+    turn_resource = turn_export.content |> Jason.decode!() |> Map.fetch!("resource")
+
+    assert turn_resource["context_pressure"]["state"] == "unknown"
+    assert turn_resource["provider_spend"]["attempt_count"] == 1
+
+    assert [
+             %{
+               "failure_category" => "provider_timeout",
+               "failure_subcategory" => "provider_timeout",
+               "retry_economics" => "route_fallback",
+               "retry_decision" => "ordered_route_fallback"
+             }
+           ] = turn_resource["timeline"]
+
+    assert {:ok, analytics_export} = SanitizedExport.analytics(scope, Filters.default())
+    [csv_header | _rows] = String.split(analytics_export.content, "\r\n", trim: true)
+
+    assert csv_header ==
+             "\"date\",\"attempts\",\"succeeded\",\"failed\",\"input_tokens\",\"output_tokens\",\"estimated_cost_micros\",\"provider_actual_cost_micros\",\"provider_failures\",\"workflow_failures\",\"recovered_capability_gaps\",\"user_visible_turn_failures\",\"retry_economics_stops\""
+
+    refute analytics_export.content =~ "EXPORT_PRIVATE_CUSTOMER_MESSAGE"
 
     assert {:error, :not_found} = SanitizedExport.session(other_scope, session.public_id)
     assert {:error, :not_found} = SanitizedExport.turn(other_scope, turn.public_id)
@@ -179,6 +203,9 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExportTest do
                  "route_id" => "openrouter:preferred",
                  "provider_elapsed_ms" => 120,
                  "failure_category" => "provider_timeout",
+                 "failure_subcategory" => "provider_timeout",
+                 "retry_economics" => "route_fallback",
+                 "response_retry_decision" => "ordered_route_fallback",
                  "reasoning_enabled" => true,
                  "reasoning_effort" => "medium",
                  "reasoning_format" => "hidden",

@@ -74,6 +74,17 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
     tool_name
     final_effort
     error_type
+    failure_category
+    failure_subcategory
+    retry_economics
+    response_retry_decision
+    ordered_route_exhausted
+    ordered_route_fallback_reason
+    terminal_failure_reason
+    capability_gap_recoverable
+    capability_gap_recovered
+    capability_gap_category
+    capability_gap_recovery_reason
     prompt_budget_mode
     summary_id
     source_start_sequence
@@ -107,6 +118,14 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
     finish_reason
     contract_failure
     failure_category
+    failure_subcategory
+    retry_economics
+    same_route_retry
+    route_fallback
+    capability_gap_recoverable
+    capability_gap_recovered
+    capability_gap_category
+    capability_gap_recovery_reason
     strict_schema_failure_category
     structured_output_requested
     structured_output_strict
@@ -384,6 +403,14 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       finish_reason: metadata["finish_reason"],
       contract_failure: metadata["contract_failure"],
       failure_category: metadata["failure_category"],
+      failure_subcategory: metadata["failure_subcategory"],
+      retry_economics: metadata["retry_economics"],
+      same_route_retry: metadata["same_route_retry"],
+      route_fallback: metadata["route_fallback"],
+      capability_gap_recoverable: metadata["capability_gap_recoverable"],
+      capability_gap_recovered: metadata["capability_gap_recovered"],
+      capability_gap_category: metadata["capability_gap_category"],
+      capability_gap_recovery_reason: metadata["capability_gap_recovery_reason"],
       strict_schema_failure_category: metadata["strict_schema_failure_category"],
       structured_output_requested: metadata["structured_output_requested"],
       structured_output_strict: metadata["structured_output_strict"],
@@ -506,6 +533,10 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       response_retry_budget: unavailable(attempt.llm_response_retry_budget),
       response_retry_remaining: unavailable(attempt.llm_response_retry_remaining),
       decision: attempt.response_retry_decision || "unavailable",
+      retry_economics: attempt.retry_economics || "unavailable",
+      failure_subcategory: attempt.failure_subcategory || "unavailable",
+      same_route_retry: attempt.same_route_retry || false,
+      route_fallback: attempt.route_fallback || false,
       exhausted: attempt.ordered_route_exhausted || false,
       fallback_reason: attempt.ordered_route_fallback_reason || "unavailable",
       terminal_reason: attempt.terminal_failure_reason || "unavailable",
@@ -571,6 +602,9 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       response_format_sent: truthy?(attempt.response_format_sent),
       contract_failure: attempt.contract_failure || "unavailable",
       failure_category: attempt.failure_category || "unavailable",
+      failure_subcategory: attempt.failure_subcategory || "unavailable",
+      retry_economics: attempt.retry_economics || "unavailable",
+      capability_gap_category: attempt.capability_gap_category || "unavailable",
       strict_schema_failure_category: attempt.strict_schema_failure_category || "unavailable",
       response_parse_error: attempt.response_parse_error || "unavailable"
     }
@@ -785,6 +819,14 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
           :finish_reason,
           :contract_failure,
           :failure_category,
+          :failure_subcategory,
+          :retry_economics,
+          :same_route_retry,
+          :route_fallback,
+          :capability_gap_recoverable,
+          :capability_gap_recovered,
+          :capability_gap_category,
+          :capability_gap_recovery_reason,
           :reasoning_enabled,
           :reasoning_effort,
           :reasoning_format,
@@ -830,6 +872,14 @@ defmodule ChatbotHubVe.AdminOperations.LLMAttemptAudit do
       status: attempt.status,
       error_type: attempt.error_type,
       failure_category: metadata["failure_category"],
+      failure_subcategory: metadata["failure_subcategory"],
+      retry_economics: metadata["retry_economics"],
+      same_route_retry: metadata["same_route_retry"],
+      route_fallback: metadata["route_fallback"],
+      capability_gap_recoverable: metadata["capability_gap_recoverable"],
+      capability_gap_recovered: metadata["capability_gap_recovered"],
+      capability_gap_category: metadata["capability_gap_category"],
+      capability_gap_recovery_reason: metadata["capability_gap_recovery_reason"],
       contract_failure: metadata["contract_failure"],
       latency_ms: attempt.latency_ms,
       wall_time_ms: metadata["wall_elapsed_ms"] || attempt.latency_ms,

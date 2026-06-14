@@ -163,6 +163,8 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
 
   defp step_event(step, attempt, audit) do
     metadata = Map.get(step, :metadata, %{}) || %{}
+    timeline_evidence = timeline_evidence(metadata, attempt)
+    diagnosis = attempt && Map.get(attempt, :diagnosis)
 
     %{
       id: Map.get(step, :attempt_id) || {:step, value(step, :step_index), value(step, :stage)},
@@ -172,13 +174,19 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       phase: phase(step, attempt),
       status: value(step, :status),
       title: step_title(step, attempt),
-      detail: step_detail(metadata),
+      detail: step_detail(metadata, attempt),
       mode: event_mode(step, attempt, audit),
       attempt_id: Map.get(step, :attempt_id),
       route_id: Map.get(step, :route_id) || value(attempt, :route_id),
       provider: Map.get(step, :provider) || value(attempt, :provider),
       model: Map.get(step, :model) || value(attempt, :model),
-      diagnosis: attempt && Map.get(attempt, :diagnosis),
+      diagnosis: diagnosis,
+      failure_category: Map.get(timeline_evidence, :failure_category),
+      failure_subcategory: Map.get(timeline_evidence, :failure_subcategory),
+      retry_economics: Map.get(timeline_evidence, :retry_economics),
+      retry_decision: Map.get(timeline_evidence, :retry_decision),
+      recovery_state: diagnosis_recovery_state(diagnosis),
+      safe_evidence: timeline_evidence,
       tokens: total_tokens(step),
       estimated_cost_micros: Map.get(step, :estimated_cost_micros),
       wall_elapsed_ms: value(attempt, :wall_elapsed_ms) || Map.get(step, :latency_ms),
@@ -190,6 +198,9 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
   end
 
   defp attempt_event(attempt, audit) do
+    timeline_evidence = timeline_evidence(%{}, attempt)
+    diagnosis = Map.get(attempt, :diagnosis)
+
     %{
       id: value(attempt, :id),
       kind: :llm_attempt,
@@ -204,7 +215,13 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       route_id: value(attempt, :route_id),
       provider: value(attempt, :provider),
       model: value(attempt, :model),
-      diagnosis: Map.get(attempt, :diagnosis),
+      diagnosis: diagnosis,
+      failure_category: Map.get(timeline_evidence, :failure_category),
+      failure_subcategory: Map.get(timeline_evidence, :failure_subcategory),
+      retry_economics: Map.get(timeline_evidence, :retry_economics),
+      retry_decision: Map.get(timeline_evidence, :retry_decision),
+      recovery_state: diagnosis_recovery_state(diagnosis),
+      safe_evidence: timeline_evidence,
       tokens: total_tokens(attempt),
       estimated_cost_micros: value(attempt, :estimated_cost_micros),
       wall_elapsed_ms: Map.get(attempt, :wall_elapsed_ms) || value(attempt, :latency_ms),
@@ -225,14 +242,20 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
   defp step_title(step, attempt),
     do: "#{humanize(value(step, :stage))} step · attempt #{value(attempt, :id)}"
 
-  defp step_detail(metadata) do
+  defp step_detail(metadata, attempt) do
     [
       metadata["workflow_contract"],
       metadata["answer_kind"],
       metadata["final_effort"],
       metadata["completion_mode"],
       metadata["evidence_status"],
+      metadata["contract_failure"],
+      metadata["failure_category"],
+      metadata["failure_subcategory"],
+      metadata["retry_economics"],
+      metadata["response_retry_decision"],
       metadata["reason"]
+      | attempt_detail_values(attempt)
     ]
     |> first_joined()
   end
@@ -242,14 +265,23 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       "#{humanize(value(attempt, :workflow_phase) || "provider")} attempt #{value(attempt, :id)}"
 
   defp attempt_detail(attempt) do
+    attempt
+    |> attempt_detail_values()
+    |> first_joined()
+  end
+
+  defp attempt_detail_values(nil), do: []
+
+  defp attempt_detail_values(attempt) do
     [
       value(attempt, :route_id) || value(attempt, :provider),
       value(attempt, :contract_failure),
       value(attempt, :failure_category),
+      value(attempt, :failure_subcategory),
+      value(attempt, :retry_economics),
       value(attempt, :error_type),
       retry_decision(attempt)
     ]
-    |> first_joined()
   end
 
   defp event_mode(step, attempt, audit) do
@@ -341,6 +373,10 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       attempt_id: value(attempt, :id),
       candidate: route_candidate(attempt),
       decision: value(attempt, :response_retry_decision),
+      retry_economics: value(attempt, :retry_economics),
+      failure_subcategory: value(attempt, :failure_subcategory),
+      same_route_retry: value(attempt, :same_route_retry),
+      route_fallback: value(attempt, :route_fallback),
       exhausted: value(attempt, :ordered_route_exhausted),
       fallback_reason: value(attempt, :ordered_route_fallback_reason),
       terminal_reason: value(attempt, :terminal_failure_reason)
@@ -354,6 +390,8 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       requested: truthy?(value(attempt, :structured_output_requested)),
       schema: schema_label(attempt),
       contract_failure: value(attempt, :contract_failure),
+      failure_subcategory: value(attempt, :failure_subcategory),
+      retry_economics: value(attempt, :retry_economics),
       response_format_sent: value(attempt, :response_format_sent)
     }
   end
@@ -370,6 +408,9 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
       :max_attempts,
       :error_type,
       :failure_category,
+      :failure_subcategory,
+      :retry_economics,
+      :response_retry_decision,
       :timeout_layer,
       :stage,
       :inserted_at,
@@ -382,6 +423,35 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
     do: %{category: category, label: label, severity: severity}
 
   defp diagnosis_summary(_diagnosis), do: nil
+
+  defp timeline_evidence(metadata, attempt) do
+    %{
+      failure_category:
+        first_present([value(attempt, :failure_category), metadata["failure_category"]]),
+      failure_subcategory:
+        first_present([value(attempt, :failure_subcategory), metadata["failure_subcategory"]]),
+      retry_economics:
+        first_present([value(attempt, :retry_economics), metadata["retry_economics"]]),
+      retry_decision:
+        first_present([
+          retry_decision(attempt),
+          metadata["response_retry_decision"],
+          metadata["ordered_route_fallback_reason"],
+          metadata["terminal_failure_reason"]
+        ]),
+      contract_failure:
+        first_present([value(attempt, :contract_failure), metadata["contract_failure"]]),
+      capability_gap_category:
+        first_present([
+          value(attempt, :capability_gap_category),
+          metadata["capability_gap_category"]
+        ])
+    }
+    |> compact_map()
+  end
+
+  defp diagnosis_recovery_state(%{recovery_state: state}), do: state
+  defp diagnosis_recovery_state(_diagnosis), do: nil
 
   defp redacted_context(audit) do
     messages = Map.get(audit, :context_messages, [])
@@ -467,6 +537,14 @@ defmodule ChatbotHubVe.AdminOperations.TurnWorkspace do
 
   defp total_tokens(row),
     do: (Map.get(row, :input_tokens) || 0) + (Map.get(row, :output_tokens) || 0)
+
+  defp first_present(values), do: Enum.find(values, &present?/1)
+
+  defp compact_map(map) do
+    map
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
+  end
 
   defp first_joined(values, separator \\ " · ") do
     values

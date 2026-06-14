@@ -31,7 +31,9 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
   ))
   @csv_headers ~w(
     date attempts succeeded failed input_tokens output_tokens
-    estimated_cost_micros provider_actual_cost_micros
+    estimated_cost_micros provider_actual_cost_micros provider_failures
+    workflow_failures recovered_capability_gaps user_visible_turn_failures
+    retry_economics_stops
   )
 
   @type result :: %{
@@ -175,6 +177,8 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :outcome_reason
         ]),
       "diagnosis" => diagnosis(workspace.primary_diagnosis),
+      "context_pressure" => context_pressure_export(workspace.context_pressure),
+      "provider_spend" => provider_spend_export(workspace.provider_spend),
       "turns" =>
         Enum.map(workspace.turns, fn turn ->
           take(turn, [
@@ -227,6 +231,8 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :outcome_reason
         ]),
       "diagnosis" => diagnosis(workspace.primary_diagnosis),
+      "context_pressure" => context_pressure_export(workspace.context_pressure),
+      "provider_spend" => provider_spend_export(workspace.provider_spend),
       "timeline" => Enum.map(workspace.timeline, &timeline_export_row/1)
     })
   end
@@ -303,6 +309,7 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
           :provider_output_tokens_per_second
         ]),
       "diagnosis" => diagnosis(audit.diagnosis),
+      "provider_spend" => provider_spend_export(audit.provider_spend),
       "provider_path" => Enum.map(audit.provider_path.events, &provider_path_export_row/1),
       "siblings" => Enum.map(audit.sibling_attempts, &sibling_export_row/1),
       "evidence_counts" => audit.raw_safe_metadata.counts
@@ -352,6 +359,12 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
       "provider" => row.provider,
       "model" => row.model,
       "diagnosis" => diagnosis_category(row.diagnosis),
+      "failure_category" => row.failure_category,
+      "failure_subcategory" => row.failure_subcategory,
+      "retry_economics" => row.retry_economics,
+      "retry_decision" => row.retry_decision,
+      "recovery" => export_value(row.recovery_state),
+      "safe_evidence" => export_value(row.safe_evidence || %{}),
       "total_tokens" => row.tokens || 0,
       "estimated_cost_micros" => row.estimated_cost_micros || 0,
       "wall_time_ms" => row.wall_elapsed_ms || row.latency_ms,
@@ -429,8 +442,63 @@ defmodule ChatbotHubVe.AdminOperations.SanitizedExport do
       "input_tokens" => row.input_tokens,
       "output_tokens" => row.output_tokens,
       "estimated_cost_micros" => row.estimated_cost_micros,
-      "provider_actual_cost_micros" => row.provider_actual_cost_micros
+      "provider_actual_cost_micros" => row.provider_actual_cost_micros,
+      "provider_failures" => Map.get(row, :provider_failures, 0),
+      "workflow_failures" => Map.get(row, :workflow_failures, 0),
+      "recovered_capability_gaps" => Map.get(row, :recovered_capability_gaps, 0),
+      "user_visible_turn_failures" => Map.get(row, :user_visible_turn_failures, 0),
+      "retry_economics_stops" => Map.get(row, :retry_economics_stops, 0)
     }
+  end
+
+  defp context_pressure_export(nil), do: nil
+
+  defp context_pressure_export(context) do
+    take(context, [
+      :state,
+      :source,
+      :source_label,
+      :manifest_count,
+      :budget_mode,
+      :retained_context_tokens,
+      :input_token_estimate,
+      :before_window_tokens,
+      :compaction_threshold_tokens,
+      :hard_cap_tokens,
+      :pressure_percent,
+      :hard_cap_percent,
+      :unavailable_reason
+    ])
+    |> Map.put(
+      "omitted_estimate_tokens",
+      export_value(Map.get(context, :omitted_token_estimate))
+    )
+  end
+
+  defp provider_spend_export(nil), do: nil
+
+  defp provider_spend_export(spend) do
+    take(spend, [
+      :state,
+      :attempt_count,
+      :failed_attempt_count,
+      :succeeded_attempt_count,
+      :total_provider_tokens,
+      :total_input_tokens,
+      :total_output_tokens,
+      :failed_provider_tokens,
+      :estimated_cost_micros,
+      :failed_estimated_cost_micros,
+      :provider_actual_cost_micros,
+      :failed_provider_actual_cost_micros,
+      :cost_basis,
+      :phase_spend,
+      :most_expensive_turn
+    ])
+    |> Map.put(
+      "failed_spend_share_percent",
+      export_value(Map.get(spend, :failed_token_share_percent))
+    )
   end
 
   defp encode_json(document) do

@@ -297,7 +297,72 @@ defmodule ChatbotHubVe.Usage.Analytics do
     |> Repo.aggregate(:count, :id)
   end
 
+  defmacrop provider_failure_expression(attempt) do
+    quote do
+      fragment(
+        """
+        ? IN ('rate_limited', 'timeout', 'provider_timeout', 'provider_error', 'provider_unavailable', 'temporary_unavailable', 'capacity_limited')
+        OR COALESCE(?->>'failure_category', '') IN ('rate_limited', 'provider_timeout', 'receive_timeout', 'transport_timeout', 'provider_408', 'provider_error', 'provider_unavailable', 'temporary_unavailable', 'capacity_limited')
+        """,
+        unquote(attempt).error_type,
+        unquote(attempt).metadata
+      )
+    end
+  end
+
+  defmacrop workflow_failure_expression(attempt) do
+    quote do
+      fragment(
+        """
+        COALESCE(?->>'contract_failure', '') <> ''
+        OR COALESCE(?->>'strict_schema_failure_category', '') <> ''
+        OR COALESCE(?->>'failure_subcategory', '') <> ''
+        OR COALESCE(?->>'failure_category', '') IN ('invalid_structured_output', 'structured_contract_failure', 'retry_economics', 'planner_memory_guard', 'planner_memory_guard_unavailable', 'grounding_validation')
+        """,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata
+      )
+    end
+  end
+
+  defmacrop retry_economics_stop_expression(attempt) do
+    quote do
+      fragment(
+        """
+        COALESCE(?->>'failure_category', '') = 'retry_economics'
+        OR COALESCE(?->>'retry_economics', '') IN ('stop', 'failed_attempt_count_guard')
+        """,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata
+      )
+    end
+  end
+
+  defmacrop capability_gap_expression(attempt) do
+    quote do
+      fragment(
+        """
+        COALESCE(?->>'failure_subcategory', '') = 'unsupported_current_capability'
+        OR COALESCE(?->>'capability_gap_recoverable', 'false') = 'true'
+        OR COALESCE(?->>'capability_gap_recovered', 'false') = 'true'
+        OR COALESCE(?->>'capability_gap_category', 'none') NOT IN ('', 'none', 'unavailable')
+        OR COALESCE(?->>'capability_gap_recovery_reason', '') <> ''
+        """,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata,
+        unquote(attempt).metadata
+      )
+    end
+  end
+
   defp daily_trends(query, filters) do
+    recovered_capability_gaps = daily_recovered_capability_gaps(query, filters)
+    user_visible_turn_failures = daily_user_visible_turn_failures(query, filters)
+
     rows =
       query
       |> group_by([attempt], fragment("date(?)", attempt.inserted_at))
@@ -307,13 +372,35 @@ defmodule ChatbotHubVe.Usage.Analytics do
         attempts: count(attempt.id),
         succeeded: filter(count(attempt.id), attempt.status == "succeeded"),
         failed: filter(count(attempt.id), attempt.status in ["failed", "retrying"]),
+        provider_failures:
+          filter(
+            count(attempt.id),
+            attempt.status in ["failed", "retrying"] and provider_failure_expression(attempt)
+          ),
+        workflow_failures:
+          filter(
+            count(attempt.id),
+            attempt.status in ["failed", "retrying"] and workflow_failure_expression(attempt)
+          ),
+        retry_economics_stops:
+          filter(count(attempt.id), retry_economics_stop_expression(attempt)),
         input_tokens: coalesce(sum(attempt.input_tokens), 0),
         output_tokens: coalesce(sum(attempt.output_tokens), 0),
         estimated_cost_micros: coalesce(sum(attempt.estimated_cost_micros), 0),
         provider_actual_cost_micros: coalesce(sum(attempt.provider_actual_cost_micros), 0)
       })
       |> Repo.all()
-      |> Map.new(&{&1.date, present_trend(&1)})
+      |> Map.new(fn row ->
+        row =
+          row
+          |> Map.put(:recovered_capability_gaps, Map.get(recovered_capability_gaps, row.date, 0))
+          |> Map.put(
+            :user_visible_turn_failures,
+            Map.get(user_visible_turn_failures, row.date, 0)
+          )
+
+        {row.date, present_trend(row)}
+      end)
 
     Date.range(filters.date_from, filters.date_to)
     |> Enum.map(fn date ->
@@ -322,6 +409,11 @@ defmodule ChatbotHubVe.Usage.Analytics do
         attempts: 0,
         succeeded: 0,
         failed: 0,
+        provider_failures: 0,
+        workflow_failures: 0,
+        recovered_capability_gaps: 0,
+        user_visible_turn_failures: 0,
+        retry_economics_stops: 0,
         input_tokens: Decimal.new(0),
         output_tokens: Decimal.new(0),
         estimated_cost_micros: Decimal.new(0),
@@ -336,6 +428,72 @@ defmodule ChatbotHubVe.Usage.Analytics do
     |> Map.update!(:output_tokens, &decimal/1)
     |> Map.update!(:estimated_cost_micros, &decimal/1)
     |> Map.update!(:provider_actual_cost_micros, &decimal/1)
+  end
+
+  defp daily_recovered_capability_gaps(query, filters) do
+    {from_at, to_before} = window_datetimes(filters)
+
+    failed_capability_gaps =
+      query
+      |> where([attempt], attempt.status in ["failed", "retrying"])
+      |> where([attempt], capability_gap_expression(attempt))
+      |> where([attempt], not is_nil(attempt.user_message_id))
+      |> select([attempt], %{
+        id: attempt.id,
+        tenant_id: attempt.tenant_id,
+        user_message_id: attempt.user_message_id,
+        inserted_at: attempt.inserted_at
+      })
+
+    Attempt
+    |> join(:inner, [success], failed in subquery(failed_capability_gaps),
+      on:
+        success.tenant_id == failed.tenant_id and
+          success.user_message_id == failed.user_message_id and
+          success.status == "succeeded" and
+          (success.inserted_at > failed.inserted_at or
+             (success.inserted_at == failed.inserted_at and success.id > failed.id))
+    )
+    |> where(
+      [success, _failed],
+      success.inserted_at >= ^from_at and success.inserted_at < ^to_before
+    )
+    |> group_by([_success, failed], fragment("date(?)", failed.inserted_at))
+    |> select([_success, failed], {
+      type(fragment("date(?)", failed.inserted_at), :date),
+      count(failed.id, :distinct)
+    })
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp daily_user_visible_turn_failures(query, filters) do
+    {from_at, to_before} = window_datetimes(filters)
+
+    attempt_messages =
+      query
+      |> where([attempt], not is_nil(attempt.user_message_id))
+      |> distinct([attempt], [attempt.tenant_id, attempt.user_message_id])
+      |> select([attempt], %{
+        tenant_id: attempt.tenant_id,
+        user_message_id: attempt.user_message_id
+      })
+
+    Turn
+    |> join(:inner, [turn], attempt in subquery(attempt_messages),
+      on:
+        attempt.tenant_id == turn.tenant_id and
+          attempt.user_message_id == turn.user_message_id
+    )
+    |> where([turn, _attempt], turn.status == "failed")
+    |> where([turn, _attempt], turn.inserted_at >= ^from_at and turn.inserted_at < ^to_before)
+    |> group_by([turn, _attempt], fragment("date(?)", turn.inserted_at))
+    |> select([turn, _attempt], {
+      type(fragment("date(?)", turn.inserted_at), :date),
+      count(turn.id, :distinct)
+    })
+    |> Repo.all()
+    |> Map.new()
   end
 
   defp dimensions(query, scope_kind) do
@@ -357,9 +515,12 @@ defmodule ChatbotHubVe.Usage.Analytics do
           WHEN ? = 'succeeded' THEN 'none'
           WHEN ? IN ('cancelled', 'superseded', 'stream_aborted', 'client_cancelled') THEN 'cancelled_or_superseded'
           WHEN ? IN ('unauthorized', 'payment_required', 'configuration_error', 'invalid_request', 'budget_exceeded', 'content_too_large', 'safety_blocked') THEN 'authorization_or_configuration'
+          WHEN COALESCE(?, '') = 'unsupported_current_capability' OR COALESCE(?, 'false') = 'true' OR COALESCE(?, 'false') = 'true' OR COALESCE(?, 'none') NOT IN ('', 'none', 'unavailable') OR COALESCE(?, '') <> '' THEN 'capability_gap_routing'
+          WHEN COALESCE(?, '') = 'unsupported_store_policy' OR ((COALESCE(?, '') ILIKE '%ground%' OR COALESCE(?, '') ILIKE '%ground%') AND COALESCE(?, '') = 'stop') THEN 'non_repairable_grounding'
+          WHEN COALESCE(?, '') = 'retry_economics' OR COALESCE(?, '') IN ('stop', 'failed_attempt_count_guard') THEN 'retry_economics_stop'
           WHEN ? = 'rate_limited' OR ? = 'rate_limited' THEN 'provider_rate_limit'
           WHEN ? IN ('timeout', 'provider_timeout', 'receive_timeout', 'transport_timeout', 'provider_408') OR ? IN ('timeout', 'provider_timeout', 'receive_timeout', 'transport_timeout', 'provider_408') THEN 'provider_timeout'
-          WHEN COALESCE(?, '') ILIKE '%ground%' THEN 'grounding_validation'
+          WHEN COALESCE(?, '') ILIKE '%ground%' OR COALESCE(?, '') ILIKE '%ground%' THEN 'grounding_validation'
           WHEN COALESCE(?, '') <> '' OR COALESCE(?, '') <> '' THEN 'structured_contract'
           WHEN COALESCE(?, '') IN ('tool', 'tool_orchestrator') OR COALESCE(?, '') ILIKE '%tool%' THEN 'tool_or_live_fact'
           WHEN COALESCE(?, '') IN ('compaction', 'memory') OR COALESCE(?, '') ILIKE '%memory%' OR COALESCE(?, '') ILIKE '%context%' THEN 'memory_or_context'
@@ -371,11 +532,23 @@ defmodule ChatbotHubVe.Usage.Analytics do
         unquote(attempt).status,
         unquote(attempt).error_type,
         unquote(attempt).error_type,
+        fragment("?->>'failure_subcategory'", unquote(attempt).metadata),
+        fragment("?->>'capability_gap_recoverable'", unquote(attempt).metadata),
+        fragment("?->>'capability_gap_recovered'", unquote(attempt).metadata),
+        fragment("?->>'capability_gap_category'", unquote(attempt).metadata),
+        fragment("?->>'capability_gap_recovery_reason'", unquote(attempt).metadata),
+        fragment("?->>'failure_subcategory'", unquote(attempt).metadata),
+        fragment("?->>'failure_category'", unquote(attempt).metadata),
+        fragment("?->>'contract_failure'", unquote(attempt).metadata),
+        fragment("?->>'retry_economics'", unquote(attempt).metadata),
+        fragment("?->>'failure_category'", unquote(attempt).metadata),
+        fragment("?->>'retry_economics'", unquote(attempt).metadata),
         unquote(attempt).error_type,
         fragment("?->>'failure_category'", unquote(attempt).metadata),
         unquote(attempt).error_type,
         fragment("?->>'failure_category'", unquote(attempt).metadata),
         fragment("?->>'failure_category'", unquote(attempt).metadata),
+        fragment("?->>'contract_failure'", unquote(attempt).metadata),
         fragment("?->>'strict_schema_failure_category'", unquote(attempt).metadata),
         fragment("?->>'contract_failure'", unquote(attempt).metadata),
         fragment("?->>'workflow_phase'", unquote(attempt).metadata),
@@ -518,6 +691,14 @@ defmodule ChatbotHubVe.Usage.Analytics do
         workflow_phase: fragment("?->>'workflow_phase'", attempt.metadata),
         route_id: fragment("?->>'route_id'", attempt.metadata),
         failure_category: fragment("?->>'failure_category'", attempt.metadata),
+        failure_subcategory: fragment("?->>'failure_subcategory'", attempt.metadata),
+        retry_economics: fragment("?->>'retry_economics'", attempt.metadata),
+        capability_gap_recoverable:
+          fragment("?->>'capability_gap_recoverable'", attempt.metadata),
+        capability_gap_recovered: fragment("?->>'capability_gap_recovered'", attempt.metadata),
+        capability_gap_category: fragment("?->>'capability_gap_category'", attempt.metadata),
+        capability_gap_recovery_reason:
+          fragment("?->>'capability_gap_recovery_reason'", attempt.metadata),
         contract_failure: fragment("?->>'contract_failure'", attempt.metadata),
         strict_schema_failure_category:
           fragment("?->>'strict_schema_failure_category'", attempt.metadata),

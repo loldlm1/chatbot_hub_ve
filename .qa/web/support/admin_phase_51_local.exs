@@ -219,6 +219,9 @@ user_message = Repo.get!(Message, turn.user_message_id)
       "route_id" => "fake/test",
       "provider_elapsed_ms" => 160,
       "failure_category" => "provider_timeout",
+      "failure_subcategory" => "provider_timeout",
+      "retry_economics" => "route_fallback",
+      "response_retry_decision" => "ordered_route_fallback",
       "authorization" => "Bearer PHASE51_EVIDENCE_PRIVATE_AUTHORIZATION"
     }
   })
@@ -251,7 +254,10 @@ attempt =
       "execution_mode" => "synthetic_local",
       "route_id" => "fake/comparison",
       "provider_elapsed_ms" => 140,
-      "failure_category" => "provider_timeout"
+      "failure_category" => "provider_timeout",
+      "failure_subcategory" => "provider_timeout",
+      "retry_economics" => "route_fallback",
+      "response_retry_decision" => "ordered_route_fallback"
     }
   })
 

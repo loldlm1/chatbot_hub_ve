@@ -671,6 +671,16 @@ defmodule ChatbotHubVe.AdminOperations do
       status: attempt.status,
       error_type: attempt.error_type,
       failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
+      failure_subcategory: fragment("?->>?", attempt.metadata, "failure_subcategory"),
+      retry_economics: fragment("?->>?", attempt.metadata, "retry_economics"),
+      same_route_retry: fragment("?->>?", attempt.metadata, "same_route_retry"),
+      route_fallback: fragment("?->>?", attempt.metadata, "route_fallback"),
+      capability_gap_recoverable:
+        fragment("?->>?", attempt.metadata, "capability_gap_recoverable"),
+      capability_gap_recovered: fragment("?->>?", attempt.metadata, "capability_gap_recovered"),
+      capability_gap_category: fragment("?->>?", attempt.metadata, "capability_gap_category"),
+      capability_gap_recovery_reason:
+        fragment("?->>?", attempt.metadata, "capability_gap_recovery_reason"),
       contract_failure: fragment("?->>?", attempt.metadata, "contract_failure"),
       strict_schema_failure_category:
         fragment("?->>?", attempt.metadata, "strict_schema_failure_category"),
@@ -1453,6 +1463,16 @@ defmodule ChatbotHubVe.AdminOperations do
       status: attempt.status,
       error_type: attempt.error_type,
       failure_category: fragment("?->>?", attempt.metadata, "failure_category"),
+      failure_subcategory: fragment("?->>?", attempt.metadata, "failure_subcategory"),
+      retry_economics: fragment("?->>?", attempt.metadata, "retry_economics"),
+      same_route_retry: fragment("?->>?", attempt.metadata, "same_route_retry"),
+      route_fallback: fragment("?->>?", attempt.metadata, "route_fallback"),
+      capability_gap_recoverable:
+        fragment("?->>?", attempt.metadata, "capability_gap_recoverable"),
+      capability_gap_recovered: fragment("?->>?", attempt.metadata, "capability_gap_recovered"),
+      capability_gap_category: fragment("?->>?", attempt.metadata, "capability_gap_category"),
+      capability_gap_recovery_reason:
+        fragment("?->>?", attempt.metadata, "capability_gap_recovery_reason"),
       contract_failure: fragment("?->>?", attempt.metadata, "contract_failure"),
       strict_schema_failure_category:
         fragment("?->>?", attempt.metadata, "strict_schema_failure_category"),
