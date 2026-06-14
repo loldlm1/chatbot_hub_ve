@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-09
 **Estimated Complexity**: Critical / Security-Sensitive
-**Status**: Planned
+**Status**: Completed
 
 ## Overview
 
@@ -1054,6 +1054,16 @@ Sprint 12 local quality cleanup passed on June 14, 2026:
 - `mix precommit`: passed with `993 tests, 0 failures`.
 - `mix quality.agent`: passed all six checks: size, dependency audit, Sobelow,
   Credo, Dialyzer, and Doctor.
+
+### Sprint 12 Staging Validation Note
+
+Sprint 12 deployed to staging on June 14, 2026:
+
+- Staging release:
+  `f5a61600a6ad2c3a25da16ff2db9917fc9b64114`.
+- Kamal reported the deployed web container healthy.
+- Staging health endpoint returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- Compact staging widget smoke passed with `4 passed, 1 skipped`.
 
 ## Testing Strategy
 
