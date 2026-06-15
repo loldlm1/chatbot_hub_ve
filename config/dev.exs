@@ -5,7 +5,7 @@ pg_host = System.get_env("PGHOST", "/var/run/postgresql")
 database_config =
   [
     username: System.get_env("PGUSER", "postgres"),
-    database: System.get_env("PGDATABASE", "chatbot_hub_ve_dev"),
+    database: System.get_env("PGDATABASE", "agentic_assistant_platform_ve_dev"),
     stacktrace: true,
     show_sensitive_data_on_connection_error: true,
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "10"))

@@ -106,7 +106,7 @@ After Phase 55, replace `X-Chatbot-Hub-Timestamp` with
 The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
 
 The platform stores source-owned e-commerce credentials encrypted at rest with
-`CHATBOT_HUB_CREDENTIALS_KEY`. Public context reads and admin pages redact the
+`AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY`. Public context reads and admin pages redact the
 credential field; only server-side outbound e-commerce clients resolve it.
 Operators rotate credentials by replacing the token in the platform connection form
 and revoking the old token in the source e-commerce admin.

@@ -5,7 +5,7 @@ pg_host = System.get_env("PGHOST", "/var/run/postgresql")
 database_config =
   [
     username: System.get_env("PGUSER", "postgres"),
-    database: "chatbot_hub_ve_test#{System.get_env("MIX_TEST_PARTITION")}",
+    database: "agentic_assistant_platform_ve_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: System.schedulers_online() * 2
   ]

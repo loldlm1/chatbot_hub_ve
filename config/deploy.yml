@@ -8,8 +8,8 @@
 # and publishes the Phoenix container directly on the host. This avoids
 # disturbing the existing Spree staging kamal-proxy on this VPS.
 
-service: <%= ENV.fetch("KAMAL_SERVICE", "chatbot_hub_ve_staging") %>
-image: <%= ENV.fetch("KAMAL_IMAGE", "loldlm1/chatbot_hub_ve") %>
+service: <%= ENV.fetch("KAMAL_SERVICE", "agentic_assistant_platform_ve_staging") %>
+image: <%= ENV.fetch("KAMAL_IMAGE", "loldlm1/agentic_assistant_platform_ve") %>
 
 require_destination: true
 minimum_version: 2.10.0
@@ -63,7 +63,7 @@ env:
     - DATABASE_URL
     - SECRET_KEY_BASE
     - TOKEN_DIGEST_SECRET
-    - CHATBOT_HUB_CREDENTIALS_KEY
+    - AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY
     - ADMIN_EMAIL
     - ADMIN_PASSWORD
     - SPREE_STORE_TOKEN
@@ -72,17 +72,17 @@ env:
 
 accessories:
   postgres:
-    service: chatbot-hub-ve-staging-postgres
+    service: agentic-assistant-platform-ve-staging-postgres
     image: pgvector/pgvector:pg16
     host: <%= ENV.fetch("KAMAL_HOST", "82.39.186.26") %>
     volumes:
-      - chatbot_hub_ve_staging_postgres_data:/var/lib/postgresql/data
+      - agentic_assistant_platform_ve_staging_postgres_data:/var/lib/postgresql/data
     env:
       clear:
-        POSTGRES_DB: chatbot_hub_ve_staging
+        POSTGRES_DB: agentic_assistant_platform_ve_staging
         POSTGRES_USER: postgres
       secret:
-        - POSTGRES_PASSWORD:CHATBOT_HUB_DATABASE_PASSWORD
+        - POSTGRES_PASSWORD:AGENTIC_ASSISTANT_PLATFORM_DATABASE_PASSWORD
 
 aliases:
   migrate: app exec -p --reuse "bin/migrate"

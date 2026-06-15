@@ -8,7 +8,7 @@ The first staging deployment intentionally uses raw HTTP `IP:PORT`:
 - E-commerce staging origin: `http://82.39.186.26:34159`
 - Agentic Assistant Platform VE staging target: `http://82.39.186.26:34160`
 - Deploy user: `admin@82.39.186.26`
-- Image: `ghcr.io/loldlm1/chatbot_hub_ve`
+- Image: `ghcr.io/loldlm1/agentic_assistant_platform_ve`
 
 This is a staging-only setup. A future domain/TLS deployment should re-enable
 Phoenix force SSL at build time and use Kamal proxy routing instead of direct
@@ -205,11 +205,13 @@ spend.
 
 ## Sprint 16 Staging DB Reset
 
-Sprint 16 adds a deployed-image reset path for staging only. It intentionally
-drops the Hub database, recreates it from migrations, and seeds only the global
-LLM model catalog baseline. It does not create tenants, widget tokens,
-origins, e-commerce connections, conversations, labels, transcripts, usage rows,
-or synthetic dashboard history.
+Sprint 16 adds a deployed-image reset path for the Phoenix staging database
+only. It intentionally drops the Agentic Assistant Platform VE Phoenix database,
+recreates it from migrations, and seeds only the global LLM model catalog
+baseline. It does not reset, drop, migrate, truncate, or otherwise modify the
+Spree Rails staging database. It does not create tenants, widget tokens,
+origins, e-commerce connections, conversations, labels, transcripts, usage
+rows, or synthetic dashboard history.
 
 Owner bootstrap is still separate from seed data, but `bin/reset` now runs it
 from `ADMIN_EMAIL` and `ADMIN_PASSWORD` after migrations and model seed so the
@@ -1330,7 +1332,7 @@ for v in \
   KAMAL_HTTP_PORT \
   SECRET_KEY_BASE \
   TOKEN_DIGEST_SECRET \
-  CHATBOT_HUB_DATABASE_PASSWORD \
+  AGENTIC_ASSISTANT_PLATFORM_DATABASE_PASSWORD \
   OPENROUTER_VALIDATION_TENANT_PUBLIC_ID
 do
   if [ -n "${!v:-}" ]; then echo "$v=set"; else echo "$v=missing"; fi
@@ -1340,8 +1342,8 @@ done
 Expected non-secret staging values:
 
 ```bash
-export KAMAL_SERVICE=chatbot_hub_ve_staging
-export KAMAL_IMAGE=loldlm1/chatbot_hub_ve
+export KAMAL_SERVICE=agentic_assistant_platform_ve_staging
+export KAMAL_IMAGE=loldlm1/agentic_assistant_platform_ve
 export KAMAL_REGISTRY_SERVER=ghcr.io
 export KAMAL_HOST=82.39.186.26
 export KAMAL_SSH_USER=admin
@@ -1359,7 +1361,7 @@ openssl rand -base64 32
 ```
 
 Use the first value as `SECRET_KEY_BASE` and the second value as
-`CHATBOT_HUB_DATABASE_PASSWORD`. Keep the existing `TOKEN_DIGEST_SECRET` stable
+`AGENTIC_ASSISTANT_PLATFORM_DATABASE_PASSWORD`. Keep the existing `TOKEN_DIGEST_SECRET` stable
 because token digests depend on it.
 
 ## Kamal Secrets
@@ -1407,7 +1409,7 @@ port and update `KAMAL_HTTP_PORT`.
 Build the staging image locally with SSL redirects disabled:
 
 ```bash
-docker build --build-arg PHX_FORCE_SSL=false -t chatbot_hub_ve:staging-local .
+docker build --build-arg PHX_FORCE_SSL=false -t agentic_assistant_platform_ve:staging-local .
 ```
 
 The Dockerfile sets `XDG_CACHE_HOME=/app/.cache` so Bumblebee/EXLA can cache
@@ -1425,9 +1427,9 @@ Phase 14 does not set hard Docker CPU or memory limits. The app and Postgres
 containers share host resources with the existing Spree containers. The
 conservative staging runtime controls are:
 
-- `chatbot_hub_ve_staging` web container: one Phoenix node, `POOL_SIZE=5`,
+- `agentic_assistant_platform_ve_staging` web container: one Phoenix node, `POOL_SIZE=5`,
   fake LLM by default, local embeddings enabled for QA.
-- `chatbot-hub-ve-staging-postgres`: one `pgvector/pgvector:pg16` accessory
+- `agentic-assistant-platform-ve-staging-postgres`: one `pgvector/pgvector:pg16` accessory
   container with a dedicated Docker volume.
 - Existing Spree staging containers remain on the same VPS and are not modified
   by this deployment.
@@ -1513,7 +1515,7 @@ rm -f "$tmp_env"
 ssh admin@82.39.186.26 "
   chmod 600 '$remote_tmp'
   image=\$(docker ps \
-    --filter label=service=chatbot_hub_ve_staging \
+    --filter label=service=agentic_assistant_platform_ve_staging \
     --filter label=role=web \
     --format '{{.Image}}' | head -1)
   docker run --rm \
@@ -1522,7 +1524,7 @@ ssh admin@82.39.186.26 "
     --env PHX_HOST=82.39.186.26 \
     --env PHX_SCHEME=http \
     --env PHX_URL_PORT=34160 \
-    --env-file .kamal/apps/chatbot_hub_ve_staging-staging/env/roles/web.env \
+    --env-file .kamal/apps/agentic_assistant_platform_ve_staging-staging/env/roles/web.env \
     --env-file '$remote_tmp' \
     \"\$image\" \
     bin/agentic_assistant_platform_ve eval 'AgenticAssistantPlatformVe.Release.create_operator_from_env()'
@@ -1557,7 +1559,7 @@ In `/admin`:
 9. Run RAG product chunk indexing.
 10. Install the generated widget snippet into the staging e-commerce app.
 
-`CHATBOT_HUB_CREDENTIALS_KEY` is required for staging releases so encrypted
+`AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY` is required for staging releases so encrypted
 connection credentials can be decrypted after deploy/restart. Generate a
 staging-only value with:
 
@@ -1686,11 +1688,11 @@ you can still generate a temporary harness outside the repo:
 
 ```bash
 bash /home/loldlm/.codex/skills/token-efficient-web-qa/scripts/qa-bootstrap.sh \
-  --dir /tmp/chatbot_hub_ve-web-qa \
+  --dir /tmp/agentic_assistant_platform_ve-web-qa \
   --url http://82.39.186.26:34160 \
   --package-manager npm
 
-cd /tmp/chatbot_hub_ve-web-qa
+cd /tmp/agentic_assistant_platform_ve-web-qa
 npm install
 npx playwright install chromium
 ```
@@ -1699,7 +1701,7 @@ Run compact smoke checks:
 
 ```bash
 bash /home/loldlm/.codex/skills/token-efficient-web-qa/scripts/qa-run.sh \
-  --dir /tmp/chatbot_hub_ve-web-qa \
+  --dir /tmp/agentic_assistant_platform_ve-web-qa \
   --url http://82.39.186.26:34160 \
   --browsers chromium
 ```

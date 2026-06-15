@@ -29,7 +29,7 @@ if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
 end
 
 if config_env() != :test do
-  if credentials_key = System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") do
+  if credentials_key = System.get_env("AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY") do
     config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Vault, key: credentials_key
   end
 end
@@ -333,9 +333,9 @@ if config_env() == :prod do
       """
 
   credentials_key =
-    System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") ||
+    System.get_env("AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY") ||
       raise """
-      environment variable CHATBOT_HUB_CREDENTIALS_KEY is missing.
+      environment variable AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY is missing.
       You can generate one by calling:
       mix run -e 'IO.puts(32 |> :crypto.strong_rand_bytes() |> Base.encode64())'
       """

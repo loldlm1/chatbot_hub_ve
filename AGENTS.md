@@ -51,7 +51,7 @@ When instructions conflict, use this order:
 ## Project Identity
 
 - Product name: Agentic Assistant Platform VE.
-- OTP app: `chatbot_hub_ve`.
+- OTP app: `agentic_assistant_platform_ve`.
 - Elixir namespace: `AgenticAssistantPlatformVe`.
 - First vertical: e-commerce.
 - Product boundary: private multi-tenant chatbot hub, not only an e-commerce app.
