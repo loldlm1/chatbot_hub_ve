@@ -23,8 +23,9 @@ Current status:
 - Sprint 16 reset/bootstrap completed on June 8, 2026 at release
   `9dfe1c644c0c1b44266b12d5c6f641393f50efc3`: one owner login exists, owner
   authentication succeeds, and tenants/widget/e-commerce/chat data are empty.
-- Rails storefront widget smoke is deferred until the owner creates the tenant,
-  storefront origin, widget token, and e-commerce connection after deploy.
+- Rails storefront widget and contract smokes pass after the Phase 55 relink.
+  Recreate the tenant, origin, widget token, e-commerce connection, and
+  integration event key after any future platform-only staging reset.
 - Platform Phase 17 browser QA still needs to be rerun after each platform deploy that
   changes widget assets and after tenant/widget setup exists.
 - Phase 47 completed on June 2, 2026 at staging commit
@@ -51,6 +52,91 @@ Current status:
   storefront tenant is `ten_b_4zorHBybq1pf-v`; pass this explicitly in widget
   QA commands because older local env files may still point at a previous
   validation tenant.
+- Phase 55 technical namespace rebrand completed on June 15, 2026. Phoenix
+  staging is running image
+  `ghcr.io/loldlm1/agentic_assistant_platform_ve:104d2a19666978986c9198e66616a8fc2e2b48a3`.
+  Rails staging is running image
+  `ghcr.io/loldlm1/spree_store_ve:ce8c1417afdb0c7590531b822053f78e9378fc14`.
+  The Phoenix staging database was reset and relinked to the Rails staging
+  store; the Rails staging database was not reset.
+
+## Phase 55 Rebrand Staging Closeout
+
+Phase 55 removed the old technical namespace and public widget/integration
+contract names. Staging now uses the Agentic Assistant Platform VE service,
+database, token prefixes, widget global, data attributes, API path, and
+integration header names only.
+
+Closeout state on June 15, 2026:
+
+- Phoenix `/up` returns `{"status":"ok","app":"agentic_assistant_platform_ve"}`.
+- Phoenix web container is healthy on port `34160` with image tag
+  `104d2a19666978986c9198e66616a8fc2e2b48a3`.
+- Rails `/up` returns the green health page on port `34159`.
+- Rails web container is healthy with image tag
+  `ce8c1417afdb0c7590531b822053f78e9378fc14`.
+- Phoenix staging Postgres was recreated as
+  `agentic_assistant_platform_ve_staging`; this was an intentional platform-only
+  staging reset.
+- Rails staging Postgres was not reset. Rails received the normal rebrand
+  migration and one targeted widget-token rotation for store `1`.
+- Phoenix was relinked with one tenant, one allowed Rails origin, one active
+  widget key, one active integration key, one active e-commerce connection, and
+  one catalog callback event from the final smoke.
+- The Rails storefront renders `/widget/v1/embed.js` from the platform origin,
+  uses `data-agentic-assistant-platform-*` selectors, and has no old widget data
+  attributes.
+- The rendered storefront widget token prefix is `aapv_wgt`; the catalog event
+  callback token prefix is `aapv_int`. Do not paste raw token values into docs,
+  shell history, logs, screenshots, traces, or committed artifacts.
+
+Release observations:
+
+- The first Phoenix boot restarted until the new database finished migrations.
+  Running `bin/migrate` completed the expected Oban schema setup.
+- One transient local embedding model DNS failure appeared during boot; the app
+  recovered and reported healthy.
+- The Rails deploy used normal migrations and accessory restart only. No Rails
+  database reset was performed.
+- The immediate Rails rollback image before the rebrand deploy is
+  `ghcr.io/loldlm1/spree_store_ve:66251ddb580172ff9171f9dc780e2cfc5c54b1c9`.
+  Phoenix rollback across the service/database rename needs explicit operator
+  review because Phase 55 intentionally removed old-name compatibility.
+
+Final live smoke evidence:
+
+```bash
+AGENTIC_ASSISTANT_PLATFORM_STOREFRONT_URL=http://82.39.186.26:34159 \
+AGENTIC_ASSISTANT_PLATFORM_EXPECTED_ORIGIN=http://82.39.186.26:34160 \
+bin/agentic-assistant-platform-widget-smoke
+```
+
+Expected result:
+
+- `PASS widget.script`
+- `PASS widget.config status=200`
+
+Run the read-only Rails contract and optional callback smoke with the live store
+source ID:
+
+```bash
+set -a
+source ./.env.kamal.staging
+set +a
+
+AGENTIC_ASSISTANT_PLATFORM_STORE_BASE_URL=http://82.39.186.26:34159 \
+AGENTIC_ASSISTANT_PLATFORM_SOURCE_STORE_ID=tienda_demo_1 \
+bin/agentic-assistant-platform-contract-smoke
+```
+
+Expected result:
+
+- `PASS contract.health status=200`
+- `PASS contract.profile status=200`
+- `PASS contract.products status=200`
+- `PASS contract.policies status=200`
+- `PASS contract.live_facts status=200`
+- `PASS catalog.callback status=202`
 
 ## Phase 52 Workflow Reliability QA
 
@@ -251,11 +337,12 @@ kamal app exec -d staging --reuse \
   "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); import Ecto.Query; alias AgenticAssistantPlatformVe.Repo; IO.inspect(%{users: Repo.aggregate(AgenticAssistantPlatformVe.Accounts.User, :count), owners: Repo.aggregate(from(u in AgenticAssistantPlatformVe.Accounts.User, where: u.role == \"owner\"), :count), tenants: Repo.aggregate(AgenticAssistantPlatformVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(AgenticAssistantPlatformVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(AgenticAssistantPlatformVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(AgenticAssistantPlatformVe.LLM.OpenRouterModel, :count), selectable_routes: length(AgenticAssistantPlatformVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Session, :count), chat_turns: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Turn, :count), chat_messages: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Message, :count), llm_attempts: Repo.aggregate(AgenticAssistantPlatformVe.LLM.Attempt, :count), usage_events: Repo.aggregate(AgenticAssistantPlatformVe.Usage.Event, :count)})'"
 ```
 
-Expected clean reset counts are one owner user and zero tenants, widget keys,
-e-commerce connections, chat sessions, turns, messages, attempts, and usage
-events. `openrouter_models` and `selectable_routes` should be non-zero. Widget
-and Rails storefront smoke are deferred until the owner creates the tenant,
-widget token, origin, and e-commerce connection.
+Expected immediate clean reset counts are one owner user and zero tenants,
+widget keys, e-commerce connections, chat sessions, turns, messages, attempts,
+and usage events. `openrouter_models` and `selectable_routes` should be
+non-zero. After a platform-only reset, recreate the Rails tenant, origin,
+widget key, e-commerce connection, and integration event key before running the
+Rails storefront widget and contract smokes.
 
 ## Phase 47 Planned Tool Answer QA
 
