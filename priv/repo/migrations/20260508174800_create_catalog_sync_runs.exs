@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateCatalogSyncRuns do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateCatalogSyncRuns do
   use Ecto.Migration
 
   def change do

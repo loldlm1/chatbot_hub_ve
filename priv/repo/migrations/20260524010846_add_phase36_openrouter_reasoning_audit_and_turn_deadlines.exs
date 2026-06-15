@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase36OpenrouterReasoningAuditAndTurnDeadlines do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase36OpenrouterReasoningAuditAndTurnDeadlines do
   use Ecto.Migration
 
   def change do

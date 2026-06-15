@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.ConsolidateWidgetWorkflowContractToPlannedAnswer do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.ConsolidateWidgetWorkflowContractToPlannedAnswer do
   use Ecto.Migration
 
   def up do

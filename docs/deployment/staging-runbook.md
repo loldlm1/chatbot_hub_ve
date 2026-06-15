@@ -145,7 +145,7 @@ npx playwright test \
 ```
 
 After a live run, correlate the emitted `chat_sess_*` ID through
-`ChatbotHubVe.AdminOperations.chat_session_audit/2`. Print only safe IDs,
+`AgenticAssistantPlatformVe.AdminOperations.chat_session_audit/2`. Print only safe IDs,
 statuses, route labels, execution modes, retry decisions, counts, latency,
 tokens, cost, and AgentMemory attempt-runtime summaries. Do not print the
 transcript, raw prompt, assistant answer, request/response bodies, headers,
@@ -246,7 +246,7 @@ After reset, verify clean state without printing secrets:
 curl -fsS http://82.39.186.26:34160/up
 
 kamal app exec -d staging --reuse \
-  "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); import Ecto.Query; alias ChatbotHubVe.Repo; IO.inspect(%{users: Repo.aggregate(ChatbotHubVe.Accounts.User, :count), owners: Repo.aggregate(from(u in ChatbotHubVe.Accounts.User, where: u.role == \"owner\"), :count), tenants: Repo.aggregate(ChatbotHubVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(ChatbotHubVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(ChatbotHubVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(ChatbotHubVe.LLM.OpenRouterModel, :count), selectable_routes: length(ChatbotHubVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(ChatbotHubVe.Chat.Session, :count), chat_turns: Repo.aggregate(ChatbotHubVe.Chat.Turn, :count), chat_messages: Repo.aggregate(ChatbotHubVe.Chat.Message, :count), llm_attempts: Repo.aggregate(ChatbotHubVe.LLM.Attempt, :count), usage_events: Repo.aggregate(ChatbotHubVe.Usage.Event, :count)})'"
+  "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); import Ecto.Query; alias AgenticAssistantPlatformVe.Repo; IO.inspect(%{users: Repo.aggregate(AgenticAssistantPlatformVe.Accounts.User, :count), owners: Repo.aggregate(from(u in AgenticAssistantPlatformVe.Accounts.User, where: u.role == \"owner\"), :count), tenants: Repo.aggregate(AgenticAssistantPlatformVe.Tenants.Tenant, :count), widget_keys: Repo.aggregate(AgenticAssistantPlatformVe.ApiKeys.ApiKey, :count), ecommerce_connections: Repo.aggregate(AgenticAssistantPlatformVe.Ecommerce.ConnectionSetting, :count), openrouter_models: Repo.aggregate(AgenticAssistantPlatformVe.LLM.OpenRouterModel, :count), selectable_routes: length(AgenticAssistantPlatformVe.LLM.OpenRouterCatalog.tenant_selectable_route_ids()), chat_sessions: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Session, :count), chat_turns: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Turn, :count), chat_messages: Repo.aggregate(AgenticAssistantPlatformVe.Chat.Message, :count), llm_attempts: Repo.aggregate(AgenticAssistantPlatformVe.LLM.Attempt, :count), usage_events: Repo.aggregate(AgenticAssistantPlatformVe.Usage.Event, :count)})'"
 ```
 
 Expected clean reset counts are one owner user and zero tenants, widget keys,
@@ -292,9 +292,9 @@ Expected safe audit shape:
 Compact staging commands:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 Before spending live provider requests on the corpus path, dry-run the query
@@ -512,7 +512,7 @@ curl -fsS http://82.39.186.26:34160/up
 
 kamal app details -d staging
 
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); alias ChatbotHubVe.LLM.OpenRouterCatalog; IO.inspect(%{catalog_count: length(OpenRouterCatalog.list_models()), default_route_ids: OpenRouterCatalog.default_route_ids()})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); alias AgenticAssistantPlatformVe.LLM.OpenRouterCatalog; IO.inspect(%{catalog_count: length(OpenRouterCatalog.list_models()), default_route_ids: OpenRouterCatalog.default_route_ids()})'"
 ```
 
 To add a known-good model through the same context path used by the admin page,
@@ -523,7 +523,7 @@ provider keys into the command or logs.
 ```bash
 GOOD_MODEL_ID="vendor/known-good-model"
 
-kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); model_id = System.fetch_env!(\"GOOD_MODEL_ID\"); IO.inspect(ChatbotHubVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); model_id = System.fetch_env!(\"GOOD_MODEL_ID\"); IO.inspect(AgenticAssistantPlatformVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
 ```
 
 Use the admin page or a safe release eval to confirm the worker moved the model
@@ -533,7 +533,7 @@ does not print prompts, provider bodies, or endpoint snapshots.
 ```bash
 GOOD_MODEL_ID="vendor/known-good-model"
 
-kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, model} = ChatbotHubVe.LLM.OpenRouterCatalog.fetch_model_by_model_id(System.fetch_env!(\"GOOD_MODEL_ID\")); report = ChatbotHubVe.LLM.OpenRouterValidationReport.for_model(model); IO.inspect(Map.take(report, [:model_id, :status, :attempt_count, :failure_code, :selected_provider_names, :steps, :provider_ranking_summary]))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER GOOD_MODEL_ID=$GOOD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, model} = AgenticAssistantPlatformVe.LLM.OpenRouterCatalog.fetch_model_by_model_id(System.fetch_env!(\"GOOD_MODEL_ID\")); report = AgenticAssistantPlatformVe.LLM.OpenRouterValidationReport.for_model(model); IO.inspect(Map.take(report, [:model_id, :status, :attempt_count, :failure_code, :selected_provider_names, :steps, :provider_ranking_summary]))'"
 ```
 
 For a known-bad or likely-problematic model, expect `validation_failed` or
@@ -546,7 +546,7 @@ eventual `discarded` with a safe failure code such as
 ```bash
 BAD_MODEL_ID="vendor/known-bad-model"
 
-kamal app exec -d staging --reuse "env -u PHX_SERVER BAD_MODEL_ID=$BAD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); model_id = System.fetch_env!(\"BAD_MODEL_ID\"); IO.inspect(ChatbotHubVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER BAD_MODEL_ID=$BAD_MODEL_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); model_id = System.fetch_env!(\"BAD_MODEL_ID\"); IO.inspect(AgenticAssistantPlatformVe.LLM.OpenRouterCatalog.add_model(model_id, enqueue_validation?: true))'"
 ```
 
 After model admission QA, confirm tenant routing and the widget path:
@@ -1231,7 +1231,7 @@ Latest Phase 49 Sprint 7 staging notes from 2026-06-05:
   memory attempts, 2 deterministic local memory attempts, and 0 failed memory
   attempts.
 - Report safety scan was clean for OpenRouter key literals, bearer-token
-  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  patterns, AgenticAssistantPlatformVe token patterns, authorization keys, raw provider keys
   or bodies, raw response keys, and hidden reasoning keys.
 
 Latest Phase 49 Sprint 8 staging notes from 2026-06-05:
@@ -1269,7 +1269,7 @@ Latest Phase 49 Sprint 8 staging notes from 2026-06-05:
   memory attempts, 2 deterministic local memory attempts, and 0 failed memory
   attempts.
 - Report safety scan was clean for OpenRouter key literals, bearer-token
-  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  patterns, AgenticAssistantPlatformVe token patterns, authorization keys, raw provider keys
   or bodies, raw response keys, and hidden reasoning keys.
 
 ## Files
@@ -1525,7 +1525,7 @@ ssh admin@82.39.186.26 "
     --env-file .kamal/apps/chatbot_hub_ve_staging-staging/env/roles/web.env \
     --env-file '$remote_tmp' \
     \"\$image\" \
-    bin/agentic_assistant_platform_ve eval 'ChatbotHubVe.Release.create_operator_from_env()'
+    bin/agentic_assistant_platform_ve eval 'AgenticAssistantPlatformVe.Release.create_operator_from_env()'
   status=\$?
   rm -f '$remote_tmp'
   exit \$status
@@ -1589,7 +1589,7 @@ The helper creates or updates:
 Run the setup without generating a raw widget token:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); ChatbotHubVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\") |> ChatbotHubVe.Seeds.print_phase54_staging_summary()'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\") |> AgenticAssistantPlatformVe.Seeds.print_phase54_staging_summary()'"
 ```
 
 The command is idempotent for the organization, tenants, origins,
@@ -1601,7 +1601,7 @@ Generate a one-time organization widget token only when a QA operator is ready
 to install or run the organization widget smoke:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); ChatbotHubVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\", reveal_widget_token?: true) |> ChatbotHubVe.Seeds.print_phase54_staging_summary()'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\", reveal_widget_token?: true) |> AgenticAssistantPlatformVe.Seeds.print_phase54_staging_summary()'"
 ```
 
 The second command prints the raw `aap_org_wgt_*` token exactly for that
@@ -1613,8 +1613,8 @@ revoke stale keys from the owner admin when practical.
 For local development, the same helper can be run through Mix:
 
 ```bash
-mix chatbot_hub_ve.phase54.staging_setup --origin http://82.39.186.26:34159
-mix chatbot_hub_ve.phase54.staging_setup --origin http://82.39.186.26:34159 --reveal-token
+mix agentic_assistant_platform_ve.phase54.staging_setup --origin http://82.39.186.26:34159
+mix agentic_assistant_platform_ve.phase54.staging_setup --origin http://82.39.186.26:34159 --reveal-token
 ```
 
 Sprint 14 staging closeout on 2026-06-15 used organization
@@ -1738,8 +1738,8 @@ embedding provider was still `local:hash-v1`.
 
 ```bash
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(Application.get_env(:agentic_assistant_platform_ve, :rag) |> Keyword.take([:embedding_provider, :embedding_model, :embedding_dimensions]))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.runtime_summary())'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(ChatbotHubVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.RAG.Embeddings.Health.runtime_summary())'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = AgenticAssistantPlatformVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(AgenticAssistantPlatformVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
 ```
 
 The output must not contain product payloads, prompts, customer messages,
@@ -1756,17 +1756,17 @@ spent accidentally.
 Dry-run the planned smoke:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.dry_run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.LiveLlmSmoke.dry_run(\"ten_...\", \"http://82.39.186.26:34159\"))'"
 ```
 
 Run the live smoke only when the semantic RAG gate passes and the operator has
 confirmed current OpenRouter Free-model quota:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"nvidia/nemotron-nano-9b-v2:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-20b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"google/gemma-4-26b-a4b-it:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-120b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"nvidia/nemotron-nano-9b-v2:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-20b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"google/gemma-4-26b-a4b-it:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.LiveLlmSmoke.run(\"ten_...\", \"http://82.39.186.26:34159\", model: \"openai/gpt-oss-120b:free\", attempt_limit: 1, daily_attempt_limit: 6))'"
 ```
 
 The default cap is 3 automated OpenRouter attempts per tenant/day. Use
@@ -1818,7 +1818,7 @@ To run a manual staging widget QA pass:
 Check the tenant OpenRouter attempt count without printing prompts or answers:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_g6PuNsp2Cjaz4cpT\"); IO.inspect(%{daily_openrouter_attempts: ChatbotHubVe.LLM.BudgetPolicy.daily_openrouter_attempts(scope)})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = AgenticAssistantPlatformVe.Tenants.fetch_scope_by_public_id(\"ten_g6PuNsp2Cjaz4cpT\"); IO.inspect(%{daily_openrouter_attempts: AgenticAssistantPlatformVe.LLM.BudgetPolicy.daily_openrouter_attempts(scope)})'"
 ```
 
 The public widget config endpoint intentionally does not expose `llm_mode`,
@@ -1850,19 +1850,19 @@ Repair deterministic memory for one retained redacted chat without spending LLM
 tokens:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = ChatbotHubVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); session = ChatbotHubVe.Chat.get_session_by_public_id(scope, \"chat_sess_...\"); IO.inspect(ChatbotHubVe.Chat.repair_session_memory(scope, session))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = AgenticAssistantPlatformVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); session = AgenticAssistantPlatformVe.Chat.get_session_by_public_id(scope, \"chat_sess_...\"); IO.inspect(AgenticAssistantPlatformVe.Chat.repair_session_memory(scope, session))'"
 ```
 
 Dry-run the multi-turn evaluation harness before spending provider requests:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 Execute only when Cerebras quota, RPM, and daily token budget are acceptable:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 ## Phase 26 Product Memory And Tool-Chain QA
@@ -1877,13 +1877,13 @@ phase.
 Dry-run the bounded tool-stress smoke before spending provider requests:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 Execute only when Cerebras quota and the `5` RPM pacing window are acceptable:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 After the run, open the chat session audit and verify:
@@ -1907,14 +1907,14 @@ Dry-run before spending provider requests. Confirm the output shows
 minimum runtime for the configured provider pacing:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.tool_smoke_dry_run(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 Execute only when the tenant is intentionally configured for live QA and
 Cerebras/OpenRouter provider quota is acceptable:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(ChatbotHubVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.Operations.AssistantEvaluation.run_tool_smoke(\"ten_...\", \"http://82.39.186.26:34159\", daily_attempt_limit: 80, prompt_budget_mode: \"8k\", rpm_limit: 5, token_budget: 420_000))'"
 ```
 
 After the run, open the chat session audit and verify:
@@ -1936,12 +1936,12 @@ Usage rollups and retention jobs run through Oban cron. Operator repair commands
 should stay tenant-scoped and compact:
 
 ```bash
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); ChatbotHubVe.Usage.Workers.DailyRollupWorker.enqueue(%{\"date\" => Date.utc_today() |> Date.to_iso8601()})'"
-kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); ChatbotHubVe.Chat.Workers.RetentionWorker.enqueue(%{\"dry_run\" => true})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Usage.Workers.DailyRollupWorker.enqueue(%{\"date\" => Date.utc_today() |> Date.to_iso8601()})'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker.enqueue(%{\"dry_run\" => true})'"
 ```
 
 Set `SENTRY_DSN` only after the scrubber is deployed. Sentry events pass through
-`ChatbotHubVe.Sentry.before_send/1` and request body scrubbing before being sent.
+`AgenticAssistantPlatformVe.Sentry.before_send/1` and request body scrubbing before being sent.
 Do not enable Sentry with raw request bodies, authorization headers, cookies,
 provider payloads, prompts, customer messages, widget tokens, integration
 tokens, admin tokens, provider keys, or e-commerce credentials.

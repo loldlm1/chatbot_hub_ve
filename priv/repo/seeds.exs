@@ -6,5 +6,5 @@
 # It does not create owners, tenants, widget tokens, e-commerce connections,
 # conversations, transcripts, usage events, or synthetic dashboard history.
 
-ChatbotHubVe.Seeds.run()
-|> ChatbotHubVe.Seeds.print_summary()
+AgenticAssistantPlatformVe.Seeds.run()
+|> AgenticAssistantPlatformVe.Seeds.print_summary()

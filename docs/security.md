@@ -7,7 +7,7 @@ Security decisions are part of the architecture, not optional hardening.
 - Every private data path must be tenant scoped.
 - Context/query functions must enforce tenant ownership.
 - Do not trust tenant IDs supplied by clients without checking the authenticated token scope.
-- Future private contexts should accept a trusted `ChatbotHubVe.Tenants.Scope` rather than raw tenant IDs from params. Browser/API identity must be resolved to a scope before private data is queried.
+- Future private contexts should accept a trusted `AgenticAssistantPlatformVe.Tenants.Scope` rather than raw tenant IDs from params. Browser/API identity must be resolved to a scope before private data is queried.
 - Tenant browser origins are allowlist data for future widget requests. They complement widget tokens, but they do not authenticate server-to-server integrations.
 
 ## Organization Isolation
@@ -183,7 +183,7 @@ integration APIs, admin APIs, or e-commerce source APIs.
 
 ## LLM Boundary
 
-- Controllers, `Chat`, jobs, and future RAG modules must call platform-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
+- Controllers, `Chat`, jobs, and future RAG modules must call platform-owned `AgenticAssistantPlatformVe.LLM` contracts, not provider SDKs directly.
 - `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase36Sprint7OpenrouterRetryAndCandidateSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase36Sprint7OpenrouterRetryAndCandidateSettings do
   use Ecto.Migration
 
   def change do

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateUsageEventsAndDailyRollups do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateUsageEventsAndDailyRollups do
   use Ecto.Migration
 
   def change do

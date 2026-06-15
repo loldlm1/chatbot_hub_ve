@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateApiKeys do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateApiKeys do
   use Ecto.Migration
 
   def change do

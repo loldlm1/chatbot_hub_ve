@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.RestoreWidgetNativeToolRoundsCapToThree do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RestoreWidgetNativeToolRoundsCapToThree do
   use Ecto.Migration
 
   def up do

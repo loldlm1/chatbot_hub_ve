@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddLiveLlmSettingsToWidgetSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddLiveLlmSettingsToWidgetSettings do
   use Ecto.Migration
 
   def change do

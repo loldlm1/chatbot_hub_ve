@@ -436,7 +436,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 **Scope:**
 
-- Add an OpenRouter provider adapter using `Req` through `ChatbotHubVe.LLM`.
+- Add an OpenRouter provider adapter using `Req` through `AgenticAssistantPlatformVe.LLM`.
 - Keep OpenRouter keys server-only in runtime configuration.
 - Map OpenRouter success, usage, latency, rate limits, auth failures, safety/provider failures, and malformed responses into hub-owned structs.
 - Preserve Phase 7 RAG prompt grounding and citation metadata.
@@ -1447,7 +1447,7 @@ refactors.
 **Status:** Complete. Detailed implementation plan archived at
 `docs/archive/phase-34-chat-runtime-decomposition-and-code-quality-gates-plan.md`.
 
-**Goal:** Reduce the size and risk of `lib/chatbot_hub_ve/chat.ex` through
+**Goal:** Reduce the size and risk of `lib/agentic_assistant_platform_ve/chat.ex` through
 behavior-preserving decomposition while upgrading the local quality gate to make
 module/file size, non-mutating formatting checks, and cross-reference warnings
 visible during future work.
@@ -1457,7 +1457,7 @@ visible during future work.
 - Add characterization tests around current widget turn lifecycle, planner
   workflow, evidence workflow, final-answer workflow, compaction, memory, and
   audit metadata behavior.
-- Keep `ChatbotHubVe.Chat` as the public facade while moving cohesive runtime
+- Keep `AgenticAssistantPlatformVe.Chat` as the public facade while moving cohesive runtime
   responsibilities into focused internal modules.
 - Improve the no-new-dependency quality gate first: `precommit` should become
   non-mutating, include `xref warnings`, and report file/module size debt.
@@ -1889,7 +1889,7 @@ state without duplicating prompt context.
 
 **Scope:**
 
-- Add `ChatbotHubVe.Chat.Runtime.WorkflowState` as a pure runtime reducer for
+- Add `AgenticAssistantPlatformVe.Chat.Runtime.WorkflowState` as a pure runtime reducer for
   validated planner decisions, native tool progress, final-answer terminal
   state, phase indexes, round indexes, allowed next actions, and state hashes.
 - Add tenant-scoped persisted workflow-state snapshots linked to turns, workflow
@@ -2184,7 +2184,7 @@ specialist LLM calls.
   ordered-route fallbacks, 18 strict response-format attempts, 4 tool-call
   attempts, and 0 mixed-contract attempts.
 - Final report safety scan was clean for OpenRouter key literals, bearer-token
-  patterns, ChatbotHubVe token patterns, authorization keys, raw provider keys
+  patterns, AgenticAssistantPlatformVe token patterns, authorization keys, raw provider keys
   or bodies, raw response keys, and hidden reasoning keys.
 
 ## Phase 50: LLM Prompt Runtime Architecture

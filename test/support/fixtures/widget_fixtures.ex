@@ -1,5 +1,5 @@
-defmodule ChatbotHubVe.WidgetFixtures do
-  alias ChatbotHubVe.Widget
+defmodule AgenticAssistantPlatformVe.WidgetFixtures do
+  alias AgenticAssistantPlatformVe.Widget
 
   def widget_settings_fixture(scope, attrs \\ %{}) do
     attrs = Map.new(attrs)

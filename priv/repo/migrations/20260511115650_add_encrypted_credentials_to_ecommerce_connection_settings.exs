@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddEncryptedCredentialsToEcommerceConnectionSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddEncryptedCredentialsToEcommerceConnectionSettings do
   use Ecto.Migration
 
   def change do

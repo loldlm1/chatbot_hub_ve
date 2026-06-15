@@ -1,5 +1,5 @@
-defmodule ChatbotHubVe.TenantsFixtures do
-  alias ChatbotHubVe.Tenants
+defmodule AgenticAssistantPlatformVe.TenantsFixtures do
+  alias AgenticAssistantPlatformVe.Tenants
 
   def unique_tenant_name do
     "Tenant #{System.unique_integer([:positive])}"

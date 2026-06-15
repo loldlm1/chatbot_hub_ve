@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddOban do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddOban do
   use Ecto.Migration
 
   def up, do: Oban.Migrations.up()

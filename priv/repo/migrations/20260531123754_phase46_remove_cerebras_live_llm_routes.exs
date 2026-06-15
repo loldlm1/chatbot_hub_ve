@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.Phase46RemoveCerebrasLiveLlmRoutes do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.Phase46RemoveCerebrasLiveLlmRoutes do
   use Ecto.Migration
 
   @default_live_model "openai/gpt-oss-120b:free"

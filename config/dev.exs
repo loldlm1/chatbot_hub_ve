@@ -26,9 +26,9 @@ database_config =
   )
 
 # Configure your database
-config :agentic_assistant_platform_ve, ChatbotHubVe.Repo, database_config
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo, database_config
 
-config :agentic_assistant_platform_ve, ChatbotHubVe.Vault,
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Vault,
   key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 # For development, we disable any cache and enable
@@ -37,7 +37,7 @@ config :agentic_assistant_platform_ve, ChatbotHubVe.Vault,
 # The watchers configuration can be used to run external
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
-config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}],
@@ -76,7 +76,7 @@ config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
 # different ports.
 
 # Reload browser tabs when matching files change.
-config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   live_reload: [
     web_console_logger: true,
     patterns: [
@@ -85,8 +85,8 @@ config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
       # Gettext translations
       ~r"priv/gettext/.*\.po$",
       # Router, Controllers, LiveViews and LiveComponents
-      ~r"lib/chatbot_hub_ve_web/router\.ex$",
-      ~r"lib/chatbot_hub_ve_web/(controllers|live|components)/.*\.(ex|heex)$"
+      ~r"lib/agentic_assistant_platform_ve_web/router\.ex$",
+      ~r"lib/agentic_assistant_platform_ve_web/(controllers|live|components)/.*\.(ex|heex)$"
     ]
   ]
 

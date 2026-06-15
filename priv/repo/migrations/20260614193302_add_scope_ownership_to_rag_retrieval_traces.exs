@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddScopeOwnershipToRagRetrievalTraces do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddScopeOwnershipToRagRetrievalTraces do
   use Ecto.Migration
 
   def change do

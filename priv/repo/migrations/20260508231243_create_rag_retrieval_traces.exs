@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateRagRetrievalTraces do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateRagRetrievalTraces do
   use Ecto.Migration
 
   def change do

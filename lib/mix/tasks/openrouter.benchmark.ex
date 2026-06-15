@@ -1,11 +1,11 @@
 defmodule Mix.Tasks.Openrouter.Benchmark do
   use Mix.Task
 
-  alias ChatbotHubVe.LLM
-  alias ChatbotHubVe.LLM.CostEstimator
-  alias ChatbotHubVe.LLM.Message
-  alias ChatbotHubVe.LLM.Request
-  alias ChatbotHubVe.Tenants.Scope
+  alias AgenticAssistantPlatformVe.LLM
+  alias AgenticAssistantPlatformVe.LLM.CostEstimator
+  alias AgenticAssistantPlatformVe.LLM.Message
+  alias AgenticAssistantPlatformVe.LLM.Request
+  alias AgenticAssistantPlatformVe.Tenants.Scope
 
   @shortdoc "Runs a manual OpenRouter benchmark"
   @requirements ["app.start"]

@@ -1,5 +1,5 @@
-defmodule ChatbotHubVe.ApiKeysFixtures do
-  alias ChatbotHubVe.ApiKeys
+defmodule AgenticAssistantPlatformVe.ApiKeysFixtures do
+  alias AgenticAssistantPlatformVe.ApiKeys
 
   def unique_key_name do
     "API key #{System.unique_integer([:positive])}"

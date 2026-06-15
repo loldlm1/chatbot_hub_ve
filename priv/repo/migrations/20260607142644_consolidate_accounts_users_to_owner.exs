@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.ConsolidateAccountsUsersToOwner do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.ConsolidateAccountsUsersToOwner do
   use Ecto.Migration
 
   def up do

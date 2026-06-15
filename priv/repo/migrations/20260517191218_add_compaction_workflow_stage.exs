@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddCompactionWorkflowStage do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddCompactionWorkflowStage do
   use Ecto.Migration
 
   def up do

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.RemoveOldChatMemoryTables do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RemoveOldChatMemoryTables do
   use Ecto.Migration
 
   def up do

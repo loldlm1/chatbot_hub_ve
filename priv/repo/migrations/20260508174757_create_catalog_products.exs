@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateCatalogProducts do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateCatalogProducts do
   use Ecto.Migration
 
   def change do

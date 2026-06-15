@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.Phase50RecursivelyScrubLlmAttemptContextManifests do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.Phase50RecursivelyScrubLlmAttemptContextManifests do
   use Ecto.Migration
 
   def up do

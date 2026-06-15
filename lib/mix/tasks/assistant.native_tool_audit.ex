@@ -3,8 +3,8 @@ defmodule Mix.Tasks.Assistant.NativeToolAudit do
 
   import Ecto.Query
 
-  alias ChatbotHubVe.LLM.Attempt
-  alias ChatbotHubVe.Repo
+  alias AgenticAssistantPlatformVe.LLM.Attempt
+  alias AgenticAssistantPlatformVe.Repo
 
   @shortdoc "Prints a compact sanitized audit of recent native tool attempts"
   @requirements ["app.start"]

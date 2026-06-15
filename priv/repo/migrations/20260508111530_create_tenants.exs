@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateTenants do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateTenants do
   use Ecto.Migration
 
   def change do

@@ -1,22 +1,22 @@
-alias ChatbotHubVe.Accounts
-alias ChatbotHubVe.AdminOperations
-alias ChatbotHubVe.ApiKeys
-alias ChatbotHubVe.Catalog
-alias ChatbotHubVe.Catalog.SyncRun
-alias ChatbotHubVe.Chat
-alias ChatbotHubVe.Chat.ContextManifests
-alias ChatbotHubVe.Chat.Message
-alias ChatbotHubVe.Chat.PromptBuilder
-alias ChatbotHubVe.Chat.PromptLayerRegistry
-alias ChatbotHubVe.Chat.Runtime.CapabilityManifest
-alias ChatbotHubVe.Ecommerce
-alias ChatbotHubVe.Ecommerce.Product
-alias ChatbotHubVe.LLM.Attempt
-alias ChatbotHubVe.LLM.Attempts
-alias ChatbotHubVe.LLM.PromptBudget
-alias ChatbotHubVe.RAG.Chunks
-alias ChatbotHubVe.Repo
-alias ChatbotHubVe.Tenants
+alias AgenticAssistantPlatformVe.Accounts
+alias AgenticAssistantPlatformVe.AdminOperations
+alias AgenticAssistantPlatformVe.ApiKeys
+alias AgenticAssistantPlatformVe.Catalog
+alias AgenticAssistantPlatformVe.Catalog.SyncRun
+alias AgenticAssistantPlatformVe.Chat
+alias AgenticAssistantPlatformVe.Chat.ContextManifests
+alias AgenticAssistantPlatformVe.Chat.Message
+alias AgenticAssistantPlatformVe.Chat.PromptBuilder
+alias AgenticAssistantPlatformVe.Chat.PromptLayerRegistry
+alias AgenticAssistantPlatformVe.Chat.Runtime.CapabilityManifest
+alias AgenticAssistantPlatformVe.Ecommerce
+alias AgenticAssistantPlatformVe.Ecommerce.Product
+alias AgenticAssistantPlatformVe.LLM.Attempt
+alias AgenticAssistantPlatformVe.LLM.Attempts
+alias AgenticAssistantPlatformVe.LLM.PromptBudget
+alias AgenticAssistantPlatformVe.RAG.Chunks
+alias AgenticAssistantPlatformVe.Repo
+alias AgenticAssistantPlatformVe.Tenants
 
 unless Mix.env() == :test do
   Mix.raise("Run this baseline with MIX_ENV=test.")
@@ -31,7 +31,7 @@ defmodule Phase51BrowserEndpoint do
   def ensure_started!(port) do
     unless available?(port) do
       {:ok, _server} =
-        Plug.Cowboy.http(ChatbotHubVeWeb.Endpoint, [],
+        Plug.Cowboy.http(AgenticAssistantPlatformVeWeb.Endpoint, [],
           ip: {127, 0, 0, 1},
           port: port
         )
@@ -75,13 +75,13 @@ end
 
 endpoint_config =
   :agentic_assistant_platform_ve
-  |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)
+  |> Application.fetch_env!(AgenticAssistantPlatformVeWeb.Endpoint)
   |> Keyword.put(:server, true)
   |> Keyword.put(:check_origin, false)
   |> Keyword.put(:url, host: "localhost", port: 4002, scheme: "http")
   |> Keyword.put(:http, ip: {127, 0, 0, 1}, port: 4002)
 
-Application.put_env(:agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
+Application.put_env(:agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, endpoint_config)
 
 {:ok, _apps} = Application.ensure_all_started(:agentic_assistant_platform_ve)
 Phase51BrowserEndpoint.ensure_started!(4002)

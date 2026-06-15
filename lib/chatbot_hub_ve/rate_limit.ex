@@ -1,3 +1,0 @@
-defmodule ChatbotHubVe.RateLimit do
-  use Hammer, backend: :ets
-end

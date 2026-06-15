@@ -1,2 +1,7 @@
-Mox.defmock(ChatbotHubVe.Ecommerce.MockProvider, for: ChatbotHubVe.Ecommerce.Provider)
-Mox.defmock(ChatbotHubVe.LLM.MockProvider, for: ChatbotHubVe.LLM.Provider)
+Mox.defmock(AgenticAssistantPlatformVe.Ecommerce.MockProvider,
+  for: AgenticAssistantPlatformVe.Ecommerce.Provider
+)
+
+Mox.defmock(AgenticAssistantPlatformVe.LLM.MockProvider,
+  for: AgenticAssistantPlatformVe.LLM.Provider
+)

@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Openrouter.CapabilityProbe do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.OpenRouterCapabilityProbe
+  alias AgenticAssistantPlatformVe.Operations.OpenRouterCapabilityProbe
 
   @shortdoc "Runs a bounded OpenRouter capability matrix probe"
   @requirements ["app.start"]

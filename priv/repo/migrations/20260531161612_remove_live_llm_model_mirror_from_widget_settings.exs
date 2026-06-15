@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.RemoveLiveLlmModelMirrorFromWidgetSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RemoveLiveLlmModelMirrorFromWidgetSettings do
   use Ecto.Migration
 
   @default_routes [

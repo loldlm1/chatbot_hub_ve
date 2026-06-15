@@ -1,7 +1,7 @@
-defmodule ChatbotHubVe.EcommerceFixtures do
-  alias ChatbotHubVe.Ecommerce
-  alias ChatbotHubVe.Ecommerce.Product
-  alias ChatbotHubVe.Ecommerce.ProductPage
+defmodule AgenticAssistantPlatformVe.EcommerceFixtures do
+  alias AgenticAssistantPlatformVe.Ecommerce
+  alias AgenticAssistantPlatformVe.Ecommerce.Product
+  alias AgenticAssistantPlatformVe.Ecommerce.ProductPage
 
   def unique_connection_name do
     "Store #{System.unique_integer([:positive])}"

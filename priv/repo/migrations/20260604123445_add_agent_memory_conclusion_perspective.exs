@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddAgentMemoryConclusionPerspective do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddAgentMemoryConclusionPerspective do
   use Ecto.Migration
 
   def change do

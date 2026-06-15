@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.RenameTenantAssistantProfileFields do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RenameTenantAssistantProfileFields do
   use Ecto.Migration
 
   def change do

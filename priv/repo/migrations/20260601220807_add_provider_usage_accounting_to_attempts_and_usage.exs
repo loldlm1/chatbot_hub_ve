@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddProviderUsageAccountingToAttemptsAndUsage do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddProviderUsageAccountingToAttemptsAndUsage do
   use Ecto.Migration
 
   def change do

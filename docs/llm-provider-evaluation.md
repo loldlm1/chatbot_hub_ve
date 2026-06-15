@@ -1,6 +1,6 @@
 # LLM Provider Evaluation
 
-The app should use LangChain through internal `ChatbotHubVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
+The app should use LangChain through internal `AgenticAssistantPlatformVe.LLM` behaviours. Controllers, jobs, and RAG modules should not call provider SDKs directly.
 
 Phase 6 implemented the internal boundary with a deterministic fake provider. Phase 7 kept that chat-provider boundary unchanged and added product RAG, local embeddings, vector/hybrid retrieval, and safe citations. Phase 8 added OpenRouter as the first real provider while keeping fake as the default for local development and tests. Phase 9 added the first durable redacted summary policy and explicit reasoning policy. Phase 10 moved retrieval to product chunks with local dense embeddings, Postgres full-text search, hybrid scoring, and tenant-safe caching so OpenRouter receives less context. Phase 48 supersedes standalone compaction with the Elixir-native AgentMemory boundary and `ContextAssembler`. Phase 49 centralizes strict structured-output retry/fallback in a shared attempt runtime used by chat phases and AgentMemory specialist calls.
 
@@ -384,7 +384,7 @@ mix openrouter.benchmark --limit 5
 
 ## Phase 8 Candidate: OpenRouter
 
-OpenRouter is the first real chat-provider because it gives one OpenAI-style API surface for multiple models. The adapter lives behind `ChatbotHubVe.LLM` and uses `Req`, runtime server-only keys, safe typed errors, normalized usage, SSE stream parsing, and `Bypass` tests.
+OpenRouter is the first real chat-provider because it gives one OpenAI-style API surface for multiple models. The adapter lives behind `AgenticAssistantPlatformVe.LLM` and uses `Req`, runtime server-only keys, safe typed errors, normalized usage, SSE stream parsing, and `Bypass` tests.
 
 OpenRouter should not be used as the catalog search engine. Retrieval stays local through PostgreSQL full-text search, `pgvector`, chunk embeddings, and the `RAG` boundary so the app spends LLM tokens only on compact grounded answers, not on scanning catalogs.
 
@@ -549,7 +549,7 @@ The canonical operator categories are:
 - `unknown`
 
 Rule precedence is versioned in
-`ChatbotHubVe.AdminOperations.FailureDiagnosis`. More specific deterministic
+`AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis`. More specific deterministic
 validators and workflow boundaries take precedence over generic provider or
 route outcomes. Recovered failures retain their underlying category but use
 advisory severity and explicitly state that a later stored attempt succeeded.
@@ -882,7 +882,7 @@ can be audited together without exposing prompt or provider payload data.
 ## Phase 6 Boundary Rules
 
 - Use hub-owned structs for requests, messages, responses, usage, errors, retries, and attempts.
-- Keep LangChain/provider structs inside `ChatbotHubVe.LLM` adapters.
+- Keep LangChain/provider structs inside `AgenticAssistantPlatformVe.LLM` adapters.
 - Store LLM attempt metadata, not raw prompts or raw provider payloads.
 - Retry only typed transient errors with the same compact request.
 - Keep fake provider responses Spanish-first, Venezuela-aware, e-commerce support oriented, and explicit about missing live facts.

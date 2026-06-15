@@ -1,10 +1,10 @@
 defmodule Mix.Tasks.Rag.ReindexChunks do
   use Mix.Task
 
-  alias ChatbotHubVe.Catalog
-  alias ChatbotHubVe.RAG
-  alias ChatbotHubVe.RAG.Workers.ProductChunkIndexWorker
-  alias ChatbotHubVe.Tenants
+  alias AgenticAssistantPlatformVe.Catalog
+  alias AgenticAssistantPlatformVe.RAG
+  alias AgenticAssistantPlatformVe.RAG.Workers.ProductChunkIndexWorker
+  alias AgenticAssistantPlatformVe.Tenants
 
   @shortdoc "Queues or runs product chunk reindexing for a tenant"
   @requirements ["app.start"]

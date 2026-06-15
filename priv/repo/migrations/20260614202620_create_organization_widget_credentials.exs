@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateOrganizationWidgetCredentials do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateOrganizationWidgetCredentials do
   use Ecto.Migration
 
   def change do

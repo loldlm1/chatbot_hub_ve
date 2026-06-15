@@ -1,9 +1,9 @@
 defmodule Mix.Tasks.Assistant.EvaluateTest do
-  use ChatbotHubVe.DataCase, async: false
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import ExUnit.CaptureIO
 
-  alias ChatbotHubVe.Tenants
+  alias AgenticAssistantPlatformVe.Tenants
 
   test "supports a dry-run without spending provider requests" do
     scope = scope_fixture()

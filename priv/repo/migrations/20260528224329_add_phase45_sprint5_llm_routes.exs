@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase45Sprint5LlmRoutes do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase45Sprint5LlmRoutes do
   use Ecto.Migration
 
   @previous_live_models [

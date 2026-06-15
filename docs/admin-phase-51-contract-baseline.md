@@ -2,7 +2,7 @@
 
 This inventory freezes the admin contract before Phase 51 changes routes,
 authorization, read models, or presentation. It was verified against
-`lib/chatbot_hub_ve_web/router.ex`, the current admin LiveViews, and their
+`lib/agentic_assistant_platform_ve_web/router.ex`, the current admin LiveViews, and their
 context calls on 2026-06-07.
 
 This is a characterization artifact, not approval of every current behavior.
@@ -134,7 +134,7 @@ integration, admin, provider, and session tokens.
 
 ## Characterization Coverage
 
-- `test/chatbot_hub_ve_web/admin_auth_test.exs` covers protected routes,
+- `test/agentic_assistant_platform_ve_web/admin_auth_test.exs` covers protected routes,
   authenticated role access, disabled sessions, tenant-not-found behavior, and
   cross-tenant session/turn/attempt rejection.
 - Existing focused LiveView tests continue to characterize dashboard, tenants,

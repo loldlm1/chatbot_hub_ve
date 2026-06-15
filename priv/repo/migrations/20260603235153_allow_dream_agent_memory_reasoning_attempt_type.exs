@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AllowDreamAgentMemoryReasoningAttemptType do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AllowDreamAgentMemoryReasoningAttemptType do
   use Ecto.Migration
 
   @old_types "('memory_derivation', 'memory_validation', 'summary', 'context_assembly', 'consolidation')"

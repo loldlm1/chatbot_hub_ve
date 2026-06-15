@@ -1,5 +1,5 @@
-defmodule ChatbotHubVe.ChatFixtures do
-  alias ChatbotHubVe.Chat
+defmodule AgenticAssistantPlatformVe.ChatFixtures do
+  alias AgenticAssistantPlatformVe.Chat
 
   def unique_chat_origin do
     "https://chat-#{System.unique_integer([:positive])}.example.com"

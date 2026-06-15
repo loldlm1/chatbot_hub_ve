@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.KeepWidgetNativeToolRoundsAtThree do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.KeepWidgetNativeToolRoundsAtThree do
   use Ecto.Migration
 
   def up do

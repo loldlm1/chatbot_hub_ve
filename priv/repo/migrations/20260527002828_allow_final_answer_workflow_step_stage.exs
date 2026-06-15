@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AllowFinalAnswerWorkflowStepStage do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AllowFinalAnswerWorkflowStepStage do
   use Ecto.Migration
 
   def up do

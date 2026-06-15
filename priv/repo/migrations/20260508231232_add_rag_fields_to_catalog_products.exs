@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddRagFieldsToCatalogProducts do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddRagFieldsToCatalogProducts do
   use Ecto.Migration
 
   def change do

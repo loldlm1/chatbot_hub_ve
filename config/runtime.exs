@@ -19,10 +19,10 @@ import Config
 port = String.to_integer(System.get_env("PORT", "4000"))
 
 if System.get_env("PHX_SERVER") do
-  config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, server: true
+  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, server: true
 end
 
-config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, http: [port: port]
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, http: [port: port]
 
 if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
   config :agentic_assistant_platform_ve, :token_digest_secret, token_digest_secret
@@ -30,7 +30,7 @@ end
 
 if config_env() != :test do
   if credentials_key = System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") do
-    config :agentic_assistant_platform_ve, ChatbotHubVe.Vault, key: credentials_key
+    config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Vault, key: credentials_key
   end
 end
 
@@ -305,7 +305,7 @@ if config_env() == :prod do
 
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
-  config :agentic_assistant_platform_ve, ChatbotHubVe.Repo,
+  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
     # ssl: true,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
@@ -353,9 +353,9 @@ if config_env() == :prod do
 
   config :agentic_assistant_platform_ve, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
   config :agentic_assistant_platform_ve, :token_digest_secret, token_digest_secret
-  config :agentic_assistant_platform_ve, ChatbotHubVe.Vault, key: credentials_key
+  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Vault, key: credentials_key
 
-  config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
     url: [host: host, port: url_port, scheme: scheme],
     http: [
       # Enable IPv6 and bind on all interfaces.
@@ -372,7 +372,7 @@ if config_env() == :prod do
   # To get SSL working, you will need to add the `https` key
   # to your endpoint configuration:
   #
-  #     config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+  #     config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   #       https: [
   #         ...,
   #         port: 443,
@@ -394,7 +394,7 @@ if config_env() == :prod do
   # We also recommend setting `force_ssl` in your config/prod.exs,
   # ensuring no data is ever sent via http, always redirecting to https:
   #
-  #     config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+  #     config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   #       force_ssl: [hsts: true]
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
@@ -404,7 +404,7 @@ if config_env() == :prod do
   # In production you need to configure the mailer to use a different adapter.
   # Here is an example configuration for Mailgun:
   #
-  #     config :agentic_assistant_platform_ve, ChatbotHubVe.Mailer,
+  #     config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
   #       adapter: Swoosh.Adapters.Mailgun,
   #       api_key: System.get_env("MAILGUN_API_KEY"),
   #       domain: System.get_env("MAILGUN_DOMAIN")

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase21WorkflowStateAndRoutes do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase21WorkflowStateAndRoutes do
   use Ecto.Migration
 
   def change do

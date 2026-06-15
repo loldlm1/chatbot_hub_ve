@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Assistant.StructuredProbe do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.StructuredOutputProbe
+  alias AgenticAssistantPlatformVe.Operations.StructuredOutputProbe
 
   @shortdoc "Runs a bounded strict structured-output provider probe"
   @requirements ["app.start"]

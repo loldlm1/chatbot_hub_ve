@@ -8,13 +8,14 @@
 import Config
 
 config :agentic_assistant_platform_ve,
-  ecto_repos: [ChatbotHubVe.Repo],
+  ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
-config :agentic_assistant_platform_ve, ChatbotHubVe.Repo, types: ChatbotHubVe.PostgrexTypes
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
+  types: AgenticAssistantPlatformVe.PostgrexTypes
 
 config :agentic_assistant_platform_ve, Oban,
-  repo: ChatbotHubVe.Repo,
+  repo: AgenticAssistantPlatformVe.Repo,
   queues: [
     default: 10,
     agent_memory: 2,
@@ -29,12 +30,14 @@ config :agentic_assistant_platform_ve, Oban,
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
     {Oban.Plugins.Cron,
      crontab: [
-       {"5 2 * * *", ChatbotHubVe.Usage.Workers.DailyRollupWorker, queue: :usage},
-       {"20 2 * * *", ChatbotHubVe.Chat.Workers.RetentionWorker, queue: :usage},
-       {"40 2 * * *", ChatbotHubVe.Usage.Workers.PruneWorker, queue: :usage},
-       {"50 2 * * *", ChatbotHubVe.RAG.Workers.PruneTracesWorker, queue: :usage},
-       {"0 3 * * *", ChatbotHubVe.Integrations.Workers.PruneEventsWorker, queue: :usage},
-       {"10 3 * * *", ChatbotHubVe.AgentMemory.Workers.PruneMemoryWorker, queue: :usage}
+       {"5 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.DailyRollupWorker, queue: :usage},
+       {"20 2 * * *", AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker, queue: :usage},
+       {"40 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.PruneWorker, queue: :usage},
+       {"50 2 * * *", AgenticAssistantPlatformVe.RAG.Workers.PruneTracesWorker, queue: :usage},
+       {"0 3 * * *", AgenticAssistantPlatformVe.Integrations.Workers.PruneEventsWorker,
+        queue: :usage},
+       {"10 3 * * *", AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker,
+        queue: :usage}
      ]}
   ]
 
@@ -42,8 +45,8 @@ config :agentic_assistant_platform_ve, :llm,
   default_provider: :fake,
   default_model: "fake:test",
   providers: [
-    fake: ChatbotHubVe.LLM.Providers.Fake,
-    openrouter: ChatbotHubVe.LLM.Providers.OpenRouter
+    fake: AgenticAssistantPlatformVe.LLM.Providers.Fake,
+    openrouter: AgenticAssistantPlatformVe.LLM.Providers.OpenRouter
   ],
   max_input_characters: 20_480,
   max_output_tokens: 2_000,
@@ -148,8 +151,8 @@ config :agentic_assistant_platform_ve, :rag,
   embedding_model: "local:hash-v1",
   embedding_dimensions: 384,
   embedding_providers: [
-    local: ChatbotHubVe.RAG.Embeddings.Providers.LocalHash,
-    bumblebee: ChatbotHubVe.RAG.Embeddings.Providers.Bumblebee
+    local: AgenticAssistantPlatformVe.RAG.Embeddings.Providers.LocalHash,
+    bumblebee: AgenticAssistantPlatformVe.RAG.Embeddings.Providers.Bumblebee
   ],
   max_embedding_text_characters: 2_000,
   max_chunks_per_product: 2,
@@ -168,7 +171,7 @@ config :agentic_assistant_platform_ve, :rag,
   bumblebee: [
     enabled: false,
     model_id: "sentence-transformers/all-MiniLM-L6-v2",
-    serving_name: ChatbotHubVe.RAG.Embeddings.Serving,
+    serving_name: AgenticAssistantPlatformVe.RAG.Embeddings.Serving,
     batch_size: 8,
     batch_timeout: 50,
     sequence_length: 128,
@@ -207,24 +210,29 @@ config :agentic_assistant_platform_ve, :widget_rate_limits,
   auth_failure: [scale: :timer.minutes(1), limit: 5]
 
 config :sentry,
-  before_send: {ChatbotHubVe.Sentry, :before_send},
-  body_scrubber: &ChatbotHubVe.Sentry.scrub/1,
+  before_send: {AgenticAssistantPlatformVe.Sentry, :before_send},
+  body_scrubber: &AgenticAssistantPlatformVe.Sentry.scrub/1,
   enable_source_code_context: true,
   root_source_code_paths: [File.cwd!()]
 
 config :agentic_assistant_platform_ve, :integration_webhooks, timestamp_tolerance_seconds: 300
 
-config :agentic_assistant_platform_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
+config :agentic_assistant_platform_ve,
+       :ecommerce_provider,
+       AgenticAssistantPlatformVe.Ecommerce.HttpClient
 
 # Configure the endpoint
-config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
-    formats: [html: ChatbotHubVeWeb.ErrorHTML, json: ChatbotHubVeWeb.ErrorJSON],
+    formats: [
+      html: AgenticAssistantPlatformVeWeb.ErrorHTML,
+      json: AgenticAssistantPlatformVeWeb.ErrorJSON
+    ],
     layout: false
   ],
-  pubsub_server: ChatbotHubVe.PubSub,
+  pubsub_server: AgenticAssistantPlatformVe.PubSub,
   live_view: [signing_salt: "tQw0DmIf"]
 
 # Configure the mailer
@@ -234,7 +242,8 @@ config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
 #
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
-config :agentic_assistant_platform_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Local
+config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
+  adapter: Swoosh.Adapters.Local
 
 # Configure esbuild (the version is required)
 config :esbuild,

@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.Rag.EmbeddingBenchmark do
   use Mix.Task
 
-  alias ChatbotHubVe.RAG.Embeddings
-  alias ChatbotHubVe.Tenants.Scope
+  alias AgenticAssistantPlatformVe.RAG.Embeddings
+  alias AgenticAssistantPlatformVe.Tenants.Scope
 
   @shortdoc "Runs a manual RAG embedding benchmark"
   @requirements ["app.start"]

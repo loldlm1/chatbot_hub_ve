@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.OpenrouterStrictSchemaProbeTest do
-  use ChatbotHubVe.DataCase, async: false
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import ExUnit.CaptureIO
 

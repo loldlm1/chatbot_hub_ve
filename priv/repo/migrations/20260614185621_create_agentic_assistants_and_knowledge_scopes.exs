@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateAgenticAssistantsAndKnowledgeScopes do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateAgenticAssistantsAndKnowledgeScopes do
   use Ecto.Migration
 
   def change do

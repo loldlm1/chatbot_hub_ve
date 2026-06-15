@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Openrouter.StrictSchemaProbe do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.OpenRouterStrictSchemaProbe
+  alias AgenticAssistantPlatformVe.Operations.OpenRouterStrictSchemaProbe
 
   @shortdoc "Runs a bounded OpenRouter strict-schema route probe"
   @requirements ["app.start"]

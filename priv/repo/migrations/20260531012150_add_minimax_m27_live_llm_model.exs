@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddMinimaxM27LiveLlmModel do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddMinimaxM27LiveLlmModel do
   use Ecto.Migration
 
   @previous_live_models [

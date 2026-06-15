@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddAssistantOwnershipToChatRecords do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddAssistantOwnershipToChatRecords do
   use Ecto.Migration
 
   def change do

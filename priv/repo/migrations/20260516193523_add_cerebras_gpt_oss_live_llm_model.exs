@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddCerebrasGptOssLiveLlmModel do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddCerebrasGptOssLiveLlmModel do
   use Ecto.Migration
 
   def change do

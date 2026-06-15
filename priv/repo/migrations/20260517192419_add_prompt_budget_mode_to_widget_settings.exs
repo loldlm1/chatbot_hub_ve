@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPromptBudgetModeToWidgetSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPromptBudgetModeToWidgetSettings do
   use Ecto.Migration
 
   def change do

@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Assistant.Evaluate do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.AssistantEvaluation
+  alias AgenticAssistantPlatformVe.Operations.AssistantEvaluation
 
   @shortdoc "Runs the bounded tenant assistant evaluation harness"
   @requirements ["app.start"]
@@ -359,7 +359,9 @@ defmodule Mix.Tasks.Assistant.Evaluate do
     report_dir = Keyword.get(eval_opts, :report_dir, "tmp/assistant_evaluation")
 
     {:ok, path} =
-      ChatbotHubVe.Operations.AssistantEvaluation.Report.write(report, report_dir: report_dir)
+      AgenticAssistantPlatformVe.Operations.AssistantEvaluation.Report.write(report,
+        report_dir: report_dir
+      )
 
     Mix.shell().info("report=#{path}")
   end

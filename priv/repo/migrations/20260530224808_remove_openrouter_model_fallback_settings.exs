@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.RemoveOpenrouterModelFallbackSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RemoveOpenrouterModelFallbackSettings do
   use Ecto.Migration
 
   @legacy_default_openrouter_model_fallbacks [

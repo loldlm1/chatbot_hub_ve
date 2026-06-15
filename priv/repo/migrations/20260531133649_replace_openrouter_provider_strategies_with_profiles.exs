@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.ReplaceOpenrouterProviderStrategiesWithProfiles do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.ReplaceOpenrouterProviderStrategiesWithProfiles do
   use Ecto.Migration
 
   def up do

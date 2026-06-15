@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.EnablePostgresExtensions do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.EnablePostgresExtensions do
   use Ecto.Migration
 
   def up do

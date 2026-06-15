@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.MixProject do
+defmodule AgenticAssistantPlatformVe.MixProject do
   use Mix.Project
 
   def project do
@@ -21,7 +21,7 @@ defmodule ChatbotHubVe.MixProject do
   # Type `mix help compile.app` for more information.
   def application do
     [
-      mod: {ChatbotHubVe.Application, []},
+      mod: {AgenticAssistantPlatformVe.Application, []},
       extra_applications: [:logger, :runtime_tools, :crypto]
     ]
   end

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateUsagePricingScenarios do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateUsagePricingScenarios do
   use Ecto.Migration
 
   def up do

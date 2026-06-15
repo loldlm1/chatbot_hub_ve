@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.Rag.SemanticGate do
   use Mix.Task
 
-  alias ChatbotHubVe.RAG.Embeddings.Health
-  alias ChatbotHubVe.Tenants
+  alias AgenticAssistantPlatformVe.RAG.Embeddings.Health
+  alias AgenticAssistantPlatformVe.Tenants
 
   @shortdoc "Checks semantic RAG readiness for a tenant"
 

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateChatSessionSummaries do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateChatSessionSummaries do
   use Ecto.Migration
 
   def change do

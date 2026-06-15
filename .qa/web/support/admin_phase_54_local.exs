@@ -1,12 +1,12 @@
-alias ChatbotHubVe.Accounts
-alias ChatbotHubVe.Assistants
-alias ChatbotHubVe.Catalog
-alias ChatbotHubVe.Ecommerce
-alias ChatbotHubVe.Ecommerce.Product
-alias ChatbotHubVe.OrganizationWidget
-alias ChatbotHubVe.Organizations
-alias ChatbotHubVe.Repo
-alias ChatbotHubVe.Tenants
+alias AgenticAssistantPlatformVe.Accounts
+alias AgenticAssistantPlatformVe.Assistants
+alias AgenticAssistantPlatformVe.Catalog
+alias AgenticAssistantPlatformVe.Ecommerce
+alias AgenticAssistantPlatformVe.Ecommerce.Product
+alias AgenticAssistantPlatformVe.OrganizationWidget
+alias AgenticAssistantPlatformVe.Organizations
+alias AgenticAssistantPlatformVe.Repo
+alias AgenticAssistantPlatformVe.Tenants
 
 unless Mix.env() == :test do
   Mix.raise("Run this browser QA fixture with MIX_ENV=test.")
@@ -22,7 +22,7 @@ defmodule Phase54BrowserEndpoint do
   def ensure_started!(port) do
     unless available?(port) do
       {:ok, _server} =
-        Plug.Cowboy.http(ChatbotHubVeWeb.Endpoint, [],
+        Plug.Cowboy.http(AgenticAssistantPlatformVeWeb.Endpoint, [],
           ip: {127, 0, 0, 1},
           port: port
         )
@@ -99,13 +99,13 @@ end
 
 endpoint_config =
   :agentic_assistant_platform_ve
-  |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)
+  |> Application.fetch_env!(AgenticAssistantPlatformVeWeb.Endpoint)
   |> Keyword.put(:server, true)
   |> Keyword.put(:check_origin, false)
   |> Keyword.put(:url, host: "localhost", port: port, scheme: "http")
   |> Keyword.put(:http, ip: {127, 0, 0, 1}, port: port)
 
-Application.put_env(:agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
+Application.put_env(:agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, endpoint_config)
 
 {:ok, _apps} = Application.ensure_all_started(:agentic_assistant_platform_ve)
 Phase54BrowserEndpoint.ensure_started!(port)

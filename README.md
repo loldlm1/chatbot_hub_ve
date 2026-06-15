@@ -9,7 +9,7 @@ the tenant catalogs allowed by explicit knowledge scopes.
 
 - Product name: **Agentic Assistant Platform VE**
 - OTP app: `agentic_assistant_platform_ve`
-- Elixir namespace: `ChatbotHubVe`
+- Elixir namespace: `AgenticAssistantPlatformVe`
 - Technical rebrand: deferred to the Phase 55 rename gate
 - First vertical: e-commerce
 - API style: REST JSON v1 plus Phoenix LiveView admin
@@ -96,10 +96,10 @@ redacted safe context, and uses ContextAssembler to keep long sessions under the
 attempt token budget. Local checks use fake providers by default:
 
 ```bash
-mix test test/chatbot_hub_ve/agent_memory/eval_fixture_test.exs
-mix test test/chatbot_hub_ve/agent_memory/baseline_eval_test.exs
-mix test test/chatbot_hub_ve/agent_memory/eval_suite_test.exs
-mix test test/chatbot_hub_ve/chat/prompt_builder_test.exs
+mix test test/agentic_assistant_platform_ve/agent_memory/eval_fixture_test.exs
+mix test test/agentic_assistant_platform_ve/agent_memory/baseline_eval_test.exs
+mix test test/agentic_assistant_platform_ve/agent_memory/eval_suite_test.exs
+mix test test/agentic_assistant_platform_ve/chat/prompt_builder_test.exs
 ```
 
 RAG retrieval uses product chunks in PostgreSQL first, with product-level retrieval as a fallback before a tenant is indexed. The default local/test embedding provider is deterministic and zero-network:

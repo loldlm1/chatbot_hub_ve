@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase38NativeToolRoundsToWidgetSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase38NativeToolRoundsToWidgetSettings do
   use Ecto.Migration
 
   def change do

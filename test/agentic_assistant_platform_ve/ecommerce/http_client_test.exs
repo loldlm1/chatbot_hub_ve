@@ -1,0 +1,279 @@
+defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
+  use ExUnit.Case, async: true
+
+  alias AgenticAssistantPlatformVe.Ecommerce.Connection
+  alias AgenticAssistantPlatformVe.Ecommerce.Error
+  alias AgenticAssistantPlatformVe.Ecommerce.Health
+  alias AgenticAssistantPlatformVe.Ecommerce.HttpClient
+  alias AgenticAssistantPlatformVe.Ecommerce.LiveFact
+  alias AgenticAssistantPlatformVe.Ecommerce.Policy
+  alias AgenticAssistantPlatformVe.Ecommerce.Product
+  alias AgenticAssistantPlatformVe.Ecommerce.ProductPage
+  alias AgenticAssistantPlatformVe.Ecommerce.Profile
+  alias AgenticAssistantPlatformVe.Tenants.Scope
+
+  setup do
+    bypass = Bypass.open()
+    {:ok, bypass: bypass, connection: connection(bypass)}
+  end
+
+  test "health/2 sends bearer auth and normalizes the health response", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+      assert_bearer_auth(conn)
+
+      json(conn, 200, %{
+        "contract_version" => "2026-05-07",
+        "status" => "ok",
+        "checked_at" => "2026-05-07T00:00:00Z"
+      })
+    end)
+
+    assert {:ok, %Health{status: "ok"}} = HttpClient.health(connection)
+  end
+
+  test "profile/2 returns basic store metadata", %{bypass: bypass, connection: connection} do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/profile", fn conn ->
+      assert_bearer_auth(conn)
+
+      json(conn, 200, %{
+        "contract_version" => "2026-05-07",
+        "store_id" => "store_123",
+        "name" => "Demo Store",
+        "url" => "https://store.example.com",
+        "locale" => "es-VE",
+        "currency" => "USD"
+      })
+    end)
+
+    assert {:ok, %Profile{} = profile} = HttpClient.profile(connection)
+    assert profile.store_id == "store_123"
+    assert profile.name == "Demo Store"
+    assert profile.contract_version == "2026-05-07"
+  end
+
+  test "list_products/2 sends pagination params and preserves pagination context", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/catalog/products", fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+
+      assert_bearer_auth(conn)
+      assert conn.query_params["cursor"] == "cursor_1"
+      assert conn.query_params["updated_after"] == "2026-05-07T00:00:00Z"
+
+      json(conn, 200, %{
+        "contract_version" => "2026-05-07",
+        "products" => [Map.delete(product_payload(), "contract_version")],
+        "pagination" => %{
+          "next_cursor" => "cursor_2",
+          "previous_cursor" => nil,
+          "has_more" => true,
+          "page_size" => 1,
+          "total_count" => 2
+        }
+      })
+    end)
+
+    assert {:ok, %ProductPage{} = page} =
+             HttpClient.list_products(connection,
+               cursor: "cursor_1",
+               updated_after: "2026-05-07T00:00:00Z"
+             )
+
+    assert page.next_cursor == "cursor_2"
+    assert page.has_more
+    assert page.page_size == 1
+    assert [%Product{external_id: "prod_123"}] = page.products
+  end
+
+  test "get_product/3 encodes product ids and maps not found", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/catalog/products/prod%2F123", fn conn ->
+      assert_bearer_auth(conn)
+      json(conn, 404, %{"error" => "not_found"})
+    end)
+
+    assert {:error, %Error{type: :not_found, status: 404}} =
+             HttpClient.get_product(connection, "prod/123")
+  end
+
+  test "list_policies/2 normalizes simple policy responses", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/policies", fn conn ->
+      assert_bearer_auth(conn)
+
+      json(conn, 200, %{
+        "contract_version" => "2026-05-07",
+        "policies" => [
+          %{
+            "type" => "shipping",
+            "title" => "Shipping",
+            "body" => "Orders ship after confirmation.",
+            "updated_at" => "2026-05-07T00:00:00Z"
+          }
+        ]
+      })
+    end)
+
+    assert {:ok, [%Policy{type: "shipping"}]} = HttpClient.list_policies(connection)
+  end
+
+  test "live_facts/3 posts read-only product identifiers and normalizes volatile facts", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "POST", "/chatbot-hub/v1/live-facts", fn conn ->
+      assert_bearer_auth(conn)
+      assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+      assert Jason.decode!(body) == %{
+               "contract_version" => "2026-05-07",
+               "products" => [%{"external_id" => "prod_123"}, %{"sku" => "FRAN-NEG-M"}]
+             }
+
+      response =
+        "priv/examples/ecommerce_contract/live_facts_response.json"
+        |> File.read!()
+        |> Jason.decode!()
+
+      json(conn, 200, response)
+    end)
+
+    assert {:ok,
+            [
+              %LiveFact{
+                external_id: "prod_123",
+                currency: "VES",
+                price: "1310.40",
+                reference_currency: "USD",
+                reference_price: "12.00"
+              }
+            ]} =
+             HttpClient.live_facts(connection, [
+               %{external_id: "prod_123"},
+               %{sku: "FRAN-NEG-M"}
+             ])
+  end
+
+  test "maps authorization failures to typed errors", %{bypass: bypass, connection: connection} do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+      json(conn, 401, %{"error" => "unauthorized"})
+    end)
+
+    assert {:error, %Error{type: :unauthorized, status: 401}} = HttpClient.health(connection)
+  end
+
+  test "maps malformed JSON and malformed payloads to typed errors", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, "{")
+    end)
+
+    assert {:error, %Error{type: :invalid_response}} = HttpClient.health(connection)
+
+    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/profile", fn conn ->
+      json(conn, 200, %{"contract_version" => "2026-05-07"})
+    end)
+
+    assert {:error, %Error{type: :malformed_payload}} = HttpClient.profile(connection)
+  end
+
+  test "maps receive timeouts to typed timeout errors" do
+    connection =
+      Connection.new!(
+        scope: scope(),
+        base_url: silent_tcp_url(),
+        token: "chv_int_test_secret",
+        receive_timeout: 5,
+        connect_timeout: 100
+      )
+
+    assert {:error, %Error{type: :timeout}} = HttpClient.health(connection)
+  end
+
+  defp connection(bypass, opts \\ []) do
+    Connection.new!(
+      [
+        scope: scope(),
+        base_url: "http://localhost:#{bypass.port}",
+        token: "chv_int_test_secret"
+      ] ++ opts
+    )
+  end
+
+  defp scope do
+    %Scope{
+      tenant_id: 123,
+      tenant_public_id: "ten_abc123",
+      status: "active",
+      tier: "starter"
+    }
+  end
+
+  defp assert_bearer_auth(conn) do
+    assert ["Bearer chv_int_test_secret"] = Plug.Conn.get_req_header(conn, "authorization")
+
+    assert Enum.any?(
+             Plug.Conn.get_req_header(conn, "accept"),
+             &String.contains?(&1, "application/json")
+           )
+  end
+
+  defp product_payload do
+    "priv/examples/ecommerce_contract/product.json"
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  defp json(conn, status, payload) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, Jason.encode!(payload))
+  end
+
+  defp silent_tcp_url do
+    {:ok, listen_socket} =
+      :gen_tcp.listen(0, [
+        :binary,
+        active: false,
+        ip: {127, 0, 0, 1},
+        packet: :raw,
+        reuseaddr: true
+      ])
+
+    {:ok, port} = :inet.port(listen_socket)
+
+    pid =
+      spawn(fn ->
+        case :gen_tcp.accept(listen_socket) do
+          {:ok, socket} ->
+            Process.sleep(500)
+            :gen_tcp.close(socket)
+
+          {:error, _reason} ->
+            :ok
+        end
+
+        :gen_tcp.close(listen_socket)
+      end)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      :gen_tcp.close(listen_socket)
+      Process.exit(pid, :kill)
+    end)
+
+    "http://127.0.0.1:#{port}"
+  end
+end

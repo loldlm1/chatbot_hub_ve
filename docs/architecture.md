@@ -1,6 +1,6 @@
 # Architecture
 
-`ChatbotHubVe` is the current Phoenix runtime for **Agentic Assistant Platform
+`AgenticAssistantPlatformVe` is the current Phoenix runtime for **Agentic Assistant Platform
 VE**, a private multi-tenant agentic assistant platform for Venezuela. The MVP
 is focused on e-commerce because the first workflows are product discovery,
 stock/price facts, store policies, recommendations, and custom store APIs.
@@ -10,7 +10,7 @@ verticals without another product rebrand. Keep reusable concerns in core
 platform contexts and isolate e-commerce code under explicit contexts.
 
 The OTP app name is `agentic_assistant_platform_ve`; the Elixir namespace
-remains `ChatbotHubVe` until the namespace sprint completes. See
+remains `AgenticAssistantPlatformVe` until the namespace sprint completes. See
 `docs/platform-rebrand.md` for the technical rename gate.
 
 Phase 55 changes the technical namespace to `agentic_assistant_platform_ve` /
@@ -291,7 +291,7 @@ Catalog pagination preserves provider pagination context so future sync and retr
 
 External store vectors/searchers, including Spree-specific implementations, are optional optimizations. The generic platform path is to sync products through the read-only contract and build platform-owned search/retrieval data. The `RAG` boundary now has a generic `rag_chunks` read model populated from catalog products, Postgres full-text search, 384-dimension `pgvector` chunk embeddings, weighted hybrid scoring, tenant-safe retrieval caching, safe product citations, and retrieval traces.
 
-The deterministic `LocalHash` embedding provider remains the test fallback. The optional Bumblebee/Nx/EXLA provider is the local semantic path for production-like indexing without Python services or external embedding APIs. Model changes remain behind `ChatbotHubVe.RAG.Embeddings` behaviours and require chunk reindexing when dimensions or model IDs change.
+The deterministic `LocalHash` embedding provider remains the test fallback. The optional Bumblebee/Nx/EXLA provider is the local semantic path for production-like indexing without Python services or external embedding APIs. Model changes remain behind `AgenticAssistantPlatformVe.RAG.Embeddings` behaviours and require chunk reindexing when dimensions or model IDs change.
 
 Do not store permanent full transcripts by default. Store bounded sanitized recent
 messages, summaries, usage metrics, retrieval traces, ratings, and audit events.
@@ -332,7 +332,7 @@ commitments, relevant conclusions, contradictions, negative findings, stale
 memory markers, and recent transcript within the token budget. Durable
 `chat_turn_workflow_steps` store only safe structured step metadata, never
 another raw copy of the shopper question. LangChain-compatible provider work
-remains internal to `ChatbotHubVe.LLM`; controllers, `Chat`, future jobs, and
+remains internal to `AgenticAssistantPlatformVe.LLM`; controllers, `Chat`, future jobs, and
 future RAG modules must not depend on provider SDK structs.
 
 Conversation continuity is application-owned. Phase 48 moves continuity out of
@@ -459,7 +459,7 @@ different providers.
 
 ### LLM Analytics Read Model
 
-`ChatbotHubVe.Usage.Analytics` is the bounded read boundary for global admin
+`AgenticAssistantPlatformVe.Usage.Analytics` is the bounded read boundary for global admin
 analytics and tenant LLM operations. Global reads are owner-only. Tenant reads
 require `Tenants.Scope`; a tenant ID from URL query parameters cannot replace
 that scope. Filters allow date, tenant for global views only, workflow phase,
@@ -528,7 +528,7 @@ requests are spent.
 ## Phase 51 Admin Query Baseline
 
 Admin operations list state is parsed through
-`ChatbotHubVe.AdminOperations.Filters`. It allowlists filter, sort, evidence,
+`AgenticAssistantPlatformVe.AdminOperations.Filters`. It allowlists filter, sort, evidence,
 pagination, cursor, and internal return-path values. Tenant presentation reads
 require `Tenants.Scope`; `ConversationExplorer` applies the tenant predicate to
 sessions and each aggregate/event subquery before filtering, ordering, or
@@ -558,7 +558,7 @@ required.
 
 ### Sanitized Admin Export Boundary
 
-`ChatbotHubVe.AdminOperations.SanitizedExport` is the only Phase 51 diagnostic
+`AgenticAssistantPlatformVe.AdminOperations.SanitizedExport` is the only Phase 51 diagnostic
 download builder. It accepts a trusted `Tenants.Scope` and emits versioned JSON
 for one scoped session, turn, or attempt, plus CSV for the current tenant
 analytics window. It projects explicit operational fields rather than
@@ -599,19 +599,19 @@ and provide a reversible `down/0` that drops only the named Phase 51 index.
 
 ## Tenant Scope Convention
 
-`ChatbotHubVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
+`AgenticAssistantPlatformVe.Tenants.Scope` is the trusted in-app tenant identity object for future private contexts. APIs, controllers, LiveViews, jobs, and provider callbacks should resolve incoming identity to a scope first, then pass that scope into context functions instead of passing raw tenant IDs from params.
 
 Browser widget access combines `tenant_public_id`, a browser-safe widget token, and an allowed `tenant_origins` entry. Server-to-server integrations will use integration/admin tokens resolved by digest and should not rely on browser origin allowlists for authentication.
 
-`ChatbotHubVe.Widget` owns tenant widget settings such as enabled state, position, color, welcome copy, prompts, locale, tone, and optional HTTPS avatar URL. Public widget config excludes database IDs, token metadata, digests, integration settings, and admin-only metadata.
+`AgenticAssistantPlatformVe.Widget` owns tenant widget settings such as enabled state, position, color, welcome copy, prompts, locale, tone, and optional HTTPS avatar URL. Public widget config excludes database IDs, token metadata, digests, integration settings, and admin-only metadata.
 
 ## Token Boundary
 
-`ChatbotHubVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.
+`AgenticAssistantPlatformVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.
 
-`ChatbotHubVe.Accounts` owns internal platform operator authentication for `/admin`.
+`AgenticAssistantPlatformVe.Accounts` owns internal platform operator authentication for `/admin`.
 Operator accounts are not tenant accounts. Authentication uses email/password
 login, hashed passwords through `bcrypt_elixir`, hashed browser session tokens,
 and a server-enforced global `owner` role.
 
-`ChatbotHubVe.Audit` stores sanitized operator events for login/logout and sensitive admin mutations. Audit metadata is compact and redacts or drops token, password, prompt, transcript, provider payload, and credential-like keys.
+`AgenticAssistantPlatformVe.Audit` stores sanitized operator events for login/logout and sensitive admin mutations. Audit metadata is compact and redacts or drops token, password, prompt, transcript, provider payload, and credential-like keys.

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateLlmAttempts do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateLlmAttempts do
   use Ecto.Migration
 
   def change do

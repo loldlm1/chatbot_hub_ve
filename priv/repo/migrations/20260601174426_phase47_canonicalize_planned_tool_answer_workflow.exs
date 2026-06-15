@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.Phase47CanonicalizePlannedToolAnswerWorkflow do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.Phase47CanonicalizePlannedToolAnswerWorkflow do
   use Ecto.Migration
 
   def up do

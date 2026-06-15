@@ -1,4 +1,4 @@
-# ChatbotHubVe Agent Rules
+# AgenticAssistantPlatformVe Agent Rules
 
 This is a Phoenix web application. Keep reusable production guidance in the
 installed Codex skills; keep this file focused on project-specific invariants.
@@ -52,7 +52,7 @@ When instructions conflict, use this order:
 
 - Product name: Agentic Assistant Platform VE.
 - OTP app: `chatbot_hub_ve`.
-- Elixir namespace: `ChatbotHubVe`.
+- Elixir namespace: `AgenticAssistantPlatformVe`.
 - First vertical: e-commerce.
 - Product boundary: private multi-tenant chatbot hub, not only an e-commerce app.
 - API style: REST JSON v1 plus Phoenix LiveView admin.

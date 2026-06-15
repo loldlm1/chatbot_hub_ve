@@ -1,5 +1,5 @@
-defmodule ChatbotHubVe.AccountsFixtures do
-  alias ChatbotHubVe.Accounts
+defmodule AgenticAssistantPlatformVe.AccountsFixtures do
+  alias AgenticAssistantPlatformVe.Accounts
 
   def unique_operator_email do
     "operator#{System.unique_integer([:positive])}@example.com"

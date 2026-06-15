@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AlignChatSessionMemoryTextColumns do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AlignChatSessionMemoryTextColumns do
   use Ecto.Migration
 
   def change do

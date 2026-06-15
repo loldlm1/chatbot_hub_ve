@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AllowFinalAnswerStructuredOutputAuditPhase do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AllowFinalAnswerStructuredOutputAuditPhase do
   use Ecto.Migration
 
   def up do

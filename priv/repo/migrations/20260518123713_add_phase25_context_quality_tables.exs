@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddPhase25ContextQualityTables do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddPhase25ContextQualityTables do
   use Ecto.Migration
 
   def change do

@@ -4,4 +4,4 @@ set -eu
 unset PHX_SERVER
 
 cd -P -- "$(dirname -- "$0")"
-exec ./agentic_assistant_platform_ve eval ChatbotHubVe.Release.reset
+exec ./agentic_assistant_platform_ve eval AgenticAssistantPlatformVe.Release.reset

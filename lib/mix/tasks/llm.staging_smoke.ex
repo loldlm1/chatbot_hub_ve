@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.Llm.StagingSmoke do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.LiveLlmSmoke
-  alias ChatbotHubVe.Tenants
+  alias AgenticAssistantPlatformVe.Operations.LiveLlmSmoke
+  alias AgenticAssistantPlatformVe.Tenants
 
   @shortdoc "Runs an explicit capped staging OpenRouter smoke"
 

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.DataCase do
+defmodule AgenticAssistantPlatformVe.DataCase do
   @moduledoc """
   This module defines the setup for tests requiring
   access to the application's data layer.
@@ -10,7 +10,7 @@ defmodule ChatbotHubVe.DataCase do
   we enable the SQL sandbox, so changes done to the database
   are reverted at the end of every test. If you are using
   PostgreSQL, you can even run database tests asynchronously
-  by setting `use ChatbotHubVe.DataCase, async: true`, although
+  by setting `use AgenticAssistantPlatformVe.DataCase, async: true`, although
   this option is not recommended for other databases.
   """
 
@@ -18,25 +18,25 @@ defmodule ChatbotHubVe.DataCase do
 
   using do
     quote do
-      alias ChatbotHubVe.Repo
+      alias AgenticAssistantPlatformVe.Repo
 
       import Ecto
       import Ecto.Changeset
       import Ecto.Query
-      use Oban.Testing, repo: ChatbotHubVe.Repo
-      import ChatbotHubVe.DataCase
-      import ChatbotHubVe.AccountsFixtures
-      import ChatbotHubVe.ApiKeysFixtures
-      import ChatbotHubVe.ChatFixtures
-      import ChatbotHubVe.EcommerceFixtures
-      import ChatbotHubVe.OrganizationsFixtures
-      import ChatbotHubVe.TenantsFixtures
-      import ChatbotHubVe.WidgetFixtures
+      use Oban.Testing, repo: AgenticAssistantPlatformVe.Repo
+      import AgenticAssistantPlatformVe.DataCase
+      import AgenticAssistantPlatformVe.AccountsFixtures
+      import AgenticAssistantPlatformVe.ApiKeysFixtures
+      import AgenticAssistantPlatformVe.ChatFixtures
+      import AgenticAssistantPlatformVe.EcommerceFixtures
+      import AgenticAssistantPlatformVe.OrganizationsFixtures
+      import AgenticAssistantPlatformVe.TenantsFixtures
+      import AgenticAssistantPlatformVe.WidgetFixtures
     end
   end
 
   setup tags do
-    ChatbotHubVe.DataCase.setup_sandbox(tags)
+    AgenticAssistantPlatformVe.DataCase.setup_sandbox(tags)
     :ok
   end
 
@@ -44,7 +44,11 @@ defmodule ChatbotHubVe.DataCase do
   Sets up the sandbox based on the test tags.
   """
   def setup_sandbox(tags) do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(ChatbotHubVe.Repo, shared: not tags[:async])
+    pid =
+      Ecto.Adapters.SQL.Sandbox.start_owner!(AgenticAssistantPlatformVe.Repo,
+        shared: not tags[:async]
+      )
+
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end
 

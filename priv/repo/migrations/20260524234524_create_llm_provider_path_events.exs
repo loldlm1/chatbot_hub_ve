@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateLlmProviderPathEvents do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateLlmProviderPathEvents do
   use Ecto.Migration
 
   def change do

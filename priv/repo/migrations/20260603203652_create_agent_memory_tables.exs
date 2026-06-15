@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateAgentMemoryTables do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateAgentMemoryTables do
   use Ecto.Migration
 
   def change do

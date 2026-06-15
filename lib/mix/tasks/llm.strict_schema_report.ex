@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Llm.StrictSchemaReport do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.StrictSchemaReport
+  alias AgenticAssistantPlatformVe.Operations.StrictSchemaReport
 
   @shortdoc "Prints a safe strict-schema attempt report for one chat session"
   @requirements ["app.start"]

@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Accounts.CreateOperator do
   use Mix.Task
 
-  alias ChatbotHubVe.Accounts
+  alias AgenticAssistantPlatformVe.Accounts
 
   @shortdoc "Creates or updates an internal hub operator account"
 

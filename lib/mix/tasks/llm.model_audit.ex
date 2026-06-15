@@ -1,7 +1,7 @@
 defmodule Mix.Tasks.Llm.ModelAudit do
   use Mix.Task
 
-  alias ChatbotHubVe.Operations.ModelAudit
+  alias AgenticAssistantPlatformVe.Operations.ModelAudit
 
   @shortdoc "Audits OpenRouter model capabilities for strict live-chat admission"
   @requirements ["app.start"]

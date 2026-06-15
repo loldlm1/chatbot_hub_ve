@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateRagChunks do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateRagChunks do
   use Ecto.Migration
 
   def change do

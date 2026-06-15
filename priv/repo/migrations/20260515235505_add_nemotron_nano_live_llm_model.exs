@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddNemotronNanoLiveLlmModel do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddNemotronNanoLiveLlmModel do
   use Ecto.Migration
 
   def change do

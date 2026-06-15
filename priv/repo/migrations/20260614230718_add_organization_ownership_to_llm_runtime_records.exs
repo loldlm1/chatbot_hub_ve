@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddOrganizationOwnershipToLlmRuntimeRecords do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddOrganizationOwnershipToLlmRuntimeRecords do
   use Ecto.Migration
 
   def change do

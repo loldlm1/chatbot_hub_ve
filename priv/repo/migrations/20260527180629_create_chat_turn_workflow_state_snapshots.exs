@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateChatTurnWorkflowStateSnapshots do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateChatTurnWorkflowStateSnapshots do
   use Ecto.Migration
 
   def change do

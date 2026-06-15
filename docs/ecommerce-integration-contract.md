@@ -2,7 +2,7 @@
 
 This is the MVP read-only contract custom e-commerce projects should implement
 so **Agentic Assistant Platform VE** can sync catalog/policy data and query live
-facts. `ChatbotHubVe` remains the current Phoenix runtime namespace during
+facts. `AgenticAssistantPlatformVe` remains the current Phoenix runtime namespace during
 Phase 54.
 
 Phase 55 renames this public integration contract without keeping old route or

@@ -1,9 +1,9 @@
 defmodule Mix.Tasks.Accounts.CreateOperatorTest do
-  use ChatbotHubVe.DataCase, async: false
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import ExUnit.CaptureIO
 
-  alias ChatbotHubVe.Accounts
+  alias AgenticAssistantPlatformVe.Accounts
 
   setup do
     previous_role = System.get_env("ADMIN_ROLE")

@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.AddRuntimeProfileToWidgetSettings do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.AddRuntimeProfileToWidgetSettings do
   use Ecto.Migration
 
   def change do

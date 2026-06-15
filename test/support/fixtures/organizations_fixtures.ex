@@ -1,6 +1,6 @@
-defmodule ChatbotHubVe.OrganizationsFixtures do
-  alias ChatbotHubVe.OrganizationWidget
-  alias ChatbotHubVe.Organizations
+defmodule AgenticAssistantPlatformVe.OrganizationsFixtures do
+  alias AgenticAssistantPlatformVe.OrganizationWidget
+  alias AgenticAssistantPlatformVe.Organizations
 
   def unique_organization_name do
     "Organization #{System.unique_integer([:positive])}"

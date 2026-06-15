@@ -1,4 +1,4 @@
-defmodule ChatbotHubVe.Repo.Migrations.CreateOpenRouterModelCatalog do
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.CreateOpenRouterModelCatalog do
   use Ecto.Migration
 
   @status_values ~w(pending_validation validating validated validation_failed discarded disabled)
