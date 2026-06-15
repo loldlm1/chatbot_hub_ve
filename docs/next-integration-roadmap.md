@@ -187,6 +187,9 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   technical rename gate and final QA/deploy/staging QA. Detailed implementation
   plan lives at
   `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`.
+- Phase 55 Technical Namespace Rebrand: planned/deferred until explicitly
+  approved. Detailed implementation plan archived at
+  `docs/archive/phase-55-technical-namespace-rebrand-plan.md`.
 
 ## Planning Principles
 

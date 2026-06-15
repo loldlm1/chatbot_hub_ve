@@ -51,6 +51,10 @@ A full technical rename to `agentic_assistant_platform_ve` and
 production. It should still be handled as a separate Phase 55 because it touches
 many files and contracts without changing product behavior.
 
+Phase 54 stops at the product-facing rebrand. The technical namespace rename is
+planned in `docs/archive/phase-55-technical-namespace-rebrand-plan.md` and must
+not be implemented until that phase is explicitly approved.
+
 The Phase 55 inventory must cover:
 
 - OTP app name and Mix config
@@ -64,6 +68,19 @@ The Phase 55 inventory must cover:
 
 If public widget contracts are renamed, Phase 55 must provide aliases or an
 explicit migration plan so existing staging snippets do not break silently.
+
+Inventory from the Sprint 13 rename gate classifies these as public
+compatibility surfaces that require aliases before any removal:
+
+- `/widget/v1/embed.js` and `/widget/v1/frame`.
+- `window.ChatbotHubVeWidget`.
+- `chv:*` storage/event names, `.chv-*` DOM/CSS hooks, `#chv-widget-root`, and
+  `#chv-widget-iframe-container`.
+- `data-chatbot-hub-*` and `data-hub-origin` script attributes.
+- `/chatbot-hub/v1/*` e-commerce contract paths and
+  `X-Chatbot-Hub-Timestamp`.
+- Existing token prefixes and external smoke/env names such as
+  `CHATBOT_HUB_STOREFRONT_URL` and `bin/chatbot-hub-widget-smoke`.
 
 ## Non-Goals
 
