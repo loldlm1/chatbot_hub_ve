@@ -70,7 +70,7 @@ defmodule ChatbotHubVeWeb.Plugs.IntegrationTimestamp do
 
   defp tolerance_seconds(opts) do
     opts[:tolerance_seconds] ||
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:integration_webhooks, [])
       |> Keyword.get(:timestamp_tolerance_seconds, @default_tolerance_seconds)
   end

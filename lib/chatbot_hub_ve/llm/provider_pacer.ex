@@ -209,7 +209,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
 
   defp configured_cooldown(provider, key, default) do
     config =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:provider_pacing, [])
 
@@ -228,7 +228,7 @@ defmodule ChatbotHubVe.LLM.ProviderPacer do
 
   defp configured_min_gap_ms(provider) do
     config =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:provider_pacing, [])
 

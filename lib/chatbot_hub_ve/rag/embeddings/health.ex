@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.RAG.Embeddings.Health do
   alias ChatbotHubVe.Tenants.Scope
 
   def runtime_summary do
-    rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])
+    rag_config = Application.get_env(:agentic_assistant_platform_ve, :rag, [])
     bumblebee_config = Keyword.get(rag_config, :bumblebee, [])
 
     serving_name =

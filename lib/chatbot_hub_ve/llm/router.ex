@@ -187,5 +187,5 @@ defmodule ChatbotHubVe.LLM.Router do
   defp provider_to_string(provider) when is_binary(provider), do: provider
   defp provider_to_string(provider), do: inspect(provider)
 
-  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+  defp llm_config, do: Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 end

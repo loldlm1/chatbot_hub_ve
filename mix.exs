@@ -3,7 +3,7 @@ defmodule ChatbotHubVe.MixProject do
 
   def project do
     [
-      app: :chatbot_hub_ve,
+      app: :agentic_assistant_platform_ve,
       version: "0.1.0",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -115,15 +115,15 @@ defmodule ChatbotHubVe.MixProject do
       "assets.setup": ["cmd --cd assets npm install", "esbuild.install --if-missing"],
       "assets.build": [
         "compile",
-        "tailwind chatbot_hub_ve",
-        "tailwind chatbot_hub_ve_widget",
-        "esbuild chatbot_hub_ve"
+        "tailwind agentic_assistant_platform_ve",
+        "tailwind agentic_assistant_platform_ve_widget",
+        "esbuild agentic_assistant_platform_ve"
       ],
       "assets.deploy": [
         "compile",
-        "tailwind chatbot_hub_ve --minify",
-        "tailwind chatbot_hub_ve_widget --minify",
-        "esbuild chatbot_hub_ve --minify",
+        "tailwind agentic_assistant_platform_ve --minify",
+        "tailwind agentic_assistant_platform_ve_widget --minify",
+        "esbuild agentic_assistant_platform_ve --minify",
         "phx.digest"
       ],
       "quality.size": ["quality.module_size --mode fail --warn 1300 --fail 2100"],

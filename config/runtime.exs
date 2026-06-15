@@ -12,25 +12,25 @@ import Config
 # If you use `mix release`, you need to explicitly enable the server
 # by passing the PHX_SERVER=true when you start it:
 #
-#     PHX_SERVER=true bin/chatbot_hub_ve start
+#     PHX_SERVER=true bin/agentic_assistant_platform_ve start
 #
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
 port = String.to_integer(System.get_env("PORT", "4000"))
 
 if System.get_env("PHX_SERVER") do
-  config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, server: true
+  config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, server: true
 end
 
-config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, http: [port: port]
+config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, http: [port: port]
 
 if token_digest_secret = System.get_env("TOKEN_DIGEST_SECRET") do
-  config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
+  config :agentic_assistant_platform_ve, :token_digest_secret, token_digest_secret
 end
 
 if config_env() != :test do
   if credentials_key = System.get_env("CHATBOT_HUB_CREDENTIALS_KEY") do
-    config :chatbot_hub_ve, ChatbotHubVe.Vault, key: credentials_key
+    config :agentic_assistant_platform_ve, ChatbotHubVe.Vault, key: credentials_key
   end
 end
 
@@ -82,7 +82,7 @@ if config_env() != :test do
     _value -> nil
   end
 
-  llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
+  llm_config = Application.get_env(:agentic_assistant_platform_ve, :llm, [])
   openrouter_config = Keyword.get(llm_config, :openrouter, [])
 
   openrouter_config =
@@ -158,7 +158,7 @@ if config_env() != :test do
       end
     end)
 
-  config :chatbot_hub_ve,
+  config :agentic_assistant_platform_ve,
          :llm,
          llm_config
          |> Keyword.put(:openrouter, openrouter_config)
@@ -189,9 +189,9 @@ if config_env() != :test do
          end)
 end
 
-rag_config = Application.get_env(:chatbot_hub_ve, :rag, [])
+rag_config = Application.get_env(:agentic_assistant_platform_ve, :rag, [])
 bumblebee_config = Keyword.get(rag_config, :bumblebee, [])
-llm_config = Application.get_env(:chatbot_hub_ve, :llm, [])
+llm_config = Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 live_qa_config = Keyword.get(llm_config, :live_qa, [])
 
 rag_config =
@@ -228,7 +228,7 @@ rag_config =
     rag_config
   end
 
-config :chatbot_hub_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
+config :agentic_assistant_platform_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
 
 live_qa_config =
   live_qa_config
@@ -252,10 +252,10 @@ live_qa_config =
     end
   end)
 
-config :chatbot_hub_ve, :llm, Keyword.put(llm_config, :live_qa, live_qa_config)
+config :agentic_assistant_platform_ve, :llm, Keyword.put(llm_config, :live_qa, live_qa_config)
 
 openrouter_model_validation_config =
-  :chatbot_hub_ve
+  :agentic_assistant_platform_ve
   |> Application.get_env(:openrouter_model_validation, [])
   |> then(fn config ->
     case System.get_env("OPENROUTER_VALIDATION_TENANT_PUBLIC_ID") do
@@ -282,7 +282,9 @@ openrouter_model_validation_config =
     end
   end)
 
-config :chatbot_hub_ve, :openrouter_model_validation, openrouter_model_validation_config
+config :agentic_assistant_platform_ve,
+       :openrouter_model_validation,
+       openrouter_model_validation_config
 
 if sentry_dsn = System.get_env("SENTRY_DSN") do
   sentry_environment = System.get_env("SENTRY_ENVIRONMENT") || to_string(config_env())
@@ -303,7 +305,7 @@ if config_env() == :prod do
 
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
-  config :chatbot_hub_ve, ChatbotHubVe.Repo,
+  config :agentic_assistant_platform_ve, ChatbotHubVe.Repo,
     # ssl: true,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
@@ -349,11 +351,11 @@ if config_env() == :prod do
 
   url_port = String.to_integer(System.get_env("PHX_URL_PORT") || default_url_port)
 
-  config :chatbot_hub_ve, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
-  config :chatbot_hub_ve, :token_digest_secret, token_digest_secret
-  config :chatbot_hub_ve, ChatbotHubVe.Vault, key: credentials_key
+  config :agentic_assistant_platform_ve, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
+  config :agentic_assistant_platform_ve, :token_digest_secret, token_digest_secret
+  config :agentic_assistant_platform_ve, ChatbotHubVe.Vault, key: credentials_key
 
-  config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+  config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
     url: [host: host, port: url_port, scheme: scheme],
     http: [
       # Enable IPv6 and bind on all interfaces.
@@ -370,7 +372,7 @@ if config_env() == :prod do
   # To get SSL working, you will need to add the `https` key
   # to your endpoint configuration:
   #
-  #     config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+  #     config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   #       https: [
   #         ...,
   #         port: 443,
@@ -392,7 +394,7 @@ if config_env() == :prod do
   # We also recommend setting `force_ssl` in your config/prod.exs,
   # ensuring no data is ever sent via http, always redirecting to https:
   #
-  #     config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+  #     config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   #       force_ssl: [hsts: true]
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
@@ -402,7 +404,7 @@ if config_env() == :prod do
   # In production you need to configure the mailer to use a different adapter.
   # Here is an example configuration for Mailgun:
   #
-  #     config :chatbot_hub_ve, ChatbotHubVe.Mailer,
+  #     config :agentic_assistant_platform_ve, ChatbotHubVe.Mailer,
   #       adapter: Swoosh.Adapters.Mailgun,
   #       api_key: System.get_env("MAILGUN_API_KEY"),
   #       domain: System.get_env("MAILGUN_DOMAIN")

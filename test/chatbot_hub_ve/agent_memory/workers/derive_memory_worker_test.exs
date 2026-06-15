@@ -9,10 +9,10 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorkerTest do
   alias ChatbotHubVe.Chat.TurnLifecycle
 
   setup do
-    original_config = Application.get_env(:chatbot_hub_ve, :agent_memory, [])
+    original_config = Application.get_env(:agentic_assistant_platform_ve, :agent_memory, [])
 
     on_exit(fn ->
-      Application.put_env(:chatbot_hub_ve, :agent_memory, original_config)
+      Application.put_env(:agentic_assistant_platform_ve, :agent_memory, original_config)
     end)
   end
 
@@ -158,11 +158,11 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DeriveMemoryWorkerTest do
   end
 
   defp put_derivation_enabled(enabled?) do
-    config = Application.get_env(:chatbot_hub_ve, :agent_memory, [])
+    config = Application.get_env(:agentic_assistant_platform_ve, :agent_memory, [])
     derivation = config |> Keyword.get(:derivation, []) |> Keyword.put(:enabled, enabled?)
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :agent_memory,
       Keyword.put(config, :derivation, derivation)
     )

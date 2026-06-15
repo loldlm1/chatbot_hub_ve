@@ -65,7 +65,7 @@ for relative_path <- [
     ],
     static_root <- [
       Path.join(project_root, "priv/static"),
-      Application.app_dir(:chatbot_hub_ve, "priv/static")
+      Application.app_dir(:agentic_assistant_platform_ve, "priv/static")
     ] do
   _ignored = File.rm(Path.join(static_root, relative_path))
 end
@@ -78,7 +78,7 @@ for relative_path <- [
       "assets/js/widget_loader.js"
     ] do
   source = Path.join([project_root, "priv/static", relative_path])
-  destination = Path.join([Application.app_dir(:chatbot_hub_ve, "priv/static"), relative_path])
+  destination = Path.join([Application.app_dir(:agentic_assistant_platform_ve, "priv/static"), relative_path])
 
   same_file? =
     case {File.stat(source), File.stat(destination)} do
@@ -98,16 +98,16 @@ for relative_path <- [
 end
 
 endpoint_config =
-  :chatbot_hub_ve
+  :agentic_assistant_platform_ve
   |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)
   |> Keyword.put(:server, true)
   |> Keyword.put(:check_origin, false)
   |> Keyword.put(:url, host: "localhost", port: port, scheme: "http")
   |> Keyword.put(:http, ip: {127, 0, 0, 1}, port: port)
 
-Application.put_env(:chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
+Application.put_env(:agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
 
-{:ok, _apps} = Application.ensure_all_started(:chatbot_hub_ve)
+{:ok, _apps} = Application.ensure_all_started(:agentic_assistant_platform_ve)
 Phase54BrowserEndpoint.ensure_started!(port)
 
 :ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)

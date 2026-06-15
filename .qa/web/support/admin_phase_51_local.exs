@@ -68,22 +68,22 @@ end
 for relative_path <- ["assets/css/app.css.gz", "assets/js/app.js.gz"],
     static_root <- [
       Path.join(project_root, "priv/static"),
-      Application.app_dir(:chatbot_hub_ve, "priv/static")
+      Application.app_dir(:agentic_assistant_platform_ve, "priv/static")
     ] do
   _ignored = File.rm(Path.join(static_root, relative_path))
 end
 
 endpoint_config =
-  :chatbot_hub_ve
+  :agentic_assistant_platform_ve
   |> Application.fetch_env!(ChatbotHubVeWeb.Endpoint)
   |> Keyword.put(:server, true)
   |> Keyword.put(:check_origin, false)
   |> Keyword.put(:url, host: "localhost", port: 4002, scheme: "http")
   |> Keyword.put(:http, ip: {127, 0, 0, 1}, port: 4002)
 
-Application.put_env(:chatbot_hub_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
+Application.put_env(:agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint, endpoint_config)
 
-{:ok, _apps} = Application.ensure_all_started(:chatbot_hub_ve)
+{:ok, _apps} = Application.ensure_all_started(:agentic_assistant_platform_ve)
 Phase51BrowserEndpoint.ensure_started!(4002)
 
 :ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)

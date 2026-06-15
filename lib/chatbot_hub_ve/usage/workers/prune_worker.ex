@@ -43,7 +43,7 @@ defmodule ChatbotHubVe.Usage.Workers.PruneWorker do
 
   defp default_cutoff do
     days =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:retention, [])
       |> Keyword.get(:usage_event_retention_days, 90)
 

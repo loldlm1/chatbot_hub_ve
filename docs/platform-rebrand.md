@@ -2,9 +2,10 @@
 
 The product identity is **Agentic Assistant Platform VE**.
 
-The current OTP application name remains `chatbot_hub_ve` and the Elixir
-namespace remains `ChatbotHubVe` during Phase 54. Those names are technical
-runtime identifiers, not the product boundary.
+Phase 55 has started the technical rename. The OTP application name is now
+`agentic_assistant_platform_ve`; the Elixir namespace remains `ChatbotHubVe`
+until the namespace sprint completes. These names are technical runtime
+identifiers, not the product boundary.
 
 ## Product Positioning
 
@@ -26,12 +27,12 @@ The platform boundary is broader than e-commerce:
 
 ## Internal Name Policy
 
-Phase 54 uses product-facing copy and documentation that say Agentic Assistant
-Platform VE, while preserving internal runtime names:
+Phase 55 uses product-facing copy and documentation that say Agentic Assistant
+Platform VE while moving internal runtime names in ordered sprints:
 
-- OTP app: `chatbot_hub_ve`
+- OTP app: `agentic_assistant_platform_ve`
 - Elixir namespace: `ChatbotHubVe`
-- Release binary: `bin/chatbot_hub_ve`
+- Release binary: `bin/agentic_assistant_platform_ve`
 - Existing tenant widget public contracts: `/widget/v1/embed.js`,
   `window.ChatbotHubVeWidget`, `chv:*` storage keys, `.chv-*` CSS hooks, and
   current widget API/SSE names

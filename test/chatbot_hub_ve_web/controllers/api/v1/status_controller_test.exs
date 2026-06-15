@@ -6,7 +6,7 @@ defmodule ChatbotHubVeWeb.Api.V1.StatusControllerTest do
 
     assert %{
              "api_version" => "v1",
-             "app" => "chatbot_hub_ve",
+             "app" => "agentic_assistant_platform_ve",
              "first_vertical" => "ecommerce",
              "status" => "ok"
            } = json_response(conn, 200)

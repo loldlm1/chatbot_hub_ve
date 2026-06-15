@@ -5,7 +5,7 @@ defmodule ChatbotHubVe.AgentMemory.TelemetryTest do
   alias ChatbotHubVe.Usage.Event, as: UsageEvent
 
   test "emits only allowlisted AgentMemory telemetry metadata" do
-    event_name = [:chatbot_hub_ve, :agent_memory, :ingest, :stop]
+    event_name = [:agentic_assistant_platform_ve, :agent_memory, :ingest, :stop]
     handler_id = "agent-memory-telemetry-#{System.unique_integer([:positive])}"
     test_pid = self()
 

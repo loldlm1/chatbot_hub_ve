@@ -146,7 +146,7 @@ defmodule ChatbotHubVe.RAG.Embeddings.Providers.Bumblebee do
   defp default_serving_name, do: ChatbotHubVe.RAG.Embeddings.Serving
 
   defp bumblebee_config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:rag, [])
     |> Keyword.get(:bumblebee, [])
   end

@@ -5,7 +5,7 @@ defmodule ChatbotHubVeWeb.HealthControllerTest do
     conn = get(conn, ~p"/up")
 
     assert %{
-             "app" => "chatbot_hub_ve",
+             "app" => "agentic_assistant_platform_ve",
              "status" => "ok"
            } = json_response(conn, 200)
   end

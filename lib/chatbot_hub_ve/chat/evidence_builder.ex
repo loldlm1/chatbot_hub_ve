@@ -438,7 +438,7 @@ defmodule ChatbotHubVe.Chat.EvidenceBuilder do
   end
 
   defp minimum_sufficient_score do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:rag, [])
     |> Keyword.get(:minimum_sufficient_evidence_score, @default_minimum_sufficient_score)
   end

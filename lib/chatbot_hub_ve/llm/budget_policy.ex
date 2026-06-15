@@ -106,13 +106,13 @@ defmodule ChatbotHubVe.LLM.BudgetPolicy do
   end
 
   defp budget_config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:budget, [])
   end
 
   defp live_qa_config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:live_qa, [])
   end

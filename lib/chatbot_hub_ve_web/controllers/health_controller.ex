@@ -4,7 +4,7 @@ defmodule ChatbotHubVeWeb.HealthController do
   def show(conn, _params) do
     json(conn, %{
       status: "ok",
-      app: "chatbot_hub_ve"
+      app: "agentic_assistant_platform_ve"
     })
   end
 end

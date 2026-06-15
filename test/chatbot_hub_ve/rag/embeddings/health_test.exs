@@ -4,14 +4,14 @@ defmodule ChatbotHubVe.RAG.Embeddings.HealthTest do
   alias ChatbotHubVe.RAG.Embeddings.Health
 
   test "runtime_summary/0 reports bumblebee semantic expectation safely" do
-    original = Application.get_env(:chatbot_hub_ve, :rag)
+    original = Application.get_env(:agentic_assistant_platform_ve, :rag)
 
     on_exit(fn ->
-      Application.put_env(:chatbot_hub_ve, :rag, original)
+      Application.put_env(:agentic_assistant_platform_ve, :rag, original)
     end)
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :rag,
       Keyword.merge(original,
         embedding_provider: :bumblebee,

@@ -7,13 +7,13 @@
 # General application configuration
 import Config
 
-config :chatbot_hub_ve,
+config :agentic_assistant_platform_ve,
   ecto_repos: [ChatbotHubVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
-config :chatbot_hub_ve, ChatbotHubVe.Repo, types: ChatbotHubVe.PostgrexTypes
+config :agentic_assistant_platform_ve, ChatbotHubVe.Repo, types: ChatbotHubVe.PostgrexTypes
 
-config :chatbot_hub_ve, Oban,
+config :agentic_assistant_platform_ve, Oban,
   repo: ChatbotHubVe.Repo,
   queues: [
     default: 10,
@@ -38,7 +38,7 @@ config :chatbot_hub_ve, Oban,
      ]}
   ]
 
-config :chatbot_hub_ve, :llm,
+config :agentic_assistant_platform_ve, :llm,
   default_provider: :fake,
   default_model: "fake:test",
   providers: [
@@ -108,7 +108,7 @@ config :chatbot_hub_ve, :llm,
     }
   ]
 
-config :chatbot_hub_ve, :agent_memory,
+config :agentic_assistant_platform_ve, :agent_memory,
   derivation: [
     enabled: true,
     provider: :fake,
@@ -136,12 +136,12 @@ config :chatbot_hub_ve, :agent_memory,
     max_observations: 120
   ]
 
-config :chatbot_hub_ve, :openrouter_model_validation,
+config :agentic_assistant_platform_ve, :openrouter_model_validation,
   tenant_public_id: nil,
   max_live_attempts: 5,
   workflow_prompt: "Busco un producto disponible para validar el flujo completo."
 
-config :chatbot_hub_ve, :rag,
+config :agentic_assistant_platform_ve, :rag,
   top_k: 5,
   use_chunks: true,
   embedding_provider: :local,
@@ -163,7 +163,7 @@ config :chatbot_hub_ve, :rag,
   retrieval_cache: [
     enabled: true,
     ttl_ms: 60_000,
-    table: :chatbot_hub_ve_rag_cache
+    table: :agentic_assistant_platform_ve_rag_cache
   ],
   bumblebee: [
     enabled: false,
@@ -179,13 +179,13 @@ config :chatbot_hub_ve, :rag,
     defn_options: [compiler: EXLA]
   ]
 
-config :chatbot_hub_ve, :chat,
+config :agentic_assistant_platform_ve, :chat,
   recent_message_retention_days: 7,
   max_user_message_characters: 1_500,
   max_assistant_message_characters: 2_000,
   widget_turn_deadline_ms: 110_000
 
-config :chatbot_hub_ve, :retention,
+config :agentic_assistant_platform_ve, :retention,
   chat_message_retention_days: 7,
   stale_session_retention_days: 7,
   usage_event_retention_days: 90,
@@ -195,11 +195,11 @@ config :chatbot_hub_ve, :retention,
   attempt_io_audit_retention_days: 7,
   integration_event_retention_days: 90
 
-config :chatbot_hub_ve, :rate_limit,
+config :agentic_assistant_platform_ve, :rate_limit,
   clean_period: :timer.minutes(1),
   key_older_than: :timer.hours(1)
 
-config :chatbot_hub_ve, :widget_rate_limits,
+config :agentic_assistant_platform_ve, :widget_rate_limits,
   session_create: [scale: :timer.minutes(1), limit: 10],
   session_snapshot: [scale: :timer.minutes(1), limit: 60],
   message_create: [scale: :timer.minutes(1), limit: 30],
@@ -212,12 +212,12 @@ config :sentry,
   enable_source_code_context: true,
   root_source_code_paths: [File.cwd!()]
 
-config :chatbot_hub_ve, :integration_webhooks, timestamp_tolerance_seconds: 300
+config :agentic_assistant_platform_ve, :integration_webhooks, timestamp_tolerance_seconds: 300
 
-config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
+config :agentic_assistant_platform_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.HttpClient
 
 # Configure the endpoint
-config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
@@ -234,12 +234,12 @@ config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
 #
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
-config :chatbot_hub_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Local
+config :agentic_assistant_platform_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Local
 
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.25.4",
-  chatbot_hub_ve: [
+  agentic_assistant_platform_ve: [
     args:
       ~w(js/app.js js/widget_loader.ts js/widget_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
@@ -251,14 +251,14 @@ config :tailwind,
   version: "4.1.12",
   version_check: false,
   path: Path.expand("../assets/node_modules/.bin/tailwindcss", __DIR__),
-  chatbot_hub_ve: [
+  agentic_assistant_platform_ve: [
     args: ~w(
       --input=assets/css/app.css
       --output=priv/static/assets/css/app.css
     ),
     cd: Path.expand("..", __DIR__)
   ],
-  chatbot_hub_ve_widget: [
+  agentic_assistant_platform_ve_widget: [
     args: ~w(
       --input=assets/css/widget.css
       --output=priv/static/assets/css/widget.css

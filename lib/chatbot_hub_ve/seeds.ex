@@ -27,7 +27,7 @@ defmodule ChatbotHubVe.Seeds do
   alias ChatbotHubVe.Tenants.Tenant
   alias ChatbotHubVe.Tenants.TenantOrigin
 
-  @app :chatbot_hub_ve
+  @app :agentic_assistant_platform_ve
   @seed_contract "phase51_sprint16_model_catalog"
   @phase54_seed_contract "phase54_staging_organization_widget_setup"
   @phase54_default_origin "http://82.39.186.26:34159"

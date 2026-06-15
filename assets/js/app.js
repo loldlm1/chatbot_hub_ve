@@ -22,7 +22,7 @@ import "phoenix_html"
 // Establish Phoenix Socket and LiveView configuration.
 import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
-import {hooks as colocatedHooks} from "phoenix-colocated/chatbot_hub_ve"
+import {hooks as colocatedHooks} from "phoenix-colocated/agentic_assistant_platform_ve"
 import topbar from "../vendor/topbar"
 
 const themeStorageKey = "phx:theme"

@@ -52,7 +52,7 @@ defmodule ChatbotHubVeWeb.Plugs.WidgetRateLimit do
 
   defp limit_for(mode) do
     config =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:widget_rate_limits, [])
       |> Keyword.fetch!(mode)
 

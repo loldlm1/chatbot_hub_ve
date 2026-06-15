@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.Repo do
   use Ecto.Repo,
-    otp_app: :chatbot_hub_ve,
+    otp_app: :agentic_assistant_platform_ve,
     adapter: Ecto.Adapters.Postgres
 end

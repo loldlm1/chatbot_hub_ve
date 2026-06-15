@@ -2,4 +2,4 @@
 set -eu
 
 cd -P -- "$(dirname -- "$0")"
-PHX_SERVER=true exec ./chatbot_hub_ve start
+PHX_SERVER=true exec ./agentic_assistant_platform_ve start

@@ -241,7 +241,7 @@ defmodule ChatbotHubVe.Chat.SessionStore do
   defp public_id_collision?(changeset), do: Keyword.has_key?(changeset.errors, :public_id)
 
   defp recent_message_retention_days do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:chat, [])
     |> Keyword.get(:recent_message_retention_days, 7)
   end

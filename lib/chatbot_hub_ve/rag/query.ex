@@ -78,7 +78,7 @@ defmodule ChatbotHubVe.RAG.Query do
   defp normalize_top_k(_value), do: default_top_k()
 
   defp default_top_k do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:rag, [])
     |> Keyword.get(:top_k, 5)
   end

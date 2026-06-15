@@ -864,7 +864,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidator do
   end
 
   defp validation_config do
-    Application.get_env(:chatbot_hub_ve, :openrouter_model_validation, [])
+    Application.get_env(:agentic_assistant_platform_ve, :openrouter_model_validation, [])
   end
 
   defp validation_tenant_public_id(opts) do

@@ -1,6 +1,6 @@
 defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
   def config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:openrouter, [])
     |> merge_system_env()
@@ -143,6 +143,6 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig do
   defp parse_positive_integer(_value), do: nil
 
   defp system_env_enabled? do
-    Application.get_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
+    Application.get_env(:agentic_assistant_platform_ve, :provider_system_env_enabled, true)
   end
 end

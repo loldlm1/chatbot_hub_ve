@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.Integrations.Workers.PruneEventsWorker do
 
   defp cutoff(_args) do
     days =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:retention, [])
       |> Keyword.get(:integration_event_retention_days, 90)
 

@@ -9,9 +9,9 @@ The product name is broader than e-commerce so the core can support future
 verticals without another product rebrand. Keep reusable concerns in core
 platform contexts and isolate e-commerce code under explicit contexts.
 
-The OTP app name remains `chatbot_hub_ve` and the Elixir namespace remains
-`ChatbotHubVe` during Phase 54. See `docs/platform-rebrand.md` for the technical
-rename gate.
+The OTP app name is `agentic_assistant_platform_ve`; the Elixir namespace
+remains `ChatbotHubVe` until the namespace sprint completes. See
+`docs/platform-rebrand.md` for the technical rename gate.
 
 Phase 55 changes the technical namespace to `agentic_assistant_platform_ve` /
 `AgenticAssistantPlatformVe` and removes old public `ChatbotHub` / `chv` names

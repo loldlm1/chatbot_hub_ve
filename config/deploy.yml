@@ -88,5 +88,5 @@ aliases:
   migrate: app exec -p --reuse "bin/migrate"
   bootstrap: app exec -p "bin/bootstrap"
   reset: app exec -p "bin/reset"
-  shell: app exec -i --reuse "bin/chatbot_hub_ve remote"
+  shell: app exec -i --reuse "bin/agentic_assistant_platform_ve remote"
   logs: app logs -f

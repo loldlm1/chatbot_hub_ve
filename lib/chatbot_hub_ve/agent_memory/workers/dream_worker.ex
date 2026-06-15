@@ -84,7 +84,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DreamWorker do
   end
 
   defp enabled? do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:agent_memory, [])
     |> Keyword.get(:dream, [])
     |> Keyword.get(:enabled, true)
@@ -97,7 +97,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.DreamWorker do
   end
 
   defp config_value(key, default) do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:agent_memory, [])
     |> Keyword.get(:dream, [])
     |> Keyword.get(key, default)

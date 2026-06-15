@@ -619,7 +619,7 @@ defmodule ChatbotHubVe.Operations.OpenRouterStrictSchemaProbe do
   defp normalize_csv(_value), do: []
 
   defp default_max_output_tokens(_phase) do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:max_output_tokens, 2_000)
   end

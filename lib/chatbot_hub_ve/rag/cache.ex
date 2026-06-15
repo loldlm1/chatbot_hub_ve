@@ -5,7 +5,7 @@ defmodule ChatbotHubVe.RAG.Cache do
   alias ChatbotHubVe.RAG.Query
   alias ChatbotHubVe.RAG.RetrievalScope
 
-  @default_table :chatbot_hub_ve_rag_cache
+  @default_table :agentic_assistant_platform_ve_rag_cache
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -85,7 +85,7 @@ defmodule ChatbotHubVe.RAG.Cache do
   defp monotonic_ms, do: System.monotonic_time(:millisecond)
 
   defp cache_config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:rag, [])
     |> Keyword.get(:retrieval_cache, [])
   end

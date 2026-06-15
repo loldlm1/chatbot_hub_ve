@@ -16,5 +16,5 @@ defmodule ChatbotHubVe.LLM.RetryPolicy do
   defp normalize_max_attempts(value) when is_integer(value) and value > 0, do: min(value, 3)
   defp normalize_max_attempts(_value), do: 1
 
-  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+  defp llm_config, do: Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 end

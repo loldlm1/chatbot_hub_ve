@@ -11,7 +11,7 @@ defmodule ChatbotHubVe.AgentMemory.Telemetry do
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Usage
 
-  @event_prefix [:chatbot_hub_ve, :agent_memory]
+  @event_prefix [:agentic_assistant_platform_ve, :agent_memory]
 
   @metadata_keys ~w(
       accepted_count

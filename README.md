@@ -8,7 +8,7 @@ the tenant catalogs allowed by explicit knowledge scopes.
 ## Project Identity
 
 - Product name: **Agentic Assistant Platform VE**
-- OTP app: `chatbot_hub_ve`
+- OTP app: `agentic_assistant_platform_ve`
 - Elixir namespace: `ChatbotHubVe`
 - Technical rebrand: deferred to the Phase 55 rename gate
 - First vertical: e-commerce

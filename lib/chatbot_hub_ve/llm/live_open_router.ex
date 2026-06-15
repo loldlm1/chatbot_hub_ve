@@ -107,7 +107,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
 
   defp runtime_provider_profile(model) do
     model_profile(model) ||
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
       |> Keyword.get(:provider, %{})
@@ -117,7 +117,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
 
   defp runtime_data_collection do
     value =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
       |> Keyword.get(:provider, %{})
@@ -128,7 +128,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
 
   defp runtime_provider_ignores(model) do
     ignores =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
       |> Keyword.get(:provider_ignores, %{})
@@ -141,7 +141,7 @@ defmodule ChatbotHubVe.LLM.LiveOpenRouter do
 
   defp model_profile(model) when is_binary(model) do
     openrouter_config =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
 

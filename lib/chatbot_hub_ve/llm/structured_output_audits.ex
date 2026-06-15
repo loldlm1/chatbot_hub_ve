@@ -267,7 +267,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
 
   defp expires_at do
     days =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:retention, [])
       |> Keyword.get(:structured_output_audit_retention_days, 7)
 

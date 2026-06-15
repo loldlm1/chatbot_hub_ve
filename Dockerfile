@@ -78,7 +78,7 @@ WORKDIR /app
 RUN mkdir -p /app/.cache \
   && chown -R nobody:root /app
 
-COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/chatbot_hub_ve ./
+COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/agentic_assistant_platform_ve ./
 
 USER nobody
 

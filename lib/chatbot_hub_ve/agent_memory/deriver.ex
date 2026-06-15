@@ -156,7 +156,7 @@ defmodule ChatbotHubVe.AgentMemory.Deriver do
   end
 
   defp config_value(key, default) do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:agent_memory, [])
     |> Keyword.get(:derivation, [])
     |> Keyword.get(key, default)

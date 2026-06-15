@@ -26,9 +26,10 @@ database_config =
   )
 
 # Configure your database
-config :chatbot_hub_ve, ChatbotHubVe.Repo, database_config
+config :agentic_assistant_platform_ve, ChatbotHubVe.Repo, database_config
 
-config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+config :agentic_assistant_platform_ve, ChatbotHubVe.Vault,
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 # For development, we disable any cache and enable
 # debugging and code reloading.
@@ -36,7 +37,7 @@ config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 # The watchers configuration can be used to run external
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
-config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}],
@@ -45,8 +46,10 @@ config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
   debug_errors: true,
   secret_key_base: "L+wPlHejFB56XnUKDu//myRcXomDv/bXDyhUYtxbDPY0OnB2EqQBkK+S2vAJFEQd",
   watchers: [
-    esbuild: {Esbuild, :install_and_run, [:chatbot_hub_ve, ~w(--sourcemap=inline --watch)]},
-    tailwind: {Tailwind, :install_and_run, [:chatbot_hub_ve, ~w(--watch)]}
+    esbuild:
+      {Esbuild, :install_and_run,
+       [:agentic_assistant_platform_ve, ~w(--sourcemap=inline --watch)]},
+    tailwind: {Tailwind, :install_and_run, [:agentic_assistant_platform_ve, ~w(--watch)]}
   ]
 
 # ## SSL Support
@@ -73,7 +76,7 @@ config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
 # different ports.
 
 # Reload browser tabs when matching files change.
-config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   live_reload: [
     web_console_logger: true,
     patterns: [
@@ -88,7 +91,7 @@ config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
   ]
 
 # Enable dev routes for dashboard and mailbox
-config :chatbot_hub_ve, dev_routes: true
+config :agentic_assistant_platform_ve, dev_routes: true
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"

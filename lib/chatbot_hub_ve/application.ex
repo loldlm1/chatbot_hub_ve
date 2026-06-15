@@ -12,16 +12,18 @@ defmodule ChatbotHubVe.Application do
         ChatbotHubVeWeb.Telemetry,
         ChatbotHubVe.Vault,
         ChatbotHubVe.Repo,
-        {Oban, Application.fetch_env!(:chatbot_hub_ve, Oban)},
-        {ChatbotHubVe.RateLimit, Application.fetch_env!(:chatbot_hub_ve, :rate_limit)},
+        {Oban, Application.fetch_env!(:agentic_assistant_platform_ve, Oban)},
+        {ChatbotHubVe.RateLimit,
+         Application.fetch_env!(:agentic_assistant_platform_ve, :rate_limit)},
         ChatbotHubVe.LLM.ConcurrencyLimiter,
         ChatbotHubVe.LLM.ProviderPacer,
         {ChatbotHubVe.RAG.Cache,
-         Application.fetch_env!(:chatbot_hub_ve, :rag)[:retrieval_cache] || []}
+         Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}
       ]
       |> Kernel.++(ChatbotHubVe.RAG.Embeddings.Serving.children())
       |> Kernel.++([
-        {DNSCluster, query: Application.get_env(:chatbot_hub_ve, :dns_cluster_query) || :ignore},
+        {DNSCluster,
+         query: Application.get_env(:agentic_assistant_platform_ve, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: ChatbotHubVe.PubSub},
         # Start a worker by calling: ChatbotHubVe.Worker.start_link(arg)
         # {ChatbotHubVe.Worker, arg},

@@ -5,14 +5,14 @@ defmodule ChatbotHubVe.RAG.Embeddings.Providers.BumblebeeTest do
 
   test "uses configured bumblebee model id when no model override is provided" do
     scope = scope_fixture()
-    previous_rag_config = Application.get_env(:chatbot_hub_ve, :rag)
+    previous_rag_config = Application.get_env(:agentic_assistant_platform_ve, :rag)
 
     on_exit(fn ->
-      Application.put_env(:chatbot_hub_ve, :rag, previous_rag_config)
+      Application.put_env(:agentic_assistant_platform_ve, :rag, previous_rag_config)
     end)
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :rag,
       previous_rag_config
       |> Keyword.put(:embedding_provider, :bumblebee)

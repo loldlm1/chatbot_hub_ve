@@ -215,10 +215,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
 
   describe "GET /api/v1/widget/sessions/:session_id" do
     test "uses a separate bounded bucket for session snapshots" do
-      original_limits = Application.fetch_env!(:chatbot_hub_ve, :widget_rate_limits)
+      original_limits =
+        Application.fetch_env!(:agentic_assistant_platform_ve, :widget_rate_limits)
 
       Application.put_env(
-        :chatbot_hub_ve,
+        :agentic_assistant_platform_ve,
         :widget_rate_limits,
         original_limits
         |> Keyword.put(:session_create, scale: :timer.minutes(10), limit: 1)
@@ -226,7 +227,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       )
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :widget_rate_limits, original_limits)
+        Application.put_env(:agentic_assistant_platform_ve, :widget_rate_limits, original_limits)
       end)
 
       %{tenant: tenant, origin: origin, raw_token: raw_token} = widget_setup()
@@ -444,14 +445,14 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
 
     test "fake widget mode does not depend on the global OpenRouter default", %{conn: conn} do
-      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
       end)
 
       Application.put_env(
-        :chatbot_hub_ve,
+        :agentic_assistant_platform_ve,
         :llm,
         original_config
         |> Keyword.put(:default_provider, :openrouter)
@@ -510,11 +511,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
 
     test "uses tenant live OpenRouter catalog settings when explicitly enabled", %{conn: conn} do
-      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
       bypass = Bypass.open()
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
       end)
 
       configure_openrouter_test_endpoint(original_config, bypass)
@@ -676,11 +677,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     test "returns provider rate-limit retry metadata without exposing provider secrets", %{
       conn: conn
     } do
-      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
       bypass = Bypass.open()
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
       end)
 
       configure_openrouter_test_endpoint(original_config, bypass)
@@ -743,10 +744,10 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     test "returns a safe assistant unavailable error when provider configuration fails", %{
       conn: conn
     } do
-      original_config = Application.get_env(:chatbot_hub_ve, :llm)
+      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :llm, original_config)
+        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
       end)
 
       openrouter_config =
@@ -755,7 +756,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
         |> Keyword.put(:api_key, nil)
 
       Application.put_env(
-        :chatbot_hub_ve,
+        :agentic_assistant_platform_ve,
         :llm,
         Keyword.put(original_config, :openrouter, openrouter_config)
       )
@@ -810,10 +811,11 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
     end
 
     test "rate limits repeated stream submissions" do
-      original_limits = Application.fetch_env!(:chatbot_hub_ve, :widget_rate_limits)
+      original_limits =
+        Application.fetch_env!(:agentic_assistant_platform_ve, :widget_rate_limits)
 
       Application.put_env(
-        :chatbot_hub_ve,
+        :agentic_assistant_platform_ve,
         :widget_rate_limits,
         Keyword.update!(original_limits, :message_stream, fn limits ->
           Keyword.put(limits, :scale, :timer.minutes(10))
@@ -821,7 +823,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       )
 
       on_exit(fn ->
-        Application.put_env(:chatbot_hub_ve, :widget_rate_limits, original_limits)
+        Application.put_env(:agentic_assistant_platform_ve, :widget_rate_limits, original_limits)
       end)
 
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
@@ -1272,7 +1274,7 @@ defmodule ChatbotHubVeWeb.Api.V1.WidgetControllerTest do
       )
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :llm,
       Keyword.put(original_config, :openrouter, openrouter_config)
     )

@@ -76,7 +76,7 @@ defmodule ChatbotHubVe.AgentMemory.Workers.PruneMemoryWorkerTest do
         other_context |> event_attrs("expired-other") |> Map.put(:expires_at, past(now))
       )
 
-    event_name = [:chatbot_hub_ve, :agent_memory, :prune, :stop]
+    event_name = [:agentic_assistant_platform_ve, :agent_memory, :prune, :stop]
     handler_id = "agent-memory-prune-#{System.unique_integer([:positive])}"
     test_pid = self()
 

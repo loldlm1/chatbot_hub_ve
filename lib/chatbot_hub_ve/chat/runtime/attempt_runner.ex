@@ -491,7 +491,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   defp widget_turn_provider_timeout_ceiling_ms do
     deadline_ms =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:chat, [])
       |> Keyword.get(:widget_turn_deadline_ms, 110_000)
 
@@ -499,7 +499,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   defp openrouter_config do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:openrouter, [])
   end
@@ -760,14 +760,14 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
 
   defp openrouter_models(route, llm_opts) do
     llm_opts[:models] ||
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:openrouter, [])
       |> Keyword.get(:models, [route.model])
   end
 
   defp default_llm_model do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:default_model, "unknown")
   end

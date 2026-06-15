@@ -372,16 +372,17 @@ defmodule ChatbotHubVe.Operations.OpenRouterModelValidatorTest do
   end
 
   defp with_validation_config(overrides) do
-    original = Application.get_env(:chatbot_hub_ve, :openrouter_model_validation, [])
+    original =
+      Application.get_env(:agentic_assistant_platform_ve, :openrouter_model_validation, [])
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :openrouter_model_validation,
       Keyword.merge(original, overrides)
     )
 
     on_exit(fn ->
-      Application.put_env(:chatbot_hub_ve, :openrouter_model_validation, original)
+      Application.put_env(:agentic_assistant_platform_ve, :openrouter_model_validation, original)
     end)
   end
 

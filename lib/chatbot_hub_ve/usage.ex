@@ -737,7 +737,7 @@ defmodule ChatbotHubVe.Usage do
 
   defp emit_usage_telemetry(%Event{} = event) do
     ChatbotHubVe.Telemetry.execute(
-      [:chatbot_hub_ve, :usage, :event],
+      [:agentic_assistant_platform_ve, :usage, :event],
       %{count: 1},
       %{
         tenant_id: event.tenant_id,

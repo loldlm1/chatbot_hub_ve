@@ -332,13 +332,13 @@ defmodule ChatbotHubVe.Chat.MessageStore do
   end
 
   defp max_user_message_characters do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:chat, [])
     |> Keyword.get(:max_user_message_characters, 1_500)
   end
 
   defp max_assistant_message_characters do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:chat, [])
     |> Keyword.get(:max_assistant_message_characters, 1_200)
   end

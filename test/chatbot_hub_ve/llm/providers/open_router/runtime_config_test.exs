@@ -4,7 +4,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
   alias ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfig
 
   setup do
-    old_flag = Application.get_env(:chatbot_hub_ve, :provider_system_env_enabled)
+    old_flag = Application.get_env(:agentic_assistant_platform_ve, :provider_system_env_enabled)
 
     old_env =
       Map.new(env_names(), fn name ->
@@ -15,9 +15,13 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
       restore_env(old_env)
 
       if is_nil(old_flag) do
-        Application.delete_env(:chatbot_hub_ve, :provider_system_env_enabled)
+        Application.delete_env(:agentic_assistant_platform_ve, :provider_system_env_enabled)
       else
-        Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, old_flag)
+        Application.put_env(
+          :agentic_assistant_platform_ve,
+          :provider_system_env_enabled,
+          old_flag
+        )
       end
     end)
 
@@ -25,7 +29,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
   end
 
   test "merges OpenRouter runtime env when enabled" do
-    Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
+    Application.put_env(:agentic_assistant_platform_ve, :provider_system_env_enabled, true)
     System.put_env("OPENROUTER_API_KEY", "sk-runtime-test")
     System.put_env("OPENROUTER_MODELS", "openai/gpt-oss-20b:free, google/gemma-4-26b-a4b-it:free")
     System.put_env("OPENROUTER_MAX_COMPLETION_TOKENS", "4096")
@@ -53,7 +57,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
   end
 
   test "maps legacy provider strategy env values to provider profiles" do
-    Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, true)
+    Application.put_env(:agentic_assistant_platform_ve, :provider_system_env_enabled, true)
     System.put_env("OPENROUTER_PROVIDER_STRATEGY", "capability_throughput_price")
 
     config = RuntimeConfig.merge_system_env(provider: %{profile: "none"})
@@ -62,7 +66,7 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RuntimeConfigTest do
   end
 
   test "ignores provider system env when disabled" do
-    Application.put_env(:chatbot_hub_ve, :provider_system_env_enabled, false)
+    Application.put_env(:agentic_assistant_platform_ve, :provider_system_env_enabled, false)
     System.put_env("OPENROUTER_API_KEY", "sk-runtime-test")
 
     config = RuntimeConfig.merge_system_env(api_key: nil, models: ["openai/gpt-oss-120b"])

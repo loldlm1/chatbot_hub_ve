@@ -95,5 +95,5 @@ defmodule ChatbotHubVe.RAG.Embeddings do
   defp provider_to_string(provider) when is_binary(provider), do: provider
   defp provider_to_string(provider), do: inspect(provider)
 
-  defp rag_config, do: Application.get_env(:chatbot_hub_ve, :rag, [])
+  defp rag_config, do: Application.get_env(:agentic_assistant_platform_ve, :rag, [])
 end

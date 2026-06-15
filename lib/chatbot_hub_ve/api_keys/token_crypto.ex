@@ -77,7 +77,7 @@ defmodule ChatbotHubVe.ApiKeys.TokenCrypto do
   end
 
   defp token_digest_secret! do
-    case Application.get_env(:chatbot_hub_ve, :token_digest_secret) do
+    case Application.get_env(:agentic_assistant_platform_ve, :token_digest_secret) do
       secret when is_binary(secret) and byte_size(secret) > 0 ->
         secret
 

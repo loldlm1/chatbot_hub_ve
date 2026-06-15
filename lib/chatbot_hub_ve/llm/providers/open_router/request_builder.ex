@@ -310,5 +310,5 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
   defp openrouter_config, do: RuntimeConfig.config()
-  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+  defp llm_config, do: Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 end

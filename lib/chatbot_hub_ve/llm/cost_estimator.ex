@@ -112,5 +112,5 @@ defmodule ChatbotHubVe.LLM.CostEstimator do
   defp nonnegative(value) when is_integer(value) and value >= 0, do: value
   defp nonnegative(_value), do: 0
 
-  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+  defp llm_config, do: Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 end

@@ -642,7 +642,7 @@ defmodule ChatbotHubVe.Chat.TurnLifecycle do
   end
 
   defp turn_deadline_ms do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:chat, [])
     |> Keyword.get(:widget_turn_deadline_ms, 110_000)
   end

@@ -125,7 +125,7 @@ defmodule ChatbotHubVe.AdminOperations.ReadModelsTest do
     :ok =
       :telemetry.attach(
         handler_id,
-        [:chatbot_hub_ve, :repo, :query],
+        [:agentic_assistant_platform_ve, :repo, :query],
         fn _event, _measurements, _metadata, _config -> send(parent, :repo_query) end,
         nil
       )

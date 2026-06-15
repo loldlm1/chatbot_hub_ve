@@ -606,7 +606,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
 
   defp expires_at do
     days =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:retention, [])
       |> Keyword.get(:workflow_state_snapshot_retention_days, @retention_days)
 

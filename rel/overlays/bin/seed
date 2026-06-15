@@ -4,4 +4,4 @@ set -eu
 unset PHX_SERVER
 
 cd -P -- "$(dirname -- "$0")"
-exec ./chatbot_hub_ve eval ChatbotHubVe.Release.seed
+exec ./agentic_assistant_platform_ve eval ChatbotHubVe.Release.seed

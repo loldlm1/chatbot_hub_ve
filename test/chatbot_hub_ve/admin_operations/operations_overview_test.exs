@@ -203,8 +203,8 @@ defmodule ChatbotHubVe.AdminOperations.OperationsOverviewTest do
   end
 
   test "reports degraded dependencies even when no tenant activity exists" do
-    original_rag = Application.fetch_env!(:chatbot_hub_ve, :rag)
-    on_exit(fn -> Application.put_env(:chatbot_hub_ve, :rag, original_rag) end)
+    original_rag = Application.fetch_env!(:agentic_assistant_platform_ve, :rag)
+    on_exit(fn -> Application.put_env(:agentic_assistant_platform_ve, :rag, original_rag) end)
 
     degraded_bumblebee =
       original_rag
@@ -213,7 +213,7 @@ defmodule ChatbotHubVe.AdminOperations.OperationsOverviewTest do
       |> Keyword.put(:serving_name, {:local, __MODULE__.MissingEmbeddingServing})
 
     Application.put_env(
-      :chatbot_hub_ve,
+      :agentic_assistant_platform_ve,
       :rag,
       original_rag
       |> Keyword.put(:embedding_provider, :bumblebee)

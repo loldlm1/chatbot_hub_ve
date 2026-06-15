@@ -115,5 +115,5 @@ defmodule ChatbotHubVe.RAG.Scorer do
     |> Map.merge(opts |> Keyword.get(:retrieval_weights, %{}) |> Map.new())
   end
 
-  defp rag_config, do: Application.get_env(:chatbot_hub_ve, :rag, [])
+  defp rag_config, do: Application.get_env(:agentic_assistant_platform_ve, :rag, [])
 end

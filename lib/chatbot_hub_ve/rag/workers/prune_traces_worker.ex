@@ -28,7 +28,7 @@ defmodule ChatbotHubVe.RAG.Workers.PruneTracesWorker do
 
   defp cutoff(_args) do
     days =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:retention, [])
       |> Keyword.get(:retrieval_trace_retention_days, 30)
 

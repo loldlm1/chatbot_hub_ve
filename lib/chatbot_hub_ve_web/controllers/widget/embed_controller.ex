@@ -3,7 +3,11 @@ defmodule ChatbotHubVeWeb.Widget.EmbedController do
 
   # sobelow_skip ["Traversal.SendFile"]
   def show(conn, _params) do
-    path = Path.join(:code.priv_dir(:chatbot_hub_ve), "static/assets/js/widget_loader.js")
+    path =
+      Path.join(
+        :code.priv_dir(:agentic_assistant_platform_ve),
+        "static/assets/js/widget_loader.js"
+      )
 
     if File.exists?(path) do
       conn

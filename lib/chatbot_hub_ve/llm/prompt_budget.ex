@@ -183,5 +183,5 @@ defmodule ChatbotHubVe.LLM.PromptBudget do
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
   defp positive_integer(_value, default), do: default
 
-  defp llm_config, do: Application.get_env(:chatbot_hub_ve, :llm, [])
+  defp llm_config, do: Application.get_env(:agentic_assistant_platform_ve, :llm, [])
 end

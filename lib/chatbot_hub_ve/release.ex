@@ -6,7 +6,7 @@ defmodule ChatbotHubVe.Release do
   alias ChatbotHubVe.Accounts
   alias ChatbotHubVe.Seeds
 
-  @app :chatbot_hub_ve
+  @app :agentic_assistant_platform_ve
 
   def migrate do
     load_app()

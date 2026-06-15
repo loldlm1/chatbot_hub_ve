@@ -1,5 +1,5 @@
 defmodule ChatbotHubVe.Vault do
-  use Cloak.Vault, otp_app: :chatbot_hub_ve
+  use Cloak.Vault, otp_app: :agentic_assistant_platform_ve
 
   @impl GenServer
   def init(config) do

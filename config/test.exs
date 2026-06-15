@@ -29,33 +29,34 @@ database_config =
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
-config :chatbot_hub_ve, ChatbotHubVe.Repo, database_config
+config :agentic_assistant_platform_ve, ChatbotHubVe.Repo, database_config
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
-config :chatbot_hub_ve, ChatbotHubVeWeb.Endpoint,
+config :agentic_assistant_platform_ve, ChatbotHubVeWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "XhAMEco7rBif7ZQ/8BhyLS2JhGt+PPBwLKM2wSudOeMVRcmx3rbsZxd2NdLnoM52",
   server: false
 
 # In test we don't send emails
-config :chatbot_hub_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Test
+config :agentic_assistant_platform_ve, ChatbotHubVe.Mailer, adapter: Swoosh.Adapters.Test
 
-config :chatbot_hub_ve, Oban, testing: :manual
+config :agentic_assistant_platform_ve, Oban, testing: :manual
 
-config :chatbot_hub_ve,
+config :agentic_assistant_platform_ve,
   token_digest_secret: "test-token-digest-secret-for-hmac-only"
 
-config :chatbot_hub_ve, :provider_system_env_enabled, false
+config :agentic_assistant_platform_ve, :provider_system_env_enabled, false
 
-config :chatbot_hub_ve, :llm,
+config :agentic_assistant_platform_ve, :llm,
   provider_pacing: [
     enabled: false
   ]
 
-config :chatbot_hub_ve, ChatbotHubVe.Vault, key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+config :agentic_assistant_platform_ve, ChatbotHubVe.Vault,
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
-config :chatbot_hub_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.MockProvider
+config :agentic_assistant_platform_ve, :ecommerce_provider, ChatbotHubVe.Ecommerce.MockProvider
 
 config :bcrypt_elixir, log_rounds: 1
 

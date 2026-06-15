@@ -21,5 +21,5 @@ defmodule ChatbotHubVeWeb.Gettext do
 
   See the [Gettext Docs](https://hexdocs.pm/gettext) for detailed usage.
   """
-  use Gettext.Backend, otp_app: :chatbot_hub_ve
+  use Gettext.Backend, otp_app: :agentic_assistant_platform_ve
 end

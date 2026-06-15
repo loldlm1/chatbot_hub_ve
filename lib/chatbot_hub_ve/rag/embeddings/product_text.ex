@@ -44,7 +44,7 @@ defmodule ChatbotHubVe.RAG.Embeddings.ProductText do
   defp metadata_text(_metadata), do: nil
 
   defp max_characters do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:rag, [])
     |> Keyword.get(:max_embedding_text_characters, 2_000)
   end

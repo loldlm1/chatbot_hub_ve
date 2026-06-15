@@ -99,7 +99,7 @@ defmodule Mix.Tasks.Openrouter.Benchmark do
         |> Enum.map(&String.trim/1)
 
       _other ->
-        :chatbot_hub_ve
+        :agentic_assistant_platform_ve
         |> Application.get_env(:llm, [])
         |> Keyword.get(:openrouter, [])
         |> Keyword.fetch!(:models)
@@ -107,7 +107,7 @@ defmodule Mix.Tasks.Openrouter.Benchmark do
   end
 
   defp api_key_present? do
-    :chatbot_hub_ve
+    :agentic_assistant_platform_ve
     |> Application.get_env(:llm, [])
     |> Keyword.get(:openrouter, [])
     |> Keyword.get(:api_key)

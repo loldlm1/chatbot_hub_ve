@@ -23,7 +23,8 @@ defmodule ChatbotHubVe.Operations.AssistantEvaluation.Corpus do
   @max_seed_dialogue_characters 1_800
   @max_scenarios 40
 
-  def default_dir, do: Path.join(:code.priv_dir(:chatbot_hub_ve), "assistant_evaluation/corpora")
+  def default_dir,
+    do: Path.join(:code.priv_dir(:agentic_assistant_platform_ve), "assistant_evaluation/corpora")
 
   # sobelow_skip ["Traversal.FileModule"]
   def load(id, opts \\ []) when is_binary(id) do

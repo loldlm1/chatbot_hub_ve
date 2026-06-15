@@ -197,6 +197,6 @@ defmodule ChatbotHubVe.Ecommerce do
   end
 
   defp provider do
-    Application.get_env(:chatbot_hub_ve, :ecommerce_provider, HttpClient)
+    Application.get_env(:agentic_assistant_platform_ve, :ecommerce_provider, HttpClient)
   end
 end

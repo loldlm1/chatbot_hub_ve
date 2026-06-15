@@ -111,7 +111,7 @@ defmodule ChatbotHubVe.LLM.ConcurrencyLimiter do
 
   defp limits(opts) do
     config =
-      :chatbot_hub_ve
+      :agentic_assistant_platform_ve
       |> Application.get_env(:llm, [])
       |> Keyword.get(:concurrency, [])
 
