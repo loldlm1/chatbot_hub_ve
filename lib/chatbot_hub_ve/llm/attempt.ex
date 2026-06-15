@@ -3,13 +3,17 @@ defmodule ChatbotHubVe.LLM.Attempt do
 
   import Ecto.Changeset
 
+  alias ChatbotHubVe.Assistants.Assistant
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
+  alias ChatbotHubVe.Organizations.Organization
   alias ChatbotHubVe.Tenants.Tenant
 
   @statuses ~w(started succeeded failed retrying)
+  @scope_types ~w(tenant organization)
 
   schema "llm_attempts" do
+    field :scope_type, :string, default: "tenant"
     field :provider, :string
     field :model, :string
     field :status, :string
@@ -26,6 +30,8 @@ defmodule ChatbotHubVe.LLM.Attempt do
     field :metadata, :map, default: %{}
 
     belongs_to :tenant, Tenant
+    belongs_to :organization, Organization
+    belongs_to :assistant, Assistant
     belongs_to :chat_session, Session
     belongs_to :user_message, Message
     belongs_to :assistant_message, Message
@@ -38,7 +44,10 @@ defmodule ChatbotHubVe.LLM.Attempt do
   def create_changeset(attempt, attrs) do
     attempt
     |> cast(attrs, [
+      :scope_type,
       :tenant_id,
+      :organization_id,
+      :assistant_id,
       :chat_session_id,
       :user_message_id,
       :assistant_message_id,
@@ -58,7 +67,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
       :metadata
     ])
     |> validate_required([
-      :tenant_id,
+      :scope_type,
       :chat_session_id,
       :provider,
       :model,
@@ -92,6 +101,7 @@ defmodule ChatbotHubVe.LLM.Attempt do
     changeset
     |> validate_length(:provider, min: 1, max: 80)
     |> validate_length(:model, min: 1, max: 160)
+    |> validate_inclusion(:scope_type, @scope_types)
     |> validate_inclusion(:status, @statuses)
     |> validate_number(:attempt_number, greater_than: 0)
     |> validate_number(:input_message_count, greater_than_or_equal_to: 0)
@@ -103,11 +113,16 @@ defmodule ChatbotHubVe.LLM.Attempt do
     |> validate_length(:error_type, max: 80)
     |> validate_length(:error_message, max: 500)
     |> validate_metadata_map()
+    |> validate_owner()
     |> foreign_key_constraint(:tenant_id)
+    |> foreign_key_constraint(:organization_id)
+    |> foreign_key_constraint(:assistant_id)
     |> foreign_key_constraint(:chat_session_id)
     |> foreign_key_constraint(:user_message_id)
     |> foreign_key_constraint(:assistant_message_id)
     |> check_constraint(:status, name: :llm_attempts_status_check)
+    |> check_constraint(:scope_type, name: :llm_attempts_scope_type_check)
+    |> check_constraint(:tenant_id, name: :llm_attempts_owner_check)
     |> check_constraint(:attempt_number, name: :llm_attempts_attempt_number_positive_check)
     |> check_constraint(:input_message_count,
       name: :llm_attempts_input_message_count_nonnegative_check
@@ -121,5 +136,29 @@ defmodule ChatbotHubVe.LLM.Attempt do
     validate_change(changeset, :metadata, fn :metadata, value ->
       if is_map(value), do: [], else: [metadata: "must be a map"]
     end)
+  end
+
+  defp validate_owner(changeset) do
+    case get_field(changeset, :scope_type) do
+      "tenant" ->
+        changeset
+        |> validate_required([:tenant_id])
+        |> validate_absent(:organization_id)
+
+      "organization" ->
+        changeset
+        |> validate_required([:organization_id, :assistant_id])
+        |> validate_absent(:tenant_id)
+
+      _other ->
+        changeset
+    end
+  end
+
+  defp validate_absent(changeset, field) do
+    case get_field(changeset, field) do
+      nil -> changeset
+      _value -> add_error(changeset, field, "must be blank for this scope")
+    end
   end
 end

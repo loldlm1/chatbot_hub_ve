@@ -9,6 +9,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.Turn
@@ -66,15 +67,27 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
   ))
 
   def create(%Scope{} = scope, %Turn{} = turn, attrs) when is_map(attrs) or is_list(attrs) do
+    do_create(scope, turn, attrs)
+  end
+
+  def create(%RuntimeScope{} = scope, %Turn{} = turn, attrs)
+      when is_map(attrs) or is_list(attrs) do
+    do_create(scope, turn, attrs)
+  end
+
+  def create(_scope, _turn, _attrs), do: {:error, :not_found}
+
+  defp do_create(scope, %Turn{} = turn, attrs) do
     attrs = Map.new(attrs)
 
-    with :ok <- ensure_turn_tenant(scope, turn),
+    with :ok <- ensure_turn_scope(scope, turn),
+         {:ok, owner_attrs} <- owner_attrs(scope),
          {:ok, session_id} <- linked_session_id(scope, turn, attrs),
          {:ok, workflow_step_id} <- linked_workflow_step_id(scope, turn, attrs),
          {:ok, attempt_id} <- linked_attempt_id(scope, turn, attrs) do
       attrs =
-        %{
-          tenant_id: scope.tenant_id,
+        owner_attrs
+        |> Map.merge(%{
           chat_session_id: session_id,
           chat_turn_id: turn.id,
           chat_turn_workflow_step_id: workflow_step_id,
@@ -86,7 +99,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
           snapshot: sanitize_snapshot(fetch_attr(attrs, :snapshot)),
           metadata: sanitize_metadata(fetch_attr(attrs, :metadata, %{})),
           expires_at: fetch_attr(attrs, :expires_at, expires_at())
-        }
+        })
         |> Enum.reject(fn {_key, value} -> is_nil(value) end)
         |> Map.new()
 
@@ -96,12 +109,26 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  def create(%Scope{}, _turn, _attrs), do: {:error, :not_found}
-
   def list_for_turn(%Scope{} = scope, %Turn{} = turn) do
-    if turn.tenant_id == scope.tenant_id do
+    if ensure_turn_scope(scope, turn) == :ok do
       WorkflowStateSnapshot
       |> where([snapshot], snapshot.tenant_id == ^scope.tenant_id)
+      |> where([snapshot], snapshot.chat_turn_id == ^turn.id)
+      |> order_by([snapshot],
+        asc: snapshot.phase_index,
+        asc: snapshot.inserted_at,
+        asc: snapshot.id
+      )
+      |> Repo.all()
+    else
+      []
+    end
+  end
+
+  def list_for_turn(%RuntimeScope{} = scope, %Turn{} = turn) do
+    if ensure_turn_scope(scope, turn) == :ok do
+      WorkflowStateSnapshot
+      |> scope_runtime_snapshot(scope)
       |> where([snapshot], snapshot.chat_turn_id == ^turn.id)
       |> order_by([snapshot],
         asc: snapshot.phase_index,
@@ -126,10 +153,29 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     |> Repo.all()
   end
 
-  def list_for_turn(%Scope{}, _turn), do: []
+  def list_for_turn(%RuntimeScope{} = scope, turn_id) when is_integer(turn_id) do
+    WorkflowStateSnapshot
+    |> scope_runtime_snapshot(scope)
+    |> where([snapshot], snapshot.chat_turn_id == ^turn_id)
+    |> order_by([snapshot],
+      asc: snapshot.phase_index,
+      asc: snapshot.inserted_at,
+      asc: snapshot.id
+    )
+    |> Repo.all()
+  end
+
+  def list_for_turn(_scope, _turn), do: []
 
   def latest_for_turn(%Scope{} = scope, %Turn{} = turn) do
-    if turn.tenant_id == scope.tenant_id do
+    if ensure_turn_scope(scope, turn) == :ok do
+      latest_for_turn_query(scope, turn.id)
+      |> Repo.one()
+    end
+  end
+
+  def latest_for_turn(%RuntimeScope{} = scope, %Turn{} = turn) do
+    if ensure_turn_scope(scope, turn) == :ok do
       latest_for_turn_query(scope, turn.id)
       |> Repo.one()
     end
@@ -140,7 +186,12 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     |> Repo.one()
   end
 
-  def latest_for_turn(%Scope{}, _turn), do: nil
+  def latest_for_turn(%RuntimeScope{} = scope, turn_id) when is_integer(turn_id) do
+    latest_for_turn_query(scope, turn_id)
+    |> Repo.one()
+  end
+
+  def latest_for_turn(_scope, _turn), do: nil
 
   def list_for_attempts(%Scope{} = scope, attempt_ids) when is_list(attempt_ids) do
     ids =
@@ -163,7 +214,28 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  def list_for_attempts(%Scope{}, _attempt_ids), do: []
+  def list_for_attempts(%RuntimeScope{} = scope, attempt_ids) when is_list(attempt_ids) do
+    ids =
+      attempt_ids
+      |> Enum.filter(&is_integer/1)
+      |> Enum.uniq()
+
+    if ids == [] do
+      []
+    else
+      WorkflowStateSnapshot
+      |> scope_runtime_snapshot(scope)
+      |> where([snapshot], snapshot.llm_attempt_id in ^ids)
+      |> order_by([snapshot],
+        asc: snapshot.llm_attempt_id,
+        asc: snapshot.phase_index,
+        asc: snapshot.id
+      )
+      |> Repo.all()
+    end
+  end
+
+  def list_for_attempts(_scope, _attempt_ids), do: []
 
   def prune_expired(opts \\ []) do
     cutoff = Keyword.get(opts, :cutoff, DateTime.utc_now(:second))
@@ -202,13 +274,25 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     |> limit(1)
   end
 
-  defp linked_session_id(%Scope{} = scope, %Turn{} = turn, attrs) do
+  defp latest_for_turn_query(%RuntimeScope{} = scope, turn_id) do
+    WorkflowStateSnapshot
+    |> scope_runtime_snapshot(scope)
+    |> where([snapshot], snapshot.chat_turn_id == ^turn_id)
+    |> order_by([snapshot],
+      desc: snapshot.phase_index,
+      desc: snapshot.inserted_at,
+      desc: snapshot.id
+    )
+    |> limit(1)
+  end
+
+  defp linked_session_id(scope, %Turn{} = turn, attrs) do
     case fetch_attr(attrs, :session) || fetch_attr(attrs, :chat_session_id) do
       nil ->
         ensure_session_exists(scope, turn.chat_session_id)
 
       %Session{} = session ->
-        if session.tenant_id == scope.tenant_id and session.id == turn.chat_session_id do
+        if session.id == turn.chat_session_id and session_matches_scope?(scope, session) do
           {:ok, session.id}
         else
           {:error, :not_found}
@@ -230,7 +314,21 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  defp linked_workflow_step_id(%Scope{} = scope, %Turn{} = turn, attrs) do
+  defp ensure_session_exists(%RuntimeScope{} = scope, session_id) when is_integer(session_id) do
+    case Repo.get(Session, session_id) do
+      %Session{} = session ->
+        if session_matches_scope?(scope, session),
+          do: {:ok, session.id},
+          else: {:error, :not_found}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  defp ensure_session_exists(_scope, _session_id), do: {:error, :not_found}
+
+  defp linked_workflow_step_id(scope, %Turn{} = turn, attrs) do
     case fetch_attr(attrs, :workflow_step) || fetch_attr(attrs, :chat_turn_workflow_step_id) do
       nil -> {:ok, nil}
       %WorkflowStep{} = step -> workflow_step_id(scope, turn, step)
@@ -245,15 +343,26 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  defp workflow_step_id(%Scope{} = scope, %Turn{} = turn, %WorkflowStep{} = step) do
-    if step.tenant_id == scope.tenant_id and step.chat_turn_id == turn.id do
+  defp fetch_workflow_step_id(%RuntimeScope{} = scope, %Turn{} = turn, id) do
+    case WorkflowStep
+         |> scope_runtime_step(scope)
+         |> Repo.get_by(id: id, chat_turn_id: turn.id) do
+      %WorkflowStep{} = step -> {:ok, step.id}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp fetch_workflow_step_id(_scope, _turn, _id), do: {:error, :not_found}
+
+  defp workflow_step_id(scope, %Turn{} = turn, %WorkflowStep{} = step) do
+    if step.chat_turn_id == turn.id and workflow_step_matches_scope?(scope, step) do
       {:ok, step.id}
     else
       {:error, :not_found}
     end
   end
 
-  defp linked_attempt_id(%Scope{} = scope, %Turn{} = turn, attrs) do
+  defp linked_attempt_id(scope, %Turn{} = turn, attrs) do
     case fetch_attr(attrs, :llm_attempt) || fetch_attr(attrs, :attempt) ||
            fetch_attr(attrs, :llm_attempt_id) do
       nil -> {:ok, nil}
@@ -269,9 +378,18 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  defp attempt_id(%Scope{} = scope, %Turn{} = turn, %Attempt{} = attempt) do
+  defp fetch_attempt_id(%RuntimeScope{} = scope, %Turn{} = turn, id) do
+    case Attempt |> scope_runtime_attempt(scope) |> Repo.get_by(id: id) do
+      %Attempt{} = attempt -> attempt_id(scope, turn, attempt)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp fetch_attempt_id(_scope, _turn, _id), do: {:error, :not_found}
+
+  defp attempt_id(scope, %Turn{} = turn, %Attempt{} = attempt) do
     cond do
-      attempt.tenant_id != scope.tenant_id ->
+      not attempt_matches_scope?(scope, attempt) ->
         {:error, :not_found}
 
       attempt.chat_session_id != turn.chat_session_id ->
@@ -331,8 +449,154 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshots do
 
   defp redact_forbidden_payload(value), do: value
 
-  defp ensure_turn_tenant(%Scope{} = scope, %Turn{} = turn) do
-    if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  defp ensure_turn_scope(%Scope{} = scope, %Turn{} = turn) do
+    if turn.scope_type in [nil, "tenant"] and turn.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(%RuntimeScope{scope_type: "tenant"} = scope, %Turn{} = turn) do
+    if turn.scope_type == "tenant" and turn.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(%RuntimeScope{scope_type: "organization"} = scope, %Turn{} = turn) do
+    if turn.scope_type == "organization" and
+         turn.organization_id == scope.organization_id and
+         turn.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(_scope, _turn), do: {:error, :not_found}
+
+  defp owner_attrs(%Scope{} = scope) do
+    {:ok,
+     %{
+       scope_type: "tenant",
+       tenant_id: scope.tenant_id,
+       organization_id: nil
+     }}
+  end
+
+  defp owner_attrs(%RuntimeScope{} = scope), do: {:ok, RuntimeScope.owner_attrs(scope)}
+  defp owner_attrs(_scope), do: {:error, :not_found}
+
+  defp session_matches_scope?(%Scope{} = scope, %Session{} = session) do
+    session.scope_type in [nil, "tenant"] and session.tenant_id == scope.tenant_id
+  end
+
+  defp session_matches_scope?(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do
+    session.scope_type == "tenant" and session.tenant_id == scope.tenant_id
+  end
+
+  defp session_matches_scope?(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Session{} = session
+       ) do
+    session.scope_type == "organization" and
+      session.organization_id == scope.organization_id and
+      session.assistant_id == scope.assistant_id
+  end
+
+  defp session_matches_scope?(_scope, _session), do: false
+
+  defp workflow_step_matches_scope?(%Scope{} = scope, %WorkflowStep{} = step) do
+    step.scope_type in [nil, "tenant"] and step.tenant_id == scope.tenant_id
+  end
+
+  defp workflow_step_matches_scope?(
+         %RuntimeScope{scope_type: "tenant"} = scope,
+         %WorkflowStep{} = step
+       ) do
+    step.scope_type == "tenant" and step.tenant_id == scope.tenant_id
+  end
+
+  defp workflow_step_matches_scope?(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %WorkflowStep{} = step
+       ) do
+    step.scope_type == "organization" and
+      step.organization_id == scope.organization_id and
+      step.assistant_id == scope.assistant_id
+  end
+
+  defp workflow_step_matches_scope?(_scope, _step), do: false
+
+  defp attempt_matches_scope?(%Scope{} = scope, %Attempt{} = attempt) do
+    attempt.scope_type in [nil, "tenant"] and attempt.tenant_id == scope.tenant_id
+  end
+
+  defp attempt_matches_scope?(%RuntimeScope{scope_type: "tenant"} = scope, %Attempt{} = attempt) do
+    attempt.scope_type == "tenant" and attempt.tenant_id == scope.tenant_id
+  end
+
+  defp attempt_matches_scope?(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Attempt{} = attempt
+       ) do
+    attempt.scope_type == "organization" and
+      attempt.organization_id == scope.organization_id and
+      attempt.assistant_id == scope.assistant_id
+  end
+
+  defp attempt_matches_scope?(_scope, _attempt), do: false
+
+  defp scope_runtime_snapshot(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(
+      query,
+      [snapshot],
+      snapshot.scope_type == "tenant" and snapshot.tenant_id == ^scope.tenant_id
+    )
+  end
+
+  defp scope_runtime_snapshot(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [snapshot],
+      snapshot.scope_type == "organization" and
+        snapshot.organization_id == ^scope.organization_id and
+        snapshot.assistant_id == ^scope.assistant_id
+    )
+  end
+
+  defp scope_runtime_step(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(query, [step], step.scope_type == "tenant" and step.tenant_id == ^scope.tenant_id)
+  end
+
+  defp scope_runtime_step(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [step],
+      step.scope_type == "organization" and
+        step.organization_id == ^scope.organization_id and
+        step.assistant_id == ^scope.assistant_id
+    )
+  end
+
+  defp scope_runtime_attempt(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(
+      query,
+      [attempt],
+      attempt.scope_type == "tenant" and attempt.tenant_id == ^scope.tenant_id
+    )
+  end
+
+  defp scope_runtime_attempt(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [attempt],
+      attempt.scope_type == "organization" and
+        attempt.organization_id == ^scope.organization_id and
+        attempt.assistant_id == ^scope.assistant_id
+    )
   end
 
   defp maybe_scope_tenant(query, tenant_id) when is_integer(tenant_id),

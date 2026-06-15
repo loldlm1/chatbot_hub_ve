@@ -16,7 +16,6 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
   alias ChatbotHubVe.LLM.ReasoningPolicy
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StructuredOutputAudits
-  alias ChatbotHubVe.Tenants.Scope
 
   def run(%{} = opts) do
     scope = Map.fetch!(opts, :scope)
@@ -290,7 +289,7 @@ defmodule ChatbotHubVe.Chat.Runtime.FinalAnswerPhase do
 
   defp maybe_fail_cancelled_response(
          ops,
-         %Scope{} = scope,
+         scope,
          attrs,
          started_attempt,
          %Response{} = response,

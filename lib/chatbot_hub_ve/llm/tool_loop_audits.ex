@@ -8,6 +8,7 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Attempt
@@ -41,6 +42,8 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
     end
   end
 
+  def capture_conclusion(%RuntimeScope{}, %Attempt{}, attrs) when is_map(attrs), do: {:ok, nil}
+
   def list_for_attempts(%Scope{} = scope, attempt_ids) when is_list(attempt_ids) do
     ids =
       attempt_ids
@@ -58,6 +61,8 @@ defmodule ChatbotHubVe.LLM.ToolLoopAudits do
       |> Enum.map(&safe_audit/1)
     end
   end
+
+  def list_for_attempts(%RuntimeScope{}, _attempt_ids), do: []
 
   def prune_expired(opts \\ []) do
     cutoff = Keyword.get(opts, :cutoff, DateTime.utc_now(:second))

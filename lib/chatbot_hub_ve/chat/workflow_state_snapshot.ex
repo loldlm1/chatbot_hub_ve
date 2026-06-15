@@ -7,17 +7,21 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
 
   import Ecto.Changeset
 
+  alias ChatbotHubVe.Assistants.Assistant
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.Attempt
+  alias ChatbotHubVe.Organizations.Organization
   alias ChatbotHubVe.Tenants.Tenant
 
   @phases ~w(planner tool_orchestrator final_answer)
+  @scope_types ~w(tenant organization)
   @max_snapshot_bytes 32_768
   @max_metadata_bytes 8_192
 
   schema "chat_turn_workflow_state_snapshots" do
+    field :scope_type, :string, default: "tenant"
     field :phase, :string
     field :phase_index, :integer
     field :state_version, :string
@@ -27,6 +31,8 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
     field :expires_at, :utc_datetime
 
     belongs_to :tenant, Tenant
+    belongs_to :organization, Organization
+    belongs_to :assistant, Assistant
     belongs_to :session, Session, foreign_key: :chat_session_id
     belongs_to :turn, Turn, foreign_key: :chat_turn_id
     belongs_to :workflow_step, WorkflowStep, foreign_key: :chat_turn_workflow_step_id
@@ -40,7 +46,10 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
   def create_changeset(snapshot, attrs) do
     snapshot
     |> cast(attrs, [
+      :scope_type,
       :tenant_id,
+      :organization_id,
+      :assistant_id,
       :chat_session_id,
       :chat_turn_id,
       :chat_turn_workflow_step_id,
@@ -54,7 +63,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
       :expires_at
     ])
     |> validate_required([
-      :tenant_id,
+      :scope_type,
       :chat_session_id,
       :chat_turn_id,
       :phase,
@@ -65,6 +74,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
       :metadata,
       :expires_at
     ])
+    |> validate_inclusion(:scope_type, @scope_types)
     |> validate_inclusion(:phase, @phases)
     |> validate_number(:phase_index, greater_than: 0)
     |> validate_length(:state_version, min: 1, max: 80)
@@ -73,11 +83,20 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
     |> validate_map(:metadata)
     |> validate_json_size(:snapshot, @max_snapshot_bytes)
     |> validate_json_size(:metadata, @max_metadata_bytes)
+    |> validate_owner()
     |> foreign_key_constraint(:tenant_id)
+    |> foreign_key_constraint(:organization_id)
+    |> foreign_key_constraint(:assistant_id)
     |> foreign_key_constraint(:chat_session_id)
     |> foreign_key_constraint(:chat_turn_id)
     |> foreign_key_constraint(:chat_turn_workflow_step_id)
     |> foreign_key_constraint(:llm_attempt_id)
+    |> check_constraint(:scope_type,
+      name: :chat_turn_workflow_state_snapshots_scope_type_check
+    )
+    |> check_constraint(:tenant_id,
+      name: :chat_turn_workflow_state_snapshots_owner_check
+    )
     |> check_constraint(:phase, name: :chat_turn_workflow_state_snapshots_phase_check)
     |> check_constraint(:phase_index,
       name: :chat_turn_workflow_state_snapshots_phase_index_positive_check
@@ -106,5 +125,29 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshot do
         _other -> []
       end
     end)
+  end
+
+  defp validate_owner(changeset) do
+    case get_field(changeset, :scope_type) do
+      "tenant" ->
+        changeset
+        |> validate_required([:tenant_id])
+        |> validate_absent(:organization_id)
+
+      "organization" ->
+        changeset
+        |> validate_required([:organization_id, :assistant_id])
+        |> validate_absent(:tenant_id)
+
+      _other ->
+        changeset
+    end
+  end
+
+  defp validate_absent(changeset, field) do
+    case get_field(changeset, field) do
+      nil -> changeset
+      _value -> add_error(changeset, field, "must be blank for this scope")
+    end
   end
 end

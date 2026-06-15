@@ -1,10 +1,12 @@
 defmodule ChatbotHubVe.LLM.Request do
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.LLM.Message
   alias ChatbotHubVe.Tenants.Scope
 
-  @enforce_keys [:tenant_scope, :session_public_id, :messages]
+  @enforce_keys [:session_public_id, :messages]
   defstruct [
     :tenant_scope,
+    :runtime_scope,
     :session_public_id,
     :model,
     :max_output_tokens,
@@ -13,7 +15,8 @@ defmodule ChatbotHubVe.LLM.Request do
   ]
 
   @type t :: %__MODULE__{
-          tenant_scope: Scope.t(),
+          tenant_scope: Scope.t() | nil,
+          runtime_scope: RuntimeScope.t() | nil,
           session_public_id: String.t(),
           messages: [Message.t()],
           model: String.t() | nil,
@@ -32,6 +35,7 @@ defmodule ChatbotHubVe.LLM.Request do
       {:ok,
        %__MODULE__{
          tenant_scope: scope,
+         runtime_scope: nil,
          session_public_id: session_public_id,
          messages: messages,
          model: attrs[:model] || attrs["model"],
@@ -43,7 +47,30 @@ defmodule ChatbotHubVe.LLM.Request do
     end
   end
 
-  def new!(%Scope{} = scope, attrs) do
+  def new(%RuntimeScope{} = scope, attrs) do
+    attrs = Map.new(attrs)
+
+    with session_public_id when is_binary(session_public_id) and session_public_id != "" <-
+           attrs[:session_public_id] || attrs["session_public_id"],
+         messages when is_list(messages) and messages != [] <-
+           attrs[:messages] || attrs["messages"],
+         true <- Enum.all?(messages, &match?(%Message{}, &1)) do
+      {:ok,
+       %__MODULE__{
+         tenant_scope: nil,
+         runtime_scope: scope,
+         session_public_id: session_public_id,
+         messages: messages,
+         model: attrs[:model] || attrs["model"],
+         max_output_tokens: attrs[:max_output_tokens] || attrs["max_output_tokens"],
+         metadata: normalize_metadata(attrs[:metadata] || attrs["metadata"] || %{})
+       }}
+    else
+      _error -> {:error, :invalid_request}
+    end
+  end
+
+  def new!(scope, attrs) do
     case new(scope, attrs) do
       {:ok, request} -> request
       {:error, reason} -> raise ArgumentError, "invalid LLM request: #{inspect(reason)}"

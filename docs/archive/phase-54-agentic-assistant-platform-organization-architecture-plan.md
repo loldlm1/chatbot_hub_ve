@@ -1100,6 +1100,40 @@ while preserving the current simple fallback and tenant widget behavior.
   - `git diff --check`
   - `mix precommit`
 
+### Sprint 11 Execution Handoff
+
+**Status**: Completed on 2026-06-15.
+
+Implementation result:
+
+- Added organization ownership to durable LLM runtime records:
+  `llm_attempts`, `chat_turn_workflow_steps`, and
+  `chat_turn_workflow_state_snapshots` now support tenant and organization
+  owners with check constraints.
+- Planned workflow can run with an assistant `RuntimeScope` for organization
+  widget turns. Tenant workflow behavior remains unchanged.
+- Organization runtime attempts, workflow steps, and workflow snapshots are
+  stored as organization-owned records instead of fake tenant-owned records.
+- Tenant-only diagnostics and accounting tables remain tenant-only for now:
+  provider request/response audits, provider path events, usage rollups,
+  structured-output audits, and tool-loop audits no-op for organization runtime
+  scopes until a future organization analytics sprint extends them deliberately.
+- Organization read-only native tools use server-derived knowledge-scope tenant
+  IDs and cannot fetch product context from a non-member tenant by browser/tool
+  input.
+- Organization widget turns now try the planned workflow and keep the
+  deterministic RAG-grounded response as the safe fallback when provider/runtime
+  execution is unavailable.
+
+Validation:
+
+- `mix test test/chatbot_hub_ve/llm/attempts_test.exs test/chatbot_hub_ve/chat/runtime/planned_workflow_test.exs test/chatbot_hub_ve/llm/tool_plan_executor_test.exs test/chatbot_hub_ve/llm/tools_test.exs test/chatbot_hub_ve/chat/workflow_state_snapshots_test.exs test/chatbot_hub_ve_web/controllers/api/v1/organization_widget_controller_test.exs test/chatbot_hub_ve_web/controllers/api/v1/widget_controller_test.exs`
+  passed with 79 tests, 0 failures.
+- `mix assets.build` passed.
+- `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs` passed with
+  2 browser tests, 0 failures.
+- `git diff --check` passed.
+
 ## Sprint 12: Product-Facing Rebrand Completion
 
 **Goal**: Complete the Agentic Assistant Platform VE product-facing rebrand

@@ -311,11 +311,13 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
+  def build_planner(scope, session, user_message, opts \\ [])
+
   def build_planner(
         %Scope{} = scope,
         %Session{} = session,
         %ChatMessage{} = user_message,
-        opts \\ []
+        opts
       ) do
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
     planner_stage = planner_stage(opts, WorkflowState.initial_planner_stage())
@@ -392,11 +394,74 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
+  def build_planner(
+        %RuntimeScope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts
+      ) do
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
+    planner_stage = planner_stage(opts, WorkflowState.initial_planner_stage())
+    allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
+
+    fixed_messages =
+      [
+        tagged_message(
+          :system,
+          Contracts.planner(planner_stage, allowed_next_actions),
+          "planner_contract",
+          safe_runtime_metadata(scope),
+          Contracts.planner_phase(planner_stage)
+        )
+      ] ++
+        build_planner_voice_messages() ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile)) ++
+        pack_layers(WorkflowLayers.runtime_capability_layers(scope, opts, :planner))
+
+    latest_user_message =
+      tagged_message(:user, user_message.content_redacted, "latest_user_message", %{}, :planner)
+
+    context_messages =
+      pack_layers(EvidenceLayers.planner_grounding_layers(Keyword.get(opts, :grounding_context))) ++
+        runtime_recent_messages(Keyword.get(opts, :recent_messages, []))
+
+    messages = fixed_messages ++ context_messages ++ [latest_user_message]
+
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
+
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: [],
+          metadata:
+            %{
+              "prompt_kind" => "planner",
+              "planner_stage" => planner_stage,
+              "runtime_scope" => safe_runtime_metadata(scope),
+              "agent_memory_context_read_only" => true,
+              "planner_memory_write_allowed" => false
+            }
+            |> Map.merge(prompt_window_metadata(window))
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
+  end
+
+  def build_tool_orchestrator(scope, session, user_message, opts \\ [])
+
   def build_tool_orchestrator(
         %Scope{} = scope,
         %Session{} = session,
         %ChatMessage{} = user_message,
-        opts \\ []
+        opts
       ) do
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
 
@@ -465,11 +530,80 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
+  def build_tool_orchestrator(
+        %RuntimeScope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts
+      ) do
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
+
+    fixed_messages =
+      [
+        tagged_message(
+          :system,
+          Contracts.tool_orchestrator(),
+          "tool_orchestrator_contract",
+          safe_runtime_metadata(scope),
+          :tool_orchestrator
+        )
+      ] ++
+        build_planner_expertise_messages(Keyword.get(opts, :assistant_profile))
+
+    latest_user_message =
+      tagged_message(
+        :user,
+        user_message.content_redacted,
+        "latest_user_message",
+        %{},
+        :tool_orchestrator
+      )
+
+    context_messages =
+      pack_layers(EvidenceLayers.planner_grounding_layers(Keyword.get(opts, :grounding_context))) ++
+        pack_layers(
+          WorkflowLayers.tool_handoff_layers(
+            opts,
+            :tool_orchestrator,
+            "tool_orchestrator_tool_state"
+          )
+        )
+
+    messages = fixed_messages ++ context_messages ++ [latest_user_message]
+
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
+
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: [],
+          metadata:
+            %{
+              "prompt_kind" => "tool_orchestrator",
+              "runtime_scope" => safe_runtime_metadata(scope),
+              "agent_memory_context_read_only" => true
+            }
+            |> Map.merge(prompt_window_metadata(window))
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
+  end
+
+  def build_planner_with_tool_state(scope, session, user_message, opts \\ [])
+
   def build_planner_with_tool_state(
         %Scope{} = scope,
         %Session{} = session,
         %ChatMessage{} = user_message,
-        opts \\ []
+        opts
       ) do
     budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
     planner_stage = planner_stage(opts, WorkflowState.evidence_review_stage())
@@ -555,6 +689,82 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
     end
   end
 
+  def build_planner_with_tool_state(
+        %RuntimeScope{} = scope,
+        %Session{} = session,
+        %ChatMessage{} = user_message,
+        opts
+      ) do
+    budget = planner_prompt_budget(Keyword.get(opts, :prompt_budget))
+    planner_stage = planner_stage(opts, WorkflowState.evidence_review_stage())
+    allowed_next_actions = planner_allowed_next_actions(opts, planner_stage)
+
+    fixed_messages =
+      [
+        tagged_message(
+          :system,
+          Contracts.planner(planner_stage, allowed_next_actions),
+          "planner_contract",
+          safe_runtime_metadata(scope),
+          Contracts.planner_phase(planner_stage)
+        )
+      ] ++
+        pack_layers(
+          WorkflowLayers.runtime_capability_layers(
+            scope,
+            opts,
+            Contracts.planner_phase(planner_stage)
+          )
+        )
+
+    latest_user_message =
+      tagged_message(
+        :user,
+        user_message.content_redacted,
+        "latest_user_message",
+        %{},
+        Contracts.planner_phase(planner_stage)
+      )
+
+    review_context_messages =
+      opts
+      |> planner_review_context_layers(planner_stage)
+      |> pack_layers()
+
+    messages = fixed_messages ++ review_context_messages ++ [latest_user_message]
+
+    with {:ok, window} <- apply_prompt_window(messages, budget) do
+      messages = window.messages
+
+      context_manifest =
+        PromptManifest.build(messages,
+          transcript_messages: [],
+          metadata:
+            %{
+              "prompt_kind" => "planner",
+              "prompt_variant" => planner_review_prompt_variant(planner_stage),
+              "planner_stage" => planner_stage,
+              "runtime_scope" => safe_runtime_metadata(scope),
+              "evidence_review_view" => "compact_v2",
+              "terminal_decision_view" => terminal_decision_view(planner_stage),
+              "agent_memory_context_read_only" => true
+            }
+            |> Map.merge(prompt_window_metadata(window))
+            |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+            |> Map.new()
+        )
+
+      {:ok,
+       %{
+         messages: messages,
+         input_hash: input_hash(messages),
+         input_message_count: length(messages),
+         session_public_id: session.public_id,
+         context_manifest: context_manifest
+       }}
+    end
+  end
+
   def append_planner_state(prompt, decision) when is_map(prompt) and is_map(decision) do
     messages =
       prompt.messages ++ pack_layers(WorkflowLayers.planner_state_layers(decision))
@@ -613,6 +823,15 @@ defmodule ChatbotHubVe.Chat.PromptBuilder do
         []
     end
   end
+
+  defp runtime_recent_messages(messages) when is_list(messages) do
+    messages
+    |> Enum.take(-8)
+    |> Enum.map(&recent_runtime_message/1)
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp runtime_recent_messages(_messages), do: []
 
   defp recent_runtime_message(%ChatMessage{} = message) do
     role =

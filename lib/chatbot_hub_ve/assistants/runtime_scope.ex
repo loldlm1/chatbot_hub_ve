@@ -19,6 +19,18 @@ defmodule ChatbotHubVe.Assistants.RuntimeScope do
   alias ChatbotHubVe.Tenants.Scope
   alias ChatbotHubVe.Tenants.Tenant
 
+  @type t :: %__MODULE__{
+          scope_type: String.t(),
+          assistant_id: integer(),
+          assistant_public_id: String.t(),
+          role: String.t(),
+          tenant_id: integer() | nil,
+          tenant_public_id: String.t() | nil,
+          organization_id: integer() | nil,
+          organization_public_id: String.t() | nil,
+          allowed_tenant_ids: [integer()]
+        }
+
   def from_tenant_scope(%Scope{} = scope) do
     with {:ok, %Assistant{} = assistant} <- Assistants.ensure_default_tenant_assistant(scope),
          {:ok, allowed_tenant_ids} <- Assistants.active_knowledge_scope_tenant_ids(assistant) do

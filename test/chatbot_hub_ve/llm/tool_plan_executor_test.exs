@@ -3,6 +3,8 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
 
   import Mox
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Ecommerce.LiveFact
   alias ChatbotHubVe.LLM.ToolPlanExecutor
@@ -115,6 +117,82 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutorTest do
     assert result.tool_names == ["search_catalog", "get_product_context"]
     assert result.grounding_context.metadata["evidence_status"] == "partial"
     assert [%{external_id: "prod_hammer_budget"}] = result.grounding_context.citations
+  end
+
+  test "organization runtime search reads only knowledge-scope tenant products" do
+    tenant = tenant_fixture()
+    allowed_scope = ChatbotHubVe.Tenants.scope_for_tenant(tenant)
+
+    allowed_setting =
+      connection_setting_fixture(allowed_scope,
+        raw_credential: "org-live-facts-token-123456"
+      )
+
+    blocked_scope = scope_fixture()
+    blocked_setting = connection_setting_fixture(blocked_scope)
+
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
+    {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
+
+    assert {:ok, {:inserted, _product}} =
+             Catalog.upsert_product(
+               allowed_scope,
+               allowed_setting,
+               ecommerce_product(
+                 external_id: "prod_org_allowed_shoes",
+                 name: "Zapatos rojos organizacion",
+                 description: "Zapatos rojos para correr",
+                 currency: "USD",
+                 price_min: "30.00",
+                 price_max: "30.00"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    assert {:ok, {:inserted, _product}} =
+             Catalog.upsert_product(
+               blocked_scope,
+               blocked_setting,
+               ecommerce_product(
+                 external_id: "prod_org_blocked_shoes",
+                 name: "Zapatos rojos fuera de organizacion",
+                 description: "Zapatos rojos para correr",
+                 currency: "USD",
+                 price_min: "10.00",
+                 price_max: "10.00"
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    tool_plan = [
+      %{tool: "search_catalog", arguments: %{"query" => "zapatos rojos", "limit" => 5}},
+      %{
+        tool: "get_product_context",
+        arguments: %{"external_id" => "prod_org_blocked_shoes"}
+      }
+    ]
+
+    expect(ChatbotHubVe.Ecommerce.MockProvider, :live_facts, fn connection, products, _opts ->
+      assert connection.token == "org-live-facts-token-123456"
+      assert [%{external_id: "prod_org_allowed_shoes"}] = products
+      {:ok, []}
+    end)
+
+    assert {:ok, result} =
+             ToolPlanExecutor.execute(runtime_scope, nil, tool_plan, use_embeddings: false)
+
+    assert result.failed_tool_count == 1
+    assert result.tool_result_count == 1
+
+    assert Enum.map(result.grounding_context.citations, & &1.external_id) == [
+             "prod_org_allowed_shoes"
+           ]
+
+    refute inspect(result.tool_results) =~ "prod_org_blocked_shoes"
   end
 
   test "search_catalog treats vague budget language as ranking instead of numeric filtering" do

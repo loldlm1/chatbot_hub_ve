@@ -7,6 +7,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   public `ChatbotHubVe.Chat` facade.
   """
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.ContextManifests
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
@@ -27,7 +28,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   alias ChatbotHubVe.Tenants.Scope
 
   def create_started(
-        %Scope{} = scope,
+        scope,
         %Session{} = session,
         %Message{} = user_message,
         route,
@@ -67,11 +68,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
                |> Map.merge(retry_attempt_metadata(route_opts))
            }) do
       _ignored =
-        ContextManifests.create_for_attempt(
-          scope,
-          attempt,
-          route.request.metadata["context_manifest"]
-        )
+        create_context_manifest(scope, attempt, route.request.metadata["context_manifest"])
 
       {:ok, attempt}
     end
@@ -175,6 +172,8 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   def check_budget(_scope, %{provider_name: provider}, _llm_opts) when provider != "openrouter",
     do: :ok
 
+  def check_budget(%RuntimeScope{}, _route, _llm_opts), do: :ok
+
   def check_budget(%Scope{} = scope, route, llm_opts) do
     case BudgetPolicy.check(scope, route.request, openrouter_models(route, llm_opts), llm_opts) do
       :ok ->
@@ -193,7 +192,7 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   def complete_phase(%{
-        scope: %Scope{} = scope,
+        scope: scope,
         session: %Session{} = session,
         user_message: %Message{} = user_message,
         request: request,
@@ -350,6 +349,12 @@ defmodule ChatbotHubVe.Chat.Runtime.AttemptRunner do
   end
 
   def complete_with_capacity(_scope, route, llm_opts), do: LLM.complete_prepared(route, llm_opts)
+
+  defp create_context_manifest(%Scope{} = scope, %Attempt{} = attempt, context_manifest) do
+    ContextManifests.create_for_attempt(scope, attempt, context_manifest)
+  end
+
+  defp create_context_manifest(_scope, _attempt, _context_manifest), do: {:ok, nil}
 
   def with_attempt_io(llm_opts, %Attempt{} = attempt) when is_list(llm_opts),
     do: Keyword.put(llm_opts, :llm_attempt, attempt)

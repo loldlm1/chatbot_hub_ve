@@ -513,9 +513,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   defp elapsed_ms(started_at), do: System.monotonic_time(:millisecond) - started_at
 
   defp capture_request(%Request{} = request, opts, body) do
-    case Keyword.get(opts, :llm_attempt) do
-      %ChatbotHubVe.LLM.Attempt{} = attempt ->
-        AttemptIOAudits.capture_request(request.tenant_scope, attempt, body,
+    case {request.tenant_scope, Keyword.get(opts, :llm_attempt)} do
+      {%ChatbotHubVe.Tenants.Scope{} = scope, %ChatbotHubVe.LLM.Attempt{} = attempt} ->
+        AttemptIOAudits.capture_request(scope, attempt, body,
           provider: @provider,
           model: request.model
         )
@@ -526,9 +526,9 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
   end
 
   defp capture_response(%Request{} = request, opts, body, status) do
-    case Keyword.get(opts, :llm_attempt) do
-      %ChatbotHubVe.LLM.Attempt{} = attempt ->
-        AttemptIOAudits.capture_response(request.tenant_scope, attempt, body,
+    case {request.tenant_scope, Keyword.get(opts, :llm_attempt)} do
+      {%ChatbotHubVe.Tenants.Scope{} = scope, %ChatbotHubVe.LLM.Attempt{} = attempt} ->
+        AttemptIOAudits.capture_response(scope, attempt, body,
           provider: @provider,
           model: selected_model(body, request),
           provider_http_status: status
@@ -622,12 +622,14 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter do
     do: scope_from_attempt(nil, attempt)
 
   defp scope_from_attempt(_tenant, %ChatbotHubVe.LLM.Attempt{} = attempt) do
-    %ChatbotHubVe.Tenants.Scope{
-      tenant_id: attempt.tenant_id,
-      tenant_public_id: "unknown",
-      status: "unknown",
-      tier: "unknown"
-    }
+    if is_integer(attempt.tenant_id) do
+      %ChatbotHubVe.Tenants.Scope{
+        tenant_id: attempt.tenant_id,
+        tenant_public_id: "unknown",
+        status: "unknown",
+        tier: "unknown"
+      }
+    end
   end
 
   defp error_failure_category(status, _config) when status == 429, do: "rate_limited"

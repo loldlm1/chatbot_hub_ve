@@ -10,6 +10,7 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
 
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Audit.JSONSanitizer
   alias ChatbotHubVe.Chat.Redactor
   alias ChatbotHubVe.LLM.Attempt
@@ -27,11 +28,13 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
   @doc """
   Captures a provider response body for a strict structured-output attempt.
   """
+  def capture_response(scope, attempt, response, attrs \\ [])
+
   def capture_response(
         %Scope{} = scope,
         %Attempt{} = attempt,
         %Response{} = response,
-        attrs \\ []
+        attrs
       ) do
     with :ok <- ensure_attempt_tenant(scope, attempt),
          true <- structured_attempt?(attempt) do
@@ -41,6 +44,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
       {:error, _reason} = error -> error
     end
   end
+
+  def capture_response(%RuntimeScope{}, %Attempt{}, %Response{}, _attrs), do: {:ok, nil}
 
   @doc """
   Captures a structured-output failure when only normalized attempt metadata is available.
@@ -66,6 +71,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
     end
   end
 
+  def capture_failure(%RuntimeScope{}, %Attempt{}, %Error{}), do: {:ok, nil}
+
   @doc """
   Lists safe structured-output audit maps for the given tenant-scoped attempts.
   """
@@ -86,6 +93,8 @@ defmodule ChatbotHubVe.LLM.StructuredOutputAudits do
       |> Enum.map(&safe_audit/1)
     end
   end
+
+  def list_for_attempts(%RuntimeScope{}, _attempt_ids), do: []
 
   @doc """
   Deletes expired structured-output audit records.

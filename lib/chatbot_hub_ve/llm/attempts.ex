@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.LLM.Attempts do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Message
   alias ChatbotHubVe.Chat.Session
   alias ChatbotHubVe.Audit.JSONSanitizer
@@ -87,7 +88,22 @@ defmodule ChatbotHubVe.LLM.Attempts do
     attrs =
       attrs
       |> Map.new()
+      |> Map.put(:scope_type, "tenant")
       |> Map.put(:tenant_id, scope.tenant_id)
+      |> Map.put(:organization_id, nil)
+      |> Map.put_new(:status, "started")
+      |> sanitize_attrs()
+
+    %Attempt{}
+    |> Attempt.create_changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def create_started(%RuntimeScope{} = scope, attrs) do
+    attrs =
+      attrs
+      |> Map.new()
+      |> Map.merge(RuntimeScope.owner_attrs(scope))
       |> Map.put_new(:status, "started")
       |> sanitize_attrs()
 
@@ -97,12 +113,12 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   def mark_succeeded(
-        %Scope{} = scope,
+        scope,
         %Attempt{} = attempt,
         %Response{} = response,
         %Message{} = assistant_message
       ) do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       usage = response.usage
 
       attempt
@@ -133,12 +149,12 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   def mark_intermediate_succeeded(
-        %Scope{} = scope,
+        scope,
         %Attempt{} = attempt,
         %Response{} = response,
         metadata \\ %{}
       ) do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       usage = response.usage
 
       attempt
@@ -168,8 +184,8 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
-  def mark_failed(%Scope{} = scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+  def mark_failed(scope, %Attempt{} = attempt, %Error{} = error, status \\ "failed") do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       metadata =
         attempt.metadata
         |> Kernel.||(%{})
@@ -196,13 +212,13 @@ defmodule ChatbotHubVe.LLM.Attempts do
   end
 
   def mark_failed_from_response(
-        %Scope{} = scope,
+        scope,
         %Attempt{} = attempt,
         %Error{} = error,
         %Response{} = response,
         status \\ "failed"
       ) do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       usage = response.usage
 
       metadata =
@@ -234,8 +250,8 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
-  def merge_metadata(%Scope{} = scope, %Attempt{} = attempt, metadata) when is_map(metadata) do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+  def merge_metadata(scope, %Attempt{} = attempt, metadata) when is_map(metadata) do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       attempt
       |> Attempt.update_changeset(%{
         metadata:
@@ -249,11 +265,11 @@ defmodule ChatbotHubVe.LLM.Attempts do
     end
   end
 
-  def merge_metadata(%Scope{}, nil, _metadata), do: {:ok, nil}
+  def merge_metadata(_scope, nil, _metadata), do: {:ok, nil}
 
-  def reconcile_provider_usage(%Scope{} = scope, %Attempt{} = attempt, attrs)
+  def reconcile_provider_usage(scope, %Attempt{} = attempt, attrs)
       when is_map(attrs) do
-    with :ok <- ensure_attempt_tenant(scope, attempt) do
+    with :ok <- ensure_attempt_scope(scope, attempt) do
       metadata = safe_metadata(Map.merge(attempt.metadata || %{}, attrs[:metadata] || %{}))
 
       update_attrs =
@@ -313,8 +329,61 @@ defmodule ChatbotHubVe.LLM.Attempts do
     |> Repo.all()
   end
 
-  defp ensure_attempt_tenant(%Scope{} = scope, %Attempt{} = attempt) do
-    if attempt.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  def list_for_session(%RuntimeScope{} = scope, %Session{} = session) do
+    Attempt
+    |> scope_runtime_attempt(scope)
+    |> where([attempt], attempt.chat_session_id == ^session.id)
+    |> order_by([attempt], asc: attempt.attempt_number, asc: attempt.id)
+    |> Repo.all()
+  end
+
+  defp ensure_attempt_scope(%Scope{} = scope, %Attempt{} = attempt) do
+    if attempt.scope_type in [nil, "tenant"] and attempt.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(%RuntimeScope{scope_type: "tenant"} = scope, %Attempt{} = attempt) do
+    if attempt.scope_type == "tenant" and attempt.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Attempt{} = attempt
+       ) do
+    if attempt.scope_type == "organization" and
+         attempt.organization_id == scope.organization_id and
+         attempt.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(_scope, _attempt), do: {:error, :not_found}
+
+  defp scope_runtime_attempt(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(
+      query,
+      [attempt],
+      attempt.scope_type == "tenant" and attempt.tenant_id == ^scope.tenant_id
+    )
+  end
+
+  defp scope_runtime_attempt(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [attempt],
+      attempt.scope_type == "organization" and
+        attempt.organization_id == ^scope.organization_id and
+        attempt.assistant_id == ^scope.assistant_id
+    )
   end
 
   defp sanitize_attrs(attrs) do

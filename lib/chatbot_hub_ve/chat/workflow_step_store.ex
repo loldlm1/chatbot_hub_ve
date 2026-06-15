@@ -1,6 +1,7 @@
 defmodule ChatbotHubVe.Chat.WorkflowStepStore do
   import Ecto.Query
 
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.Error, as: LLMError
@@ -8,7 +9,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
   alias ChatbotHubVe.Tenants.Scope
 
   def list(%Scope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_turn_tenant(scope, turn) do
+    with :ok <- ensure_turn_scope(scope, turn) do
       WorkflowStep
       |> where([step], step.tenant_id == ^scope.tenant_id and step.chat_turn_id == ^turn.id)
       |> order_by([step], asc: step.step_index, asc: step.id)
@@ -16,28 +17,45 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
     end
   end
 
-  def start(%Scope{} = scope, attrs, stage, metadata) do
+  def list(%RuntimeScope{} = scope, %Turn{} = turn) do
+    with :ok <- ensure_turn_scope(scope, turn) do
+      WorkflowStep
+      |> scope_runtime_step(scope)
+      |> where([step], step.chat_turn_id == ^turn.id)
+      |> order_by([step], asc: step.step_index, asc: step.id)
+      |> Repo.all()
+    end
+  end
+
+  def start(scope, attrs, stage, metadata) do
     case fetch_attr(attrs, :turn) do
       %Turn{} = turn ->
-        next_index =
-          WorkflowStep
-          |> where([step], step.chat_turn_id == ^turn.id)
-          |> select([step], coalesce(max(step.step_index), 0))
-          |> Repo.one()
-          |> Kernel.+(1)
+        with :ok <- ensure_turn_scope(scope, turn),
+             {:ok, owner_attrs} <- owner_attrs(scope) do
+          next_index =
+            WorkflowStep
+            |> where([step], step.chat_turn_id == ^turn.id)
+            |> select([step], coalesce(max(step.step_index), 0))
+            |> Repo.one()
+            |> Kernel.+(1)
 
-        %WorkflowStep{}
-        |> WorkflowStep.create_changeset(%{
-          tenant_id: scope.tenant_id,
-          chat_turn_id: turn.id,
-          step_index: next_index,
-          stage: stage,
-          metadata: workflow_step_metadata(metadata)
-        })
-        |> Repo.insert()
-        |> case do
-          {:ok, step} -> step
-          {:error, _changeset} -> nil
+          %WorkflowStep{}
+          |> WorkflowStep.create_changeset(
+            owner_attrs
+            |> Map.merge(%{
+              chat_turn_id: turn.id,
+              step_index: next_index,
+              stage: stage,
+              metadata: workflow_step_metadata(metadata)
+            })
+          )
+          |> Repo.insert()
+          |> case do
+            {:ok, step} -> step
+            {:error, _changeset} -> nil
+          end
+        else
+          {:error, _reason} -> nil
         end
 
       _other ->
@@ -47,14 +65,14 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
 
   def complete(_scope, nil, _status, _attempt, _metadata), do: :ok
 
-  def complete(%Scope{} = scope, %WorkflowStep{} = step, status, attempt, metadata) do
+  def complete(scope, %WorkflowStep{} = step, status, attempt, metadata) do
     attrs = %{
       status: status,
       llm_attempt_id: attempt && attempt.id,
       metadata: Map.merge(step.metadata || %{}, workflow_step_metadata(metadata))
     }
 
-    case ensure_workflow_step_tenant(scope, step) do
+    case ensure_workflow_step_scope(scope, step) do
       :ok ->
         step
         |> WorkflowStep.update_changeset(attrs)
@@ -69,7 +87,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
     end
   end
 
-  def fail(%Scope{} = scope, step, %LLMError{} = error, attempt) do
+  def fail(scope, step, %LLMError{} = error, attempt) do
     metadata =
       ((attempt && attempt.metadata) || %{})
       |> Map.merge(error.metadata || %{})
@@ -200,12 +218,92 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
 
   defp workflow_step_value(value), do: value |> inspect() |> String.slice(0, 160)
 
-  defp ensure_workflow_step_tenant(%Scope{} = scope, %WorkflowStep{} = step) do
-    if step.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  defp ensure_workflow_step_scope(%Scope{} = scope, %WorkflowStep{} = step) do
+    if step.scope_type in [nil, "tenant"] and step.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
   end
 
-  defp ensure_turn_tenant(%Scope{} = scope, %Turn{} = turn) do
-    if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  defp ensure_workflow_step_scope(
+         %RuntimeScope{scope_type: "tenant"} = scope,
+         %WorkflowStep{} = step
+       ) do
+    if step.scope_type == "tenant" and step.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_workflow_step_scope(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %WorkflowStep{} = step
+       ) do
+    if step.scope_type == "organization" and
+         step.organization_id == scope.organization_id and
+         step.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_workflow_step_scope(_scope, _step), do: {:error, :not_found}
+
+  defp ensure_turn_scope(%Scope{} = scope, %Turn{} = turn) do
+    if turn.scope_type in [nil, "tenant"] and turn.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(%RuntimeScope{scope_type: "tenant"} = scope, %Turn{} = turn) do
+    if turn.scope_type == "tenant" and turn.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(%RuntimeScope{scope_type: "organization"} = scope, %Turn{} = turn) do
+    if turn.scope_type == "organization" and
+         turn.organization_id == scope.organization_id and
+         turn.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_turn_scope(_scope, _turn), do: {:error, :not_found}
+
+  defp owner_attrs(%Scope{} = scope) do
+    {:ok,
+     %{
+       scope_type: "tenant",
+       tenant_id: scope.tenant_id,
+       organization_id: nil
+     }}
+  end
+
+  defp owner_attrs(%RuntimeScope{} = scope), do: {:ok, RuntimeScope.owner_attrs(scope)}
+  defp owner_attrs(_scope), do: {:error, :not_found}
+
+  defp scope_runtime_step(query, %RuntimeScope{scope_type: "tenant"} = scope) do
+    where(query, [step], step.scope_type == "tenant" and step.tenant_id == ^scope.tenant_id)
+  end
+
+  defp scope_runtime_step(query, %RuntimeScope{scope_type: "organization"} = scope) do
+    where(
+      query,
+      [step],
+      step.scope_type == "organization" and
+        step.organization_id == ^scope.organization_id and
+        step.assistant_id == ^scope.assistant_id
+    )
   end
 
   defp fetch_attr(attrs, key, default \\ nil) do

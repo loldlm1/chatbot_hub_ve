@@ -172,11 +172,12 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
   defp strip_internal_provider_policy(policy), do: policy
 
   defp metadata(%Request{} = request) do
-    base = %{
-      "session_public_id" => request.session_public_id,
-      "tenant_public_id" => request.tenant_scope.tenant_public_id,
-      "retrieval_trace_public_id" => get_in(request.metadata, ["grounding", "trace_public_id"])
-    }
+    base =
+      %{
+        "session_public_id" => request.session_public_id,
+        "retrieval_trace_public_id" => get_in(request.metadata, ["grounding", "trace_public_id"])
+      }
+      |> Map.merge(scope_metadata(request))
 
     base
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
@@ -203,6 +204,32 @@ defmodule ChatbotHubVe.LLM.Providers.OpenRouter.RequestBuilder do
         |> maybe_put_parallel_tool_calls(opts)
     end
   end
+
+  defp scope_metadata(%Request{tenant_scope: %{tenant_public_id: tenant_public_id}}) do
+    %{
+      "scope_type" => "tenant",
+      "tenant_public_id" => tenant_public_id
+    }
+  end
+
+  defp scope_metadata(%Request{runtime_scope: %{scope_type: "organization"} = scope}) do
+    %{
+      "scope_type" => "organization",
+      "organization_public_id" => scope.organization_public_id,
+      "assistant_role" => scope.role,
+      "allowed_tenant_count" => length(scope.allowed_tenant_ids || [])
+    }
+  end
+
+  defp scope_metadata(%Request{runtime_scope: %{scope_type: "tenant"} = scope}) do
+    %{
+      "scope_type" => "tenant",
+      "tenant_public_id" => scope.tenant_public_id,
+      "assistant_role" => scope.role
+    }
+  end
+
+  defp scope_metadata(%Request{}), do: %{}
 
   defp maybe_put_tool_choice_without_tools(body, opts) do
     if Keyword.get(opts, :allow_tool_choice_without_tools) == true and

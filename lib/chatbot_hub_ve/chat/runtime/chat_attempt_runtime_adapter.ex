@@ -24,7 +24,6 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   alias ChatbotHubVe.LLM.Request
   alias ChatbotHubVe.LLM.Response
   alias ChatbotHubVe.LLM.StructuredOutputAudits
-  alias ChatbotHubVe.Tenants.Scope
 
   @doc """
   Executes a strict chat phase through `LLM.AttemptRuntime`.
@@ -37,7 +36,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   """
   def complete_phase(
         %{
-          scope: %Scope{} = scope,
+          scope: scope,
           session: %Session{} = session,
           user_message: %Message{} = user_message,
           request: %Request{} = request,
@@ -143,7 +142,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp persist_run(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          %Message{} = user_message,
          %Request{} = request,
@@ -178,7 +177,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp persist_run(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          %Message{} = user_message,
          %Request{} = request,
@@ -208,7 +207,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp persist_results(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          %Message{} = user_message,
          %Request{} = request,
@@ -236,7 +235,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp persist_result(
-         %Scope{} = scope,
+         scope,
          _session,
          _user_message,
          _request,
@@ -250,7 +249,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp persist_result(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          %Message{} = user_message,
          %Request{} = request,
@@ -273,13 +272,13 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
     end
   end
 
-  defp started_attempt_for_result(%Scope{}, %Result{context: %{attempt: %Attempt{} = attempt}}),
+  defp started_attempt_for_result(_scope, %Result{context: %{attempt: %Attempt{} = attempt}}),
     do: {:ok, attempt}
 
-  defp started_attempt_for_result(%Scope{}, %Result{}), do: {:error, :missing_started_attempt}
+  defp started_attempt_for_result(_scope, %Result{}), do: {:error, :missing_started_attempt}
 
   defp started_attempt_for_result(
-         %Scope{} = scope,
+         scope,
          %Session{} = _session,
          %Message{} = _user_message,
          %Request{} = request,
@@ -287,13 +286,13 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
          _attempt_number
        ) do
     _ignored =
-      ContextManifests.create_for_attempt(scope, attempt, request.metadata["context_manifest"])
+      create_context_manifest(scope, attempt, request.metadata["context_manifest"])
 
     {:ok, attempt}
   end
 
   defp started_attempt_for_result(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          %Message{} = user_message,
          %Request{} = request,
@@ -323,14 +322,14 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
                |> Map.merge(metadata_for_result(result, nil))
            }) do
       _ignored =
-        ContextManifests.create_for_attempt(scope, attempt, request.metadata["context_manifest"])
+        create_context_manifest(scope, attempt, request.metadata["context_manifest"])
 
       {:ok, attempt}
     end
   end
 
   defp mark_failed_result(
-         %Scope{} = scope,
+         scope,
          %Attempt{} = started_attempt,
          %Result{response: %Response{} = response} = result,
          decision
@@ -340,7 +339,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
     with {:ok, %Attempt{} = failed_attempt} <-
            Attempts.mark_failed_from_response(scope, started_attempt, error, response) do
       _ignored =
-        StructuredOutputAudits.capture_response(scope, failed_attempt, response,
+        capture_structured_response(scope, failed_attempt, response,
           contract_failure: error.metadata["contract_failure"]
         )
 
@@ -349,7 +348,7 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
   end
 
   defp mark_failed_result(
-         %Scope{} = scope,
+         scope,
          %Attempt{} = started_attempt,
          %Result{} = result,
          decision
@@ -474,4 +473,25 @@ defmodule ChatbotHubVe.Chat.Runtime.ChatAttemptRuntimeAdapter do
       "persistence_error" => inspect(reason)
     })
   end
+
+  defp create_context_manifest(
+         %ChatbotHubVe.Tenants.Scope{} = scope,
+         %Attempt{} = attempt,
+         context_manifest
+       ) do
+    ContextManifests.create_for_attempt(scope, attempt, context_manifest)
+  end
+
+  defp create_context_manifest(_scope, _attempt, _context_manifest), do: {:ok, nil}
+
+  defp capture_structured_response(
+         %ChatbotHubVe.Tenants.Scope{} = scope,
+         %Attempt{} = attempt,
+         %Response{} = response,
+         attrs
+       ) do
+    StructuredOutputAudits.capture_response(scope, attempt, response, attrs)
+  end
+
+  defp capture_structured_response(_scope, _attempt, _response, _attrs), do: {:ok, nil}
 end

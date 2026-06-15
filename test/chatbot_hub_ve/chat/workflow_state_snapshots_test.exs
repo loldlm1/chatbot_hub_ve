@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.Chat.WorkflowStateSnapshotsTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.Chat.Retention
   alias ChatbotHubVe.Chat.WorkflowStateSnapshot
@@ -77,6 +79,50 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshotsTest do
     assert [by_attempt] = WorkflowStateSnapshots.list_for_attempts(scope, [attempt.id])
     assert by_attempt.id == snapshot.id
     assert WorkflowStateSnapshots.list_for_attempts(other_scope, [attempt.id]) == []
+  end
+
+  test "creates organization-owned snapshots and rejects other organization scopes" do
+    tenant = tenant_fixture()
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
+    {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
+
+    other_organization = organization_fixture()
+    {:ok, other_assistant} = Assistants.ensure_default_organization_assistant(other_organization)
+    {:ok, other_runtime_scope} = RuntimeScope.from_organization_assistant(other_assistant)
+
+    session = chat_session_fixture(runtime_scope)
+    turn = runtime_turn_fixture(runtime_scope, session, "workflow_state_org_123")
+    step = WorkflowStepStore.start(runtime_scope, [turn: turn], "planner", %{})
+    attempt = attempt_fixture(runtime_scope, session, turn, "planner", 1)
+
+    assert {:ok, %WorkflowStateSnapshot{} = snapshot} =
+             WorkflowStateSnapshots.create(
+               runtime_scope,
+               turn,
+               valid_attrs(session: session, workflow_step: step, llm_attempt: attempt)
+             )
+
+    assert snapshot.scope_type == "organization"
+    assert snapshot.tenant_id == nil
+    assert snapshot.organization_id == organization.id
+    assert snapshot.assistant_id == assistant.id
+    assert snapshot.chat_turn_workflow_step_id == step.id
+    assert snapshot.llm_attempt_id == attempt.id
+
+    assert [by_turn] = WorkflowStateSnapshots.list_for_turn(runtime_scope, turn)
+    assert by_turn.id == snapshot.id
+    assert WorkflowStateSnapshots.list_for_turn(other_runtime_scope, turn) == []
+
+    assert [by_attempt] = WorkflowStateSnapshots.list_for_attempts(runtime_scope, [attempt.id])
+    assert by_attempt.id == snapshot.id
+    assert WorkflowStateSnapshots.list_for_attempts(other_runtime_scope, [attempt.id]) == []
+
+    assert WorkflowStateSnapshots.latest_for_turn(runtime_scope, turn).id == snapshot.id
+    assert WorkflowStateSnapshots.latest_for_turn(other_runtime_scope, turn) == nil
   end
 
   test "rejects cross-tenant or mismatched linked rows" do
@@ -221,6 +267,16 @@ defmodule ChatbotHubVe.Chat.WorkflowStateSnapshotsTest do
   defp turn_fixture(scope, session, client_turn_id) do
     {:ok, %{turn: turn}} =
       Chat.start_widget_turn(scope, session.public_id, "Necesito un producto",
+        client_turn_id: client_turn_id,
+        enqueue?: false
+      )
+
+    turn
+  end
+
+  defp runtime_turn_fixture(scope, session, client_turn_id) do
+    {:ok, %{turn: turn}} =
+      Chat.start_runtime_turn(scope, session.public_id, "Necesito un producto",
         client_turn_id: client_turn_id,
         enqueue?: false
       )

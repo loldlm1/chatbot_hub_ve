@@ -1,4 +1,7 @@
 defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
+  import Ecto.Query
+
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Catalog
   alias ChatbotHubVe.Catalog.ProductDocument
   alias ChatbotHubVe.Ecommerce.LiveFact
@@ -9,6 +12,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   alias ChatbotHubVe.RAG.LiveFacts
   alias ChatbotHubVe.RAG.ProductResult
   alias ChatbotHubVe.RAG.Query
+  alias ChatbotHubVe.Repo
   alias ChatbotHubVe.Tenants.Scope
 
   @max_candidates 5
@@ -28,7 +32,17 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     {:ok, build_result(scope, base_context, tool_plan, state, opts)}
   end
 
-  def execute(%Scope{}, _base_context, _tool_plan, _opts),
+  def execute(%RuntimeScope{} = scope, base_context, tool_plan, opts)
+      when is_list(tool_plan) do
+    state =
+      Enum.reduce(tool_plan, initial_state(), fn tool_request, state ->
+        execute_tool(scope, tool_request, opts, state)
+      end)
+
+    {:ok, build_result(scope, base_context, tool_plan, state, opts)}
+  end
+
+  def execute(_scope, _base_context, _tool_plan, _opts),
     do: {:error, Error.invalid_request("Invalid tool plan")}
 
   defp initial_state do
@@ -36,7 +50,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   end
 
   defp execute_tool(
-         %Scope{} = scope,
+         scope,
          %{tool: "search_catalog", arguments: %{"query" => query} = arguments},
          opts,
          state
@@ -79,7 +93,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   end
 
   defp execute_tool(
-         %Scope{} = scope,
+         scope,
          %{tool: "search_products", arguments: %{"query" => query} = arguments},
          opts,
          state
@@ -103,7 +117,7 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
   end
 
   defp execute_tool(
-         %Scope{} = scope,
+         scope,
          %{tool: "get_product_context", arguments: %{"external_id" => external_id}},
          _opts,
          state
@@ -143,6 +157,19 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       {:error, reason} ->
         put_failure(state, "get_live_facts", reason)
     end
+  end
+
+  defp execute_tool(
+         %RuntimeScope{} = _scope,
+         %{tool: "get_live_facts", arguments: arguments},
+         _opts,
+         state
+       )
+       when is_map(arguments) do
+    put_success(state, "get_live_facts", %{
+      "status" => "deferred_to_scope_live_facts",
+      "fact_count" => 0
+    })
   end
 
   defp execute_tool(_scope, %{tool: tool}, _opts, state) do
@@ -203,10 +230,40 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
     end
   end
 
+  defp empty_context(%RuntimeScope{} = scope, tool_plan) do
+    query_text =
+      tool_plan
+      |> Enum.find_value(fn
+        %{tool: "search_products", arguments: %{"query" => query}} -> query
+        %{tool: "search_catalog", arguments: %{"query" => query}} -> query
+        _tool -> nil
+      end)
+      |> Kernel.||("server tool results")
+
+    with {:ok, query} <- Query.new(scope, query_text, top_k: @max_candidates) do
+      RAGContext.from_results(query, [], retrieval_mode: "none")
+    end
+  end
+
   defp get_product_by_external_id(%Scope{} = scope, external_id) do
     scope
     |> Catalog.list_products(catalog_status: "active")
     |> Enum.find(&(&1.external_id == external_id))
+  end
+
+  defp get_product_by_external_id(%RuntimeScope{} = scope, external_id) do
+    allowed_tenant_ids = scope.allowed_tenant_ids || []
+
+    if allowed_tenant_ids == [] do
+      nil
+    else
+      ProductDocument
+      |> where([product], product.tenant_id in ^allowed_tenant_ids)
+      |> where([product], product.catalog_status == "active")
+      |> where([product], product.external_id == ^external_id)
+      |> limit(1)
+      |> Repo.one()
+    end
   end
 
   defp put_success(state, tool, summary) do
@@ -305,6 +362,12 @@ defmodule ChatbotHubVe.LLM.ToolPlanExecutor do
       %{setting: setting} -> enrich_live_facts(scope, context, setting, opts)
       [setting: setting] -> enrich_live_facts(scope, context, setting, opts)
       _other -> context
+    end
+  end
+
+  defp maybe_enrich_live_facts(%RuntimeScope{} = scope, %RAGContext{} = context, opts) do
+    case LiveFacts.enrich(scope, context, live_facts_opts(opts)) do
+      {:ok, enriched} -> enriched
     end
   end
 

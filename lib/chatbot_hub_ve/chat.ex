@@ -1,4 +1,5 @@
 defmodule ChatbotHubVe.Chat do
+  alias ChatbotHubVe.Assistants
   alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat.ContextRecall
   alias ChatbotHubVe.Chat.MessageStore
@@ -404,7 +405,7 @@ defmodule ChatbotHubVe.Chat do
              {:ok, grounding_context, retrieval_trace} <-
                build_grounding_context(scope, turn.session, turn.user_message, attrs),
              :ok <- maybe_cancel_workflow(scope, attrs, "after_retrieval") do
-          generate_runtime_rag_response(
+          generate_runtime_response_or_fallback(
             scope,
             turn.session,
             turn.user_message,
@@ -644,11 +645,17 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp runtime_turn_attrs(%RuntimeScope{} = _scope, %Turn{} = turn) do
+    workflow_contract = "planned_tool_answer"
+
     {:ok,
      [
        turn: turn,
+       workflow_contract: workflow_contract,
        rag_opts: [use_embeddings: false],
-       llm_opts: []
+       llm_opts: [
+         workflow_contract: workflow_contract,
+         native_tool_orchestration: true
+       ]
      ]}
   end
 
@@ -728,13 +735,52 @@ defmodule ChatbotHubVe.Chat do
     end
   end
 
-  defp assistant_profile(scope, attrs) do
+  defp build_prompt(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         grounding_context,
+         attrs,
+         _user_message
+       ) do
+    case list_recent_messages(scope, session) do
+      messages when is_list(messages) ->
+        PromptBuilder.build(scope, session, messages,
+          grounding_context: grounding_context,
+          tools_evidence: fetch_attr(attrs, :tools_evidence),
+          tool_chain_summary: fetch_attr(attrs, :tool_chain_summary),
+          tool_loop_conclusion: fetch_attr(attrs, :tool_loop_conclusion),
+          tool_loop_assessment: fetch_attr(attrs, :tool_loop_assessment),
+          workflow_state: fetch_attr(attrs, :workflow_state),
+          llm_opts: fetch_attr(attrs, :llm_opts, []),
+          workflow_contract: fetch_attr(attrs, :workflow_contract),
+          prompt_budget: prompt_budget(attrs),
+          assistant_profile: assistant_profile(scope, attrs)
+        )
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp assistant_profile(%Scope{} = scope, attrs) do
     attrs = Map.new(attrs)
 
     if Map.has_key?(attrs, :assistant_profile) or Map.has_key?(attrs, "assistant_profile") do
       fetch_attr(attrs, :assistant_profile)
     else
       Tenants.get_assistant_profile(scope)
+    end
+  end
+
+  defp assistant_profile(%RuntimeScope{} = scope, attrs) do
+    attrs = Map.new(attrs)
+
+    if Map.has_key?(attrs, :assistant_profile) or Map.has_key?(attrs, "assistant_profile") do
+      fetch_attr(attrs, :assistant_profile)
+    else
+      with assistant when not is_nil(assistant) <- Assistants.get_assistant(scope.assistant_id) do
+        Assistants.get_expertise_profile(assistant)
+      end
     end
   end
 
@@ -775,6 +821,53 @@ defmodule ChatbotHubVe.Chat do
 
       {:error, _reason} ->
         {:ok, nil, nil}
+    end
+  end
+
+  defp generate_runtime_response_or_fallback(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         attrs,
+         grounding_context,
+         retrieval_trace
+       ) do
+    if planned_workflow_attrs?(attrs) do
+      with {:ok, prompt} <- build_prompt(scope, session, grounding_context, attrs, user_message),
+           {:ok, result} <-
+             generate_assistant_response(
+               scope,
+               session,
+               user_message,
+               prompt,
+               attrs,
+               grounding_context,
+               retrieval_trace
+             ) do
+        {:ok, result}
+      else
+        {:cancelled, %Turn{}} = cancelled ->
+          cancelled
+
+        {:error, _reason} ->
+          generate_runtime_rag_response(
+            scope,
+            session,
+            user_message,
+            attrs,
+            grounding_context,
+            retrieval_trace
+          )
+      end
+    else
+      generate_runtime_rag_response(
+        scope,
+        session,
+        user_message,
+        attrs,
+        grounding_context,
+        retrieval_trace
+      )
     end
   end
 
@@ -922,6 +1015,57 @@ defmodule ChatbotHubVe.Chat do
           retrieval_trace,
           llm_opts
         )
+    end
+  end
+
+  defp generate_assistant_response(
+         %RuntimeScope{} = scope,
+         %Session{} = session,
+         %Message{} = user_message,
+         prompt,
+         attrs,
+         grounding_context,
+         retrieval_trace
+       ) do
+    workflow_contract = workflow_contract_for_attrs(attrs)
+
+    attrs =
+      if is_nil(workflow_contract),
+        do: attrs,
+        else: put_workflow_contract(attrs, workflow_contract)
+
+    llm_opts =
+      attrs
+      |> fetch_attr(:llm_opts, [])
+      |> Keyword.new()
+      |> maybe_enable_live_facts_tool(attrs)
+
+    llm_opts =
+      if is_nil(workflow_contract),
+        do: llm_opts,
+        else: Keyword.put(llm_opts, :workflow_contract, workflow_contract)
+
+    if Workflow.planner?(workflow_contract) do
+      run_planned_workflow(
+        scope,
+        session,
+        user_message,
+        prompt,
+        attrs,
+        grounding_context,
+        retrieval_trace,
+        llm_opts,
+        workflow_contract
+      )
+    else
+      generate_runtime_rag_response(
+        scope,
+        session,
+        user_message,
+        attrs,
+        grounding_context,
+        retrieval_trace
+      )
     end
   end
 
@@ -1082,7 +1226,7 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp build_phase_request(
-         %Scope{} = scope,
+         scope,
          %Session{} = session,
          prompt,
          attrs,
@@ -1169,6 +1313,15 @@ defmodule ChatbotHubVe.Chat do
     case Keyword.fetch(rag_opts, :live_facts) do
       {:ok, live_facts} -> Keyword.put(llm_opts, :live_facts, live_facts)
       :error -> maybe_put_default_live_facts_for_provider(scope, llm_opts)
+    end
+  end
+
+  defp tool_execution_opts(%RuntimeScope{} = _scope, attrs, llm_opts) do
+    rag_opts = fetch_attr(attrs, :rag_opts, [])
+
+    case Keyword.fetch(rag_opts, :live_facts) do
+      {:ok, live_facts} -> Keyword.put(llm_opts, :live_facts, live_facts)
+      :error -> llm_opts
     end
   end
 
@@ -1268,6 +1421,17 @@ defmodule ChatbotHubVe.Chat do
   end
 
   defp notify_workflow_progress(%Scope{} = scope, attrs, phase_id) do
+    case fetch_attr(attrs, :turn) do
+      %Turn{} = turn -> publish_turn_workflow_progress(scope, turn, phase_id)
+      _other -> :ok
+    end
+  rescue
+    _error -> :ok
+  catch
+    _kind, _reason -> :ok
+  end
+
+  defp notify_workflow_progress(%RuntimeScope{} = scope, attrs, phase_id) do
     case fetch_attr(attrs, :turn) do
       %Turn{} = turn -> publish_turn_workflow_progress(scope, turn, phase_id)
       _other -> :ok

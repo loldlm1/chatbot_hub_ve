@@ -1,6 +1,8 @@
 defmodule ChatbotHubVe.LLM.AttemptsTest do
   use ChatbotHubVe.DataCase, async: true
 
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.RuntimeScope
   alias ChatbotHubVe.Chat
   alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.LLM.Attempts
@@ -109,6 +111,69 @@ defmodule ChatbotHubVe.LLM.AttemptsTest do
 
     assert Attempts.list_for_session(scope, session) == [failed]
     assert Attempts.list_for_session(other_scope, session) == []
+  end
+
+  test "records organization-owned attempts without tenant usage side effects" do
+    tenant = tenant_fixture()
+    tenant_scope = ChatbotHubVe.Tenants.scope_for_tenant(tenant)
+    organization = organization_fixture()
+    organization_tenant_fixture(organization, tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
+    {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
+
+    other_organization = organization_fixture()
+    {:ok, other_assistant} = Assistants.ensure_default_organization_assistant(other_organization)
+    {:ok, other_runtime_scope} = RuntimeScope.from_organization_assistant(other_assistant)
+
+    session = chat_session_fixture(runtime_scope)
+    user_message = chat_message_fixture(runtime_scope, session, "Busco zapatos rojos")
+
+    assert {:ok, %Attempt{} = attempt} =
+             Attempts.create_started(runtime_scope, %{
+               chat_session_id: session.id,
+               user_message_id: user_message.id,
+               provider: "fake",
+               model: "fake:test",
+               attempt_number: 1,
+               input_hash: :crypto.hash(:sha256, "organization prompt"),
+               input_message_count: 2,
+               metadata: %{prompt: "raw", session_public_id: session.public_id}
+             })
+
+    assert attempt.scope_type == "organization"
+    assert attempt.tenant_id == nil
+    assert attempt.organization_id == organization.id
+    assert attempt.assistant_id == assistant.id
+    assert attempt.status == "started"
+    assert attempt.metadata == %{"session_public_id" => session.public_id}
+
+    assert {:ok, %{message: assistant_message}} =
+             Chat.append_assistant_message(runtime_scope, session, "Respuesta")
+
+    response =
+      %Response{
+        content: "Respuesta",
+        provider: "fake",
+        model: "fake:test",
+        usage: Usage.new(%{input_tokens: 4, output_tokens: 2}),
+        metadata: %{deterministic: true}
+      }
+
+    assert {:ok, succeeded} =
+             Attempts.mark_succeeded(runtime_scope, attempt, response, assistant_message)
+
+    assert succeeded.status == "succeeded"
+    assert succeeded.scope_type == "organization"
+    assert succeeded.tenant_id == nil
+    assert succeeded.organization_id == organization.id
+    assert succeeded.assistant_id == assistant.id
+
+    assert Attempts.list_for_session(runtime_scope, session) == [succeeded]
+    assert Attempts.list_for_session(other_runtime_scope, session) == []
+    assert Attempts.list_for_session(tenant_scope, session) == []
+    refute Repo.get_by(Event, idempotency_key: "llm_attempt:#{succeeded.id}:succeeded")
   end
 
   test "keeps safe structured-output request proof despite request-like key names" do
