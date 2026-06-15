@@ -1,24 +1,30 @@
 # E-Commerce Integration Contract
 
-This is the MVP read-only contract custom e-commerce projects should implement so `ChatbotHubVe` can sync catalog/policy data and query live facts.
+This is the MVP read-only contract custom e-commerce projects should implement
+so **Agentic Assistant Platform VE** can sync catalog/policy data and query live
+facts. `ChatbotHubVe` remains the current Phoenix runtime namespace during
+Phase 54.
 
 The first implementation example will be Spree Store VE, but the contract must remain framework-neutral.
 
-The hub calls these endpoints as an outbound server-to-server client. Browser chat requests never call these endpoints directly.
+The platform calls these endpoints as an outbound server-to-server client.
+Browser chat requests never call these endpoints directly.
 
 ## End-To-End Onboarding Flow
 
-Use this flow when connecting a new storefront to the hub. It is written for human operators and for future agentic integration tasks working in an external e-commerce codebase.
+Use this flow when connecting a new storefront to the platform. It is written
+for human operators and for future agentic integration tasks working in an
+external e-commerce codebase.
 
-### Hub Operator Setup
+### Platform Operator Setup
 
 1. Create the tenant in `/admin/tenants`.
 2. Open the tenant detail page and add each storefront origin under **Widget origins**. Use the exact scheme and host, for example `https://store.example.com`.
 3. Open **API keys** and create a `widget` token. The raw widget token is shown once. Store it in the storefront configuration and do not expect to retrieve it later.
-4. In the source e-commerce admin, create a read-only chatbot-hub integration token for this storefront. The source e-commerce system owns token creation and revocation.
-5. Open **Connections** and create an e-commerce connection. Paste the source-owned bearer token once in the `Bearer token` field. The hub stores it encrypted at rest and never renders it again.
+4. In the source e-commerce admin, create a read-only platform integration token for this storefront. The source e-commerce system owns token creation and revocation.
+5. Open **Connections** and create an e-commerce connection. Paste the source-owned bearer token once in the `Bearer token` field. The platform stores it encrypted at rest and never renders it again.
 6. Set the connection `source_store_id` to the stable store reference that the source e-commerce backend will include in webhook payloads.
-7. Optional but recommended: open **API keys** and create an `integration` token scoped to `integration:catalog:events` for store-to-hub catalog webhooks. The raw token is shown once and must be stored only in the e-commerce backend.
+7. Optional but recommended: open **API keys** and create an `integration` token scoped to `integration:catalog:events` for store-to-platform catalog webhooks. The raw token is shown once and must be stored only in the e-commerce backend.
 8. Open **Sync runs** and enqueue catalog sync after the connection shows a stored credential.
 9. Open **Catalog** and **RAG** to confirm products and product chunks are available. Reindex products or the tenant if the RAG status is stale.
 10. Open **Widget experience**, adjust safe appearance settings, check the iframe preview, and copy the install snippet.
@@ -29,7 +35,7 @@ Minimal widget snippet shape:
 ```html
 <script
   async
-  src="https://chatbot-hub.example.com/widget/v1/embed.js"
+  src="https://agentic-assistant.example.com/widget/v1/embed.js"
   data-tenant-public-id="ten_abc123"
   data-widget-token="chv_wgt_one_time_revealed_token"
 ></script>
@@ -37,25 +43,25 @@ Minimal widget snippet shape:
 
 ### E-Commerce Developer Setup
 
-1. Implement the read-only endpoints listed in this contract under `/chatbot-hub/v1`.
-2. Add a source-admin flow that creates read-only chatbot-hub bearer tokens, shows the raw value once, stores only a digest or equivalent verification data, and supports revocation/rotation.
+1. Implement the read-only endpoints listed in this contract under `/chatbot-hub/v1`. The path is a compatibility contract name, not the product identity.
+2. Add a source-admin flow that creates read-only platform bearer tokens, shows the raw value once, stores only a digest or equivalent verification data, and supports revocation/rotation.
 3. Require server-side bearer authentication on every contract endpoint except a deliberately public health endpoint if your deployment policy allows it.
-4. Return product pages with stable `external_id`, pagination context, `updated_at`, and `checksum` values so the hub can perform idempotent sync.
+4. Return product pages with stable `external_id`, pagination context, `updated_at`, and `checksum` values so the platform can perform idempotent sync.
 5. Keep product URLs absolute when possible so widget citation chips can link shoppers to product pages.
 6. Implement `POST /chatbot-hub/v1/live-facts` as a read-only query for volatile price, stock, availability, and purchasability. It must not create carts, orders, checkouts, or product mutations.
 7. Redact bearer tokens and customer content from e-commerce logs, errors, telemetry, and exception reports.
-8. If webhook callbacks are enabled, store the hub-created `integration:catalog:events` token server-side and send only compact catalog event signals to the hub.
-9. Add the widget script only with the browser-safe widget token. Never put server-to-server e-commerce or hub integration tokens in HTML or JavaScript.
+8. If webhook callbacks are enabled, store the platform-created `integration:catalog:events` token server-side and send only compact catalog event signals to the platform.
+9. Add the widget script only with the browser-safe widget token. Never put server-to-server e-commerce or platform integration tokens in HTML or JavaScript.
 10. Test from the real staging storefront origin because widget session and message requests are origin-locked.
 
 ### Credential Boundaries
 
-| Credential | Used By | Stored In Hub | Browser Exposed | Notes |
+| Credential | Used By | Stored In Platform | Browser Exposed | Notes |
 | --- | --- | --- | --- | --- |
-| Widget token | Storefront browser to hub widget API | Digest only | Yes, by design | Low-privilege token tied to tenant origin checks. |
-| E-commerce integration token | Hub server to e-commerce contract API | Encrypted at rest | Never | Created and revoked by the source e-commerce admin; pasted once into the hub connection form. |
-| Hub integration API key | E-commerce backend to hub webhook API | Digest only | Never | Created in hub admin with `integration:catalog:events`; installed server-side in the source backend. |
-| External env fallback token | Hub server to e-commerce contract API | No raw token; env var name only | Never | Compatibility path for external providers that cannot yet create source-owned admin tokens. |
+| Widget token | Storefront browser to platform widget API | Digest only | Yes, by design | Low-privilege token tied to tenant origin checks. |
+| E-commerce integration token | Platform server to e-commerce contract API | Encrypted at rest | Never | Created and revoked by the source e-commerce admin; pasted once into the platform connection form. |
+| Platform integration API key | E-commerce backend to platform webhook API | Digest only | Never | Created in platform admin with `integration:catalog:events`; installed server-side in the source backend. |
+| External env fallback token | Platform server to e-commerce contract API | No raw token; env var name only | Never | Compatibility path for external providers that cannot yet create source-owned admin tokens. |
 | Admin/operator session | Internal admin UI | Session token digest | Browser cookie only | Used only for authenticated operators. |
 
 The normal Spree Store VE path is the e-commerce integration token. `SPREE_STORE_TOKEN`
@@ -68,7 +74,7 @@ long-term onboarding UX for stores that can manage their own integration tokens.
 - Tenant detail page has the staging storefront origin configured and active.
 - API keys screen shows the raw widget token only once.
 - Connection settings show `Stored credential` or an intentional external env fallback state.
-- E-commerce health/profile/product endpoints respond from the hub server.
+- E-commerce health/profile/product endpoints respond from the platform server.
 - Catalog sync imports products without raw token or provider payload leaks.
 - RAG page shows indexed chunks for synced products.
 - Storefront loads `/widget/v1/embed.js`; the iframe URL does not contain a token.
@@ -80,7 +86,7 @@ long-term onboarding UX for stores that can manage their own integration tokens.
 
 Browser chat requests do not use this backend token. Storefront browsers use a separate low-privilege widget token.
 
-Server-to-server requests from the hub to the e-commerce project use:
+Server-to-server requests from the platform to the e-commerce project use:
 
 ```http
 Authorization: Bearer <integration_token>
@@ -90,22 +96,22 @@ X-Idempotency-Key: tenant-event-id
 
 The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
 
-The hub stores source-owned e-commerce credentials encrypted at rest with
+The platform stores source-owned e-commerce credentials encrypted at rest with
 `CHATBOT_HUB_CREDENTIALS_KEY`. Public context reads and admin pages redact the
 credential field; only server-side outbound e-commerce clients resolve it.
-Operators rotate credentials by replacing the token in the hub connection form
+Operators rotate credentials by replacing the token in the platform connection form
 and revoking the old token in the source e-commerce admin.
 
-For callbacks into the hub, the hub infers tenant identity from its own
+For callbacks into the platform, the platform infers tenant identity from its own
 integration token digest. Request params are not trusted for tenant identity.
 
 ## Troubleshooting
 
-- **Widget does not load**: confirm the tenant is active, widget settings are enabled, the script includes `data-tenant-public-id`, and the script `src` points to the hub.
+- **Widget does not load**: confirm the tenant is active, widget settings are enabled, the script includes `data-tenant-public-id`, and the script `src` points to the platform.
 - **Session request is unauthorized**: confirm the widget token is a `widget` token, not an integration/admin token, and that it has not been revoked.
 - **CORS or iframe origin failure**: add the exact storefront origin on the tenant detail page. `https://store.example.com` and `https://www.store.example.com` are different origins.
 - **No catalog products after sync**: check the connection base URL, credential state, whether the source token is still active, and whether product pagination returns `has_more`/`next_cursor` correctly.
-- **E-commerce returns unauthorized**: rotate the connection credential in the hub, revoke the old token in the source e-commerce admin, and confirm the source endpoint accepts the new bearer token.
+- **E-commerce returns unauthorized**: rotate the connection credential in the platform, revoke the old token in the source e-commerce admin, and confirm the source endpoint accepts the new bearer token.
 - **Products sync repeatedly**: verify stable `external_id`, `updated_at`, and `checksum` values.
 - **RAG has stale or missing chunks**: open the tenant RAG admin page and enqueue tenant/product reindex after catalog sync.
 - **Answers have no product chips**: confirm product URLs exist, RAG retrieval found products, and grounding metadata includes public citations.
@@ -127,7 +133,7 @@ POST /chatbot-hub/v1/live-facts
 
 Live facts are volatile commerce facts that should be queried near answer time instead of treated as permanently stored catalog truth. Examples include current price, stock, available quantity, purchasability, and availability. The endpoint uses `POST` only because the request can carry a structured product/SKU list; it must not mutate the commerce system.
 
-The hub should keep live-facts requests bounded. Phase 7 enriches at most 5 retrieved products and requires the hub caller to provide a server-side runtime integration token explicitly. Browser widget clients never call this endpoint directly and never receive the integration token.
+The platform should keep live-facts requests bounded. Phase 7 enriches at most 5 retrieved products and requires the platform caller to provide a server-side runtime integration token explicitly. Browser widget clients never call this endpoint directly and never receive the integration token.
 
 ### Optional Price Reference Fields
 
@@ -135,7 +141,7 @@ Stores that price products in local currency may include a safe read-only
 reference price so the assistant can answer budget questions such as "menos de
 20 USD" without guessing an exchange rate.
 
-These fields are optional and backward-compatible. If omitted, the hub treats
+These fields are optional and backward-compatible. If omitted, the platform treats
 `currency`/`price` or `currency`/`price_min`/`price_max` as the only connected
 price facts.
 
@@ -175,9 +181,9 @@ Example files live under `priv/examples/ecommerce_contract/`.
 - `policies.json`: simple policy documents.
 - `live_facts_request.json`: read-only live facts query body.
 - `live_facts_response.json`: current volatile product facts.
-- `catalog_sync_request_event.json`: store-to-hub full catalog sync signal.
-- `catalog_product_updated_event.json`: store-to-hub focused product sync signal.
-- `catalog_product_deleted_event.json`: store-to-hub soft-delete signal.
+- `catalog_sync_request_event.json`: store-to-platform full catalog sync signal.
+- `catalog_product_updated_event.json`: store-to-platform focused product sync signal.
+- `catalog_product_deleted_event.json`: store-to-platform soft-delete signal.
 
 ## Profile Fields
 
@@ -244,26 +250,26 @@ Those actions require a later contract version and a separate security review.
 - `image_urls`
 - `metadata`
 
-## Hub-Side Catalog Webhooks
+## Platform-Side Catalog Webhooks
 
-These callbacks update the hub's derived read model only. They are optional
+These callbacks update the platform's derived read model only. They are optional
 because polling/manual sync can still work, but they are recommended once a
-source store can call the hub.
+source store can call the platform.
 
 Webhook payloads are signals, not trusted catalog writes. For product-updated
-events, the hub stores the event and later fetches the current product through
+events, the platform stores the event and later fetches the current product through
 the outbound e-commerce contract using the encrypted connection credential.
 
 Authentication:
 
 ```http
-Authorization: Bearer <hub_integration_token>
+Authorization: Bearer <platform_integration_token>
 X-Idempotency-Key: source-event-uuid
 X-Chatbot-Hub-Timestamp: 2026-05-11T13:00:00Z
 Content-Type: application/json
 ```
 
-- The token must be a hub `integration` API key with `integration:catalog:events`.
+- The token must be a platform `integration` API key with `integration:catalog:events`.
 - `X-Idempotency-Key` is required and unique per tenant.
 - `X-Chatbot-Hub-Timestamp` is required for replay protection. The default
   allowed clock skew is 5 minutes.
@@ -308,7 +314,7 @@ POST /api/v1/integrations/catalog/sync-request
 }
 ```
 
-The hub responds quickly with `202 Accepted` after the event is stored and the
+The platform responds quickly with `202 Accepted` after the event is stored and the
 sync worker is enqueued.
 
 ### Product Updated
@@ -331,7 +337,7 @@ POST /api/v1/integrations/catalog/product-updated
 }
 ```
 
-The hub maps `source + source_store_id` to exactly one active tenant-owned
+The platform maps `source + source_store_id` to exactly one active tenant-owned
 connection, then fetches `external_id` from the source contract in an Oban job.
 
 ### Product Deleted
@@ -353,7 +359,7 @@ POST /api/v1/integrations/catalog/product-deleted
 }
 ```
 
-The hub soft-deletes the local derived product and marks related RAG chunks
+The platform soft-deletes the local derived product and marks related RAG chunks
 deleted/skipped. Missing local products are treated as idempotent ignored
 events.
 

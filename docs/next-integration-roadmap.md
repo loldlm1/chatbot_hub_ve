@@ -178,13 +178,14 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-53-agentic-workflow-capability-routing-and-retry-economics-plan.md`.
 - Phase 54 Agentic Assistant Platform Organization Architecture:
-  in progress. Sprint 1 records the product rebrand, organization/tenant model,
-  DB architecture V1, and compact diagrams. Later Sprints add Organizations,
-  agentic assistants, runtime assistant scopes, cross-tenant RAG, organization
-  widget credentials, organization widget runtime, owner diagnostics, a
-  Sprints 1-9 SWE review, organization agentic runtime completion,
-  product-facing rebrand completion, the Phase 55 technical rename gate, and
-  final QA/deploy/staging QA. Detailed implementation plan lives at
+  in progress. Sprints 1-12 are complete: product rebrand framing,
+  organization/tenant model, DB architecture V1, compact diagrams,
+  Organizations, agentic assistants, runtime assistant scopes, cross-tenant
+  RAG, organization widget credentials and runtime, owner diagnostics, a
+  Sprints 1-9 SWE review, organization agentic runtime completion, and
+  product-facing rebrand completion. Remaining work covers the Phase 55
+  technical rename gate and final QA/deploy/staging QA. Detailed implementation
+  plan lives at
   `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`.
 
 ## Planning Principles
@@ -576,7 +577,8 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 **Status:** Complete.
 
-**Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging e-commerce to chatbot hub integration path.
+**Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging
+e-commerce to platform integration path.
 
 **Scope:**
 

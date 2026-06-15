@@ -1,12 +1,12 @@
 # Staging Deployment Runbook
 
 This runbook deploys `chatbot_hub_ve` to the current staging VPS with Kamal and
-validates the staging e-commerce to chatbot hub path.
+validates the staging e-commerce to platform integration path.
 
 The first staging deployment intentionally uses raw HTTP `IP:PORT`:
 
 - E-commerce staging origin: `http://82.39.186.26:34159`
-- Chatbot Hub staging target: `http://82.39.186.26:34160`
+- Agentic Assistant Platform VE staging target: `http://82.39.186.26:34160`
 - Deploy user: `admin@82.39.186.26`
 - Image: `ghcr.io/loldlm1/chatbot_hub_ve`
 
@@ -16,7 +16,7 @@ port publishing.
 
 Current status:
 
-- Staging hub is deployed and healthy at `http://82.39.186.26:34160`.
+- Staging platform is deployed and healthy at `http://82.39.186.26:34160`.
 - `/up` returns `{"status":"ok","app":"chatbot_hub_ve"}`.
 - `/admin` redirects to `/admin/login`.
 - Database migrations are up.
@@ -25,7 +25,7 @@ Current status:
   authentication succeeds, and tenants/widget/e-commerce/chat data are empty.
 - Rails storefront widget smoke is deferred until the owner creates the tenant,
   storefront origin, widget token, and e-commerce connection after deploy.
-- Hub Phase 17 browser QA still needs to be rerun after each Hub deploy that
+- Platform Phase 17 browser QA still needs to be rerun after each platform deploy that
   changes widget assets and after tenant/widget setup exists.
 - Phase 47 completed on June 2, 2026 at staging commit
   `7087fed475267fd55d111449804dd82c30c65f35`; the final route-order tool smoke
@@ -583,14 +583,14 @@ The current staging widget install has three separate credential classes:
 
 - Browser widget token: Hub `widget` token with `widget:chat`, rendered by Spree in the storefront snippet. This is browser-safe but still origin-restricted and stored in Hub as a digest.
 - E-commerce read token: Spree-side token used by Hub for read-only catalog, policy, and live-fact calls. This must never be rendered in HTML or JavaScript.
-- Catalog event token: Hub `integration` token used by Spree for store-to-Hub catalog event callbacks. This is server-only and must never be rendered in HTML or JavaScript.
+- Catalog event token: Platform `integration` token used by Spree for store-to-platform catalog event callbacks. This is server-only and must never be rendered in HTML or JavaScript.
 
-If the storefront shows `No disponible` or Hub returns `401` for widget config:
+If the storefront shows `No disponible` or the platform returns `401` for widget config:
 
-1. In Hub admin, open the tenant detail page and confirm the storefront origin is active. For staging the origin is `http://82.39.186.26:34159`.
-2. In Hub admin, create or rotate a `widget` token for the tenant. Copy the raw token only during the one-time reveal.
-3. In the Spree operator admin, update the Chatbot Hub widget token for the store. Do not place integration or e-commerce tokens in the widget token field.
-4. Run the Hub tenant detail **Widget diagnostics** panel with the storefront origin and pasted widget token. The diagnostic should report `Widget install is valid.`
+1. In platform admin, open the tenant detail page and confirm the storefront origin is active. For staging the origin is `http://82.39.186.26:34159`.
+2. In platform admin, create or rotate a `widget` token for the tenant. Copy the raw token only during the one-time reveal.
+3. In the Spree operator admin, update the platform widget token for the store. Do not place integration or e-commerce tokens in the widget token field.
+4. Run the platform tenant detail **Widget diagnostics** panel with the storefront origin and pasted widget token. The diagnostic should report `Widget install is valid.`
 5. Run the Rails redaction-safe smoke from the Spree repo:
 
 ```bash

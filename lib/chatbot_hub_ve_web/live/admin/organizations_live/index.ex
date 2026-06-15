@@ -90,7 +90,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Index do
     >
       <.admin_header
         title="Organizations"
-        subtitle="Malls, franchises, and networks that can group tenant assistants"
+        subtitle="Malls, franchises, and networks that can group tenants and agentic assistants"
       />
 
       <section class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
@@ -131,7 +131,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Index do
           <h2 class="font-semibold">Scope discipline</h2>
           <ul class="mt-3 space-y-2 text-sm text-base-content/70">
             <li>Tenants can belong to more than one organization.</li>
-            <li>Organization assistants later search only explicit knowledge scopes.</li>
+            <li>Organization assistants search only explicit knowledge scopes.</li>
             <li>Origins are organization allowlists, not tenant API authorization.</li>
           </ul>
         </div>

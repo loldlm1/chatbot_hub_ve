@@ -31,6 +31,7 @@ defmodule ChatbotHubVeWeb.Widget.EmbedControllerTest do
       )
 
     html = response(conn, 200)
+    assert html =~ "Agentic Assistant Platform Widget"
     assert html =~ ~s(data-widget-kind="organization")
     assert html =~ ~s(data-organization-public-id="#{organization.public_id}")
     assert html =~ ~s(data-assistant-public-id="#{assistant.public_id}")

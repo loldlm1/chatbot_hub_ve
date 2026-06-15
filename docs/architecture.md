@@ -64,10 +64,10 @@ widget/read-only e-commerce contracts.
 - `Catalog`: derived product documents, embeddings, sync jobs, and retrieval fields.
 - `EcommerceIntegrations`: adapter modules for custom e-commerce APIs, including Spree Store VE as the first example.
 
-The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into hub-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the hub-facing behaviour.
+The current `Ecommerce` boundary is outbound-only and read-only. It normalizes provider payloads into platform-owned structs for health, profile, product pages, product detail, policies, and live facts. Provider-specific adapters can be added later under `EcommerceIntegrations` without changing the platform-facing behaviour.
 
-The `Integrations` boundary owns inbound store-to-hub webhook events. It accepts
-small authenticated catalog signals, infers tenant identity from hub integration
+The `Integrations` boundary owns inbound store-to-platform webhook events. It accepts
+small authenticated catalog signals, infers tenant identity from platform integration
 API keys, enforces idempotency and timestamp freshness, persists sanitized event
 state, and delegates catalog work to Oban. It does not trust webhook payloads as
 catalog writes.
@@ -92,7 +92,7 @@ organization widget token, the effective parent browser origin, and a
 server-derived assistant runtime scope. Organization widget traffic must not
 reuse tenant widget tokens to impersonate tenant widgets.
 
-The storefront embed uses `/widget/v1/embed.js` to inject a hub-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
+The storefront embed uses `/widget/v1/embed.js` to inject a platform-hosted iframe from `/widget/v1/frame`. The raw widget token is never placed in iframe URLs. The loader passes the public low-privilege widget token to the iframe through `postMessage`, and iframe API calls include the effective parent storefront origin through `X-Widget-Parent-Origin` so existing tenant-origin checks continue to validate the actual storefront origin.
 
 ## Frontend And Widget Runtime Architecture
 
@@ -180,7 +180,7 @@ Assistant prompting now has four explicit layers:
 3. RAG injects tenant-scoped catalog grounding before the first provider call.
 4. Workflow contracts decide whether the turn is a direct one-step answer or a
    planned answer. Planned answers let the planner choose catalog discovery via
-   `search_products`; the hub performs post-search live-fact enrichment
+   `search_products`; the platform performs post-search live-fact enrichment
    deterministically server-side and sends the merged candidate set to the
    terminal strict JSON answer.
 
@@ -209,7 +209,7 @@ retry behavior changes:
   planner contract, tool-orchestrator contract, final-answer contract, schema
   references, read-only e-commerce policy, product-card policy, and global
   assistant voice. They are candidates for future provider prompt-cache hints,
-  but the app must still build them through hub-owned modules.
+  but the app must still build them through platform-owned modules.
 - `context` layers are deterministic tenant/session inputs selected for the
   current turn: tenant expertise, AgentMemory summaries and observations,
   older-context recall, RAG citations, live facts, and safe tool evidence. They
@@ -262,13 +262,13 @@ workers.
 
 ## Data Strategy
 
-The hub stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
+The platform stores derived, rebuildable product documents for retrieval. E-commerce systems remain the source of truth.
 
 Product sync stores no raw outbound provider token in Oban args, logs, telemetry, or rendered admin data. Persisted e-commerce connection settings keep base URL, provider, status, safe credential hints, settings, metadata, and an encrypted outbound credential field. Public context reads and admin LiveView assigns redact encrypted credentials.
 
 Connection settings may include a non-secret `source_store_id`. Inbound
 webhooks use `source + source_store_id` to resolve the correct active
-tenant-owned connection without requiring external systems to know hub database
+tenant-owned connection without requiring external systems to know platform database
 IDs.
 
 Admin-enqueued catalog sync resolves credentials server-side from tenant-scoped connection settings. The preferred path is a source-owned e-commerce token stored encrypted at rest; `settings.runtime_env_var` remains only as an explicit external-provider fallback.
@@ -277,7 +277,7 @@ Use live e-commerce calls only for volatile facts such as current stock and pric
 
 Catalog pagination preserves provider pagination context so future sync and retrieval layers can decide whether additional product pages are available.
 
-External store vectors/searchers, including Spree-specific implementations, are optional optimizations. The generic hub path is to sync products through the read-only contract and build hub-owned search/retrieval data. The `RAG` boundary now has a generic `rag_chunks` read model populated from catalog products, Postgres full-text search, 384-dimension `pgvector` chunk embeddings, weighted hybrid scoring, tenant-safe retrieval caching, safe product citations, and retrieval traces.
+External store vectors/searchers, including Spree-specific implementations, are optional optimizations. The generic platform path is to sync products through the read-only contract and build platform-owned search/retrieval data. The `RAG` boundary now has a generic `rag_chunks` read model populated from catalog products, Postgres full-text search, 384-dimension `pgvector` chunk embeddings, weighted hybrid scoring, tenant-safe retrieval caching, safe product citations, and retrieval traces.
 
 The deterministic `LocalHash` embedding provider remains the test fallback. The optional Bumblebee/Nx/EXLA provider is the local semantic path for production-like indexing without Python services or external embedding APIs. Model changes remain behind `ChatbotHubVe.RAG.Embeddings` behaviours and require chunk reindexing when dimensions or model IDs change.
 
@@ -289,7 +289,7 @@ The current `Chat` boundary stores tenant-scoped sessions with opaque
 Raw browser-submitted message text is sanitized before persistence, retention
 timestamps are explicit, and database IDs are not part of the widget contract.
 
-The current `LLM` boundary uses hub-owned request, message, response, usage,
+The current `LLM` boundary uses platform-owned request, message, response, usage,
 error, retry, and attempt structs. Phase 21 replaced blended runtime behavior
 with explicit workflow contracts. Phase 47 makes `planned_tool_answer` the
 canonical public workflow contract while the runtime uses app-owned
@@ -335,8 +335,8 @@ memory products.
 Phase 48 replaces planner-owned memory mutation and standalone context
 compaction with an Elixir-native `AgentMemory` boundary inspired by Honcho's
 store, reason, query, and inject loop. Honcho remains an architecture reference
-only; the Hub does not add a Honcho runtime dependency, external memory service,
-or provider abstraction. Accepted memory is stored only in the Hub Postgres
+only; the platform does not add a Honcho runtime dependency, external memory service,
+or provider abstraction. Accepted memory is stored only in the platform Postgres
 database under tenant-scoped contexts.
 
 `AgentMemory` owns memory products derived from completed safe turns, not the
@@ -384,16 +384,16 @@ or provider unavailability, not for ordinary answer quality concerns.
 For paid OpenRouter production routing, the tenant can also configure an ordered
 OpenRouter fallback model list. That list is serialized as one OpenRouter
 `models` request so OpenRouter can perform model/provider fallback inside a
-single Hub attempt while `provider.require_parameters=true` keeps strict
+single platform attempt while `provider.require_parameters=true` keeps strict
 structured-output capabilities mandatory. App-owned route fallback remains a
-separate layer for typed Hub/provider failures. The default OpenRouter provider
+separate layer for typed platform/provider failures. The default OpenRouter provider
 policy is capability-first, prefers p90 throughput of at least 50 tokens/second
 when OpenRouter has performance metadata, and sorts preferred candidates by
 price without using fixed global price caps.
 
 The final assistant answer uses a bounded structured presentation contract:
 shopper-visible plain text plus `none`, `related`, or `recommended` card mode
-and selected internal citation keys. The hub validates those keys against the
+and selected internal citation keys. The platform validates those keys against the
 already retrieved RAG candidates, then exposes only the selected ordered public
 cards to the widget. Retrieval rank keys remain internal and no extra tool round
 is spent merely to arrange UI cards.
@@ -467,7 +467,7 @@ The first-pass and recovery measures are message cohorts keyed by
   the explicit `ordered_route_fallback` retry policy.
 
 Wall time and provider time are deliberately separate. Wall p50/p95 use the
-Hub-owned attempt latency. Provider p50/p95 use the safe
+Platform-owned attempt latency. Provider p50/p95 use the safe
 `provider_elapsed_ms` metadata only and remain partial when providers did not
 report it. Provider actual cost remains separate from the attempt-time estimate;
 both are aggregated as integer micros and converted to `Decimal` values at the
@@ -597,7 +597,7 @@ Browser widget access combines `tenant_public_id`, a browser-safe widget token, 
 
 `ChatbotHubVe.ApiKeys` owns widget, integration, and admin token lifecycle. Raw tokens use type-specific prefixes for operator ergonomics, but only HMAC-SHA256 digests are stored. Creation and rotation return the raw token once; verification resolves a raw token into an active tenant scope only after checking digest, type, scopes, status, expiration, and widget origin requirements.
 
-`ChatbotHubVe.Accounts` owns internal hub operator authentication for `/admin`.
+`ChatbotHubVe.Accounts` owns internal platform operator authentication for `/admin`.
 Operator accounts are not tenant accounts. Authentication uses email/password
 login, hashed passwords through `bcrypt_elixir`, hashed browser session tokens,
 and a server-enforced global `owner` role.

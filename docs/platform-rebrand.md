@@ -35,6 +35,11 @@ Platform VE, while preserving internal runtime names:
 - Existing tenant widget public contracts: `/widget/v1/embed.js`,
   `window.ChatbotHubVeWidget`, `chv:*` storage keys, `.chv-*` CSS hooks, and
   current widget API/SSE names
+- Organization widget install snippets use the same compatible loader with
+  organization-specific attributes: `data-organization-public-id` plus the
+  browser-safe organization widget token. Raw widget tokens are sent to the
+  iframe through `postMessage`; they are never placed in iframe URLs or
+  persisted in browser storage.
 
 Do not rename these technical contracts inside Phase 54 unless a Sprint
 explicitly includes compatibility coverage.

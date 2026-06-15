@@ -6,7 +6,7 @@
 
 ## Overview
 
-Phase 54 moves the product from a tenant-only chatbot hub toward
+Phase 54 moves the product from a tenant-only chatbot product toward
 **Agentic Assistant Platform VE** while keeping the current e-commerce assistant
 stable. The phase introduces Organizations, many-to-many organization/tenant
 membership, role-specific agentic assistants, explicit knowledge scopes, and the
@@ -1225,6 +1225,41 @@ inside Phase 54 without doing the high-churn OTP/module namespace rename.
 - **Validation**:
   - `git diff --check`
   - `mix precommit`
+
+### Sprint 12 Execution Handoff
+
+**Status**: Completed on 2026-06-15.
+
+Implementation result:
+
+- README, active architecture/security/contract docs, the staging runbook, and
+  the product rebrand note now present **Agentic Assistant Platform VE** as the
+  product identity while keeping `chatbot_hub_ve`, `ChatbotHubVe`,
+  `ChatbotHubVeWidget`, `chv:*`, `.chv-*`, `data-hub-origin`,
+  `/chatbot-hub/v1`, and `X-Chatbot-Hub-*` as current technical or
+  compatibility identifiers.
+- Organization admin copy now reflects the implemented organization assistant
+  and knowledge-scope model instead of describing those controls as future
+  behavior.
+- The admin shell browser title and brand use Agentic Assistant Platform VE.
+- The widget frame title is product-facing, while the loader/global/storage
+  compatibility contracts remain unchanged.
+- Tests assert the owner-admin product name and organization widget frame
+  title where those labels are workflow-visible.
+
+Validation:
+
+- `mix test test/chatbot_hub_ve_web/live/admin/organizations_live_test.exs test/chatbot_hub_ve_web/controllers/widget/embed_controller_test.exs`
+  passed with 12 tests, 0 failures.
+- `mix assets.build` passed.
+- `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs` passed with
+  2 browser tests, 0 failures.
+- `rg -n "chatbot hub|Chatbot Hub|Agentic Assistant Platform VE|Flutter|technical rename" README.md docs`
+  was reviewed; active docs no longer contain stale `Chatbot Hub` product copy,
+  and remaining old-name hits are historical archived-plan entries.
+- `git diff --check` passed.
+- `mix precommit` passed with 1064 tests, 0 failures. Existing module-size
+  warnings remained warnings only.
 
 ## Sprint 13: Technical Rename Gate And Phase 55 Plan
 

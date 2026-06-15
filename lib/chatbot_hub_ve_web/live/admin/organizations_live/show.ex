@@ -613,7 +613,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
     >
       <.page_header
         title={@organization.name}
-        subtitle="Organization membership, allowed origins, and future assistant scope setup"
+        subtitle="Organization membership, allowed origins, assistant setup, and knowledge scope"
         back={~p"/admin/organizations"}
       >
         <:metadata>
@@ -697,7 +697,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLive.Show do
         <div class="min-w-0 rounded-lg border border-base-300 bg-base-100 p-4">
           <h2 class="font-semibold">Allowed origins</h2>
           <p class="mt-1 text-sm text-base-content/60">
-            Origins authorize future organization widgets only. They do not grant access to tenant
+            Origins authorize organization widgets only. They do not grant access to tenant
             widget APIs or integration APIs.
           </p>
 

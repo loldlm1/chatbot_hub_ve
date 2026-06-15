@@ -1,11 +1,16 @@
-# ChatbotHubVe
+# Agentic Assistant Platform VE
 
-Private multi-tenant chatbot hub for Venezuela. E-commerce is the first vertical, but the core app is intentionally named as a broader hub so future verticals can be added behind explicit context boundaries.
+Private multi-tenant agentic assistant platform for Venezuela. E-commerce is
+the first vertical, but the product boundary is broader: organizations can group
+many tenant storefronts, and role-specific agentic assistants can search only
+the tenant catalogs allowed by explicit knowledge scopes.
 
 ## Project Identity
 
+- Product name: **Agentic Assistant Platform VE**
 - OTP app: `chatbot_hub_ve`
 - Elixir namespace: `ChatbotHubVe`
+- Technical rebrand: deferred to the Phase 55 rename gate
 - First vertical: e-commerce
 - API style: REST JSON v1 plus Phoenix LiveView admin
 - Database: PostgreSQL with `pgvector`, `pg_trgm`, `citext`, and `pgcrypto`
@@ -133,19 +138,25 @@ The generated `mix precommit` alias runs compile, unused dependency checks, form
 ## Architecture Notes
 
 - Tenant isolation is mandatory for all private data.
+- Organization access is explicit: organizations group tenants through
+  memberships, and organization assistants search only active knowledge-scope
+  tenants.
 - Browser chat requests use `tenant_public_id`, widget token, request `Origin`, and anonymous `session_id`.
-- The embeddable storefront widget is loaded through a small script and hub-hosted iframe so storefront CSS cannot break widget UI.
+- The embeddable storefront widget is loaded through a small script and
+  platform-hosted iframe so storefront CSS cannot break widget UI.
 - Integration/admin tokens are server-to-server only and must never be sent to the browser.
 - The internal admin UI is available at `/admin` for active owner operators.
 - API/widget/integration/admin tokens are stored only as HMAC-SHA256 digests. Raw generated tokens are shown only once.
 - Sensitive operator actions write audit events with sanitized metadata.
 - The first e-commerce contract is read-only: catalog, policies, and live facts.
 - Do not store permanent full transcripts by default. Keep recent redacted messages for 7 days, then retain summaries, ratings, metrics, and retrieval traces.
-- Product/catalog documents in this hub are derived data and can be rebuilt from e-commerce source APIs.
+- Product/catalog documents in this platform are derived data and can be rebuilt from e-commerce source APIs.
 
 See:
 
 - `docs/architecture.md`
+- `docs/platform-rebrand.md`
+- `docs/organization-tenant-model.md`
 - `docs/ecommerce-integration-contract.md`
 - `docs/llm-provider-evaluation.md`
 - `docs/security.md`

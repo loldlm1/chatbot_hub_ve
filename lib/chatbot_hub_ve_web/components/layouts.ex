@@ -55,13 +55,13 @@ defmodule ChatbotHubVeWeb.Layouts do
           <.link
             navigate={~p"/admin"}
             class="admin-brand"
-            aria-label="Agentic Assistant Platform operations home"
+            aria-label="Agentic Assistant Platform VE operations home"
           >
             <span class="admin-brand__mark" aria-hidden="true">
               <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
             </span>
             <span class="min-w-0">
-              <span class="admin-brand__name">Agentic Assistant Platform</span>
+              <span class="admin-brand__name">Agentic Assistant Platform VE</span>
               <span class="admin-brand__context">Operations console</span>
             </span>
           </.link>
@@ -175,7 +175,7 @@ defmodule ChatbotHubVeWeb.Layouts do
         <span class="admin-brand__mark" aria-hidden="true">
           <img src={~p"/images/logo.svg"} width="28" height="28" alt="" />
         </span>
-        <span class="admin-brand__name">Agentic Assistant Platform Operations</span>
+        <span class="admin-brand__name">Agentic Assistant Platform VE Operations</span>
       </.link>
       <.theme_toggle />
     </header>

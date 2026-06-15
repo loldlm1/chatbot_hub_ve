@@ -14,6 +14,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/organizations")
 
+    assert html =~ "Agentic Assistant Platform VE"
     assert html =~ "Create organization"
 
     render_submit(view, "create_organization", %{
@@ -65,6 +66,7 @@ defmodule ChatbotHubVeWeb.Admin.OrganizationsLiveTest do
     assert html =~ "Sambil Caracas"
     assert html =~ organization.public_id
     assert html =~ "1"
+    assert html =~ "agentic assistants"
 
     {:ok, view, html} =
       conn

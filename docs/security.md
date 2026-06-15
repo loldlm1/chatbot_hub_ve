@@ -44,14 +44,14 @@ Security decisions are part of the architecture, not optional hardening.
 
 ## API Key Types And Scopes
 
-Hub API keys are tenant-scoped credentials for requests into the hub. They are
-separate from encrypted e-commerce connection credentials, which the hub uses
+Platform API keys are tenant-scoped credentials for requests into the platform. They are
+separate from encrypted e-commerce connection credentials, which the platform uses
 for outbound calls to a source store.
 
 | Type | Scopes | Intended use |
 | --- | --- | --- |
 | `widget` | `widget:chat` | Browser-safe storefront widget access. Requires tenant public ID, bearer token, and allowed origin. |
-| `integration` | `integration:catalog:read`, `integration:policies:read`, `integration:live_facts:read`, `integration:catalog:events` | Server-to-server integration access for read endpoints and store-to-hub catalog event callbacks. Not for browser use. |
+| `integration` | `integration:catalog:read`, `integration:policies:read`, `integration:live_facts:read`, `integration:catalog:events` | Server-to-server integration access for read endpoints and store-to-platform catalog event callbacks. Not for browser use. |
 | `admin` | `admin:tenant:read`, `admin:tenant:write`, `admin:tokens:write` | Server-side admin automation or future internal admin API access. Not for widget or storefront browser use. |
 
 Raw API keys are shown only once at create/rotation time. Persisted records keep
@@ -59,7 +59,7 @@ the token prefix, digest, scopes, status, expiration metadata, and timestamps.
 
 ## Admin Operations
 
-- `Accounts` users are internal hub operators, not tenant customer accounts.
+- `Accounts` users are internal platform operators, not tenant customer accounts.
 - Admin access is global and owner-only. The account changeset and database
   constraint reject deprecated `admin` and `viewer` roles.
 - Admin session tokens are random, hashed before storage, expiring, and deleted on logout.
@@ -114,7 +114,7 @@ tenant workspace.
 ## Widget API Boundary
 
 - Direct widget API routes require `Authorization: Bearer <widget_token>`, `tenant_public_id`, and a browser `Origin` header.
-- Iframe widget API calls originate from the hub iframe origin, so they must include the effective storefront origin in `X-Widget-Parent-Origin`. The value must come from the iframe `postMessage` event origin and must validate against `tenant_origins`.
+- Iframe widget API calls originate from the platform iframe origin, so they must include the effective storefront origin in `X-Widget-Parent-Origin`. The value must come from the iframe `postMessage` event origin and must validate against `tenant_origins`.
 - Widget CORS is tenant allowlist based. Do not use wildcard origins for widget traffic.
 - Widget auth resolves the request into a trusted tenant scope before `Chat` context functions run.
 - Widget routes return safe JSON errors that do not reveal token, digest, origin, or tenant internals.
@@ -122,7 +122,7 @@ tenant workspace.
 - Over-limit widget requests return `429 Too Many Requests` with `Retry-After`.
 - Widget session IDs are opaque public IDs. Do not expose database IDs to browser clients.
 - The iframe loader must never place raw widget tokens in URLs. Tokens may appear only in the storefront snippet as public low-privilege widget credentials and are passed to the iframe through `postMessage`.
-- Widget frame responses use a dedicated frame surface and CSP `frame-ancestors` instead of the normal browser app shell. Storefront CSS and widget CSS are isolated by the iframe boundary. The frame allows hub-controlled inline styles only for sanitized runtime theming; scripts remain self-only.
+- Widget frame responses use a dedicated frame surface and CSP `frame-ancestors` instead of the normal browser app shell. Storefront CSS and widget CSS are isolated by the iframe boundary. The frame allows platform-controlled inline styles only for sanitized runtime theming; scripts remain self-only.
 - Widget public config may expose only presentation settings: enabled state, position, color, labels, welcome copy, prompts, locale, tone, and safe avatar URL.
 - Workflow contracts, route lists, tenant expertise text, provider prompts, and
   read-only tool payloads remain server-owned and are not exposed through public
@@ -154,7 +154,7 @@ integration APIs, admin APIs, or e-commerce source APIs.
   raw prompts, provider request bodies, provider response bodies, hidden
   reasoning, credentials, authorization headers, widget tokens, integration
   tokens, admin tokens, session tokens, or raw e-commerce credentials.
-- Accepted memory remains app-owned and tenant-scoped in the Hub Postgres
+- Accepted memory remains app-owned and tenant-scoped in the platform Postgres
   database. Do not add Honcho or any other external memory service as a runtime
   dependency for this phase.
 - Memory derivation, validation, summary, dream/consolidation, and context
@@ -183,7 +183,7 @@ integration APIs, admin APIs, or e-commerce source APIs.
 
 ## LLM Boundary
 
-- Controllers, `Chat`, jobs, and future RAG modules must call hub-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
+- Controllers, `Chat`, jobs, and future RAG modules must call platform-owned `ChatbotHubVe.LLM` contracts, not provider SDKs directly.
 - `OPENROUTER_API_KEY` is server-only runtime configuration. It must never be exposed to widget clients, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, errors, or persisted metadata.
 - Provider prompts, provider request bodies, provider response bodies, and provider keys must not be persisted.
 - LLM attempts may store safe metadata only: provider, model, status, attempt number, input hash, input message count, latency, token estimates, cost estimates, error type, and sanitized error text.
@@ -289,7 +289,7 @@ allowlisted structured-output retention policies.
 - Product citations exposed to the widget may include browser-safe product titles, URLs, images, and confirmed live-fact fields.
 - Product citations must not expose internal citation keys, retrieval ranks, database IDs, tenant database IDs, connection setting IDs, raw metadata, provider internals, or secrets.
 - The final answer presentation contract may use internal citation keys while the
-  hub validates the model decision, but the widget receives only selected
+  the platform validates the model decision, but the widget receives only selected
   ordered public cards plus `none`, `related`, or `recommended` display mode.
 - Product and chunk embeddings are derived, rebuildable data. They must remain tenant-scoped and should be regenerated if the embedding model or dimension changes.
 - `rag_chunks` may store compact product-derived content, content hashes, safe metadata, full-text vectors, and embeddings. It must not store raw e-commerce credentials, provider payloads, widget tokens, integration/admin tokens, or unredacted chat transcripts.
@@ -318,11 +318,11 @@ allowlisted structured-output retention policies.
 
 The MVP e-commerce contract is read-only. Cart, checkout, order, and support-handoff mutations require a later contract version and explicit review.
 
-Hub outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
+Platform outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
 
 `POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
 
-The hub should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Live-facts enrichment resolves credentials server-side from a tenant-scoped connection setting.
+The platform should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Live-facts enrichment resolves credentials server-side from a tenant-scoped connection setting.
 
 `get_live_facts` tool execution follows the same rule: only a trusted
 server-side connection setting may authorize the read, and the model receives
@@ -334,8 +334,8 @@ Admin-enqueued catalog sync resolves credentials server-side from encrypted conn
 
 Catalog product sync uses soft deletion for products that disappear from a successful full sync. Failed or partial syncs must not soft-delete unseen products.
 
-Inbound e-commerce webhooks use a separate hub-owned `integration` API key with
-`integration:catalog:events`. The hub resolves tenant identity from the token
+Inbound e-commerce webhooks use a separate platform-owned `integration` API key with
+`integration:catalog:events`. The platform resolves tenant identity from the token
 digest, requires `X-Idempotency-Key`, requires a fresh
 `X-Chatbot-Hub-Timestamp`, and stores only sanitized event metadata. Webhook
 payloads are signals; product-updated processing fetches current product data
