@@ -34,7 +34,7 @@ Platform VE while moving internal runtime names in ordered sprints:
 - Elixir namespace: `AgenticAssistantPlatformVe`
 - Release binary: `bin/agentic_assistant_platform_ve`
 - Existing tenant widget public contracts: `/widget/v1/embed.js`,
-  `window.ChatbotHubVeWidget`, `chv:*` storage keys, `.chv-*` CSS hooks, and
+  `window.AgenticAssistantPlatformVeWidget`, `aapv:*` storage keys, `.aapv-*` CSS hooks, and
   current widget API/SSE names
 - Organization widget install snippets use the same compatible loader with
   organization-specific attributes: `data-organization-public-id` plus the

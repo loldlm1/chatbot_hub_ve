@@ -7,8 +7,8 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
     now = ~U[2026-06-07 12:00:00Z]
 
     audit = %{
-      turn: %{id: "chv_turn_test", status: "completed", public_status: "answered"},
-      session: %{id: "chv_session_test", status: "active", origin: "https://store.example.test"},
+      turn: %{id: "aapv_turn_test", status: "completed", public_status: "answered"},
+      session: %{id: "aapv_session_test", status: "active", origin: "https://store.example.test"},
       usage: %{input_tokens: 40, output_tokens: 9, estimated_cost_micros: 777},
       assistant_message: %{sequence: 2, role: "assistant", content_redacted: "safe answer"},
       context_messages: [
@@ -141,8 +141,8 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
 
     workspace =
       TurnWorkspace.from_audit(%{
-        turn: %{id: "chv_turn_sparse", status: "failed", public_status: "failed"},
-        session: %{id: "chv_session_sparse", status: "active"},
+        turn: %{id: "aapv_turn_sparse", status: "failed", public_status: "failed"},
+        session: %{id: "aapv_session_sparse", status: "active"},
         attempts: [
           attempt(1,
             status: "failed",
@@ -169,8 +169,8 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
 
     workspace =
       TurnWorkspace.from_audit(%{
-        turn: %{id: "chv_turn_runtime", status: "failed", public_status: "failed"},
-        session: %{id: "chv_session_runtime", status: "active"},
+        turn: %{id: "aapv_turn_runtime", status: "failed", public_status: "failed"},
+        session: %{id: "aapv_session_runtime", status: "active"},
         primary_diagnosis: %{category: "runtime_worker_crash"},
         attempts: [
           attempt(1,
@@ -226,12 +226,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
     workspace =
       TurnWorkspace.from_audit(%{
         turn: %{
-          id: "chv_turn_budget",
+          id: "aapv_turn_budget",
           status: "completed",
           public_status: "answered",
           metadata: %{"prompt_budget_mode" => "8k"}
         },
-        session: %{id: "chv_session_budget", status: "active", metadata: %{}},
+        session: %{id: "aapv_session_budget", status: "active", metadata: %{}},
         attempts: [
           attempt(1,
             status: "failed",
@@ -302,7 +302,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
     assert workspace.provider_spend.failed_provider_tokens == 100
     assert workspace.provider_spend.failed_token_share_percent == 80
     assert workspace.provider_spend.provider_actual_cost_micros == 18
-    assert workspace.provider_spend.most_expensive_turn.turn_id == "chv_turn_budget"
+    assert workspace.provider_spend.most_expensive_turn.turn_id == "aapv_turn_budget"
   end
 
   test "keeps context pressure independent from high provider spend" do
@@ -311,12 +311,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspaceTest do
     workspace =
       TurnWorkspace.from_audit(%{
         turn: %{
-          id: "chv_turn_low_context_high_spend",
+          id: "aapv_turn_low_context_high_spend",
           status: "completed",
           public_status: "answered",
           metadata: %{"prompt_budget_mode" => "8k"}
         },
-        session: %{id: "chv_session_low_context_high_spend", status: "active", metadata: %{}},
+        session: %{id: "aapv_session_low_context_high_spend", status: "active", metadata: %{}},
         attempts: [
           attempt(1,
             status: "failed",

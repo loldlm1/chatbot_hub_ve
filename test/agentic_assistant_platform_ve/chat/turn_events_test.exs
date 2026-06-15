@@ -10,7 +10,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnEventsTest do
       TurnEvents.progress_event("planning", %{
         "prompt" => "secret prompt",
         "reasoning" => "hidden chain",
-        "tool_args" => %{"token" => "chv_wgt_secret"}
+        "tool_args" => %{"token" => "aapv_wgt_secret"}
       })
 
     assert %StreamEvent{type: :workflow_progress, metadata: metadata} = event
@@ -23,7 +23,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnEventsTest do
 
     refute inspect(metadata) =~ "secret prompt"
     refute inspect(metadata) =~ "hidden chain"
-    refute inspect(metadata) =~ "chv_wgt_secret"
+    refute inspect(metadata) =~ "aapv_wgt_secret"
   end
 
   test "unknown workflow progress phases fall back to understanding" do

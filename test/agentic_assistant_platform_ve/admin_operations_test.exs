@@ -792,7 +792,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
     refute export.content =~ "raw customer"
     refute export.content =~ "deterministic prompt"
     refute export.content =~ "provider body"
-    refute export.content =~ "chv_wgt_"
+    refute export.content =~ "aapv_wgt_"
   end
 
   test "LLM attempt inspector is tenant scoped and returns safe structural I/O" do

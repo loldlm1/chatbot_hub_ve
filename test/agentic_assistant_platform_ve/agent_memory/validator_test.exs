@@ -37,14 +37,14 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ValidatorTest do
     output =
       output_with(
         "observations",
-        candidate(context, "User wants a llave de paso with token chv_wgt_SECRET123")
+        candidate(context, "User wants a llave de paso with token aapv_wgt_SECRET123")
       )
 
     assert {:ok, %{accepted: [accepted], rejected: []}} =
              Validator.validate_output(context.scope, context.memory_session, output)
 
     assert accepted["content"] =~ "[TOKEN]"
-    refute accepted["content"] =~ "chv_wgt_SECRET123"
+    refute accepted["content"] =~ "aapv_wgt_SECRET123"
     assert accepted["source_event_ids"] == [context.event.id]
     assert accepted["source_message_ids"] == [context.message.id]
     assert accepted["privacy_class"] == "derived"

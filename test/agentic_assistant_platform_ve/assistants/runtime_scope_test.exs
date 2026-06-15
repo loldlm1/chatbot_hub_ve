@@ -18,7 +18,7 @@ defmodule AgenticAssistantPlatformVe.Assistants.RuntimeScopeTest do
     assert runtime_scope.role == "tenant_ecommerce"
     assert runtime_scope.allowed_tenant_ids == [tenant_scope.tenant_id]
     assert runtime_scope.assistant_public_id =~ ~r/^asst_/
-    refute inspect(runtime_scope) =~ "chv_"
+    refute inspect(runtime_scope) =~ "aapv_"
   end
 
   test "builds an organization runtime scope from an active organization assistant" do

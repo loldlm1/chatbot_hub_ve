@@ -74,7 +74,7 @@ For the full storefront onboarding flow, including tenant creation, origin allow
   async
   src="http://localhost:4000/widget/v1/embed.js"
   data-tenant-public-id="ten_abc123"
-  data-widget-token="chv_wgt_one_time_revealed_token"
+  data-widget-token="aapv_wgt_one_time_revealed_token"
 ></script>
 ```
 

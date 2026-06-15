@@ -14,7 +14,7 @@ remains `AgenticAssistantPlatformVe` until the namespace sprint completes. See
 `docs/platform-rebrand.md` for the technical rename gate.
 
 Phase 55 changes the technical namespace to `agentic_assistant_platform_ve` /
-`AgenticAssistantPlatformVe` and removes old public `ChatbotHub` / `chv` names
+`AgenticAssistantPlatformVe` and removes old public `AgenticAssistantPlatform` / `chv` names
 without aliases while the system is still development/staging-only. Staging
 coordination includes Spree Store VE so the storefront widget and read-only
 e-commerce contract move together. The target public contract uses
@@ -114,7 +114,7 @@ The widget has two public browser entrypoints:
 
 - `assets/js/widget_loader.*` builds to `/widget/v1/embed.js` and owns host-page
   iframe injection, placement, viewport messages, route-change detection,
-  lifecycle cleanup, and the small `window.ChatbotHubVeWidget` public API.
+  lifecycle cleanup, and the small `window.AgenticAssistantPlatformVeWidget` public API.
 - `assets/js/widget_frame.*` builds to the iframe bundle and owns widget state,
   public API calls, SSE parsing, rendering, local storage, retry behavior,
   session recovery, and parent-frame protocol handling.
@@ -143,19 +143,19 @@ Current widget contract inventory:
   Source entrypoints are TypeScript under `assets/js/`, but deploy output keeps
   the existing JavaScript filenames.
 - Embed script attributes consumed by the loader include
-  `data-tenant-public-id`, `data-widget-token`, `data-hub-origin`,
+  `data-tenant-public-id`, `data-widget-token`, `data-platform-origin`,
   `data-frame-path`, `data-z-index`, `data-title`,
   `data-clearance-selector`, `data-protected-content-selector`, and
   `data-clearance-policy`.
-- The loader owns `window.ChatbotHubVeWidget` with `matches`, `isMounted`,
+- The loader owns `window.AgenticAssistantPlatformVeWidget` with `matches`, `isMounted`,
   `refresh`, `open`, `close`, and `destroy`.
-- Parent/frame protocol event names are `chv:ready`, `chv:init`,
-  `chv:resize`, `chv:viewport`, `chv:page`, `chv:visibility`, `chv:open`,
-  and `chv:close`. Host route-change refresh uses
-  `chv:location-change`.
-- Storage keys are scoped as `chv:session:<tenant_public_id>:<origin>`,
-  `chv:config:<tenant_public_id>:<origin>`, and
-  `chv:ui:<tenant_public_id>:<origin>`.
+- Parent/frame protocol event names are `aapv:ready`, `aapv:init`,
+  `aapv:resize`, `aapv:viewport`, `aapv:page`, `aapv:visibility`, `aapv:open`,
+  and `aapv:close`. Host route-change refresh uses
+  `aapv:location-change`.
+- Storage keys are scoped as `aapv:session:<tenant_public_id>:<origin>`,
+  `aapv:config:<tenant_public_id>:<origin>`, and
+  `aapv:ui:<tenant_public_id>:<origin>`.
 - Public widget API paths are `/api/v1/widget/config`,
   `/api/v1/widget/sessions`, `/api/v1/widget/sessions/:id`,
   `/api/v1/widget/sessions/:id/messages`,
@@ -168,9 +168,9 @@ Current widget contract inventory:
   `session_snapshot_rate_limited`, plus assistant/provider states such as
   `assistant_rate_limited`, `assistant_capacity_limited`,
   `assistant_budget_exceeded`, and `assistant_unavailable`.
-- Browser QA and host integration rely on `.chv-*` CSS classes, `data-action`
+- Browser QA and host integration rely on `.aapv-*` CSS classes, `data-action`
   controls, product image fallback roles, and the iframe container id
-  `chv-widget-iframe-container`.
+  `aapv-widget-iframe-container`.
 
 The iframe boundary is the primary style and token isolation mechanism.
 Browser-side code must not expose admin/integration credentials, provider
@@ -268,7 +268,7 @@ Server-to-server identity uses:
 
 Inbound catalog webhooks live under `/api/v1/integrations/catalog`. They require
 an `integration` token scoped to `integration:catalog:events`, a fresh
-`X-Chatbot-Hub-Timestamp`, and `X-Idempotency-Key`. Controllers store the event
+`X-Agentic-Assistant-Platform-Timestamp`, and `X-Idempotency-Key`. Controllers store the event
 and enqueue work, then return `202 Accepted`; e-commerce calls happen in Oban
 workers.
 

@@ -308,7 +308,7 @@ defmodule AgenticAssistantPlatformVe.ApiKeys do
            "token_format",
            "Token format",
            "error",
-           "Token must use a known Chatbot Hub prefix."
+           "Token must use a known Agentic Assistant Platform prefix."
          ), nil}
     end
   end

@@ -5,7 +5,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.ConnectionTest do
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
   test "new/1 builds a runtime connection and redacts the token from inspect output" do
-    raw_token = "chv_int_super_secret"
+    raw_token = "aapv_int_super_secret"
 
     assert {:ok, connection} =
              Connection.new(
@@ -30,16 +30,16 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.ConnectionTest do
 
   test "new/1 rejects invalid connection inputs" do
     assert {:error, :invalid_scope} =
-             Connection.new(base_url: "https://store.example.com", token: "chv_int_secret")
+             Connection.new(base_url: "https://store.example.com", token: "aapv_int_secret")
 
     assert {:error, {:missing, :base_url}} =
-             Connection.new(scope: scope(), base_url: "", token: "chv_int_secret")
+             Connection.new(scope: scope(), base_url: "", token: "aapv_int_secret")
 
     assert {:error, {:invalid_timeout, :receive_timeout}} =
              Connection.new(
                scope: scope(),
                base_url: "https://store.example.com",
-               token: "chv_int_secret",
+               token: "aapv_int_secret",
                receive_timeout: 0
              )
   end

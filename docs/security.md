@@ -320,7 +320,7 @@ The MVP e-commerce contract is read-only. Cart, checkout, order, and support-han
 
 Platform outbound e-commerce requests use server-only integration credentials. These credentials must not be exposed to browser chat, LiveView assigns, rendered HTML, JavaScript payloads, logs, telemetry, or errors.
 
-`POST /chatbot-hub/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
+`POST /agentic-assistant-platform/v1/live-facts` is a read-only query endpoint for volatile facts such as stock, price, available quantity, purchasability, and availability. It must not mutate cart, checkout, order, product, or support state.
 
 The platform should query live facts only for a bounded set of selected products, currently at most 5. Browser widget traffic cannot supply or see the integration token. Live-facts enrichment resolves credentials server-side from a tenant-scoped connection setting.
 
@@ -337,7 +337,7 @@ Catalog product sync uses soft deletion for products that disappear from a succe
 Inbound e-commerce webhooks use a separate platform-owned `integration` API key with
 `integration:catalog:events`. The platform resolves tenant identity from the token
 digest, requires `X-Idempotency-Key`, requires a fresh
-`X-Chatbot-Hub-Timestamp`, and stores only sanitized event metadata. Webhook
+`X-Agentic-Assistant-Platform-Timestamp`, and stores only sanitized event metadata. Webhook
 payloads are signals; product-updated processing fetches current product data
 server-side through the encrypted e-commerce connection credential. Payload
 `source_store_id` is a non-secret source reference used with the provider/source

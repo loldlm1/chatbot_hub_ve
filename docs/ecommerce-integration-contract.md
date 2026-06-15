@@ -43,18 +43,18 @@ Minimal widget snippet shape:
   async
   src="https://agentic-assistant.example.com/widget/v1/embed.js"
   data-tenant-public-id="ten_abc123"
-  data-widget-token="chv_wgt_one_time_revealed_token"
+  data-widget-token="aapv_wgt_one_time_revealed_token"
 ></script>
 ```
 
 ### E-Commerce Developer Setup
 
-1. Implement the read-only endpoints listed in this contract under the active platform contract path. During Phase 54 this path is `/chatbot-hub/v1`; Phase 55 renames it to `/agentic-assistant-platform/v1` with no old-name alias.
+1. Implement the read-only endpoints listed in this contract under the active platform contract path `/agentic-assistant-platform/v1`. Phase 55 does not keep the old contract path as an alias.
 2. Add a source-admin flow that creates read-only platform bearer tokens, shows the raw value once, stores only a digest or equivalent verification data, and supports revocation/rotation.
 3. Require server-side bearer authentication on every contract endpoint except a deliberately public health endpoint if your deployment policy allows it.
 4. Return product pages with stable `external_id`, pagination context, `updated_at`, and `checksum` values so the platform can perform idempotent sync.
 5. Keep product URLs absolute when possible so widget citation chips can link shoppers to product pages.
-6. Implement `POST /chatbot-hub/v1/live-facts` as a read-only query for volatile price, stock, availability, and purchasability. It must not create carts, orders, checkouts, or product mutations.
+6. Implement `POST /agentic-assistant-platform/v1/live-facts` as a read-only query for volatile price, stock, availability, and purchasability. It must not create carts, orders, checkouts, or product mutations.
 7. Redact bearer tokens and customer content from e-commerce logs, errors, telemetry, and exception reports.
 8. If webhook callbacks are enabled, store the platform-created `integration:catalog:events` token server-side and send only compact catalog event signals to the platform.
 9. Add the widget script only with the browser-safe widget token. Never put server-to-server e-commerce or platform integration tokens in HTML or JavaScript.
@@ -96,12 +96,9 @@ Server-to-server requests from the platform to the e-commerce project use:
 
 ```http
 Authorization: Bearer <integration_token>
-X-Chatbot-Hub-Timestamp: 2026-05-07T00:00:00Z
+X-Agentic-Assistant-Platform-Timestamp: 2026-05-07T00:00:00Z
 X-Idempotency-Key: tenant-event-id
 ```
-
-After Phase 55, replace `X-Chatbot-Hub-Timestamp` with
-`X-Agentic-Assistant-Platform-Timestamp`.
 
 The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
 
@@ -130,15 +127,15 @@ integration token digest. Request params are not trusted for tenant identity.
 ## E-Commerce Side Endpoints
 
 ```http
-GET /chatbot-hub/v1/health
-GET /chatbot-hub/v1/profile
-GET /chatbot-hub/v1/catalog/products?cursor=...&updated_after=...
-GET /chatbot-hub/v1/catalog/products/:id
-GET /chatbot-hub/v1/policies
-POST /chatbot-hub/v1/live-facts
+GET /agentic-assistant-platform/v1/health
+GET /agentic-assistant-platform/v1/profile
+GET /agentic-assistant-platform/v1/catalog/products?cursor=...&updated_after=...
+GET /agentic-assistant-platform/v1/catalog/products/:id
+GET /agentic-assistant-platform/v1/policies
+POST /agentic-assistant-platform/v1/live-facts
 ```
 
-`POST /chatbot-hub/v1/live-facts` is a read/query endpoint. It accepts product IDs or SKUs and returns current stock, price, and availability facts.
+`POST /agentic-assistant-platform/v1/live-facts` is a read/query endpoint. It accepts product IDs or SKUs and returns current stock, price, and availability facts.
 
 Live facts are volatile commerce facts that should be queried near answer time instead of treated as permanently stored catalog truth. Examples include current price, stock, available quantity, purchasability, and availability. The endpoint uses `POST` only because the request can carry a structured product/SKU list; it must not mutate the commerce system.
 
@@ -274,13 +271,13 @@ Authentication:
 ```http
 Authorization: Bearer <platform_integration_token>
 X-Idempotency-Key: source-event-uuid
-X-Chatbot-Hub-Timestamp: 2026-05-11T13:00:00Z
+X-Agentic-Assistant-Platform-Timestamp: 2026-05-11T13:00:00Z
 Content-Type: application/json
 ```
 
 - The token must be a platform `integration` API key with `integration:catalog:events`.
 - `X-Idempotency-Key` is required and unique per tenant.
-- `X-Chatbot-Hub-Timestamp` is required for replay protection. The default
+- `X-Agentic-Assistant-Platform-Timestamp` is required for replay protection. The default
   allowed clock skew is 5 minutes.
 - Payload `occurred_at` is required and records when the source-store event
   happened. The header timestamp records request freshness.

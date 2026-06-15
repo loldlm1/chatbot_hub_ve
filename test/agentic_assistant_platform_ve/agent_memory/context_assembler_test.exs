@@ -116,7 +116,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
 
   test "records deterministic omissions and keeps secrets out of layers", context do
     %{event: event, message: message} =
-      append_event(context, "Mi correo ana@example.com busca una bomba token chv_wgt_SECRET123")
+      append_event(context, "Mi correo ana@example.com busca una bomba token aapv_wgt_SECRET123")
 
     {:ok, _assistant_message} =
       Chat.append_assistant_message(
@@ -129,7 +129,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
       AgentMemory.create_session_summary(context.scope, context.memory_session, %{
         summary_type: "short",
         status: "current",
-        content_redacted: "Resumen con correo ana@example.com y token chv_wgt_SECRET123.",
+        content_redacted: "Resumen con correo ana@example.com y token aapv_wgt_SECRET123.",
         summary_token_estimate: 20,
         source_start_sequence: message.sequence,
         source_end_sequence: message.sequence,
@@ -153,7 +153,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
     assert inspect(result.messages) =~ "[EMAIL]"
     assert inspect(result.messages) =~ "[TOKEN]"
     refute inspect(result.messages) =~ "ana@example.com"
-    refute inspect(result.messages) =~ "chv_wgt_SECRET123"
+    refute inspect(result.messages) =~ "aapv_wgt_SECRET123"
   end
 
   test "omits stale active memory when the latest turn changes topic", context do

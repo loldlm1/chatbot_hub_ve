@@ -140,24 +140,24 @@ async function initializeMockWidget(
   recoverFromSnapshot: () => boolean,
   snapshotGate?: () => Promise<void>
 ) {
-  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+  const platformOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
 
-  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/config**`, (route) =>
     fulfillJson(route, widgetConfig())
   );
 
-  await page.route(`${hubOrigin}/api/v1/widget/sessions`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/sessions`, (route) =>
     fulfillJson(route, sessionPayload(false), 201)
   );
 
-  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, async (route) => {
+  await page.route(`${platformOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, async (route) => {
     await snapshotGate?.();
     await fulfillJson(route, sessionPayload(recoverFromSnapshot())).catch(() => {
       // The widget intentionally aborts stale snapshot requests when a retry starts.
     });
   });
 
-  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, async (route) => {
+  await page.route(`${platformOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "text/event-stream",
@@ -166,7 +166,7 @@ async function initializeMockWidget(
   });
 
   await page.route(
-    `${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/${TURN_ID}/retry/stream`,
+    `${platformOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/${TURN_ID}/retry/stream`,
     async (route) => {
       await route.fulfill({
         status: 200,
@@ -184,9 +184,9 @@ async function initializeMockWidget(
     ({ tenantPublicId }) => {
       window.postMessage(
         {
-          type: "chv:init",
+          type: "aapv:init",
           tenantPublicId,
-          widgetToken: "chv_wgt_mock_retry_state",
+          widgetToken: "aapv_wgt_mock_retry_state",
           parentUrl: "http://store.example.test/products/test",
           pageTitle: "Synthetic product",
           parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
@@ -198,13 +198,13 @@ async function initializeMockWidget(
     { tenantPublicId: LOCAL_TENANT_PUBLIC_ID }
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await page.locator(".chv-launcher").click();
-  await expect(page.locator(".chv-panel")).toBeVisible();
-  await page.locator("#chv-message-input").fill("Consulta de prueba.");
-  await page.locator(".chv-send").click();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await page.locator(".aapv-launcher").click();
+  await expect(page.locator(".aapv-panel")).toBeVisible();
+  await page.locator("#aapv-message-input").fill("Consulta de prueba.");
+  await page.locator(".aapv-send").click();
 
-  const assistant = page.locator(".chv-message--assistant").last();
+  const assistant = page.locator(".aapv-message--assistant").last();
   await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
   return assistant;
 }
@@ -215,8 +215,8 @@ test("completed snapshot replaces a failed retry state", async ({ page }) => {
 
   recovered = true;
   await page.evaluate(() => {
-    window.postMessage({ type: "chv:visibility", visible: false }, window.location.origin);
-    window.postMessage({ type: "chv:visibility", visible: true }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: false }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: true }, window.location.origin);
   });
 
   await expect(assistant).toContainText("La respuesta recuperada esta lista.");
@@ -232,13 +232,13 @@ test("completed retry SSE clears a failed retry state", async ({ page }) => {
 });
 
 test("cancelled snapshot exposes retry only after terminal cancellation", async ({ page }) => {
-  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+  const platformOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
 
-  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/config**`, (route) =>
     fulfillJson(route, widgetConfig())
   );
 
-  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/sessions/${SESSION_ID}**`, (route) =>
     fulfillJson(route, cancelledSessionPayload())
   );
 
@@ -249,7 +249,7 @@ test("cancelled snapshot exposes retry only after terminal cancellation", async 
   await page.evaluate(
     ({ tenantPublicId, sessionId }) => {
       window.localStorage.setItem(
-        `chv:session:${tenantPublicId}:${window.location.origin}`,
+        `aapv:session:${tenantPublicId}:${window.location.origin}`,
         sessionId
       );
     },
@@ -260,9 +260,9 @@ test("cancelled snapshot exposes retry only after terminal cancellation", async 
     ({ tenantPublicId }) => {
       window.postMessage(
         {
-          type: "chv:init",
+          type: "aapv:init",
           tenantPublicId,
-          widgetToken: "chv_wgt_mock_cancelled_state",
+          widgetToken: "aapv_wgt_mock_cancelled_state",
           parentUrl: "http://store.example.test/products/test",
           pageTitle: "Synthetic product",
           parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
@@ -274,10 +274,10 @@ test("cancelled snapshot exposes retry only after terminal cancellation", async 
     { tenantPublicId: LOCAL_TENANT_PUBLIC_ID }
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await page.locator(".chv-launcher").click();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await page.locator(".aapv-launcher").click();
 
-  const assistant = page.locator(".chv-message--assistant").last();
+  const assistant = page.locator(".aapv-message--assistant").last();
   await expect(assistant).toContainText("Respuesta detenida.");
   await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
   await expect(page.locator("[data-action='cancel']")).toHaveCount(0);
@@ -303,8 +303,8 @@ test("a delayed failed snapshot cannot overwrite a completed retry", async ({ pa
   );
 
   await page.evaluate(() => {
-    window.postMessage({ type: "chv:visibility", visible: false }, window.location.origin);
-    window.postMessage({ type: "chv:visibility", visible: true }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: false }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: true }, window.location.origin);
   });
   await snapshotStarted;
 
@@ -318,9 +318,9 @@ test("a delayed failed snapshot cannot overwrite a completed retry", async ({ pa
 });
 
 test("a non-parent window cannot initialize or rebind the widget", async ({ page }) => {
-  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+  const platformOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
 
-  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/config**`, (route) =>
     fulfillJson(route, widgetConfig())
   );
   await page.goto(`/widget/v1/frame?tenant_public_id=${LOCAL_TENANT_PUBLIC_ID}`, {
@@ -335,56 +335,56 @@ test("a non-parent window cannot initialize or rebind the widget", async ({ page
   await popup.evaluate((tenantPublicId) => {
     window.opener?.postMessage(
       {
-        type: "chv:init",
+        type: "aapv:init",
         tenantPublicId,
-        widgetToken: "chv_wgt_attacker",
+        widgetToken: "aapv_wgt_attacker",
         parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
       },
       "*"
     );
   }, LOCAL_TENANT_PUBLIC_ID);
 
-  await expect(page.locator(".chv-launcher")).toHaveCount(0);
+  await expect(page.locator(".aapv-launcher")).toHaveCount(0);
 
   await page.evaluate((tenantPublicId) => {
     window.postMessage(
       {
-        type: "chv:init",
+        type: "aapv:init",
         tenantPublicId,
-        widgetToken: "chv_wgt_mock_retry_state",
+        widgetToken: "aapv_wgt_mock_retry_state",
         parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
       },
       window.location.origin
     );
   }, LOCAL_TENANT_PUBLIC_ID);
-  await expect(page.locator(".chv-launcher")).toBeVisible();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
 
   await popup.evaluate((tenantPublicId) => {
     window.opener?.postMessage(
       {
-        type: "chv:init",
+        type: "aapv:init",
         tenantPublicId,
-        widgetToken: "chv_wgt_rebind",
+        widgetToken: "aapv_wgt_rebind",
         parentViewport: { width: 375, height: 667, layout: "phone", canHover: false }
       },
       "*"
     );
   }, LOCAL_TENANT_PUBLIC_ID);
 
-  await expect(page.locator("#chv-widget-root")).toHaveAttribute("data-layout", "desktop");
+  await expect(page.locator("#aapv-widget-root")).toHaveAttribute("data-layout", "desktop");
   await popup.close();
 });
 
 test("a truncated stream remains retryable instead of appearing complete", async ({ page }) => {
-  const hubOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
+  const platformOrigin = new URL("/", test.info().project.use.baseURL as string).origin;
 
-  await page.route(`${hubOrigin}/api/v1/widget/config**`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/config**`, (route) =>
     fulfillJson(route, widgetConfig())
   );
-  await page.route(`${hubOrigin}/api/v1/widget/sessions`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/sessions`, (route) =>
     fulfillJson(route, sessionPayload(false), 201)
   );
-  await page.route(`${hubOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, (route) =>
+  await page.route(`${platformOrigin}/api/v1/widget/sessions/${SESSION_ID}/turns/stream`, (route) =>
     route.fulfill({
       status: 200,
       contentType: "text/event-stream",
@@ -401,20 +401,20 @@ test("a truncated stream remains retryable instead of appearing complete", async
   await page.evaluate((tenantPublicId) => {
     window.postMessage(
       {
-        type: "chv:init",
+        type: "aapv:init",
         tenantPublicId,
-        widgetToken: "chv_wgt_mock_retry_state",
+        widgetToken: "aapv_wgt_mock_retry_state",
         parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true }
       },
       window.location.origin
     );
   }, LOCAL_TENANT_PUBLIC_ID);
 
-  await page.locator(".chv-launcher").click();
-  await page.locator("#chv-message-input").fill("Consulta truncada.");
-  await page.locator(".chv-send").click();
+  await page.locator(".aapv-launcher").click();
+  await page.locator("#aapv-message-input").fill("Consulta truncada.");
+  await page.locator(".aapv-send").click();
 
-  const assistant = page.locator(".chv-message--assistant").last();
+  const assistant = page.locator(".aapv-message--assistant").last();
   await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
   await expect(assistant).not.toContainText("Listo.");
 });

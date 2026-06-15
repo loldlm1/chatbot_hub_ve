@@ -10,17 +10,17 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
   describe "token crypto" do
     test "generate_token/1 creates prefixed raw tokens and digest metadata" do
       assert {:ok, widget} = TokenCrypto.generate_token("widget")
-      assert String.starts_with?(widget.raw_token, "chv_wgt_")
+      assert String.starts_with?(widget.raw_token, "aapv_wgt_")
       assert widget.token_prefix == String.slice(widget.raw_token, 0, 16)
       assert byte_size(widget.token_digest) == 32
       assert {:ok, "widget"} = TokenCrypto.parse_token_type(widget.raw_token)
 
       assert {:ok, integration} = TokenCrypto.generate_token(:integration)
-      assert String.starts_with?(integration.raw_token, "chv_int_")
+      assert String.starts_with?(integration.raw_token, "aapv_int_")
       assert {:ok, "integration"} = TokenCrypto.parse_token_type(integration.raw_token)
 
       assert {:ok, admin} = TokenCrypto.generate_token("admin")
-      assert String.starts_with?(admin.raw_token, "chv_adm_")
+      assert String.starts_with?(admin.raw_token, "aapv_adm_")
       assert {:ok, "admin"} = TokenCrypto.parse_token_type(admin.raw_token)
     end
 
@@ -30,11 +30,11 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
     end
 
     test "digest_token/1 is deterministic and secure_compare/2 requires equal digests" do
-      digest = TokenCrypto.digest_token("chv_wgt_test")
+      digest = TokenCrypto.digest_token("aapv_wgt_test")
 
-      assert digest == TokenCrypto.digest_token("chv_wgt_test")
-      assert TokenCrypto.secure_compare(digest, TokenCrypto.digest_token("chv_wgt_test"))
-      refute TokenCrypto.secure_compare(digest, TokenCrypto.digest_token("chv_wgt_other"))
+      assert digest == TokenCrypto.digest_token("aapv_wgt_test")
+      assert TokenCrypto.secure_compare(digest, TokenCrypto.digest_token("aapv_wgt_test"))
+      refute TokenCrypto.secure_compare(digest, TokenCrypto.digest_token("aapv_wgt_other"))
       refute TokenCrypto.secure_compare(digest, <<1, 2, 3>>)
     end
   end
@@ -46,7 +46,7 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
       assert {:ok, %{api_key: %ApiKey{} = api_key, raw_token: raw_token}} =
                ApiKeys.create_key(scope, "widget", %{name: "Storefront widget"})
 
-      assert String.starts_with?(raw_token, "chv_wgt_")
+      assert String.starts_with?(raw_token, "aapv_wgt_")
       assert api_key.tenant_id == scope.tenant_id
       assert api_key.token_type == "widget"
       assert api_key.token_prefix == String.slice(raw_token, 0, 16)
@@ -66,7 +66,7 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
       assert {:ok, %{api_key: integration_key, raw_token: integration_token}} =
                ApiKeys.create_key(scope, :integration, %{name: "Catalog API"})
 
-      assert String.starts_with?(integration_token, "chv_int_")
+      assert String.starts_with?(integration_token, "aapv_int_")
 
       assert integration_key.scopes ==
                ~w(integration:catalog:events integration:catalog:read integration:live_facts:read integration:policies:read)
@@ -74,7 +74,7 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
       assert {:ok, %{api_key: admin_key, raw_token: admin_token}} =
                ApiKeys.create_key(scope, "admin", %{name: "Tenant admin"})
 
-      assert String.starts_with?(admin_token, "chv_adm_")
+      assert String.starts_with?(admin_token, "aapv_adm_")
       assert admin_key.scopes == ~w(admin:tenant:read admin:tenant:write admin:tokens:write)
     end
 

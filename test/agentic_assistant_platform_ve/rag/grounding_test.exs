@@ -26,7 +26,7 @@ defmodule AgenticAssistantPlatformVe.RAG.GroundingTest do
     assert trace.retrieval_mode == "lexical"
     assert trace.result_count == 1
     assert [%{"citation_key" => "P1", "external_id" => "prod_red"}] = trace.items
-    refute inspect(trace) =~ "chv_int"
+    refute inspect(trace) =~ "aapv_int"
 
     assert [stored_trace] = Traces.list_for_session(scope, session)
     assert stored_trace.id == trace.id

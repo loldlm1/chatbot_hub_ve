@@ -8,7 +8,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationTimestampTest do
 
     conn =
       conn
-      |> put_req_header("x-chatbot-hub-timestamp", DateTime.to_iso8601(now))
+      |> put_req_header("x-agentic-assistant-platform-timestamp", DateTime.to_iso8601(now))
       |> IntegrationTimestamp.call(tolerance_seconds: 300)
 
     refute conn.halted
@@ -17,7 +17,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationTimestampTest do
     unix_conn =
       build_conn()
       |> put_req_header(
-        "x-chatbot-hub-timestamp",
+        "x-agentic-assistant-platform-timestamp",
         now |> DateTime.to_unix() |> Integer.to_string()
       )
       |> IntegrationTimestamp.call(tolerance_seconds: 300)
@@ -30,21 +30,24 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationTimestampTest do
              "missing_timestamp"
 
     assert build_conn()
-           |> put_req_header("x-chatbot-hub-timestamp", "not-a-time")
+           |> put_req_header("x-agentic-assistant-platform-timestamp", "not-a-time")
            |> IntegrationTimestamp.call(tolerance_seconds: 300)
            |> response(400) =~ "invalid_timestamp"
 
     stale = DateTime.utc_now(:second) |> DateTime.add(-600, :second)
 
     assert build_conn()
-           |> put_req_header("x-chatbot-hub-timestamp", DateTime.to_iso8601(stale))
+           |> put_req_header("x-agentic-assistant-platform-timestamp", DateTime.to_iso8601(stale))
            |> IntegrationTimestamp.call(tolerance_seconds: 300)
            |> response(401) =~ "stale_timestamp"
 
     future = DateTime.utc_now(:second) |> DateTime.add(600, :second)
 
     assert build_conn()
-           |> put_req_header("x-chatbot-hub-timestamp", DateTime.to_iso8601(future))
+           |> put_req_header(
+             "x-agentic-assistant-platform-timestamp",
+             DateTime.to_iso8601(future)
+           )
            |> IntegrationTimestamp.call(tolerance_seconds: 300)
            |> response(401) =~ "stale_timestamp"
   end

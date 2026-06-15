@@ -9,7 +9,7 @@ defmodule AgenticAssistantPlatformVe.SentryTest do
         request: %{headers: %{"authorization" => "Bearer secret-token"}},
         extra: %{
           safe: "ok",
-          note: "token chv_wgt_abc123 should not leak"
+          note: "token aapv_wgt_abc123 should not leak"
         }
       })
 
@@ -17,6 +17,6 @@ defmodule AgenticAssistantPlatformVe.SentryTest do
     assert event.extra.safe == "ok"
     assert event.extra.note =~ "[REDACTED_TOKEN]"
     refute inspect(event) =~ "secret-token"
-    refute inspect(event) =~ "chv_wgt_abc123"
+    refute inspect(event) =~ "aapv_wgt_abc123"
   end
 end

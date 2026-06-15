@@ -794,7 +794,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview do
 
   defp safe_error_text(error) when is_binary(error) do
     error
-    |> String.replace(~r/(chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/, "[REDACTED_TOKEN]")
+    |> String.replace(~r/(aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/, "[REDACTED_TOKEN]")
     |> String.replace(~r/(Bearer\s+)[A-Za-z0-9._~+\/=-]+/i, "\\1[REDACTED]")
     |> String.slice(0, 500)
   end

@@ -122,7 +122,7 @@ const announceCopyStatus = (source, targetId, message) => {
   })
 }
 
-window.addEventListener("chv:copy", event => {
+window.addEventListener("aapv:copy", event => {
   const targetId = event.detail?.target
   const target = targetId ? document.getElementById(targetId) : null
   const text = target?.innerText || target?.textContent || ""

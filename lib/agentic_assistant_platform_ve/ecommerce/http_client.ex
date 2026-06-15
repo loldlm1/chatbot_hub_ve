@@ -5,7 +5,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
   alias AgenticAssistantPlatformVe.Ecommerce.Error
   alias AgenticAssistantPlatformVe.Ecommerce.Normalizer
 
-  @base_path "/chatbot-hub/v1"
+  @base_path "/agentic-assistant-platform/v1"
 
   @impl true
   def health(%Connection{} = connection, opts \\ []) do

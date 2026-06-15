@@ -269,7 +269,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.WorkflowStateTest do
     raw_tool_state =
       tool_state(round: 1)
       |> Map.put(:raw_tool_arguments, %{"query" => "taladro para ana@example.com"})
-      |> Map.put(:raw_tool_results, [%{"content" => "raw result with chv_wgt_secret"}])
+      |> Map.put(:raw_tool_results, [%{"content" => "raw result with aapv_wgt_secret"}])
       |> Map.put(:provider_response, %{"content" => "provider envelope"})
 
     state =
@@ -295,7 +295,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.WorkflowStateTest do
     assert byte_size(snapshot["state_hash"]) == 64
 
     refute inspect(snapshot) =~ "ana@example.com"
-    refute inspect(snapshot) =~ "chv_wgt_secret"
+    refute inspect(snapshot) =~ "aapv_wgt_secret"
     refute inspect(snapshot) =~ "provider envelope"
     refute inspect(snapshot) =~ "private reasoning"
     refute inspect(snapshot) =~ "raw result"

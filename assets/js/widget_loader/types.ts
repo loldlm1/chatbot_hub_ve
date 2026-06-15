@@ -4,7 +4,7 @@ export interface LoaderConfig {
   organizationPublicId?: string;
   assistantPublicId?: string;
   widgetToken: string;
-  hubOrigin: string;
+  platformOrigin: string;
   framePath: string;
 }
 
@@ -51,7 +51,7 @@ export interface WidgetApi {
 
 declare global {
   interface Window {
-    ChatbotHubVeWidget?: WidgetApi | null;
-    __ChatbotHubVeHistoryPatched?: boolean;
+    AgenticAssistantPlatformVeWidget?: WidgetApi | null;
+    __AgenticAssistantPlatformVeHistoryPatched?: boolean;
   }
 }

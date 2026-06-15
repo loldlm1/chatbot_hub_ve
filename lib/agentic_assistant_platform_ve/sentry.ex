@@ -4,7 +4,7 @@ defmodule AgenticAssistantPlatformVe.Sentry do
     prompt message content request response provider_payload provider_request provider_response
   )
 
-  @token_pattern ~r/(chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/i
+  @token_pattern ~r/(aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/i
   @bearer_pattern ~r/(Bearer\s+)[A-Za-z0-9._~+\/=-]+/i
 
   def before_send(event), do: scrub(event)

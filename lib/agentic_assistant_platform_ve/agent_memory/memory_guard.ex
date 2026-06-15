@@ -209,7 +209,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.MemoryGuard do
   end
 
   defp internal_token?(term),
-    do: term in @agent_memory_layers or String.starts_with?(term, "chv_")
+    do: term in @agent_memory_layers or String.starts_with?(term, "aapv_")
 
   defp safe_answer_source(attrs) do
     attrs

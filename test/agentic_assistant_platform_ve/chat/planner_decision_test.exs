@@ -134,7 +134,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PlannerDecisionTest do
         "evidence_gap" => "weak_evidence",
         "planner_stage_echo" => "evidence_review",
         "tool_activity_text" =>
-          "Voy a revisar opciones para ana@example.com con token chv_wgt_abc123XYZ " <>
+          "Voy a revisar opciones para ana@example.com con token aapv_wgt_abc123XYZ " <>
             String.duplicate("ahora ", 40),
         "evidence_judgement" => "needs_refinement",
         "query_revision" => %{
@@ -159,7 +159,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PlannerDecisionTest do
     assert decision.tool_activity_text =~ "[EMAIL]"
     assert decision.tool_activity_text =~ "[TOKEN]"
     refute decision.tool_activity_text =~ "ana@example.com"
-    refute decision.tool_activity_text =~ "chv_wgt_abc123XYZ"
+    refute decision.tool_activity_text =~ "aapv_wgt_abc123XYZ"
   end
 
   test "derives new planner fields for legacy fake provider responses" do
@@ -201,7 +201,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PlannerDecisionTest do
         "normalized_query" => "regalo util",
         "answer_text" => "",
         "tool_objective" =>
-          "buscar regalo para ana@example.com con token chv_wgt_abc123XYZ " <>
+          "buscar regalo para ana@example.com con token aapv_wgt_abc123XYZ " <>
             String.duplicate("muy util ", 80),
         "evidence_gap" => "catalog_needed"
       })
@@ -211,7 +211,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PlannerDecisionTest do
     assert decision.tool_objective =~ "[EMAIL]"
     assert decision.tool_objective =~ "[TOKEN]"
     refute decision.tool_objective =~ "ana@example.com"
-    refute decision.tool_objective =~ "chv_wgt_abc123XYZ"
+    refute decision.tool_objective =~ "aapv_wgt_abc123XYZ"
   end
 
   test "rejects explicit evidence gaps outside the bounded set" do

@@ -9,7 +9,7 @@ defmodule AgenticAssistantPlatformVe.LLM.OpenRouterValidationReportTest do
   @raw_markers [
     "RAW_PROVIDER_BODY",
     "sk-test-secret",
-    "chv_wgt_SECRET",
+    "aapv_wgt_SECRET",
     "PRIVATE_PROMPT",
     "HIDDEN_REASONING",
     "customer private text"
@@ -31,7 +31,7 @@ defmodule AgenticAssistantPlatformVe.LLM.OpenRouterValidationReportTest do
       OpenRouterCatalog.mark_validation_failed(validating, %{
         safe_failure_code: "metadata_no_compatible_endpoints",
         safe_failure_message:
-          "No compatible endpoints. RAW_PROVIDER_BODY sk-test-secret chv_wgt_SECRET",
+          "No compatible endpoints. RAW_PROVIDER_BODY sk-test-secret aapv_wgt_SECRET",
         step_summaries: %{
           "metadata" => %{
             "status" => "failed",

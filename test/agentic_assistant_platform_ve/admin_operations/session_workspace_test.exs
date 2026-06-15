@@ -20,7 +20,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
 
     audit = %{
       session: %{
-        id: "chv_session_test",
+        id: "aapv_session_test",
         status: "active",
         origin: "https://store.example.test",
         inserted_at: now,
@@ -38,7 +38,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
       },
       turns: [
         %{
-          id: "chv_turn_test",
+          id: "aapv_turn_test",
           status: "completed",
           public_status: "answered",
           retry_count: 0,
@@ -79,7 +79,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
     assert workspace.safe_metadata.evidence_levels.raw_safe_metadata == :raw_safe
 
     assert [turn] = workspace.turns
-    assert turn.id == "chv_turn_test"
+    assert turn.id == "aapv_turn_test"
     assert turn.evidence_level == :summary
 
     assert workspace.memory_runtime.memory_counts.summaries == 1
@@ -96,7 +96,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
   test "uses safe defaults when memory and diagnostic evidence are absent" do
     workspace =
       SessionWorkspace.from_audit(%{
-        session: %{id: "chv_empty", status: "active", origin: nil, metadata: %{}},
+        session: %{id: "aapv_empty", status: "active", origin: nil, metadata: %{}},
         transcript: [],
         analytics: %{total_turns: 0},
         turns: []
@@ -123,7 +123,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
 
     workspace =
       SessionWorkspace.from_audit(%{
-        session: %{id: "chv_session_runtime", status: "active", origin: nil, metadata: %{}},
+        session: %{id: "aapv_session_runtime", status: "active", origin: nil, metadata: %{}},
         transcript: [],
         analytics: %{
           total_turns: 1,
@@ -134,7 +134,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
         },
         turns: [
           %{
-            id: "chv_turn_runtime",
+            id: "aapv_turn_runtime",
             status: "failed",
             public_status: "failed",
             retry_count: 0,
@@ -151,7 +151,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
         ],
         workflow_steps: [
           %{
-            turn_id: "chv_turn_runtime",
+            turn_id: "aapv_turn_runtime",
             stage: "planner",
             status: "failed",
             metadata: %{"error_type" => "invalid_response"}

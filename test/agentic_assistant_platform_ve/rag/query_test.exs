@@ -34,7 +34,7 @@ defmodule AgenticAssistantPlatformVe.RAG.QueryTest do
     assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
 
     assert {:ok, query} =
-             Query.new(runtime_scope, "busco zapatos chv_int_private_token", top_k: 3)
+             Query.new(runtime_scope, "busco zapatos aapv_int_private_token", top_k: 3)
 
     assert query.tenant_scope == nil
     assert query.retrieval_scope.scope_type == "organization"

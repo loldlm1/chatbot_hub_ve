@@ -231,7 +231,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptsTest do
                  "hidden_reasoning" => "private chain of thought",
                  "reasoning" => %{"content" => "private reasoning"},
                  "candidate_route_ids" =>
-                   Enum.map(1..60, &"openrouter/model-#{&1}-chv_wgt_secret_token")
+                   Enum.map(1..60, &"openrouter/model-#{&1}-aapv_wgt_secret_token")
                }
              })
 

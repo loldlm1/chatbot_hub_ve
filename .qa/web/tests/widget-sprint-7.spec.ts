@@ -274,9 +274,9 @@ async function openWidgetAndSend(page: Page) {
     ({ tenantPublicId, viewport }) => {
       window.postMessage(
         {
-          type: "chv:init",
+          type: "aapv:init",
           tenantPublicId,
-          widgetToken: "chv_wgt_mock_sprint_7",
+          widgetToken: "aapv_wgt_mock_sprint_7",
           parentUrl: "http://store.example.test/products/sprint-7",
           pageTitle: "Sprint 7 product",
           parentViewport: {
@@ -293,13 +293,13 @@ async function openWidgetAndSend(page: Page) {
     { tenantPublicId: TENANT_PUBLIC_ID, viewport }
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await page.locator(".chv-launcher").click();
-  await expect(page.locator(".chv-panel")).toBeVisible();
-  await page.locator("#chv-message-input").fill("Necesito una recomendacion.");
-  await page.locator(".chv-send").click();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await page.locator(".aapv-launcher").click();
+  await expect(page.locator(".aapv-panel")).toBeVisible();
+  await page.locator("#aapv-message-input").fill("Necesito una recomendacion.");
+  await page.locator(".aapv-send").click();
 
-  const assistant = page.locator(".chv-message--assistant").last();
+  const assistant = page.locator(".aapv-message--assistant").last();
   await expect(assistant).toBeVisible();
   return assistant;
 }
@@ -310,16 +310,16 @@ async function assertWidgetLayoutStable(
   opts: { expectWorkflowTrail?: boolean } = {}
 ) {
   if (opts.expectWorkflowTrail !== false) {
-    await expect(assistant.locator(".chv-workflow-trail")).toBeVisible();
+    await expect(assistant.locator(".aapv-workflow-trail")).toBeVisible();
   }
 
   const issues = await page.evaluate(() => {
     const selectors = [
-      ".chv-panel",
-      ".chv-thread",
-      ".chv-message--assistant:last-of-type",
-      ".chv-workflow-trail",
-      ".chv-composer"
+      ".aapv-panel",
+      ".aapv-thread",
+      ".aapv-message--assistant:last-of-type",
+      ".aapv-workflow-trail",
+      ".aapv-composer"
     ];
 
     const visible = (element: Element) => {
@@ -338,9 +338,9 @@ async function assertWidgetLayoutStable(
       return horizontalOverflow > 2 ? [`${selector}:overflow:${horizontalOverflow}`] : [];
     });
 
-    const panel = document.querySelector(".chv-panel");
-    const composer = document.querySelector(".chv-composer");
-    const lastAssistant = Array.from(document.querySelectorAll(".chv-message--assistant")).at(-1);
+    const panel = document.querySelector(".aapv-panel");
+    const composer = document.querySelector(".aapv-composer");
+    const lastAssistant = Array.from(document.querySelectorAll(".aapv-message--assistant")).at(-1);
 
     if (!panel || !composer || !lastAssistant) return overflowIssues;
 
@@ -408,7 +408,7 @@ test("widget cancel request settles before terminal retry is available", async (
 
   const assistant = await openWidgetAndSend(page);
 
-  await expect(assistant.locator(".chv-workflow-trail")).toBeVisible();
+  await expect(assistant.locator(".aapv-workflow-trail")).toBeVisible();
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
   await expect(page.locator("[data-action='cancel']")).toBeVisible();
   await assertWidgetLayoutStable(page, assistant);

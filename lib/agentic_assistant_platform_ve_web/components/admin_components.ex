@@ -653,7 +653,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminComponents do
           aria-label={"Copy #{@label}"}
           title={"Copy #{@label}"}
           data-copy-control
-          phx-click={JS.dispatch("chv:copy", detail: %{target: @id})}
+          phx-click={JS.dispatch("aapv:copy", detail: %{target: @id})}
         >
           <.icon name="hero-clipboard" class="size-4" /> Copy
         </button>
@@ -711,7 +711,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminComponents do
               class="tenant-workspace__copy"
               aria-label="Copy tenant public ID"
               title="Copy tenant public ID"
-              phx-click={JS.dispatch("chv:copy", detail: %{target: @public_id_target})}
+              phx-click={JS.dispatch("aapv:copy", detail: %{target: @public_id_target})}
             >
               <.icon name="hero-clipboard" class="size-4" />
             </button>
@@ -1147,7 +1147,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminComponents do
                     class="btn btn-ghost btn-xs"
                     aria-label={"Copy #{message.role} prompt evidence"}
                     data-copy-control
-                    phx-click={Phoenix.LiveView.JS.dispatch("chv:copy", detail: %{target: copy_id})}
+                    phx-click={Phoenix.LiveView.JS.dispatch("aapv:copy", detail: %{target: copy_id})}
                   >
                     Copy
                   </button>
@@ -1197,7 +1197,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminComponents do
                         title="Copy revealed prompt preview"
                         data-copy-control
                         phx-click={
-                          Phoenix.LiveView.JS.dispatch("chv:copy",
+                          Phoenix.LiveView.JS.dispatch("aapv:copy",
                             detail: %{target: preview_copy_id}
                           )
                         }

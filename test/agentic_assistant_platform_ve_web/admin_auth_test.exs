@@ -25,11 +25,11 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     "/admin/tenants/1/integrations/sync-runs",
     "/admin/tenants/1/knowledge/rag",
     "/admin/tenants/1/llm-operations",
-    "/admin/tenants/1/conversations/chv_session",
-    "/admin/tenants/1/turns/chv_turn",
+    "/admin/tenants/1/conversations/aapv_session",
+    "/admin/tenants/1/turns/aapv_turn",
     "/admin/tenants/1/attempts/1",
-    "/admin/tenants/1/exports/sessions/chv_session",
-    "/admin/tenants/1/exports/turns/chv_turn",
+    "/admin/tenants/1/exports/sessions/aapv_session",
+    "/admin/tenants/1/exports/turns/aapv_turn",
     "/admin/tenants/1/exports/attempts/1",
     "/admin/tenants/1/exports/analytics",
     "/admin/system/jobs",
@@ -43,8 +43,8 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     "/admin/tenants/1/catalog/1",
     "/admin/tenants/1/sync-runs",
     "/admin/tenants/1/rag",
-    "/admin/tenants/1/chat-sessions/chv_session",
-    "/admin/tenants/1/chat-turns/chv_turn",
+    "/admin/tenants/1/chat-sessions/aapv_session",
+    "/admin/tenants/1/chat-turns/aapv_turn",
     "/admin/tenants/1/llm-attempts/1"
   ]
 

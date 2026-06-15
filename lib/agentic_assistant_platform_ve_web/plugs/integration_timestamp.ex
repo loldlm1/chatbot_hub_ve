@@ -3,7 +3,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationTimestamp do
 
   alias AgenticAssistantPlatformVeWeb.Api.V1.Integrations.ErrorHelpers
 
-  @header "x-chatbot-hub-timestamp"
+  @header "x-agentic-assistant-platform-timestamp"
   @default_tolerance_seconds 300
 
   def init(opts), do: opts

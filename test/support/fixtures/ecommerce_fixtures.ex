@@ -14,7 +14,7 @@ defmodule AgenticAssistantPlatformVe.EcommerceFixtures do
       base_url: "https://store.example.com",
       status: "active",
       auth_strategy: "bearer",
-      credential_hint: "chv_int_1234",
+      credential_hint: "aapv_int_1234",
       raw_credential: "test-ecommerce-access-token-#{System.unique_integer([:positive])}",
       settings: %{},
       metadata: %{}

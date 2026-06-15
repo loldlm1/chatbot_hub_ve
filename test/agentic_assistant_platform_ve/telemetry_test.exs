@@ -7,7 +7,7 @@ defmodule AgenticAssistantPlatformVe.TelemetryTest do
     metadata =
       Telemetry.safe_metadata(%{
         tenant_id: 123,
-        token: "chv_wgt_secret",
+        token: "aapv_wgt_secret",
         nested: %{password: "secret", model: "openrouter/free"}
       })
 

@@ -97,7 +97,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     output =
       empty_output()
       |> Map.put("observations", [
-        observation_candidate(context, "User wants a llave de paso with token chv_wgt_SECRET123")
+        observation_candidate(context, "User wants a llave de paso with token aapv_wgt_SECRET123")
       ])
       |> Map.put("assistant_commitments", [
         common_candidate(
@@ -129,7 +129,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     assert result.validation_attempt.status == "succeeded"
     assert result.validation_attempt.sanitized_output["accepted_count"] == 4
     assert result.validation_attempt.sanitized_output["rejected_count"] == 0
-    refute inspect(result.validation_attempt.sanitized_output) =~ "chv_wgt_SECRET123"
+    refute inspect(result.validation_attempt.sanitized_output) =~ "aapv_wgt_SECRET123"
 
     observations =
       AgentMemory.list_observations(context.scope, context.memory_session, status: "accepted")

@@ -192,7 +192,7 @@ defmodule AgenticAssistantPlatformVe.OrganizationWidgetTest do
       assert {:error, :invalid_token} =
                OrganizationWidget.verify_token(
                  organization.public_id,
-                 "chv_wgt_wrong",
+                 "aapv_wgt_wrong",
                  "https://mall.example.com",
                  ["organization_widget:chat"]
                )

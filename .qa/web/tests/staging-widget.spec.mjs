@@ -18,7 +18,7 @@ async function boxFor(locator) {
 async function scrollToFirstClearanceTarget(page, target) {
   await page.evaluate((targetName) => {
     document
-      .querySelector(`[data-chatbot-hub-clearance-target="${targetName}"]`)
+      .querySelector(`[data-agentic-assistant-platform-clearance-target="${targetName}"]`)
       ?.scrollIntoView({ block: "end", inline: "nearest" });
   }, target);
   await page.waitForTimeout(350);
@@ -26,7 +26,7 @@ async function scrollToFirstClearanceTarget(page, target) {
 
 async function widgetVisibility(page) {
   return await page
-    .locator("#chv-widget-iframe-container")
+    .locator("#aapv-widget-iframe-container")
     .evaluate((element) => {
       const style = window.getComputedStyle(element);
 
@@ -66,11 +66,11 @@ async function expectDockedBottomRight(page, label) {
 
 async function installFixedCartBlocker(page) {
   await page.evaluate(() => {
-    window.history.pushState({}, "", "/cart?chv_overlap_smoke=1");
+    window.history.pushState({}, "", "/cart?aapv_overlap_smoke=1");
 
     const blocker = document.createElement("button");
-    blocker.dataset.chatbotHubClearanceTarget = "cart-checkout";
-    blocker.dataset.chatbotHubClearancePriority = "hard";
+    blocker.dataset.agenticAssistantPlatformClearanceTarget = "cart-checkout";
+    blocker.dataset.agenticAssistantPlatformClearancePriority = "hard";
     blocker.textContent = "Checkout";
     blocker.style.position = "fixed";
     blocker.style.right = "0";
@@ -78,7 +78,7 @@ async function installFixedCartBlocker(page) {
     blocker.style.width = "180px";
     blocker.style.height = "120px";
     blocker.style.zIndex = "2147482000";
-    blocker.setAttribute("data-chv-overlap-smoke", "cart-checkout");
+    blocker.setAttribute("data-aapv-overlap-smoke", "cart-checkout");
     document.body.appendChild(blocker);
   });
 }
@@ -86,7 +86,7 @@ async function installFixedCartBlocker(page) {
 async function removeFixedCartBlocker(page) {
   await page.evaluate(() => {
     document
-      .querySelector("[data-chv-overlap-smoke='cart-checkout']")
+      .querySelector("[data-aapv-overlap-smoke='cart-checkout']")
       ?.remove();
     window.history.pushState({}, "", "/");
   });
@@ -140,7 +140,7 @@ test("staging storefront renders a healthy Hub widget shell", async ({
     await script.evaluate((element) => {
       const token = element.getAttribute("data-widget-token");
       element.setAttribute("data-widget-token", "[redacted]");
-      return token?.startsWith("chv_wgt_");
+      return token?.startsWith("aapv_wgt_");
     }),
     "widget token attribute is present and type-scoped",
   ).toBe(true);
@@ -153,16 +153,16 @@ test("staging storefront renders a healthy Hub widget shell", async ({
   await expect(iframe).toBeVisible();
 
   const frame = frameLocator(page);
-  await expect(frame.locator(".chv-launcher")).toBeVisible();
-  await expect(frame.locator(".chv-assistant-glyph")).toBeVisible();
+  await expect(frame.locator(".aapv-launcher")).toBeVisible();
+  await expect(frame.locator(".aapv-assistant-glyph")).toBeVisible();
 
   const closedBox = await boxFor(iframe);
   expect(closedBox.width, "closed launcher width").toBeLessThanOrEqual(96);
   expect(closedBox.height, "closed launcher height").toBeLessThanOrEqual(96);
 
-  const surfaceBox = await boxFor(frame.locator(".chv-launcher__surface"));
-  const markBox = await boxFor(frame.locator(".chv-launcher__mark"));
-  const glyphBox = await boxFor(frame.locator(".chv-assistant-glyph").first());
+  const surfaceBox = await boxFor(frame.locator(".aapv-launcher__surface"));
+  const markBox = await boxFor(frame.locator(".aapv-launcher__mark"));
+  const glyphBox = await boxFor(frame.locator(".aapv-assistant-glyph").first());
   const surfaceCenter = {
     x: surfaceBox.x + surfaceBox.width / 2,
     y: surfaceBox.y + surfaceBox.height / 2,
@@ -193,7 +193,7 @@ test("staging storefront renders a healthy Hub widget shell", async ({
   ).toBeLessThanOrEqual(3);
 
   if (project === "chromium") {
-    await frame.locator(".chv-launcher").hover();
+    await frame.locator(".aapv-launcher").hover();
     await expect
       .poll(async () => (await boxFor(iframe)).width, {
         message: "desktop hover expands launcher",
@@ -206,8 +206,8 @@ test("staging storefront renders a healthy Hub widget shell", async ({
       "desktop hover does not shift launcher vertically",
     ).toBeLessThanOrEqual(1);
 
-    const titleBox = await boxFor(frame.locator(".chv-launcher__text"));
-    const statusBox = await boxFor(frame.locator(".chv-launcher__meta"));
+    const titleBox = await boxFor(frame.locator(".aapv-launcher__text"));
+    const statusBox = await boxFor(frame.locator(".aapv-launcher__meta"));
     const titleCenter = titleBox.x + titleBox.width / 2;
     const statusCenter = statusBox.x + statusBox.width / 2;
     expect(
@@ -215,7 +215,7 @@ test("staging storefront renders a healthy Hub widget shell", async ({
       "expanded status is centered under title",
     ).toBeLessThanOrEqual(5);
   } else if (project === "tablet") {
-    await frame.locator(".chv-launcher").hover();
+    await frame.locator(".aapv-launcher").hover();
     await page.waitForTimeout(250);
     const tabletHoverBox = await boxFor(iframe);
     expect(
@@ -228,12 +228,12 @@ test("staging storefront renders a healthy Hub widget shell", async ({
     ).toBeLessThanOrEqual(96);
   }
 
-  await frame.locator(".chv-launcher").click();
-  await expect(frame.locator(".chv-panel")).toBeVisible();
+  await frame.locator(".aapv-launcher").click();
+  await expect(frame.locator(".aapv-panel")).toBeVisible();
 
   if (project === "phone" || project === "short-phone") {
     const composerAutofocused = await frame
-      .locator("#chv-message-input")
+      .locator("#aapv-message-input")
       .evaluate((element) => {
         return document.activeElement === element;
       });
@@ -243,17 +243,17 @@ test("staging storefront renders a healthy Hub widget shell", async ({
     ).toBe(false);
   }
 
-  const promptCount = await frame.locator(".chv-prompt").count();
+  const promptCount = await frame.locator(".aapv-prompt").count();
   expect(promptCount, "Hub-controlled prompts").toBeGreaterThan(0);
 
-  const panelRadius = await frame.locator(".chv-panel").evaluate((element) => {
+  const panelRadius = await frame.locator(".aapv-panel").evaluate((element) => {
     return Number.parseFloat(
       window.getComputedStyle(element).borderTopLeftRadius,
     );
   });
   expect(panelRadius, "open panel radius").toBeGreaterThan(0);
 
-  const panelShadow = await frame.locator(".chv-panel").evaluate((element) => {
+  const panelShadow = await frame.locator(".aapv-panel").evaluate((element) => {
     return window.getComputedStyle(element).boxShadow;
   });
   expect(panelShadow, "open panel avoids clipped square shadow").toBe("none");
@@ -276,22 +276,22 @@ test("staging storefront renders a healthy Hub widget shell", async ({
     );
   }
 
-  const composerBox = await boxFor(frame.locator(".chv-composer"));
+  const composerBox = await boxFor(frame.locator(".aapv-composer"));
   expect(
     composerBox.y + composerBox.height,
     "composer stays inside viewport",
   ).toBeLessThanOrEqual(viewport.height + 1);
 
   await page.evaluate(() => {
-    window.history.pushState({}, "", `${window.location.pathname}?chv_smoke=1`);
+    window.history.pushState({}, "", `${window.location.pathname}?aapv_smoke=1`);
   });
   await page.waitForTimeout(300);
 
   await expect(iframeLocator(page)).toHaveCount(1);
-  await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
+  await expect(frameLocator(page).locator(".aapv-panel")).toBeVisible();
 
   await frameLocator(page).locator("[data-action='close']").click();
-  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
   await expect
     .poll(async () => (await boxFor(iframeLocator(page))).width, {
       message: "close returns to compact shell",
@@ -312,11 +312,11 @@ test("staging widget keeps catalog stable and hides compact cart overlap", async
   await expect(script).toHaveCount(1);
   await expect(script).toHaveAttribute(
     "data-clearance-selector",
-    /data-chatbot-hub-clearance-target/,
+    /data-agentic-assistant-platform-clearance-target/,
   );
   await expect(script).toHaveAttribute(
     "data-protected-content-selector",
-    /data-chatbot-hub-protected-content/,
+    /data-agentic-assistant-platform-protected-content/,
   );
   await expect(script).toHaveAttribute(
     "data-clearance-policy",
@@ -324,7 +324,7 @@ test("staging widget keeps catalog stable and hides compact cart overlap", async
   );
 
   await expect(iframeLocator(page)).toBeVisible();
-  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
   await expectDockedBottomRight(page, "closed catalog launcher");
 
   await scrollToFirstClearanceTarget(page, "product-quick-add");
@@ -333,14 +333,14 @@ test("staging widget keeps catalog stable and hides compact cart overlap", async
     "closed catalog launcher near product cards",
   );
 
-  await frameLocator(page).locator(".chv-launcher").click();
-  await expect(frameLocator(page).locator(".chv-panel")).toBeVisible();
+  await frameLocator(page).locator(".aapv-launcher").click();
+  await expect(frameLocator(page).locator(".aapv-panel")).toBeVisible();
   expect(
     await widgetVisibility(page),
     "open panel ignores host clearance targets",
   ).toMatchObject({ visibility: "visible" });
   await frameLocator(page).locator("[data-action='close']").click();
-  await expect(frameLocator(page).locator(".chv-launcher")).toBeVisible();
+  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
 
   await installFixedCartBlocker(page);
   await expect(iframeLocator(page)).toHaveCount(1);
@@ -371,7 +371,7 @@ test("staging preview exposes unread badge and product card rendering", async ({
   await page.addInitScript(
     ({ tenantPublicId }) => {
       window.localStorage.setItem(
-        `chv:ui:${tenantPublicId}:preview`,
+        `aapv:ui:${tenantPublicId}:preview`,
         JSON.stringify({ open: false, unreadCount: 1, ts: Date.now() }),
       );
     },
@@ -385,12 +385,12 @@ test("staging preview exposes unread badge and product card rendering", async ({
     },
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await expect(page.locator(".chv-launcher__badge")).toHaveText("1");
-  await expect(page.locator(".chv-assistant-glyph").first()).toBeVisible();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await expect(page.locator(".aapv-launcher__badge")).toHaveText("1");
+  await expect(page.locator(".aapv-assistant-glyph").first()).toBeVisible();
 
-  const launcherBox = await boxFor(page.locator(".chv-launcher"));
-  const badgeBox = await boxFor(page.locator(".chv-launcher__badge"));
+  const launcherBox = await boxFor(page.locator(".aapv-launcher"));
+  const badgeBox = await boxFor(page.locator(".aapv-launcher__badge"));
   expect(badgeBox.x, "badge left edge is not clipped").toBeGreaterThanOrEqual(
     launcherBox.x,
   );
@@ -402,52 +402,52 @@ test("staging preview exposes unread badge and product card rendering", async ({
     "badge right edge is not clipped",
   ).toBeLessThanOrEqual(launcherBox.x + launcherBox.width);
 
-  await page.locator(".chv-launcher").click();
-  await expect(page.locator(".chv-panel")).toBeVisible();
-  await expect(page.locator(".chv-launcher__badge")).toHaveCount(0);
+  await page.locator(".aapv-launcher").click();
+  await expect(page.locator(".aapv-panel")).toBeVisible();
+  await expect(page.locator(".aapv-launcher__badge")).toHaveCount(0);
 
-  const panelBox = await boxFor(page.locator(".chv-panel"));
+  const panelBox = await boxFor(page.locator(".aapv-panel"));
   const closeBox = await boxFor(page.locator("[data-action='close']"));
   expect(
     closeBox.x + closeBox.width,
     "preview close button stays inside panel",
   ).toBeLessThanOrEqual(panelBox.x + panelBox.width);
 
-  await expect(page.locator(".chv-prompt").first()).toHaveText(
+  await expect(page.locator(".aapv-prompt").first()).toHaveText(
     "Vista previa de 3 productos",
   );
-  await page.locator("#chv-message-input").fill("Vista previa de 5 productos");
-  await page.locator(".chv-send").click();
+  await page.locator("#aapv-message-input").fill("Vista previa de 5 productos");
+  await page.locator(".aapv-send").click();
 
-  const sendBox = await boxFor(page.locator(".chv-send"));
+  const sendBox = await boxFor(page.locator(".aapv-send"));
   expect(
     sendBox.x + sendBox.width,
     "preview send button stays inside panel",
   ).toBeLessThanOrEqual(panelBox.x + panelBox.width);
 
-  const assistantMessage = page.locator(".chv-message--assistant").last();
-  await expect(page.locator(".chv-message__meta")).toHaveCount(2);
-  await expect(page.locator(".chv-message__meta").first()).toContainText(
+  const assistantMessage = page.locator(".aapv-message--assistant").last();
+  await expect(page.locator(".aapv-message__meta")).toHaveCount(2);
+  await expect(page.locator(".aapv-message__meta").first()).toContainText(
     /:\d{2}/,
   );
-  await expect(assistantMessage.locator(".chv-product-card")).toHaveCount(5);
-  await expect(assistantMessage.locator(".chv-product-card__key")).toHaveCount(
+  await expect(assistantMessage.locator(".aapv-product-card")).toHaveCount(5);
+  await expect(assistantMessage.locator(".aapv-product-card__key")).toHaveCount(
     0,
   );
   await expect(
-    assistantMessage.locator(".chv-product-card__action"),
+    assistantMessage.locator(".aapv-product-card__action"),
   ).toHaveCount(5);
   await expect(
-    assistantMessage.locator(".chv-product-card").first(),
+    assistantMessage.locator(".aapv-product-card").first(),
   ).toContainText("Camiseta casual");
   await expect(
-    assistantMessage.locator(".chv-product-carousel__header span").first(),
+    assistantMessage.locator(".aapv-product-carousel__header span").first(),
   ).toHaveText("Recomendaciones");
   await expect(
-    assistantMessage.locator(".chv-product-carousel__header"),
+    assistantMessage.locator(".aapv-product-carousel__header"),
   ).toContainText("5 productos");
 
-  const rail = assistantMessage.locator(".chv-product-carousel__rail");
+  const rail = assistantMessage.locator(".aapv-product-carousel__rail");
   expect(
     await rail.evaluate((element) => element.scrollWidth > element.clientWidth),
     "multi-product preview is intentionally scrollable",
@@ -456,10 +456,10 @@ test("staging preview exposes unread badge and product card rendering", async ({
     element.scrollLeft = element.scrollWidth;
   });
   const lastReachable = await assistantMessage
-    .locator(".chv-product-card")
+    .locator(".aapv-product-card")
     .last()
     .evaluate((card) => {
-      const railElement = card.closest(".chv-product-carousel__rail");
+      const railElement = card.closest(".aapv-product-carousel__rail");
       const cardBox = card.getBoundingClientRect();
       const railBox = railElement.getBoundingClientRect();
       return cardBox.left < railBox.right && cardBox.right > railBox.left;
@@ -576,9 +576,9 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
     ({ tenantPublicId }) => {
       window.postMessage(
         {
-          type: "chv:init",
+          type: "aapv:init",
           tenantPublicId,
-          widgetToken: "chv_wgt_mock_rate_limit",
+          widgetToken: "aapv_wgt_mock_rate_limit",
           parentUrl: "https://store.example.test/products/1",
           pageTitle: "Mock product",
           parentViewport: {
@@ -595,14 +595,14 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
     { tenantPublicId: TENANT_PUBLIC_ID },
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await page.locator(".chv-launcher").click();
-  await expect(page.locator(".chv-panel")).toBeVisible();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await page.locator(".aapv-launcher").click();
+  await expect(page.locator(".aapv-panel")).toBeVisible();
 
-  await page.locator("#chv-message-input").fill("Hola");
-  await page.locator(".chv-send").click();
+  await page.locator("#aapv-message-input").fill("Hola");
+  await page.locator(".aapv-send").click();
 
-  const assistantMessage = page.locator(".chv-message--assistant").last();
+  const assistantMessage = page.locator(".aapv-message--assistant").last();
   await expect(assistantMessage).toContainText("proveedor de IA");
 
   const retryButton = assistantMessage.locator("[data-action='retry-turn']");
@@ -660,11 +660,11 @@ test("staging widget restores product chat without empty flash or broken images"
   await page.addInitScript(
     ({ parentOrigin: storedParentOrigin, sessionId, tenantPublicId }) => {
       window.localStorage.setItem(
-        `chv:session:${tenantPublicId}:${storedParentOrigin}`,
+        `aapv:session:${tenantPublicId}:${storedParentOrigin}`,
         sessionId,
       );
       window.localStorage.setItem(
-        `chv:ui:${tenantPublicId}:${storedParentOrigin}`,
+        `aapv:ui:${tenantPublicId}:${storedParentOrigin}`,
         JSON.stringify({ open: true, unreadCount: 0, ts: Date.now() }),
       );
     },
@@ -686,18 +686,18 @@ test("staging widget restores product chat without empty flash or broken images"
   await snapshotStarted;
 
   const frame = frameLocator(page);
-  await expect(frame.locator(".chv-panel")).toBeVisible();
-  await expect(frame.locator(".chv-restore")).toBeVisible();
-  await expect(frame.locator(".chv-empty")).toHaveCount(0);
+  await expect(frame.locator(".aapv-panel")).toBeVisible();
+  await expect(frame.locator(".aapv-restore")).toBeVisible();
+  await expect(frame.locator(".aapv-empty")).toHaveCount(0);
   releaseSnapshot();
 
-  await expect(frame.locator(".chv-message--assistant").last()).toBeVisible({
+  await expect(frame.locator(".aapv-message--assistant").last()).toBeVisible({
     timeout: 30_000,
   });
-  await expect(frame.locator(".chv-restore")).toHaveCount(0);
-  await expect(frame.locator(".chv-empty")).toHaveCount(0);
+  await expect(frame.locator(".aapv-restore")).toHaveCount(0);
+  await expect(frame.locator(".aapv-empty")).toHaveCount(0);
 
-  const cards = frame.locator(".chv-product-card");
+  const cards = frame.locator(".aapv-product-card");
   await expect(cards.first()).toBeVisible({ timeout: 15_000 });
 
   const imageStateForCard = (card) => {

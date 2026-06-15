@@ -25,7 +25,7 @@ type WidgetRequestStatuses = {
 
 function safeDiagnostic(value: string) {
   return value
-    .replace(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/g, "[redacted-token]")
+    .replace(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/g, "[redacted-token]")
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/https?:\/\/[^\s"')]+/g, (url) => {
       try {
@@ -39,7 +39,7 @@ function safeDiagnostic(value: string) {
 }
 
 function expectPublicWidgetSafe(value: string) {
-  expect(value).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]{12,}/i);
+  expect(value).not.toMatch(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]{12,}/i);
   expect(value).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
   expect(value).not.toMatch(
     /OPENROUTER_API_KEY|authorization|provider_request|provider_response/i,
@@ -162,29 +162,29 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({
   );
 
   const frame = page.frameLocator('iframe[src*="/widget/v1/frame"]');
-  await expect(frame.locator(".chv-launcher")).toBeVisible();
+  await expect(frame.locator(".aapv-launcher")).toBeVisible();
 
   expect(
     await embed.evaluate((element) => {
       const token = element.getAttribute("data-widget-token");
       element.setAttribute("data-widget-token", "[redacted]");
-      return token?.startsWith("chv_wgt_");
+      return token?.startsWith("aapv_wgt_");
     }),
     "storefront embed provides a low-privilege widget token",
   ).toBe(true);
 
-  await frame.locator(".chv-launcher").click();
-  await expect(frame.locator(".chv-panel")).toBeVisible();
+  await frame.locator(".aapv-launcher").click();
+  await expect(frame.locator(".aapv-panel")).toBeVisible();
 
   await frame.locator("body").evaluate((body) => {
     const retrySelector = "[data-action='retry-turn']";
     const markRetryObserved = () => {
       if (body.querySelector(retrySelector)) {
-        body.setAttribute("data-chv-live-retry-observed", "true");
+        body.setAttribute("data-aapv-live-retry-observed", "true");
       }
     };
 
-    body.setAttribute("data-chv-live-retry-observed", "false");
+    body.setAttribute("data-aapv-live-retry-observed", "false");
     markRetryObserved();
 
     const observer = new MutationObserver(markRetryObserved);
@@ -196,20 +196,20 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({
     });
   });
 
-  const assistantCount = await frame.locator(".chv-message--assistant").count();
-  await frame.locator("#chv-message-input").fill(TEST_PROMPT);
-  await frame.locator(".chv-send").click();
+  const assistantCount = await frame.locator(".aapv-message--assistant").count();
+  await frame.locator("#aapv-message-input").fill(TEST_PROMPT);
+  await frame.locator(".aapv-send").click();
 
   const assistant = frame
-    .locator(".chv-message--assistant")
+    .locator(".aapv-message--assistant")
     .nth(assistantCount);
   await expect(assistant).toBeVisible({ timeout: 90_000 });
 
-  const workflowTrail = assistant.locator(".chv-workflow-trail");
+  const workflowTrail = assistant.locator(".aapv-workflow-trail");
   await expect(workflowTrail).toBeVisible({ timeout: 10_000 });
   await expect
     .poll(
-      async () => workflowTrail.locator(".chv-workflow-trail__item").count(),
+      async () => workflowTrail.locator(".aapv-workflow-trail__item").count(),
       {
         message: "workflow trail renders while the turn is running",
         timeout: 10_000,
@@ -230,27 +230,27 @@ test("real Rails widget completes without ever exposing a retry CTA", async ({
     })
     .toBeGreaterThan(0);
   await expect
-    .poll(async () => assistant.locator(".chv-product-card").count(), {
+    .poll(async () => assistant.locator(".aapv-product-card").count(), {
       message: "assistant renders catalog-backed recommendation cards",
       timeout: 90_000,
     })
     .toBeGreaterThan(0);
-  await expect(frame.locator("#chv-message-input")).toBeEnabled({
+  await expect(frame.locator("#aapv-message-input")).toBeEnabled({
     timeout: 90_000,
   });
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
   await page.waitForTimeout(2_000);
   await expect(assistant.locator("[data-action='retry-turn']")).toHaveCount(0);
-  await expect(frame.locator("#chv-message-input")).toBeEnabled();
+  await expect(frame.locator("#aapv-message-input")).toBeEnabled();
 
   const retryObserved = await frame
     .locator("body")
-    .getAttribute("data-chv-live-retry-observed");
+    .getAttribute("data-aapv-live-retry-observed");
 
   const sessionId = await frame
     .locator("body")
     .evaluate((_body, tenantPublicId) => {
-      const prefix = `chv:session:${tenantPublicId}:`;
+      const prefix = `aapv:session:${tenantPublicId}:`;
       const keys = Array.from(
         { length: window.localStorage.length },
         (_value, index) => window.localStorage.key(index),

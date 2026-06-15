@@ -196,7 +196,7 @@ sync_run
   Chat.start_widget_turn(
     scope,
     session.public_id,
-    "Mi correo es phase51@example.com y token chv_wgt_phase51secret",
+    "Mi correo es phase51@example.com y token aapv_wgt_phase51secret",
     client_turn_id: "phase51_browser_baseline",
     enqueue?: false,
     metadata: %{"evaluation_runner" => "phase51_browser_baseline"}

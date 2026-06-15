@@ -657,7 +657,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ChatAuditLiveTest do
              Chat.start_widget_turn(
                scope,
                session.public_id,
-               "Mi correo es ana@example.com y token chv_wgt_secret",
+               "Mi correo es ana@example.com y token aapv_wgt_secret",
                client_turn_id: "prompt_preview_reveal_turn"
              )
 
@@ -721,7 +721,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "Reveal preview"
     refute html =~ "rol_planificador"
     refute html =~ "ana@example.com"
-    refute html =~ "chv_wgt_secret"
+    refute html =~ "aapv_wgt_secret"
 
     html =
       render_click(view, "reveal_prompt_preview", %{
@@ -745,7 +745,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "[EMAIL]"
     assert html =~ "[TOKEN]"
     refute html =~ "ana@example.com"
-    refute html =~ "chv_wgt_secret"
+    refute html =~ "aapv_wgt_secret"
 
     events = Audit.list_events(tenant_id: scope.tenant_id, action: "admin.prompt_preview.reveal")
 
@@ -761,7 +761,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ChatAuditLiveTest do
     safe_events = inspect(events)
     refute safe_events =~ "rol_planificador"
     refute safe_events =~ "ana@example.com"
-    refute safe_events =~ "chv_wgt_secret"
+    refute safe_events =~ "aapv_wgt_secret"
   end
 
   test "turn audit shows planner-only answer step as skipped without duplicated attempt cost", %{

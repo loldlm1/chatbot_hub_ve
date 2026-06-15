@@ -48,7 +48,7 @@ test("organization widget answers from scoped organization catalog", async ({ pa
       script.src = `${window.location.origin}/widget/v1/embed.js`;
       script.dataset.organizationPublicId = organizationPublicId;
       script.dataset.widgetToken = token;
-      script.dataset.hubOrigin = window.location.origin;
+      script.dataset.platformOrigin = window.location.origin;
       document.body.appendChild(script);
     },
     {
@@ -68,22 +68,22 @@ test("organization widget answers from scoped organization catalog", async ({ pa
   expect(iframeSrc).not.toContain(ORGANIZATION_WIDGET_TOKEN);
 
   const frame = frameLocator(page);
-  await expect(frame.locator(".chv-launcher")).toBeVisible();
-  await frame.locator(".chv-launcher").click();
-  await expect(frame.locator(".chv-panel")).toBeVisible();
+  await expect(frame.locator(".aapv-launcher")).toBeVisible();
+  await frame.locator(".aapv-launcher").click();
+  await expect(frame.locator(".aapv-panel")).toBeVisible();
 
-  await frame.locator("#chv-message-input").fill("Busco zapatos rojos");
-  await frame.locator(".chv-send").click();
+  await frame.locator("#aapv-message-input").fill("Busco zapatos rojos");
+  await frame.locator(".aapv-send").click();
 
   await expect
-    .poll(async () => frame.locator(".chv-product-card").count(), {
+    .poll(async () => frame.locator(".aapv-product-card").count(), {
       message: "organization widget renders product cards",
       timeout: 20_000
     })
     .toBeGreaterThan(0);
 
-  await expect(frame.locator(".chv-product-card__title", { hasText: "Zapatos rojos" })).toBeVisible();
-  await expect(frame.locator("#chv-message-input")).toBeEnabled({ timeout: 20_000 });
+  await expect(frame.locator(".aapv-product-card__title", { hasText: "Zapatos rojos" })).toBeVisible();
+  await expect(frame.locator("#aapv-message-input")).toBeEnabled({ timeout: 20_000 });
 
   const storageKeys = await page.evaluate(() =>
     Array.from({ length: window.localStorage.length }, (_value, index) => window.localStorage.key(index))
@@ -91,8 +91,8 @@ test("organization widget answers from scoped organization catalog", async ({ pa
       .sort()
   );
 
-  expect(storageKeys.some((key) => key.startsWith(`chv:session:organization:${ORGANIZATION_PUBLIC_ID}:`))).toBe(true);
-  expect(storageKeys.some((key) => key.startsWith(`chv:session:${ORGANIZATION_PUBLIC_ID}:`))).toBe(false);
+  expect(storageKeys.some((key) => key.startsWith(`aapv:session:organization:${ORGANIZATION_PUBLIC_ID}:`))).toBe(true);
+  expect(storageKeys.some((key) => key.startsWith(`aapv:session:${ORGANIZATION_PUBLIC_ID}:`))).toBe(false);
 
   expect(statuses.config).toEqual([200]);
   expect(statuses.session).toEqual([201]);

@@ -44,7 +44,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptPlanMetadataTest do
       AttemptPlanMetadata.from_plan(plan, %{
         "phase_call_index" => 2,
         "operator_note" => "Contact ana@example.com",
-        "prompt" => "raw prompt with chv_wgt_secret",
+        "prompt" => "raw prompt with aapv_wgt_secret",
         "messages" => [%{"content" => "raw customer message"}],
         "authorization_header" => "Bearer super-secret-token",
         "provider_response_body" => %{"content" => "raw response"}
@@ -75,7 +75,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptPlanMetadataTest do
     refute Map.has_key?(metadata, "messages")
     refute Map.has_key?(metadata, "authorization_header")
     refute Map.has_key?(metadata, "provider_response_body")
-    refute inspect(metadata) =~ "chv_wgt_secret"
+    refute inspect(metadata) =~ "aapv_wgt_secret"
     refute inspect(metadata) =~ "raw customer"
     refute inspect(metadata) =~ "super-secret-token"
     refute inspect(metadata) =~ "raw response"
@@ -111,7 +111,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptPlanMetadataTest do
         "nested" => %{
           "raw_request" => "hidden",
           "status" => "ok",
-          "token" => "chv_wgt_hidden"
+          "token" => "aapv_wgt_hidden"
         }
       })
 

@@ -10,7 +10,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayerTest do
              ContextLayer.new(%{
                name: "peer_card",
                role: :system,
-               content: "Prefiere ofertas. Correo ana@example.com token chv_wgt_SECRET123",
+               content: "Prefiere ofertas. Correo ana@example.com token aapv_wgt_SECRET123",
                source_metadata: %{
                  "source" => "test",
                  "raw_prompt" => "private",
@@ -24,7 +24,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayerTest do
     assert layer.content =~ "[EMAIL]"
     assert layer.content =~ "[TOKEN]"
     refute layer.content =~ "ana@example.com"
-    refute layer.content =~ "chv_wgt_SECRET123"
+    refute layer.content =~ "aapv_wgt_SECRET123"
     assert layer.source_metadata == %{"source" => "test", "sequence" => 10}
 
     message = ContextLayer.to_message(layer)

@@ -16,7 +16,7 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFactsTest do
   test "enrich/5 merges live facts into citations with an explicit runtime token" do
     scope = scope_fixture()
     setting = connection_setting_fixture(scope)
-    token = "chv_int_runtime_secret"
+    token = "aapv_int_runtime_secret"
     product = ecommerce_product(external_id: "prod_red", name: "Zapatos rojos")
 
     assert {:ok, {:inserted, _document}} = Catalog.upsert_product(scope, setting, product)

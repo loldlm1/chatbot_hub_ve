@@ -146,7 +146,7 @@ Preserve public widget contracts unless the task explicitly changes them:
 - `/widget/v1/frame`
 - bundled output filenames
 - script data attributes
-- `window.ChatbotHubVeWidget`
+- `window.AgenticAssistantPlatformVeWidget`
 - postMessage event names
 - storage keys
 - DOM/CSS hooks used by tests

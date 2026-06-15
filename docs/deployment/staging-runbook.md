@@ -597,13 +597,13 @@ If the storefront shows `No disponible` or the platform returns `401` for widget
 
 ```bash
 cd /home/loldlm/rails_projects/spree_store_ve
-CHATBOT_HUB_STOREFRONT_URL=http://82.39.186.26:34159 bin/chatbot-hub-widget-smoke
+AGENTIC_ASSISTANT_PLATFORM_STOREFRONT_URL=http://82.39.186.26:34159 bin/agentic-assistant-platform-widget-smoke
 ```
 
 Expected compact output shape:
 
 ```bash
-PASS widget.script src=http://82.39.186.26:34160/widget/v1/embed.js tenant=ten_... token=chv_wgt_...last4
+PASS widget.script src=http://82.39.186.26:34160/widget/v1/embed.js tenant=ten_... token=aapv_wgt_...last4
 PASS widget.config status=200 enabled=true label=Asistente_IA prompts=3 position=bottom_right
 ```
 
@@ -1187,7 +1187,7 @@ Latest Phase 48 Sprint 13 staging notes from 2026-06-04:
   after the primary route retry also fails. The pre-fix failure report was
   `/tmp/assistant_evaluation/assistant-evaluation-20260604T190750Z-ten_g6PuNsp2Cjaz4cpT.json`.
 - Public storefront/widget checks passed:
-  `bin/chatbot-hub-widget-smoke` reported script/config `PASS`; a
+  `bin/agentic-assistant-platform-widget-smoke` reported script/config `PASS`; a
   widget-authenticated HTTP session `chat_sess_Jc8T17bJ7quR_CoYyT9JILu2`
   returned 3/3 message posts with `201`, preserved the plumbing follow-up
   context, and preserved the read-only contract. Do not record the widget token
@@ -1647,18 +1647,18 @@ labels, attempt counts, provider/model labels, and aggregate citation counts.
 
 ## Webhook Smoke
 
-After creating a hub integration API key with `integration:catalog:events`, send
+After creating a platform integration API key with `integration:catalog:events`, send
 a compact product signal from a safe shell. Do not paste the raw token into logs
 or committed files.
 
 ```bash
-export HUB_INTEGRATION_TOKEN='chv_int_one_time_revealed_token'
+export PLATFORM_INTEGRATION_TOKEN='aapv_int_one_time_revealed_token'
 export IDEMPOTENCY_KEY="staging-product-updated-$(date +%s)"
 
 curl -fsS \
-  -H "Authorization: Bearer $HUB_INTEGRATION_TOKEN" \
+  -H "Authorization: Bearer $PLATFORM_INTEGRATION_TOKEN" \
   -H "X-Idempotency-Key: $IDEMPOTENCY_KEY" \
-  -H "X-Chatbot-Hub-Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -H "X-Agentic-Assistant-Platform-Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -H "Content-Type: application/json" \
   -d '{
     "event_type": "catalog.product_updated",

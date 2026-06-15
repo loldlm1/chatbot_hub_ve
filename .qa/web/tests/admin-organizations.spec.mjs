@@ -103,7 +103,7 @@ test("admin organizations page creates an organization and manages its scope", a
   await expect(diagnostics).toContainText("Token is active");
   await expect(diagnostics).toContainText("Widget is enabled");
   await expect(diagnostics).not.toContainText(rawToken);
-  await expect(page.locator("body")).not.toContainText("chv_");
+  await expect(page.locator("body")).not.toContainText("aapv_");
   await expectNoDocumentOverflow(page);
 
   await page.setViewportSize({ width: 375, height: 667 });

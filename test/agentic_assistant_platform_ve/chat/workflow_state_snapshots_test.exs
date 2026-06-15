@@ -43,7 +43,7 @@ defmodule AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshotsTest do
                metadata: %{
                  "phase_index" => 1,
                  "provider_prompt" => "raw prompt",
-                 "token" => "chv_wgt_secret"
+                 "token" => "aapv_wgt_secret"
                }
              })
 
@@ -70,7 +70,7 @@ defmodule AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshotsTest do
     assert snapshot.metadata["provider_prompt"] == "[REDACTED]"
     assert snapshot.metadata["token"] == "[REDACTED]"
     refute inspect(snapshot.snapshot) =~ "ana@example.com"
-    refute inspect(snapshot.metadata) =~ "chv_wgt_secret"
+    refute inspect(snapshot.metadata) =~ "aapv_wgt_secret"
 
     assert [by_turn] = WorkflowStateSnapshots.list_for_turn(scope, turn)
     assert by_turn.id == snapshot.id

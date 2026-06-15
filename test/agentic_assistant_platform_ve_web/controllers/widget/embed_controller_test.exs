@@ -6,7 +6,7 @@ defmodule AgenticAssistantPlatformVeWeb.Widget.EmbedControllerTest do
   test "serves the public widget loader with browser-safe headers", %{conn: conn} do
     conn = get(conn, "/widget/v1/embed.js")
 
-    assert response(conn, 200) =~ "ChatbotHubVeWidget"
+    assert response(conn, 200) =~ "AgenticAssistantPlatformVeWidget"
     assert response(conn, 200) =~ "organizationPublicId"
     assert response(conn, 200) =~ "organization_public_id"
     refute response(conn, 200) =~ "widget_token="

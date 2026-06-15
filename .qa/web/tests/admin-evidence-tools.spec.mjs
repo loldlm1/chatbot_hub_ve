@@ -60,7 +60,7 @@ async function downloadText(page, linkName) {
 
 function expectSanitized(content) {
   for (const forbidden of forbiddenStrings) expect(content).not.toContain(forbidden);
-  expect(content).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i);
+  expect(content).not.toMatch(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i);
   expect(content).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
 }
 

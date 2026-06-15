@@ -176,7 +176,7 @@ defmodule AgenticAssistantPlatformVe.EcommerceConnectionSettingsTest do
     test "build_connection/4 uses explicit runtime tokens without persisting them" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope, settings: %{"receive_timeout" => "1234"})
-      raw_token = "chv_int_runtime_secret"
+      raw_token = "aapv_int_runtime_secret"
 
       assert {:ok, %Connection{} = connection} =
                Ecommerce.build_connection(scope, setting, raw_token, connect_timeout: 321)
@@ -199,12 +199,12 @@ defmodule AgenticAssistantPlatformVe.EcommerceConnectionSettingsTest do
       setting = connection_setting_fixture(scope)
 
       assert {:error, :not_found} =
-               Ecommerce.build_connection(other_scope, setting, "chv_int_runtime_secret")
+               Ecommerce.build_connection(other_scope, setting, "aapv_int_runtime_secret")
 
       {:ok, disabled} = Ecommerce.disable_connection_setting(scope, setting.id)
 
       assert {:error, :connection_inactive} =
-               Ecommerce.build_connection(scope, disabled, "chv_int_runtime_secret")
+               Ecommerce.build_connection(scope, disabled, "aapv_int_runtime_secret")
     end
 
     test "updates preserve existing encrypted credential and rotation replaces it" do

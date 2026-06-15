@@ -281,7 +281,7 @@ defmodule AgenticAssistantPlatformVe.Integrations do
 
   defp safe_error_message(reason) when is_binary(reason) do
     reason
-    |> String.replace(~r/(chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/, "[REDACTED_TOKEN]")
+    |> String.replace(~r/(aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/, "[REDACTED_TOKEN]")
     |> String.replace(~r/(Bearer\s+)[A-Za-z0-9._~+\/=-]+/i, "\\1[REDACTED]")
     |> String.slice(0, 500)
   end

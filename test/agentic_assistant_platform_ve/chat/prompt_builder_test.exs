@@ -20,7 +20,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PromptBuilderTest do
              Chat.append_user_message(
                scope,
                session,
-               "Mi correo es ana@example.com y mi token chv_wgt_abc123XYZ"
+               "Mi correo es ana@example.com y mi token aapv_wgt_abc123XYZ"
              )
 
     assert {:ok, prompt} =
@@ -52,7 +52,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PromptBuilderTest do
     assert user_prompt_message.content =~ "[EMAIL]"
     assert user_prompt_message.content =~ "[TOKEN]"
     refute inspect(prompt.messages) =~ "ana@example.com"
-    refute inspect(prompt.messages) =~ "chv_wgt_abc123XYZ"
+    refute inspect(prompt.messages) =~ "aapv_wgt_abc123XYZ"
     assert byte_size(prompt.input_hash) == 32
     assert prompt.input_message_count == 4
 

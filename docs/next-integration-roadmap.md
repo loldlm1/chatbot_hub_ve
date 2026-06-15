@@ -1224,7 +1224,7 @@ before broad answer-quality evaluation begins.
   `rate_limited` and provider `assistant_rate_limited` must have distinct public
   codes, copy, retry cooldown behavior, and admin audit labels.
 - Inventory and freeze the widget public contract: `/widget/v1/embed.js`,
-  `/widget/v1/frame`, script data attributes, `window.ChatbotHubVeWidget`,
+  `/widget/v1/frame`, script data attributes, `window.AgenticAssistantPlatformVeWidget`,
   postMessage event names, localStorage keys, DOM/CSS hooks, API payloads,
   public error codes, and SSE event names.
 - Add compact characterization tests before moving code.
@@ -2136,7 +2136,7 @@ context assembly from Postgres-owned state.
 - A Sprint 13 runtime defect was fixed: phase-level OpenRouter
   structured-output validation now falls through to the next ordered tenant
   route after the primary route retry fails.
-- Public storefront/widget checks passed through `bin/chatbot-hub-widget-smoke`
+- Public storefront/widget checks passed through `bin/agentic-assistant-platform-widget-smoke`
   and widget-authenticated message posts while preserving follow-up context and
   the read-only e-commerce contract.
 

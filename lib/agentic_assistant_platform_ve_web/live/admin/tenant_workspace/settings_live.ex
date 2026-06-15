@@ -954,7 +954,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
                   field={f[:widget_token]}
                   type="password"
                   label="Widget token"
-                  placeholder="chv_wgt_..."
+                  placeholder="aapv_wgt_..."
                   autocomplete="off"
                 />
                 <button type="submit" class="btn btn-outline w-full md:mt-6 md:w-auto">

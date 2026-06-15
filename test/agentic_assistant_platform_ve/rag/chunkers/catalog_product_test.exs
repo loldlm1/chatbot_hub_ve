@@ -12,7 +12,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Chunkers.CatalogProductTest do
       ecommerce_product(
         name: "Zapatos rojos deportivos",
         description: "Zapatos comodos para correr",
-        metadata: %{"brand" => "Demo", "api_token" => "chv_int_secret"}
+        metadata: %{"brand" => "Demo", "api_token" => "aapv_int_secret"}
       )
 
     assert {:ok, {:inserted, document}} =
@@ -25,6 +25,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Chunkers.CatalogProductTest do
     assert Enum.all?(chunks, &(&1.source_id == Integer.to_string(document.id)))
     assert Enum.all?(chunks, &(byte_size(&1.content_hash) == 32))
     assert Enum.any?(chunks, &String.contains?(&1.content, "Zapatos rojos deportivos"))
-    refute inspect(chunks) =~ "chv_int_secret"
+    refute inspect(chunks) =~ "aapv_int_secret"
   end
 end

@@ -14,9 +14,9 @@ defmodule AgenticAssistantPlatformVe.AuditTest do
                target_type: "api_key",
                target_id: 123,
                metadata: %{
-                 token: "chv_adm_secret",
-                 raw_token: "chv_adm_raw",
-                 token_prefix: "chv_adm_abcd",
+                 token: "aapv_adm_secret",
+                 raw_token: "aapv_adm_raw",
+                 token_prefix: "aapv_adm_abcd",
                  safe: "visible"
                }
              )

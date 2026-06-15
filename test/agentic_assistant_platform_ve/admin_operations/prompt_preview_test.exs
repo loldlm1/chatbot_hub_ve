@@ -48,7 +48,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.PromptPreviewTest do
           %{
             sequence: 7,
             role: "user",
-            content_redacted: "Escribe a ana@example.com con token chv_wgt_secret"
+            content_redacted: "Escribe a ana@example.com con token aapv_wgt_secret"
           }
         ]
       }
@@ -61,7 +61,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.PromptPreviewTest do
     assert preview.content =~ "[EMAIL]"
     assert preview.content =~ "[TOKEN]"
     refute preview.content =~ "ana@example.com"
-    refute preview.content =~ "chv_wgt_secret"
+    refute preview.content =~ "aapv_wgt_secret"
   end
 
   test "keeps model-output layers hash-only unavailable" do

@@ -21,7 +21,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/health", fn conn ->
       assert_bearer_auth(conn)
 
       json(conn, 200, %{
@@ -35,7 +35,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
   end
 
   test "profile/2 returns basic store metadata", %{bypass: bypass, connection: connection} do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/profile", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/profile", fn conn ->
       assert_bearer_auth(conn)
 
       json(conn, 200, %{
@@ -58,25 +58,30 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/catalog/products", fn conn ->
-      conn = Plug.Conn.fetch_query_params(conn)
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/agentic-assistant-platform/v1/catalog/products",
+      fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
 
-      assert_bearer_auth(conn)
-      assert conn.query_params["cursor"] == "cursor_1"
-      assert conn.query_params["updated_after"] == "2026-05-07T00:00:00Z"
+        assert_bearer_auth(conn)
+        assert conn.query_params["cursor"] == "cursor_1"
+        assert conn.query_params["updated_after"] == "2026-05-07T00:00:00Z"
 
-      json(conn, 200, %{
-        "contract_version" => "2026-05-07",
-        "products" => [Map.delete(product_payload(), "contract_version")],
-        "pagination" => %{
-          "next_cursor" => "cursor_2",
-          "previous_cursor" => nil,
-          "has_more" => true,
-          "page_size" => 1,
-          "total_count" => 2
-        }
-      })
-    end)
+        json(conn, 200, %{
+          "contract_version" => "2026-05-07",
+          "products" => [Map.delete(product_payload(), "contract_version")],
+          "pagination" => %{
+            "next_cursor" => "cursor_2",
+            "previous_cursor" => nil,
+            "has_more" => true,
+            "page_size" => 1,
+            "total_count" => 2
+          }
+        })
+      end
+    )
 
     assert {:ok, %ProductPage{} = page} =
              HttpClient.list_products(connection,
@@ -94,10 +99,15 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/catalog/products/prod%2F123", fn conn ->
-      assert_bearer_auth(conn)
-      json(conn, 404, %{"error" => "not_found"})
-    end)
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/agentic-assistant-platform/v1/catalog/products/prod%2F123",
+      fn conn ->
+        assert_bearer_auth(conn)
+        json(conn, 404, %{"error" => "not_found"})
+      end
+    )
 
     assert {:error, %Error{type: :not_found, status: 404}} =
              HttpClient.get_product(connection, "prod/123")
@@ -107,7 +117,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/policies", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/policies", fn conn ->
       assert_bearer_auth(conn)
 
       json(conn, 200, %{
@@ -130,7 +140,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "POST", "/chatbot-hub/v1/live-facts", fn conn ->
+    Bypass.expect_once(bypass, "POST", "/agentic-assistant-platform/v1/live-facts", fn conn ->
       assert_bearer_auth(conn)
       assert {:ok, body, conn} = Plug.Conn.read_body(conn)
 
@@ -164,7 +174,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
   end
 
   test "maps authorization failures to typed errors", %{bypass: bypass, connection: connection} do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/health", fn conn ->
       json(conn, 401, %{"error" => "unauthorized"})
     end)
 
@@ -175,7 +185,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     bypass: bypass,
     connection: connection
   } do
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/health", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/health", fn conn ->
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
       |> Plug.Conn.resp(200, "{")
@@ -183,7 +193,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
 
     assert {:error, %Error{type: :invalid_response}} = HttpClient.health(connection)
 
-    Bypass.expect_once(bypass, "GET", "/chatbot-hub/v1/profile", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/profile", fn conn ->
       json(conn, 200, %{"contract_version" => "2026-05-07"})
     end)
 
@@ -195,7 +205,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
       Connection.new!(
         scope: scope(),
         base_url: silent_tcp_url(),
-        token: "chv_int_test_secret",
+        token: "aapv_int_test_secret",
         receive_timeout: 5,
         connect_timeout: 100
       )
@@ -208,7 +218,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
       [
         scope: scope(),
         base_url: "http://localhost:#{bypass.port}",
-        token: "chv_int_test_secret"
+        token: "aapv_int_test_secret"
       ] ++ opts
     )
   end
@@ -223,7 +233,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
   end
 
   defp assert_bearer_auth(conn) do
-    assert ["Bearer chv_int_test_secret"] = Plug.Conn.get_req_header(conn, "authorization")
+    assert ["Bearer aapv_int_test_secret"] = Plug.Conn.get_req_header(conn, "authorization")
 
     assert Enum.any?(
              Plug.Conn.get_req_header(conn, "accept"),

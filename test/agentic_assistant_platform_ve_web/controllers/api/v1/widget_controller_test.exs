@@ -415,7 +415,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
         |> widget_headers(raw_token, origin)
         |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
           tenant_public_id: tenant.public_id,
-          message: "Reach me at ana@example.com with token chv_wgt_abc123XYZ",
+          message: "Reach me at ana@example.com with token aapv_wgt_abc123XYZ",
           metadata: %{locale: "es-VE", user_agent: "not stored"}
         })
 
@@ -427,7 +427,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
       assert message_json["content_redacted"] =~ "[EMAIL]"
       assert message_json["content_redacted"] =~ "[TOKEN]"
       refute message_json["content_redacted"] =~ "ana@example.com"
-      refute message_json["content_redacted"] =~ "chv_wgt_abc123XYZ"
+      refute message_json["content_redacted"] =~ "aapv_wgt_abc123XYZ"
       assert message_json["metadata"] == %{"locale" => "es-VE"}
       refute inspect(message_json) =~ raw_token
 
@@ -942,7 +942,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
           progress_turn,
           TurnEvents.progress_event("checking_catalog", %{
             "provider_body" => "secret provider payload",
-            "tool_args" => %{"token" => "chv_wgt_private"}
+            "tool_args" => %{"token" => "aapv_wgt_private"}
           })
         )
 
@@ -985,7 +985,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
       assert body =~ ~s("label":"Organizando la mejor respuesta")
       assert body =~ ~s("phase_id":"checking_catalog")
       refute body =~ "secret provider payload"
-      refute body =~ "chv_wgt_private"
+      refute body =~ "aapv_wgt_private"
       refute body =~ raw_token
     end
 
@@ -1178,7 +1178,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
              )
 
     secret_text =
-      "Voy a revisar opciones para ana@example.com con Bearer chv_wgt_secretWidgetToken y " <>
+      "Voy a revisar opciones para ana@example.com con Bearer aapv_wgt_secretWidgetToken y " <>
         String.duplicate("detalles ", 40)
 
     assert {:ok, running_turn} = TurnLifecycle.mark_running(scope, turn)
@@ -1207,7 +1207,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
 
     assert String.length(turn_json["tool_activity_text"]) <= 140
     refute inspect(turn_json) =~ "ana@example.com"
-    refute inspect(turn_json) =~ "chv_wgt_secretWidgetToken"
+    refute inspect(turn_json) =~ "aapv_wgt_secretWidgetToken"
 
     {:ok, %{message: assistant_message}} =
       Chat.append_assistant_message(scope, session, "Respuesta final.")

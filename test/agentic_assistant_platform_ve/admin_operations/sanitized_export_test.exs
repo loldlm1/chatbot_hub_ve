@@ -52,7 +52,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExportTest do
       refute result.content =~ "EXPORT_PRIVATE_CUSTOMER_MESSAGE"
       refute result.content =~ "EXPORT_PRIVATE_PROVIDER_BODY"
       refute result.content =~ "EXPORT_PRIVATE_REASONING"
-      refute result.content =~ "chv_adm_private_token"
+      refute result.content =~ "aapv_adm_private_token"
     end
 
     assert {:ok, attempt_export} = SanitizedExport.attempt(scope, attempt.id)
@@ -98,7 +98,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExportTest do
              SanitizedExport.encode_document(%{"authorization" => "safe-looking"})
 
     assert {:error, :prohibited_value} =
-             SanitizedExport.encode_document(%{"safe" => "chv_adm_private_token"})
+             SanitizedExport.encode_document(%{"safe" => "aapv_adm_private_token"})
 
     nested =
       Enum.reduce(1..(SanitizedExport.maximum_depth() + 1), "leaf", fn index, value ->
@@ -179,7 +179,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExportTest do
       chat_session_fixture(scope,
         metadata: %{
           "private" => "EXPORT_PRIVATE_CUSTOMER_MESSAGE",
-          "token" => "chv_adm_private_token"
+          "token" => "aapv_adm_private_token"
         }
       )
 

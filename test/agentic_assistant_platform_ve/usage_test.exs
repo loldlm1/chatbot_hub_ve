@@ -21,7 +21,7 @@ defmodule AgenticAssistantPlatformVe.UsageTest do
                output_tokens: 5,
                metadata: %{
                  "safe" => "ok",
-                 "token" => "chv_wgt_secret",
+                 "token" => "aapv_wgt_secret",
                  "nested" => %{"password" => "secret", "status" => "ok"}
                }
              })
@@ -30,7 +30,7 @@ defmodule AgenticAssistantPlatformVe.UsageTest do
     assert event.metadata["safe"] == "ok"
     refute Map.has_key?(event.metadata, "token")
     refute Map.has_key?(event.metadata["nested"], "password")
-    refute inspect(event) =~ "chv_wgt_secret"
+    refute inspect(event) =~ "aapv_wgt_secret"
   end
 
   test "record_event/2 is idempotent by tenant and idempotency key" do

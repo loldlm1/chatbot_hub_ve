@@ -187,7 +187,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PromptManifestTest do
         metadata: %{
           "prompt" => "PRIVATE_PROMPT",
           "provider_request_body" => %{"content" => "RAW_PROVIDER_BODY"},
-          "token" => "chv_wgt_SECRET",
+          "token" => "aapv_wgt_SECRET",
           "prompt_kind" => "final_answer"
         }
       })
@@ -209,7 +209,7 @@ defmodule AgenticAssistantPlatformVe.Chat.PromptManifestTest do
     refute safe_dump =~ "LEGACY_CONTENT_WITHOUT_HASH"
     refute safe_dump =~ "PRIVATE_RECALL"
     refute safe_dump =~ "RAW_PROVIDER_BODY"
-    refute safe_dump =~ "chv_wgt_SECRET"
+    refute safe_dump =~ "aapv_wgt_SECRET"
     refute safe_dump =~ "\"content\""
   end
 

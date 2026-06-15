@@ -199,7 +199,7 @@ defmodule AgenticAssistantPlatformVe.ChatTurnTest do
     assert cancelling_turn.public_status == "searching"
     assert cancelling_turn.metadata["cancellation_requested"] == true
     assert cancelling_turn.metadata["cancellation_source"] == "widget"
-    refute inspect(cancelling_turn.metadata) =~ "chv_wgt_"
+    refute inspect(cancelling_turn.metadata) =~ "aapv_wgt_"
 
     assert {:ok, cancelled_turn} =
              TurnLifecycle.mark_cancelled(scope, cancelling_turn,

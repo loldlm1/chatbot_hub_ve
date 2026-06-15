@@ -1,7 +1,7 @@
 defmodule AgenticAssistantPlatformVe.Chat.Redactor do
   @email_regex ~r/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
   @phone_regex ~r/(?:\+?\d[\d\s().-]{7,}\d)/
-  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i
+  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i
   @secret_assignment_regex ~r/\b(password|secret|api[_-]?key|token)\s*[:=]\s*[^,\s]+/i
 
   def redact(content) when is_binary(content) do

@@ -367,7 +367,7 @@ async function verifyTurnPromptPreview(page, path) {
   await expect(redactedPreview).toContainText("[EMAIL]");
   await expect(redactedPreview).toContainText("[TOKEN]");
   await expect(page.locator("body")).not.toContainText("phase51@example.com");
-  await expect(page.locator("body")).not.toContainText("chv_wgt_phase51secret");
+  await expect(page.locator("body")).not.toContainText("aapv_wgt_phase51secret");
 }
 
 test("owner can traverse the Phase 51 admin baseline", async ({ page }, testInfo) => {

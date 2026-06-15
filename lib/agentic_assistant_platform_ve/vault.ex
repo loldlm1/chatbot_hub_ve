@@ -23,11 +23,11 @@ defmodule AgenticAssistantPlatformVe.Vault do
     else
       _other ->
         raise ArgumentError,
-              "CHATBOT_HUB_CREDENTIALS_KEY must be a base64-encoded 32-byte key"
+              "AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY must be a base64-encoded 32-byte key"
     end
   end
 
   defp decode_key!(_key) do
-    raise ArgumentError, "CHATBOT_HUB_CREDENTIALS_KEY is missing"
+    raise ArgumentError, "AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY is missing"
   end
 end

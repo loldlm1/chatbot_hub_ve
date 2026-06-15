@@ -31,7 +31,7 @@ test.use({ screenshot: "off", trace: "off", video: "off" });
 
 function safeDiagnostic(value) {
   return value
-    .replace(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/g, "[redacted-token]")
+    .replace(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/g, "[redacted-token]")
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/https?:\/\/[^\s"')]+/g, (url) => {
       try {
@@ -55,7 +55,7 @@ function isHubRequest(url) {
 function expectSanitized(content) {
   for (const forbidden of forbiddenStrings)
     expect(content).not.toContain(forbidden);
-  expect(content).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]{16,}/i);
+  expect(content).not.toMatch(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]{16,}/i);
   expect(content).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
 }
 
@@ -174,25 +174,25 @@ async function runWidgetWorkflow(page) {
     await embed.evaluate((element) => {
       const token = element.getAttribute("data-widget-token");
       element.setAttribute("data-widget-token", "[redacted]");
-      return token?.startsWith("chv_wgt_");
+      return token?.startsWith("aapv_wgt_");
     }),
     "storefront embed provides a low-privilege widget token",
   ).toBe(true);
 
   const frame = page.frameLocator('iframe[src*="/widget/v1/frame"]');
-  await expect(frame.locator(".chv-launcher")).toBeVisible();
-  await frame.locator(".chv-launcher").click();
-  await expect(frame.locator(".chv-panel")).toBeVisible();
+  await expect(frame.locator(".aapv-launcher")).toBeVisible();
+  await frame.locator(".aapv-launcher").click();
+  await expect(frame.locator(".aapv-panel")).toBeVisible();
 
   await frame.locator("body").evaluate((body) => {
     const retrySelector = "[data-action='retry-turn']";
     const markRetryObserved = () => {
       if (body.querySelector(retrySelector)) {
-        body.setAttribute("data-chv-live-retry-observed", "true");
+        body.setAttribute("data-aapv-live-retry-observed", "true");
       }
     };
 
-    body.setAttribute("data-chv-live-retry-observed", "false");
+    body.setAttribute("data-aapv-live-retry-observed", "false");
     markRetryObserved();
     new MutationObserver(markRetryObserved).observe(body, {
       subtree: true,
@@ -202,20 +202,20 @@ async function runWidgetWorkflow(page) {
     });
   });
 
-  const assistantCount = await frame.locator(".chv-message--assistant").count();
-  await frame.locator("#chv-message-input").fill(TEST_PROMPT);
-  await frame.locator(".chv-send").click();
+  const assistantCount = await frame.locator(".aapv-message--assistant").count();
+  await frame.locator("#aapv-message-input").fill(TEST_PROMPT);
+  await frame.locator(".aapv-send").click();
 
   const assistant = frame
-    .locator(".chv-message--assistant")
+    .locator(".aapv-message--assistant")
     .nth(assistantCount);
   await expect(assistant).toBeVisible({ timeout: 120_000 });
 
-  const workflowTrail = assistant.locator(".chv-workflow-trail");
+  const workflowTrail = assistant.locator(".aapv-workflow-trail");
   await expect(workflowTrail).toBeVisible({ timeout: 10_000 });
   await expect
     .poll(
-      async () => workflowTrail.locator(".chv-workflow-trail__item").count(),
+      async () => workflowTrail.locator(".aapv-workflow-trail__item").count(),
       {
         message: "workflow trail renders during the live turn",
         timeout: 10_000,
@@ -226,7 +226,7 @@ async function runWidgetWorkflow(page) {
     ...new Set(
       (
         await workflowTrail
-          .locator(".chv-workflow-trail__item")
+          .locator(".aapv-workflow-trail__item")
           .allTextContents()
       )
         .map((label) => label.trim())
@@ -249,14 +249,14 @@ async function runWidgetWorkflow(page) {
 
   if (EXPECT_PRODUCT_CARD) {
     await expect
-      .poll(async () => assistant.locator(".chv-product-card").count(), {
+      .poll(async () => assistant.locator(".aapv-product-card").count(), {
         message: "assistant renders catalog-backed recommendation cards",
         timeout: 120_000,
       })
       .toBeGreaterThan(0);
   }
 
-  await expect(frame.locator("#chv-message-input")).toBeEnabled({
+  await expect(frame.locator("#aapv-message-input")).toBeEnabled({
     timeout: 120_000,
   });
 
@@ -272,11 +272,11 @@ async function runWidgetWorkflow(page) {
 
   const retryObserved = await frame
     .locator("body")
-    .getAttribute("data-chv-live-retry-observed");
+    .getAttribute("data-aapv-live-retry-observed");
   const sessionId = await frame
     .locator("body")
     .evaluate((_body, tenantPublicId) => {
-      const prefix = `chv:session:${tenantPublicId}:`;
+      const prefix = `aapv:session:${tenantPublicId}:`;
 
       return Array.from(
         { length: window.localStorage.length },

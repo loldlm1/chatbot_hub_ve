@@ -79,7 +79,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.OrganizationsLiveTest do
     assert html =~ tenant.public_id
     assert html =~ "https://sambil.example.com"
     assert html =~ "widget tokens"
-    refute html =~ "chv_"
+    refute html =~ "aapv_"
     refute html =~ "aap_org_wgt_"
   end
 

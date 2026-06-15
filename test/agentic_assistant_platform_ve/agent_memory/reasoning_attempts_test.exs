@@ -127,7 +127,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttemptsTest do
                metadata: %{
                  "status" => "started Bearer abcdefghijklmnop",
                  "workflow_phase" => long_status,
-                 "route_candidate_models" => Enum.map(1..60, &"model-#{&1}-chv_wgt_secret_token"),
+                 "route_candidate_models" =>
+                   Enum.map(1..60, &"model-#{&1}-aapv_wgt_secret_token"),
                  "nested" => %{
                    "selected_model" => "model Bearer nestedsecrettoken",
                    "raw_response" => "private response"

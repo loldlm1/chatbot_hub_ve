@@ -2,11 +2,11 @@ import type { FrameBox, LoaderConfig, ViewportSnapshot } from "./widget_loader/t
 import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol";
 
 (() => {
-  const SCRIPT_ATTR = "data-chatbot-hub-ve-loader";
-  const CONTAINER_ID = "chv-widget-iframe-container";
-  const API_NAME = "ChatbotHubVeWidget";
+  const SCRIPT_ATTR = "data-agentic-assistant-platform-ve-loader";
+  const CONTAINER_ID = "aapv-widget-iframe-container";
+  const API_NAME = "AgenticAssistantPlatformVeWidget";
   const DEFAULT_Z_INDEX = 2147483000;
-  const LOCATION_EVENT = "chv:location-change";
+  const LOCATION_EVENT = "aapv:location-change";
 
   const script = document.currentScript as HTMLScriptElement | null;
 
@@ -23,7 +23,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   const widgetKind = organizationPublicId ? "organization" : "tenant";
   const scopePublicId = widgetKind === "organization" ? organizationPublicId : tenantPublicId;
   const widgetToken = (script.dataset.widgetToken || "").trim();
-  const hubOrigin = script.dataset.hubOrigin || new URL(script.src, window.location.href).origin;
+  const platformOrigin = script.dataset.platformOrigin || new URL(script.src, window.location.href).origin;
   const framePath = script.dataset.framePath || "/widget/v1/frame";
   const zIndex = Number.parseInt(script.dataset.zIndex || "", 10) || DEFAULT_Z_INDEX;
   const clearanceSelector = (script.dataset.clearanceSelector || "").trim();
@@ -37,7 +37,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
     return;
   }
 
-  const previous = window.ChatbotHubVeWidget;
+  const previous = window.AgenticAssistantPlatformVeWidget;
   if (
     previous &&
     typeof previous.matches === "function" &&
@@ -47,7 +47,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
       organizationPublicId,
       assistantPublicId,
       widgetToken,
-      hubOrigin,
+      platformOrigin,
       framePath
     }) &&
     typeof previous.isMounted === "function" &&
@@ -91,7 +91,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
     frameParams.set("tenant_public_id", tenantPublicId);
   }
 
-  iframe.src = `${hubOrigin}${framePath}?${frameParams.toString()}`;
+  iframe.src = `${platformOrigin}${framePath}?${frameParams.toString()}`;
   iframe.allow = "clipboard-write";
   iframe.referrerPolicy = "no-referrer";
   iframe.style.width = "100%";
@@ -115,11 +115,11 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   const pageContext = pageContextSnapshot;
 
   const postViewport = () => {
-    postToFrame({ type: "chv:viewport", viewport: viewport() });
+    postToFrame({ type: "aapv:viewport", viewport: viewport() });
   };
 
   const postPageContext = () => {
-    postToFrame({ type: "chv:page", ...pageContext(), parentViewport: viewport() });
+    postToFrame({ type: "aapv:page", ...pageContext(), parentViewport: viewport() });
   };
 
   const visibleElementsForSelector = (selector) => {
@@ -164,13 +164,13 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   };
 
   const clearancePriorityForElement = (element) => {
-    const explicitPriority = (element.dataset.chatbotHubClearancePriority || "").trim().toLowerCase();
+    const explicitPriority = (element.dataset.agenticAssistantPlatformClearancePriority || "").trim().toLowerCase();
 
     if (explicitPriority === "soft" || explicitPriority === "hard") {
       return explicitPriority;
     }
 
-    const target = (element.dataset.chatbotHubClearanceTarget || "").trim();
+    const target = (element.dataset.agenticAssistantPlatformClearanceTarget || "").trim();
 
     if (target === "product-quick-add" || target === "product-view-options") {
       return "soft";
@@ -198,7 +198,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
           ...rect,
           kind: "clearance",
           priority: clearancePriorityForElement(element),
-          target: (element.dataset.chatbotHubClearanceTarget || "").trim()
+          target: (element.dataset.agenticAssistantPlatformClearanceTarget || "").trim()
         };
       })
       .filter(Boolean);
@@ -215,7 +215,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
           ...rect,
           kind: "protected",
           priority: "hard",
-          target: (element.dataset.chatbotHubProtectedContent || "").trim()
+          target: (element.dataset.agenticAssistantPlatformProtectedContent || "").trim()
         };
       })
       .filter(Boolean);
@@ -517,26 +517,26 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
 
     if (currentHidden !== placement.hidden) {
       currentHidden = placement.hidden;
-      postToFrame({ type: "chv:visibility", visible: !currentHidden });
+      postToFrame({ type: "aapv:visibility", visible: !currentHidden });
     }
   };
 
   const postToFrame = (message) => {
     if (iframe.contentWindow) {
-      iframe.contentWindow.postMessage(message, hubOrigin);
+      iframe.contentWindow.postMessage(message, platformOrigin);
     }
   };
 
   const handleMessage = (event) => {
-    if (event.origin !== hubOrigin || event.source !== iframe.contentWindow) {
+    if (event.origin !== platformOrigin || event.source !== iframe.contentWindow) {
       return;
     }
 
     const data = event.data || {};
 
-    if (data.type === "chv:ready") {
+    if (data.type === "aapv:ready") {
       postToFrame({
-        type: "chv:init",
+        type: "aapv:init",
         widgetKind,
         tenantPublicId,
         organizationPublicId,
@@ -549,7 +549,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
       postViewport();
     }
 
-    if (data.type === "chv:resize") {
+    if (data.type === "aapv:resize") {
       applyFrameBox(data);
     }
   };
@@ -601,9 +601,9 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
         "class",
         "style",
         "hidden",
-        "data-chatbot-hub-clearance-priority",
-        "data-chatbot-hub-clearance-target",
-        "data-chatbot-hub-protected-content"
+        "data-agentic-assistant-platform-clearance-priority",
+        "data-agentic-assistant-platform-clearance-target",
+        "data-agentic-assistant-platform-protected-content"
       ]
     });
   }
@@ -618,11 +618,11 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   };
 
   const patchHistory = () => {
-    if (window.__ChatbotHubVeHistoryPatched) {
+    if (window.__AgenticAssistantPlatformVeHistoryPatched) {
       return;
     }
 
-    window.__ChatbotHubVeHistoryPatched = true;
+    window.__AgenticAssistantPlatformVeHistoryPatched = true;
 
     ["pushState", "replaceState"].forEach((method) => {
       const original = window.history[method];
@@ -641,7 +641,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
   document.addEventListener("turbo:load", refreshPageContext);
   document.addEventListener("turbo:render", refreshPageContext);
 
-  window.ChatbotHubVeWidget = {
+  window.AgenticAssistantPlatformVeWidget = {
     matches(config: Partial<LoaderConfig> = {}) {
       return (
         (config.widgetKind || "tenant") === widgetKind &&
@@ -649,7 +649,7 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
         (config.organizationPublicId || "") === organizationPublicId &&
         (config.assistantPublicId || "") === assistantPublicId &&
         config.widgetToken === widgetToken &&
-        config.hubOrigin === hubOrigin &&
+        config.platformOrigin === platformOrigin &&
         config.framePath === framePath
       );
     },
@@ -660,10 +660,10 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
       refreshPageContext();
     },
     open() {
-      postToFrame({ type: "chv:open" });
+      postToFrame({ type: "aapv:open" });
     },
     close() {
-      postToFrame({ type: "chv:close" });
+      postToFrame({ type: "aapv:close" });
     },
     destroy() {
       window.removeEventListener("message", handleMessage);
@@ -678,8 +678,8 @@ import { pageContextSnapshot, viewportSnapshot } from "./widget_loader/protocol"
       document.removeEventListener("turbo:render", refreshPageContext);
       mutationObserver?.disconnect();
       container.remove();
-      if (window.ChatbotHubVeWidget === this) {
-        window.ChatbotHubVeWidget = null;
+      if (window.AgenticAssistantPlatformVeWidget === this) {
+        window.AgenticAssistantPlatformVeWidget = null;
       }
     }
   };

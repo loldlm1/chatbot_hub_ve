@@ -87,7 +87,7 @@ async function expectSafePage(page) {
   }
 
   expect(evidence.html).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i);
-  expect(evidence.html).not.toMatch(/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]{16,}/i);
+  expect(evidence.html).not.toMatch(/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]{16,}/i);
 }
 
 async function expectResponsiveRecords(page, path) {

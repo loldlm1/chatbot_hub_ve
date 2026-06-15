@@ -13,7 +13,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
     test "redacts obvious sensitive message values deterministically" do
       {redacted, metadata} =
         Redactor.redact(
-          "Email ana@example.com, phone +58 412-123-4567, token chv_wgt_abc123XYZ, password=secret123"
+          "Email ana@example.com, phone +58 412-123-4567, token aapv_wgt_abc123XYZ, password=secret123"
         )
 
       assert redacted =~ "[EMAIL]"
@@ -22,7 +22,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       assert redacted =~ "password: [REDACTED]"
       refute redacted =~ "ana@example.com"
       refute redacted =~ "+58 412-123-4567"
-      refute redacted =~ "chv_wgt_abc123XYZ"
+      refute redacted =~ "aapv_wgt_abc123XYZ"
       refute redacted =~ "secret123"
       assert metadata["redactions"]["email"] == 1
       assert metadata["redactions"]["phone"] == 1
@@ -126,7 +126,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
                Chat.append_user_message(
                  scope,
                  session,
-                 "Email ana@example.com token chv_wgt_abc123XYZ password=secret123",
+                 "Email ana@example.com token aapv_wgt_abc123XYZ password=secret123",
                  metadata: %{locale: "es-VE", user_agent: "not stored"}
                )
 
@@ -139,7 +139,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       assert first_message.content_redacted =~ "[TOKEN]"
       assert first_message.content_redacted =~ "password: [REDACTED]"
       refute first_message.content_redacted =~ "ana@example.com"
-      refute first_message.content_redacted =~ "chv_wgt_abc123XYZ"
+      refute first_message.content_redacted =~ "aapv_wgt_abc123XYZ"
       refute first_message.content_redacted =~ "secret123"
       assert first_message.content_hash == :crypto.hash(:sha256, first_message.content_redacted)
       assert first_message.metadata == %{"locale" => "es-VE"}

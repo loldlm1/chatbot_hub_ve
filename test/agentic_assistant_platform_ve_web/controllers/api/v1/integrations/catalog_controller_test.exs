@@ -74,7 +74,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Integrations.CatalogControllerTes
       conn
       |> put_req_header("authorization", "Bearer #{raw_token}")
       |> put_req_header(
-        "x-chatbot-hub-timestamp",
+        "x-agentic-assistant-platform-timestamp",
         DateTime.utc_now(:second) |> DateTime.to_iso8601()
       )
       |> post(~p"/api/v1/integrations/catalog/product-updated", valid_payload())
@@ -180,7 +180,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Integrations.CatalogControllerTes
     |> put_req_header("authorization", "Bearer #{token}")
     |> put_req_header("x-idempotency-key", idempotency_key)
     |> put_req_header(
-      "x-chatbot-hub-timestamp",
+      "x-agentic-assistant-platform-timestamp",
       DateTime.utc_now(:second) |> DateTime.to_iso8601()
     )
   end

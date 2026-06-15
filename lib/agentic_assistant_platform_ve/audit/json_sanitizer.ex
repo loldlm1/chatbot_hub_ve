@@ -10,7 +10,7 @@ defmodule AgenticAssistantPlatformVe.Audit.JSONSanitizer do
 
   alias AgenticAssistantPlatformVe.Chat.Redactor
 
-  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i
+  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i
   @secret_assignment_regex ~r/\b(password|secret|api[_-]?key|token)\s*[:=]\s*[^,\s]+/i
   @email_regex ~r/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
 

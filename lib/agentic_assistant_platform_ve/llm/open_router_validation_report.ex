@@ -295,7 +295,7 @@ defmodule AgenticAssistantPlatformVe.LLM.OpenRouterValidationReport do
       Regex.match?(~r/authorization/i, text) or
       Regex.match?(~r/bearer\s+[a-z0-9._-]+/i, text) or
       Regex.match?(~r/sk-[a-z0-9._-]+/i, text) or
-      Regex.match?(~r/chv_[a-z0-9._-]+/i, text)
+      Regex.match?(~r/aapv_[a-z0-9._-]+/i, text)
   end
 
   defp safe_integer(value) when is_integer(value), do: value

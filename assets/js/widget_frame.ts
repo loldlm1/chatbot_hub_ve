@@ -20,7 +20,7 @@ import {
 } from "./widget_frame/retry_state";
 
 (() => {
-  const root = document.getElementById("chv-widget-root");
+  const root = document.getElementById("aapv-widget-root");
   const script = document.currentScript as HTMLScriptElement | null;
 
   if (!root || !script) {
@@ -155,28 +155,28 @@ import {
   const storageKey = () => {
     const origin = state.parentOrigin || "preview";
     if (state.widgetKind === "tenant") {
-      return `chv:session:${state.tenantPublicId}:${origin}`;
+      return `aapv:session:${state.tenantPublicId}:${origin}`;
     }
 
-    return `chv:session:organization:${state.organizationPublicId}:${origin}`;
+    return `aapv:session:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const configStorageKey = () => {
     const origin = state.parentOrigin || "preview";
     if (state.widgetKind === "tenant") {
-      return `chv:config:${state.tenantPublicId}:${origin}`;
+      return `aapv:config:${state.tenantPublicId}:${origin}`;
     }
 
-    return `chv:config:organization:${state.organizationPublicId}:${origin}`;
+    return `aapv:config:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const uiStorageKey = () => {
     const origin = state.parentOrigin || "preview";
     if (state.widgetKind === "tenant") {
-      return `chv:ui:${state.tenantPublicId}:${origin}`;
+      return `aapv:ui:${state.tenantPublicId}:${origin}`;
     }
 
-    return `chv:ui:organization:${state.organizationPublicId}:${origin}`;
+    return `aapv:ui:organization:${state.organizationPublicId}:${origin}`;
   };
 
   const layoutFromViewport = (viewport) => {
@@ -224,7 +224,7 @@ import {
   const postResize = () => {
     window.parent.postMessage(
       {
-        type: "chv:resize",
+        type: "aapv:resize",
         open: state.open,
         mode: state.open ? "open" : state.launcherExpanded ? "expanded" : "compact",
         layout: state.layout,
@@ -303,7 +303,7 @@ import {
 
   const renderAssistantContent = (value, streaming, thinkingClass = "") => {
     if (thinkingClass) {
-      return `<div class="chv-message__body"><p class="chv-message__thinking">${safeText(value)}${streaming}</p></div>`;
+      return `<div class="aapv-message__body"><p class="aapv-message__thinking">${safeText(value)}${streaming}</p></div>`;
     }
 
     const renderedBlocks = safeMessageBlocks(value)
@@ -321,7 +321,7 @@ import {
       })
       .join("");
 
-    return `<div class="chv-message__body">${renderedBlocks || `<p>${safeText(value)}</p>`}${streaming}</div>`;
+    return `<div class="aapv-message__body">${renderedBlocks || `<p>${safeText(value)}</p>`}${streaming}</div>`;
   };
 
   const renderWorkflowTrail = (message) => {
@@ -338,8 +338,8 @@ import {
         const state = item.state || "active";
 
         return `
-          <li class="chv-workflow-trail__item" data-state="${safeText(state)}">
-            <span class="chv-workflow-trail__dot" aria-hidden="true"></span>
+          <li class="aapv-workflow-trail__item" data-state="${safeText(state)}">
+            <span class="aapv-workflow-trail__dot" aria-hidden="true"></span>
             <span>${safeText(label)}</span>
           </li>
         `;
@@ -347,8 +347,8 @@ import {
       .join("");
 
     return `
-      <div class="chv-workflow-trail" role="status" aria-live="polite">
-        <ol class="chv-workflow-trail__list" aria-label="Progreso de respuesta">${items}</ol>
+      <div class="aapv-workflow-trail" role="status" aria-live="polite">
+        <ol class="aapv-workflow-trail__list" aria-label="Progreso de respuesta">${items}</ol>
       </div>
     `;
   };
@@ -357,8 +357,8 @@ import {
     const pendingText = message.pendingLabel || workflowProgressForPhase(DEFAULT_WORKFLOW_PHASE).label;
 
     return `
-      <div class="chv-message__body chv-message__body--pending">
-        <p class="chv-message__thinking">${safeText(pendingText)}${streaming}</p>
+      <div class="aapv-message__body aapv-message__body--pending">
+        <p class="aapv-message__thinking">${safeText(pendingText)}${streaming}</p>
         ${renderWorkflowTrail(message)}
       </div>
     `;
@@ -366,7 +366,7 @@ import {
 
   const renderPlainContent = (value, streaming, thinkingClass = "") => {
     const className = thinkingClass ? ` class="${thinkingClass}"` : "";
-    return `<div class="chv-message__body"><p${className}>${safeText(value)}${streaming}</p></div>`;
+    return `<div class="aapv-message__body"><p${className}>${safeText(value)}${streaming}</p></div>`;
   };
 
   const nowIso = () => new Date().toISOString();
@@ -558,12 +558,12 @@ import {
   };
 
   const renderAssistantGlyph = () => `
-    <svg class="chv-assistant-glyph" viewBox="0 0 24 24" width="25" height="25" fill="none" aria-hidden="true" focusable="false">
+    <svg class="aapv-assistant-glyph" viewBox="0 0 24 24" width="25" height="25" fill="none" aria-hidden="true" focusable="false">
       <g transform="translate(0.8 -0.45)">
-        <path class="chv-glyph-bubble" d="M5.3 8.1c0-2.4 1.9-4.2 4.3-4.2h5.6c2.4 0 4.3 1.8 4.3 4.2v3.3c0 2.4-1.9 4.2-4.3 4.2h-3.3l-3.3 2.8c-.5.4-1.2 0-1.2-.6v-2.6a4.2 4.2 0 0 1-2.1-3.8V8.1Z"/>
-        <path class="chv-glyph-detail" d="m12.7 6.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>
-        <circle class="chv-glyph-detail" cx="9.4" cy="12.5" r="1.05"/>
-        <circle class="chv-glyph-detail" cx="15.6" cy="12.5" r="1.05"/>
+        <path class="aapv-glyph-bubble" d="M5.3 8.1c0-2.4 1.9-4.2 4.3-4.2h5.6c2.4 0 4.3 1.8 4.3 4.2v3.3c0 2.4-1.9 4.2-4.3 4.2h-3.3l-3.3 2.8c-.5.4-1.2 0-1.2-.6v-2.6a4.2 4.2 0 0 1-2.1-3.8V8.1Z"/>
+        <path class="aapv-glyph-detail" d="m12.7 6.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>
+        <circle class="aapv-glyph-detail" cx="9.4" cy="12.5" r="1.05"/>
+        <circle class="aapv-glyph-detail" cx="15.6" cy="12.5" r="1.05"/>
       </g>
     </svg>
   `;
@@ -576,25 +576,25 @@ import {
     const label = launcherLabel();
     const expanded = state.launcherExpanded && canUseLauncherExpansion();
     const badge = hasUnread()
-      ? `<span class="chv-launcher__badge" aria-label="${safeText(unreadBadgeLabel())} respuesta lista">${safeText(unreadBadgeLabel())}</span>`
+      ? `<span class="aapv-launcher__badge" aria-label="${safeText(unreadBadgeLabel())} respuesta lista">${safeText(unreadBadgeLabel())}</span>`
       : "";
     const ariaStatus = hasUnread()
       ? `${unreadBadgeLabel()} respuesta lista`
       : assistantStatus();
 
     return `
-      <button class="chv-launcher ${expanded ? "chv-launcher--expanded" : ""}" type="button" style="--chv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(ariaStatus)}" data-action="open">
-        <span class="chv-launcher__surface" aria-hidden="true">
-          <span class="chv-launcher__mark">${renderAssistantGlyph()}</span>
-          <span class="chv-launcher__copy">
-            <span class="chv-launcher__text">${safeText(label)}</span>
-            <span class="chv-launcher__meta">
-              <span class="chv-launcher__dot" data-state="${safeText(state.status)}"></span>
-              <span class="chv-launcher__status-text">${safeText(launcherMetaText())}</span>
+      <button class="aapv-launcher ${expanded ? "aapv-launcher--expanded" : ""}" type="button" style="--aapv-primary:${safeText(primaryColor())}" aria-label="${safeText(label)} - ${safeText(ariaStatus)}" data-action="open">
+        <span class="aapv-launcher__surface" aria-hidden="true">
+          <span class="aapv-launcher__mark">${renderAssistantGlyph()}</span>
+          <span class="aapv-launcher__copy">
+            <span class="aapv-launcher__text">${safeText(label)}</span>
+            <span class="aapv-launcher__meta">
+              <span class="aapv-launcher__dot" data-state="${safeText(state.status)}"></span>
+              <span class="aapv-launcher__status-text">${safeText(launcherMetaText())}</span>
             </span>
           </span>
         </span>
-        <span class="chv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
+        <span class="aapv-launcher__state-dot" data-state="${safeText(state.status)}" aria-hidden="true"></span>
         ${badge}
       </button>
     `;
@@ -604,17 +604,17 @@ import {
     const avatarUrl = safeUrl(state.config?.avatar_url);
 
     if (avatarUrl) {
-      return `<img class="chv-avatar__image" src="${safeText(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+      return `<img class="aapv-avatar__image" src="${safeText(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
     }
 
-    return `<span class="chv-avatar__glyph">${renderAssistantGlyph()}</span>`;
+    return `<span class="aapv-avatar__glyph">${renderAssistantGlyph()}</span>`;
   };
 
   const renderMessages = () => {
     if (state.restoringSession && state.messages.length === 0) {
       return `
-        <div class="chv-restore" role="status" aria-live="polite">
-          <span class="chv-restore__indicator" aria-hidden="true"></span>
+        <div class="aapv-restore" role="status" aria-live="polite">
+          <span class="aapv-restore__indicator" aria-hidden="true"></span>
           <span>Cargando conversacion...</span>
         </div>
       `;
@@ -624,11 +624,11 @@ import {
       const prompts = state.config?.suggested_prompts || [];
       const promptMarkup = prompts.length
         ? `
-          <div class="chv-prompts">
+          <div class="aapv-prompts">
             ${prompts
               .map(
                 (prompt) =>
-                  `<button class="chv-prompt" type="button" data-prompt="${safeText(prompt)}">${safeText(prompt)}</button>`
+                  `<button class="aapv-prompt" type="button" data-prompt="${safeText(prompt)}">${safeText(prompt)}</button>`
               )
               .join("")}
           </div>
@@ -636,8 +636,8 @@ import {
         : "";
 
       return `
-        <div class="chv-empty">
-          <div class="chv-empty__icon">${renderAssistantGlyph()}</div>
+        <div class="aapv-empty">
+          <div class="aapv-empty__icon">${renderAssistantGlyph()}</div>
           <p>${safeText(welcomeMessage())}</p>
           ${promptMarkup}
         </div>
@@ -646,11 +646,11 @@ import {
 
     return state.messages
       .map((message) => {
-        const modifier = message.role === "user" ? "chv-message--user" : "chv-message--assistant";
-        const streaming = message.streaming ? `<span class="chv-cursor" aria-hidden="true"></span>` : "";
+        const modifier = message.role === "user" ? "aapv-message--user" : "aapv-message--assistant";
+        const streaming = message.streaming ? `<span class="aapv-cursor" aria-hidden="true"></span>` : "";
         const pendingText = message.pendingLabel || "Pensando...";
         const visibleContent = message.content || (message.streaming ? pendingText : "Listo.");
-        const thinkingClass = message.streaming && !message.content ? "chv-message__thinking" : "";
+        const thinkingClass = message.streaming && !message.content ? "aapv-message__thinking" : "";
         const content =
           message.role === "assistant" && message.streaming && !message.content
             ? renderPendingAssistantContent(message, streaming)
@@ -663,12 +663,12 @@ import {
             : { items: [], title: "Recomendaciones" };
         const citationItems = citationPresentation.items;
         const citations = renderCitations(citationItems, citationPresentation.title);
-        const productModifier = citationItems.length > 0 ? "chv-message--has-products" : "";
+        const productModifier = citationItems.length > 0 ? "aapv-message--has-products" : "";
         const meta = renderMessageMeta(message);
         const retry = renderMessageRetry(message);
 
         return `
-          <div class="chv-message ${modifier} ${productModifier}">
+          <div class="aapv-message ${modifier} ${productModifier}">
             ${content}
             ${citations}
             ${retry}
@@ -687,7 +687,7 @@ import {
       return "";
     }
 
-    return `<div class="chv-message__meta"><time datetime="${safeText(rawTimestamp)}">${safeText(formatted)}</time></div>`;
+    return `<div class="aapv-message__meta"><time datetime="${safeText(rawTimestamp)}">${safeText(formatted)}</time></div>`;
   };
 
   const renderMessageRetry = (message) => {
@@ -698,14 +698,14 @@ import {
     const retryAvailableAt = Number(message.retryAvailableAt || 0);
     if (retryAvailableAt > Date.now()) {
       return `
-        <button class="chv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}" disabled aria-disabled="true">
+        <button class="aapv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}" disabled aria-disabled="true">
           ${safeText(retryCountdownLabel(retryAvailableAt))}
         </button>
       `;
     }
 
     return `
-      <button class="chv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}">
+      <button class="aapv-message__retry" type="button" data-action="retry-turn" data-turn-id="${safeText(message.turnId)}">
         Reintentar
       </button>
     `;
@@ -718,16 +718,16 @@ import {
 
     const countLabel = items.length === 1 ? "1 producto" : `${items.length} productos`;
     const affordance = items.length > 1
-      ? `<span class="chv-product-carousel__hint" aria-hidden="true">Desliza</span>`
+      ? `<span class="aapv-product-carousel__hint" aria-hidden="true">Desliza</span>`
       : "";
 
     return `
-      <div class="chv-product-carousel ${items.length === 1 ? "chv-product-carousel--single" : "chv-product-carousel--multi"}" aria-label="${safeText(title)}">
-        <div class="chv-product-carousel__header">
+      <div class="aapv-product-carousel ${items.length === 1 ? "aapv-product-carousel--single" : "aapv-product-carousel--multi"}" aria-label="${safeText(title)}">
+        <div class="aapv-product-carousel__header">
           <span>${safeText(title)}</span>
           <span>${safeText(countLabel)}</span>
         </div>
-        <div class="chv-product-carousel__rail" tabindex="0" aria-label="Carrusel de ${safeText(countLabel)}">
+        <div class="aapv-product-carousel__rail" tabindex="0" aria-label="Carrusel de ${safeText(countLabel)}">
           ${items.map(renderCitation).join("")}
         </div>
         ${affordance}
@@ -739,19 +739,19 @@ import {
     const tag = citation.url ? "a" : "article";
     const href = citation.url ? ` href="${safeText(citation.url)}" target="_blank" rel="noopener noreferrer"` : "";
     const image = renderProductImage(citation);
-    const price = citation.price ? `<span class="chv-product-card__price">${safeText(citation.price)}</span>` : "";
-    const stock = citation.stock ? `<span class="chv-product-card__stock">${safeText(citation.stock)}</span>` : "";
+    const price = citation.price ? `<span class="aapv-product-card__price">${safeText(citation.price)}</span>` : "";
+    const stock = citation.stock ? `<span class="aapv-product-card__stock">${safeText(citation.stock)}</span>` : "";
     const reason = citation.reason
-      ? `<span class="chv-product-card__reason">${safeText(citation.reason)}</span>`
+      ? `<span class="aapv-product-card__reason">${safeText(citation.reason)}</span>`
       : "";
-    const action = citation.url ? `<span class="chv-product-card__action">Ver producto</span>` : "";
+    const action = citation.url ? `<span class="aapv-product-card__action">Ver producto</span>` : "";
 
     return `
-      <${tag} class="chv-product-card"${href}>
+      <${tag} class="aapv-product-card"${href}>
         ${image}
-        <span class="chv-product-card__body">
-          <span class="chv-product-card__title">${safeText(citation.title)}</span>
-          <span class="chv-product-card__meta">${price}${stock}</span>
+        <span class="aapv-product-card__body">
+          <span class="aapv-product-card__title">${safeText(citation.title)}</span>
+          <span class="aapv-product-card__meta">${price}${stock}</span>
           ${reason}
           ${action}
         </span>
@@ -761,14 +761,14 @@ import {
 
   const renderProductImage = (citation) => {
     if (citation.imageUrl) {
-      return `<img class="chv-product-card__image" data-role="product-image" src="${safeText(citation.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+      return `<img class="aapv-product-card__image" data-role="product-image" src="${safeText(citation.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
     }
 
     return renderProductImageFallback();
   };
 
   const renderProductImageFallback = () =>
-    `<span class="chv-product-card__image chv-product-card__image--empty" data-role="product-image-fallback" aria-hidden="true">${renderAssistantGlyph()}</span>`;
+    `<span class="aapv-product-card__image aapv-product-card__image--empty" data-role="product-image-fallback" aria-hidden="true">${renderAssistantGlyph()}</span>`;
 
   const normalizeCitations = (citations) =>
     citations
@@ -923,12 +923,12 @@ import {
     }
 
     const active = ["searching", "streaming", "cancelling"].includes(state.status);
-    const indicator = active ? `<span class="chv-status__indicator" aria-hidden="true"></span>` : "";
+    const indicator = active ? `<span class="aapv-status__indicator" aria-hidden="true"></span>` : "";
 
     return `
-      <div class="chv-status chv-status--${safeText(state.status)}" role="status">
+      <div class="aapv-status aapv-status--${safeText(state.status)}" role="status">
         ${indicator}
-        <span class="chv-status__text">${safeText(state.statusText)}</span>
+        <span class="aapv-status__text">${safeText(state.statusText)}</span>
       </div>
     `;
   };
@@ -944,14 +944,14 @@ import {
     }
 
     return `
-      <div class="chv-header-menu">
-        <button class="chv-icon-button chv-icon-button--menu" type="button" data-action="toggle-menu" aria-label="Abrir opciones del chat" aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">
+      <div class="aapv-header-menu">
+        <button class="aapv-icon-button aapv-icon-button--menu" type="button" data-action="toggle-menu" aria-label="Abrir opciones del chat" aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">
           <span aria-hidden="true">...</span>
         </button>
         ${
           state.menuOpen
-            ? `<div class="chv-header-menu__surface" role="menu" aria-label="Opciones del chat">
-                <button class="chv-header-menu__item" type="button" data-action="new-chat" role="menuitem">Nuevo chat</button>
+            ? `<div class="aapv-header-menu__surface" role="menu" aria-label="Opciones del chat">
+                <button class="aapv-header-menu__item" type="button" data-action="new-chat" role="menuitem">Nuevo chat</button>
               </div>`
             : ""
         }
@@ -964,37 +964,37 @@ import {
     const cancelling = activeStreamingAssistant()?.cancelRequested === true;
 
     return `
-      <section class="chv-panel" style="--chv-primary:${safeText(primaryColor())}" aria-label="Chat de soporte">
-        <header class="chv-panel__header">
-          <div class="chv-avatar" aria-hidden="true">${renderAvatar()}</div>
-          <div class="chv-panel__title">
-            <p class="chv-kicker">${safeText(assistantKicker())}</p>
+      <section class="aapv-panel" style="--aapv-primary:${safeText(primaryColor())}" aria-label="Chat de soporte">
+        <header class="aapv-panel__header">
+          <div class="aapv-avatar" aria-hidden="true">${renderAvatar()}</div>
+          <div class="aapv-panel__title">
+            <p class="aapv-kicker">${safeText(assistantKicker())}</p>
             <h1>${safeText(launcherLabel())}</h1>
           </div>
-          <span class="chv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
+          <span class="aapv-live-pill" data-state="${safeText(state.status)}">${safeText(assistantStatus())}</span>
           ${renderHeaderMenu()}
-          <button class="chv-icon-button" type="button" data-action="close" aria-label="Cerrar chat">
+          <button class="aapv-icon-button" type="button" data-action="close" aria-label="Cerrar chat">
             <span aria-hidden="true">x</span>
           </button>
         </header>
-        <div class="chv-thread-wrap">
-          <div class="chv-thread" id="chv-thread" aria-live="polite">
+        <div class="aapv-thread-wrap">
+          <div class="aapv-thread" id="aapv-thread" aria-live="polite">
             ${renderMessages()}
           </div>
           ${
             state.showJumpToBottom
-              ? `<button class="chv-jump-latest" type="button" data-action="jump-bottom">Nueva respuesta</button>`
+              ? `<button class="aapv-jump-latest" type="button" data-action="jump-bottom">Nueva respuesta</button>`
               : ""
           }
         </div>
         ${renderStatus()}
-        <form class="chv-composer" data-role="composer">
-          <label class="chv-sr-only" for="chv-message-input">Mensaje</label>
-          <textarea id="chv-message-input" rows="1" maxlength="1200" placeholder="${safeText(inputPlaceholder())}" ${disabled ? "disabled" : ""}>${safeText(state.input)}</textarea>
+        <form class="aapv-composer" data-role="composer">
+          <label class="aapv-sr-only" for="aapv-message-input">Mensaje</label>
+          <textarea id="aapv-message-input" rows="1" maxlength="1200" placeholder="${safeText(inputPlaceholder())}" ${disabled ? "disabled" : ""}>${safeText(state.input)}</textarea>
           ${
             state.streaming
-              ? `<button class="chv-send chv-send--secondary" type="button" data-action="cancel" ${cancelling ? "disabled aria-disabled=\"true\"" : ""}>${cancelling ? "Deteniendo" : "Detener"}</button>`
-              : `<button class="chv-send" type="submit" ${disabled ? "disabled" : ""}>Enviar</button>`
+              ? `<button class="aapv-send aapv-send--secondary" type="button" data-action="cancel" ${cancelling ? "disabled aria-disabled=\"true\"" : ""}>${cancelling ? "Deteniendo" : "Detener"}</button>`
+              : `<button class="aapv-send" type="submit" ${disabled ? "disabled" : ""}>Enviar</button>`
           }
         </form>
       </section>
@@ -1005,7 +1005,7 @@ import {
     !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= SCROLL_PIN_THRESHOLD;
 
   const captureThreadSnapshot = () => {
-    const thread = document.getElementById("chv-thread");
+    const thread = document.getElementById("aapv-thread");
 
     if (!thread) {
       return null;
@@ -1018,7 +1018,7 @@ import {
   };
 
   const syncThreadScroll = (snapshot) => {
-    const thread = document.getElementById("chv-thread");
+    const thread = document.getElementById("aapv-thread");
 
     if (!thread) {
       state.forceScrollBottom = false;
@@ -1124,15 +1124,15 @@ import {
       });
     });
 
-    root.querySelector(".chv-panel")?.addEventListener("click", (event) => {
+    root.querySelector(".aapv-panel")?.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (state.menuOpen && !target?.closest(".chv-header-menu")) {
+      if (state.menuOpen && !target?.closest(".aapv-header-menu")) {
         state.menuOpen = false;
         render();
       }
     });
 
-    const thread = root.querySelector<HTMLElement>("#chv-thread");
+    const thread = root.querySelector<HTMLElement>("#aapv-thread");
     thread?.addEventListener("scroll", () => {
       const pinned = isThreadNearBottom(thread);
       state.threadPinned = pinned;
@@ -1152,7 +1152,7 @@ import {
     bindProductImageFallbacks();
 
     const form = root.querySelector<HTMLFormElement>("[data-role='composer']");
-    const input = root.querySelector<HTMLTextAreaElement>("#chv-message-input");
+    const input = root.querySelector<HTMLTextAreaElement>("#aapv-message-input");
 
     input?.addEventListener("input", (event) => {
       const target = event.target as HTMLTextAreaElement;
@@ -1199,7 +1199,7 @@ import {
     image.dataset.fallbackApplied = "true";
 
     const fallback = document.createElement("span");
-    fallback.className = "chv-product-card__image chv-product-card__image--empty";
+    fallback.className = "aapv-product-card__image aapv-product-card__image--empty";
     fallback.dataset.role = "product-image-fallback";
     fallback.setAttribute("aria-hidden", "true");
     fallback.innerHTML = renderAssistantGlyph();
@@ -1289,7 +1289,7 @@ import {
     }
 
     window.requestAnimationFrame(() => {
-      root.querySelector<HTMLElement>("#chv-message-input")?.focus();
+      root.querySelector<HTMLElement>("#aapv-message-input")?.focus();
     });
   };
 
@@ -1345,7 +1345,7 @@ import {
     });
     if (shouldAutoFocusComposer()) {
       window.requestAnimationFrame(() => {
-        root.querySelector<HTMLElement>("#chv-message-input")?.focus();
+        root.querySelector<HTMLElement>("#aapv-message-input")?.focus();
       });
     }
   };
@@ -2309,7 +2309,7 @@ import {
       event.source !== window.parent ||
       !data ||
       typeof data !== "object" ||
-      data.type !== "chv:init" ||
+      data.type !== "aapv:init" ||
       incomingWidgetKind !== state.widgetKind ||
       data.tenantPublicId !== state.tenantPublicId ||
       (data.organizationPublicId || "") !== state.organizationPublicId ||
@@ -2360,21 +2360,21 @@ import {
   window.addEventListener("message", async (event) => {
     const data = event.data || {};
 
-    if (data.type === "chv:open") {
+    if (data.type === "aapv:open") {
       if (messageFromParent(event)) {
         openPanel();
       }
       return;
     }
 
-    if (data.type === "chv:close") {
+    if (data.type === "aapv:close") {
       if (messageFromParent(event)) {
         closePanel();
       }
       return;
     }
 
-    if (data.type === "chv:viewport") {
+    if (data.type === "aapv:viewport") {
       if (messageFromParent(event)) {
         const changed = applyViewport(data.viewport);
         if (changed) {
@@ -2384,14 +2384,14 @@ import {
       return;
     }
 
-    if (data.type === "chv:page") {
+    if (data.type === "aapv:page") {
       if (messageFromParent(event)) {
         await refreshFromParentPage(data);
       }
       return;
     }
 
-    if (data.type === "chv:visibility") {
+    if (data.type === "aapv:visibility") {
       if (messageFromParent(event)) {
         const wasVisible = state.frameVisible;
         state.frameVisible = data.visible !== false;
@@ -2405,7 +2405,7 @@ import {
       return;
     }
 
-    if (data.type !== "chv:init") {
+    if (data.type !== "aapv:init") {
       return;
     }
 
@@ -2458,8 +2458,8 @@ import {
 
   root.dataset.open = "false";
   applyViewport();
-  root.innerHTML = `<div class="chv-boot" role="status" aria-label="Preparando chat">${renderAssistantGlyph()}</div>`;
-  window.parent.postMessage({ type: "chv:ready" }, "*");
+  root.innerHTML = `<div class="aapv-boot" role="status" aria-label="Preparando chat">${renderAssistantGlyph()}</div>`;
+  window.parent.postMessage({ type: "aapv:ready" }, "*");
   postResize();
 
   if (state.preview) {

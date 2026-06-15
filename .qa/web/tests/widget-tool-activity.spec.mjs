@@ -131,7 +131,7 @@ test("widget renders planner tool activity as transient status", async ({ page }
   await page.evaluate(
     ({ tenantPublicId, sessionId }) => {
       window.localStorage.setItem(
-        `chv:session:${tenantPublicId}:${window.location.origin}`,
+        `aapv:session:${tenantPublicId}:${window.location.origin}`,
         sessionId
       );
     },
@@ -142,9 +142,9 @@ test("widget renders planner tool activity as transient status", async ({ page }
     ({ tenantPublicId }) => {
       window.postMessage(
         {
-          type: "chv:init",
+          type: "aapv:init",
           tenantPublicId,
-          widgetToken: "chv_wgt_mock_tool_activity",
+          widgetToken: "aapv_wgt_mock_tool_activity",
           parentUrl: "https://store.example.test/products/limpiador",
           pageTitle: "Limpiador",
           parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
@@ -156,28 +156,28 @@ test("widget renders planner tool activity as transient status", async ({ page }
     { tenantPublicId: TENANT_PUBLIC_ID }
   );
 
-  await expect(page.locator(".chv-launcher")).toBeVisible();
-  await page.locator(".chv-launcher").click();
-  await expect(page.locator(".chv-panel")).toBeVisible();
+  await expect(page.locator(".aapv-launcher")).toBeVisible();
+  await page.locator(".aapv-launcher").click();
+  await expect(page.locator(".aapv-panel")).toBeVisible();
 
-  await expect(page.locator(".chv-status")).toContainText("Consultando el catalogo");
-  await expect(page.locator(".chv-status__indicator")).toBeVisible();
+  await expect(page.locator(".aapv-status")).toContainText("Consultando el catalogo");
+  await expect(page.locator(".aapv-status__indicator")).toBeVisible();
 
-  const pendingAssistant = page.locator(".chv-message--assistant").last();
+  const pendingAssistant = page.locator(".aapv-message--assistant").last();
   await expect(pendingAssistant).toContainText("Consultando el catalogo");
-  await expect(pendingAssistant.locator(".chv-workflow-trail")).toBeVisible();
+  await expect(pendingAssistant.locator(".aapv-workflow-trail")).toBeVisible();
   await expect(pendingAssistant).not.toContainText(TOOL_ACTIVITY_TEXT);
 
   completed = true;
 
   await page.evaluate(() => {
-    window.postMessage({ type: "chv:visibility", visible: false }, window.location.origin);
-    window.postMessage({ type: "chv:visibility", visible: true }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: false }, window.location.origin);
+    window.postMessage({ type: "aapv:visibility", visible: true }, window.location.origin);
   });
 
-  await expect(page.locator(".chv-status")).toHaveCount(0);
+  await expect(page.locator(".aapv-status")).toHaveCount(0);
 
-  const completedAssistant = page.locator(".chv-message--assistant").last();
+  const completedAssistant = page.locator(".aapv-message--assistant").last();
   await expect(completedAssistant).toContainText("Ya tengo una recomendacion lista.");
   await expect(completedAssistant).not.toContainText(TOOL_ACTIVITY_TEXT);
 });

@@ -91,7 +91,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.ChatAttemptRuntimeAdapterTest 
 
     safe_manifest_dump = inspect(manifests)
     refute safe_manifest_dump =~ "PRIVATE_PROMPT"
-    refute safe_manifest_dump =~ "chv_wgt_SECRET"
+    refute safe_manifest_dump =~ "aapv_wgt_SECRET"
     refute safe_manifest_dump =~ "\"content\""
   after
     Process.delete(:chat_attempt_runtime_adapter_attempt_count)
@@ -142,7 +142,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.ChatAttemptRuntimeAdapterTest 
           "messages" => [
             %{
               "role" => "system",
-              "content" => "PRIVATE_PROMPT chv_wgt_SECRET",
+              "content" => "PRIVATE_PROMPT aapv_wgt_SECRET",
               "token_estimate" => 8
             }
           ]

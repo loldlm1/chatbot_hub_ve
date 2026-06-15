@@ -629,7 +629,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExport do
 
   defp prohibited_value?(value) do
     Regex.match?(~r/\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}/i, value) or
-      Regex.match?(~r/\bchv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i, value) or
+      Regex.match?(~r/\baapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i, value) or
       Regex.match?(~r/-----BEGIN [A-Z ]*PRIVATE KEY-----/, value) or
       Regex.match?(~r/\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*\S+/i, value)
   end
@@ -709,11 +709,11 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExport do
   end
 
   defp json_filename(scope, kind, resource_id, now) do
-    "chatbot-hub-ve-#{safe_filename(scope.tenant_public_id)}-#{kind}-#{safe_filename(resource_id)}-#{date_stamp(now)}.json"
+    "agentic-assistant-platform-ve-#{safe_filename(scope.tenant_public_id)}-#{kind}-#{safe_filename(resource_id)}-#{date_stamp(now)}.json"
   end
 
   defp csv_filename(scope, window, now) do
-    "chatbot-hub-ve-#{safe_filename(scope.tenant_public_id)}-analytics-#{window.date_from}-to-#{window.date_to}-#{date_stamp(now)}.csv"
+    "agentic-assistant-platform-ve-#{safe_filename(scope.tenant_public_id)}-analytics-#{window.date_from}-to-#{window.date_to}-#{date_stamp(now)}.csv"
   end
 
   defp safe_filename(value) do

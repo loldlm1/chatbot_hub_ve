@@ -635,7 +635,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptRuntime do
       "failure_reason" =>
         reason
         |> inspect()
-        |> String.replace(~r/chv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i, "[TOKEN]")
+        |> String.replace(~r/aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i, "[TOKEN]")
         |> String.replace(~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}/i, "[TOKEN]")
         |> String.slice(0, 240)
     }

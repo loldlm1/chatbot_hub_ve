@@ -1,9 +1,9 @@
 defmodule AgenticAssistantPlatformVe.ApiKeys.TokenCrypto do
   @token_bytes 32
   @token_prefixes %{
-    "widget" => "chv_wgt",
-    "integration" => "chv_int",
-    "admin" => "chv_adm"
+    "widget" => "aapv_wgt",
+    "integration" => "aapv_int",
+    "admin" => "aapv_adm"
   }
   @token_hint_length 16
 

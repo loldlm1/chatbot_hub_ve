@@ -8,11 +8,11 @@ defmodule AgenticAssistantPlatformVeWeb.Widget.FrameControllerTest do
     conn = get(conn, "/widget/v1/frame?tenant_public_id=#{scope.tenant_public_id}")
     html = html_response(conn, 200)
 
-    assert html =~ "chv-widget-root"
+    assert html =~ "aapv-widget-root"
     assert html =~ scope.tenant_public_id
     assert html =~ "/assets/js/widget_frame.js"
     assert html =~ "/assets/css/widget.css"
-    refute html =~ "chv_wgt_"
+    refute html =~ "aapv_wgt_"
 
     [csp] = get_resp_header(conn, "content-security-policy")
     assert csp =~ "frame-ancestors"

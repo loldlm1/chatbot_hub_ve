@@ -38,12 +38,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ExportControllerTest do
 
         refute conn.resp_body =~ "CONTROLLER_PRIVATE_CUSTOMER_MESSAGE"
         refute conn.resp_body =~ "CONTROLLER_PRIVATE_PROVIDER_BODY"
-        refute conn.resp_body =~ "chv_adm_controller_private"
+        refute conn.resp_body =~ "aapv_adm_controller_private"
       end)
 
     refute log =~ "CONTROLLER_PRIVATE_CUSTOMER_MESSAGE"
     refute log =~ "CONTROLLER_PRIVATE_PROVIDER_BODY"
-    refute log =~ "chv_adm_controller_private"
+    refute log =~ "aapv_adm_controller_private"
 
     assert [event] = Audit.list_events(action: "admin.export", tenant_id: scope.tenant_id)
     assert event.accounts_user_id == operator.id
@@ -114,7 +114,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ExportControllerTest do
       chat_session_fixture(scope,
         metadata: %{
           "private" => "CONTROLLER_PRIVATE_CUSTOMER_MESSAGE",
-          "token" => "chv_adm_controller_private"
+          "token" => "aapv_adm_controller_private"
         }
       )
 

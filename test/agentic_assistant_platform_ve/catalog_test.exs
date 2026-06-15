@@ -21,7 +21,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
       assert searchable_text =~ "cotton"
       assert searchable_text =~ "Size"
       assert searchable_text == SearchText.build(product)
-      refute searchable_text =~ "chv_int"
+      refute searchable_text =~ "aapv_int"
     end
   end
 
@@ -130,7 +130,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
     test "syncs paginated provider products into the catalog read model" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)
-      token = "chv_int_runtime_secret"
+      token = "aapv_int_runtime_secret"
       product_a = ecommerce_product(external_id: "prod_a", checksum: "sha256:a")
       product_b = ecommerce_product(external_id: "prod_b", checksum: "sha256:b")
 
@@ -159,7 +159,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
     test "repeat sync is idempotent, updates changed products, and soft deletes unseen products" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)
-      token = "chv_int_runtime_secret"
+      token = "aapv_int_runtime_secret"
       product_a = ecommerce_product(external_id: "prod_a", checksum: "sha256:a")
       product_b = ecommerce_product(external_id: "prod_b", checksum: "sha256:b")
 
@@ -204,7 +204,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
     test "failed sync creates a failed run and does not soft-delete existing products" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)
-      token = "chv_int_runtime_secret"
+      token = "aapv_int_runtime_secret"
       product = ecommerce_product(external_id: "prod_a")
 
       expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :list_products, fn _connection,
@@ -233,7 +233,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
     test "detects provider pagination loops" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)
-      token = "chv_int_runtime_secret"
+      token = "aapv_int_runtime_secret"
       product = ecommerce_product(external_id: "prod_a")
 
       expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :list_products, 2, fn _connection,
@@ -253,7 +253,7 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
     test "fetches one provider product and upserts it through the catalog path" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)
-      token = "chv_int_runtime_secret"
+      token = "aapv_int_runtime_secret"
       product = ecommerce_product(external_id: "prod_one", checksum: "sha256:one")
 
       expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :get_product, fn connection,
