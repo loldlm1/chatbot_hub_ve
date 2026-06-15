@@ -2,6 +2,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
   import Ecto.Query
 
   alias ChatbotHubVe.Assistants.RuntimeScope
+  alias ChatbotHubVe.LLM.Attempt
   alias ChatbotHubVe.Chat.Turn
   alias ChatbotHubVe.Chat.WorkflowStep
   alias ChatbotHubVe.LLM.Error, as: LLMError
@@ -72,7 +73,7 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
       metadata: Map.merge(step.metadata || %{}, workflow_step_metadata(metadata))
     }
 
-    case ensure_workflow_step_scope(scope, step) do
+    case ensure_complete_scope(scope, step, attempt) do
       :ok ->
         step
         |> WorkflowStep.update_changeset(attrs)
@@ -251,6 +252,68 @@ defmodule ChatbotHubVe.Chat.WorkflowStepStore do
   end
 
   defp ensure_workflow_step_scope(_scope, _step), do: {:error, :not_found}
+
+  defp ensure_complete_scope(scope, %WorkflowStep{} = step, nil),
+    do: ensure_workflow_step_scope(scope, step)
+
+  defp ensure_complete_scope(scope, %WorkflowStep{} = step, %Attempt{} = attempt) do
+    with :ok <- ensure_workflow_step_scope(scope, step),
+         :ok <- ensure_attempt_scope(scope, attempt),
+         %Turn{} = turn <- Repo.get(Turn, step.chat_turn_id),
+         :ok <- ensure_turn_scope(scope, turn),
+         :ok <- ensure_attempt_turn(attempt, turn) do
+      :ok
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp ensure_complete_scope(_scope, _step, _attempt), do: {:error, :not_found}
+
+  defp ensure_attempt_scope(%Scope{} = scope, %Attempt{} = attempt) do
+    if attempt.scope_type in [nil, "tenant"] and attempt.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(%RuntimeScope{scope_type: "tenant"} = scope, %Attempt{} = attempt) do
+    if attempt.scope_type == "tenant" and attempt.tenant_id == scope.tenant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(
+         %RuntimeScope{scope_type: "organization"} = scope,
+         %Attempt{} = attempt
+       ) do
+    if attempt.scope_type == "organization" and
+         attempt.organization_id == scope.organization_id and
+         attempt.assistant_id == scope.assistant_id do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_attempt_scope(_scope, _attempt), do: {:error, :not_found}
+
+  defp ensure_attempt_turn(%Attempt{} = attempt, %Turn{} = turn) do
+    cond do
+      attempt.chat_session_id != turn.chat_session_id ->
+        {:error, :not_found}
+
+      not is_nil(attempt.user_message_id) and attempt.user_message_id != turn.user_message_id ->
+        {:error, :not_found}
+
+      true ->
+        :ok
+    end
+  end
 
   defp ensure_turn_scope(%Scope{} = scope, %Turn{} = turn) do
     if turn.scope_type in [nil, "tenant"] and turn.tenant_id == scope.tenant_id do
