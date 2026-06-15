@@ -784,7 +784,7 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics do
         summary.wall_time_covered_attempts,
         summary.attempt_count,
         @earliest_reliable_dates.attempts,
-        "End-to-end attempt latency recorded by the Hub."
+        "End-to-end attempt latency recorded by the Platform."
       ),
       coverage_row(
         :provider_time,

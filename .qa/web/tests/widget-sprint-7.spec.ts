@@ -40,7 +40,7 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
       }
 
       const apiState = { cancelCalls: 0 };
-      (window as unknown as { __chvSprint7?: typeof apiState }).__chvSprint7 = apiState;
+      (window as unknown as { __aapvSprint7?: typeof apiState }).__aapvSprint7 = apiState;
 
       const sse = (name: string, payload: unknown) =>
         `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -420,7 +420,7 @@ test("widget cancel request settles before terminal retry is available", async (
   await expect(assistant.locator("[data-action='retry-turn']")).toBeVisible();
 
   const cancelCalls = await page.evaluate(
-    () => (window as unknown as { __chvSprint7?: { cancelCalls: number } }).__chvSprint7?.cancelCalls
+    () => (window as unknown as { __aapvSprint7?: { cancelCalls: number } }).__aapvSprint7?.cancelCalls
   );
 
   expect(cancelCalls).toBe(1);

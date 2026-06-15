@@ -8,7 +8,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuth do
   alias AgenticAssistantPlatformVe.Accounts.User
 
   @session_key :operator_token
-  @remember_me_cookie "_chatbot_hub_ve_admin_remember_me"
+  @remember_me_cookie "_agentic_assistant_platform_ve_admin_remember_me"
   @remember_me_options [sign: true, max_age: 60 * 60 * 24 * 14, same_site: "Lax"]
 
   def log_in_operator(conn, operator, params \\ %{}) do

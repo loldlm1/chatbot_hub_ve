@@ -203,7 +203,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 - Build the owned tenant widget before staging cross-app QA so the real browser integration path is testable.
 - Polish the customer-facing AI widget and admin tenant onboarding before staging so QA validates the intended product experience.
 - Prove staging-to-staging integration before adding deeper usage, retention, and observability loops.
-- Add inbound e-commerce event callbacks after encrypted outbound credentials so source stores can notify the hub without making browser widgets or admin operators trigger every sync manually.
+- Add inbound e-commerce event callbacks after encrypted outbound credentials so source stores can notify the platform without making browser widgets or admin operators trigger every sync manually.
 - Treat staging widget failures as product and operations feedback before usage/retention work, so operators can diagnose install, token, origin, and responsive UX issues safely.
 - Confirm semantic RAG readiness before spending scarce live OpenRouter staging QA requests.
 - Keep live LLM staging QA explicit and capped while fake/demo responses remain the default smoke path.
@@ -337,7 +337,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 **Done when:**
 
-- The hub can call a fake e-commerce provider through the behaviour.
+- The platform can call a fake e-commerce provider through the behaviour.
 - HTTP client tests cover success, authentication failure, timeouts, pagination, malformed payloads, and live facts.
 - No cart, checkout, order mutation, product mutation, or support handoff behavior exists.
 
@@ -438,7 +438,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 - Add an OpenRouter provider adapter using `Req` through `AgenticAssistantPlatformVe.LLM`.
 - Keep OpenRouter keys server-only in runtime configuration.
-- Map OpenRouter success, usage, latency, rate limits, auth failures, safety/provider failures, and malformed responses into hub-owned structs.
+- Map OpenRouter success, usage, latency, rate limits, auth failures, safety/provider failures, and malformed responses into platform-owned structs.
 - Preserve Phase 7 RAG prompt grounding and citation metadata.
 - Add provider tests with `Bypass`; never call real OpenRouter during tests.
 - Keep fallback routing conservative and explicit.
@@ -538,7 +538,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 - Add tenant-scoped widget appearance and behavior settings.
 - Add an official embed loader script with explicit initialization and teardown.
-- Serve the chat experience from `chatbot_hub_ve` with isolated or scoped styles.
+- Serve the chat experience from `agentic_assistant_platform_ve` with isolated or scoped styles.
 - Keep browser credentials limited to widget-level credentials plus origin validation.
 - Support mobile-safe launcher/panel behavior, z-index conflict handling, and tenant-specific welcome copy.
 - Design visible states for ready, loading, streaming, retry, rate-limit, degraded, and error conditions.
@@ -563,7 +563,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 - Add tenant creation to the admin tenants workflow with owner/admin mutation checks and audit events.
 - Keep raw widget token creation as an intentional one-time reveal; do not auto-create tokens during tenant creation.
-- Update the e-commerce integration contract with a practical onboarding flow for hub operators, external ecommerce developers, and future agentic integration tasks.
+- Update the e-commerce integration contract with a practical onboarding flow for platform operators, external ecommerce developers, and future agentic integration tasks.
 - Improve widget AI visual identity, launcher, status ring, response-ready notification, prompt chips, bubbles, composer, and mobile layout.
 - Render safe product citation chips when existing grounding metadata is available.
 - Preserve iframe isolation, widget token origin validation, CSP, no secret exposure, and no new frontend runtime.
@@ -581,7 +581,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
 
 **Status:** Complete.
 
-**Goal:** Deploy `chatbot_hub_ve` to staging and validate the real staging
+**Goal:** Deploy `agentic_assistant_platform_ve` to staging and validate the real staging
 e-commerce to platform integration path.
 
 **Scope:**
@@ -599,8 +599,8 @@ e-commerce to platform integration path.
 
 **Done when:**
 
-- `chatbot_hub_ve` runs as a staging deployment on the VPS.
-- The staging e-commerce app can load and use the widget against the staging hub.
+- `agentic_assistant_platform_ve` runs as a staging deployment on the VPS.
+- The staging e-commerce app can load and use the widget against the staging platform.
 - Health checks, migrations, runtime env, Oban, and logs are documented.
 - Deploy and rollback steps are repeatable.
 - No secrets are committed or exposed in browser payloads, logs, or admin screens.
@@ -609,7 +609,7 @@ e-commerce to platform integration path.
 
 **Status:** Complete.
 
-**Goal:** Replace env-var-only e-commerce bearer credentials with a secure admin onboarding flow where Spree or another e-commerce system owns the token and the hub stores it encrypted for server-side sync.
+**Goal:** Replace env-var-only e-commerce bearer credentials with a secure admin onboarding flow where Spree or another e-commerce system owns the token and the platform stores it encrypted for server-side sync.
 
 **Scope:**
 
@@ -628,18 +628,18 @@ e-commerce to platform integration path.
 - Raw e-commerce credentials are encrypted at rest and never exposed in rendered HTML, LiveView assigns, logs, telemetry, Oban args, audit metadata, or inspect output.
 - Rotation replaces the encrypted credential safely and records a non-sensitive audit event.
 - Tenant scoping prevents one tenant from resolving another tenant's connection or credential.
-- The integration contract explains Spree-owned token creation, one-time token copy, hub encrypted storage, rotation, and staging/production guidance.
+- The integration contract explains Spree-owned token creation, one-time token copy, platform encrypted storage, rotation, and staging/production guidance.
 
 ## Phase 16: Inbound E-Commerce Webhooks And Incremental Sync
 
 **Status:** Complete.
 
-**Goal:** Let external e-commerce systems notify the hub about catalog changes through authenticated, idempotent inbound callbacks.
+**Goal:** Let external e-commerce systems notify the platform about catalog changes through authenticated, idempotent inbound callbacks.
 
 **Scope:**
 
 - Keep the integration contract framework-neutral so Spree Store VE and any custom e-commerce project can implement it later.
-- Add inbound hub endpoints under `/api/v1/integrations/catalog`.
+- Add inbound platform endpoints under `/api/v1/integrations/catalog`.
 - Authenticate inbound events with tenant-scoped `integration` API keys, not browser widget tokens and not e-commerce connection credentials.
 - Add event-specific integration scopes such as `integration:catalog:events`.
 - Infer tenant identity from the integration token digest instead of request params.
@@ -671,10 +671,10 @@ e-commerce to platform integration path.
 
 - Add authenticated admin diagnostics that validate widget token, tenant, scope, status, origin allowlist, and widget enabled state without storing or exposing raw tokens.
 - Keep public widget API auth errors generic so browsers cannot enumerate token or tenant state.
-- Document the staging recovery flow for rotating/correcting the widget token and verifying Hub config from the storefront origin.
+- Document the staging recovery flow for rotating/correcting the widget token and verifying Platform config from the storefront origin.
 - Replace the oversized closed launcher with a compact icon/status bubble that expands on desktop hover or keyboard focus only.
 - Remove redundant open-panel header copy when the tenant assistant label already says `Asistente IA`.
-- Keep suggested prompts, assistant label, welcome copy, and theme controlled by Hub tenant widget settings.
+- Keep suggested prompts, assistant label, welcome copy, and theme controlled by Platform tenant widget settings.
 - Replace iframe-width responsive CSS with parent viewport/layout mode so desktop and tablet panels keep rounded corners.
 - Use floating rounded panel behavior for desktop/tablet and keyboard-safe bottom-sheet behavior for phones.
 - Cache public widget config and restore safe session/UI state so storefront route changes do not repeatedly show a jarring boot state.
@@ -683,15 +683,15 @@ e-commerce to platform integration path.
 
 **Done when:**
 
-- The staging storefront-rendered widget token can fetch Hub config with a 200 response after token/origin repair.
-- Operators can diagnose stale, revoked, wrong-tenant, wrong-origin, disabled-tenant, and disabled-widget states from the Hub admin without exposing token values.
+- The staging storefront-rendered widget token can fetch Platform config with a 200 response after token/origin repair.
+- Operators can diagnose stale, revoked, wrong-tenant, wrong-origin, disabled-tenant, and disabled-widget states from the Platform admin without exposing token values.
 - Browser API errors remain safe and generic.
 - Desktop and tablet open panels have rounded corners.
 - Phone open mode is not visually truncated and keeps the composer reachable with a short viewport or mobile keyboard.
 - Closed launcher is compact by default and expands only on desktop hover/focus.
 - Suggested prompts appear when configured and widget config auth succeeds.
 - Route navigation uses cached public config/session state to avoid repeated visible `Preparando chat...` after the first valid load.
-- Staging browser smoke validates the real Hub-to-Spree embed path.
+- Staging browser smoke validates the real Platform-to-Spree embed path.
 
 ## Phase 18: Usage, Retention, And Observability
 
@@ -1132,7 +1132,7 @@ trustworthy before broad prompt/model quality tuning.
 
 - Persist safe provider-correlation metadata for Cerebras and OpenRouter:
   provider body id, generation id where available, request-id-like response
-  headers, timing, usage, rate-limit snapshots, Hub start/end timestamps,
+  headers, timing, usage, rate-limit snapshots, Platform start/end timestamps,
   failure category, and route/workflow phase.
 - Add deterministic provider pacing for Cerebras and OpenRouter so planned
   `planner -> answer` turns do not send back-to-back provider requests inside
@@ -1149,7 +1149,7 @@ trustworthy before broad prompt/model quality tuning.
 
 **Done when:**
 
-- Admin audit can compare a Hub attempt with Cerebras/OpenRouter logs as far as
+- Admin audit can compare a Platform attempt with Cerebras/OpenRouter logs as far as
   provider APIs expose safe identifiers.
 - Provider receive timeouts, HTTP `408`, HTTP `429`, unavailable responses, and
   invalid responses are distinguishable in attempt/admin metadata.

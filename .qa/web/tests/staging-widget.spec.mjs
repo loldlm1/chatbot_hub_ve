@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.BASE_URL || "http://82.39.186.26:34159/";
-const HUB_URL = process.env.HUB_URL || "http://82.39.186.26:34160";
+const PLATFORM_URL = process.env.PLATFORM_URL || "http://82.39.186.26:34160";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_b_4zorHBybq1pf-v";
 const RESTORE_SESSION_ID = process.env.RESTORE_SESSION_ID || "";
 
@@ -116,7 +116,7 @@ function recordWidgetImageFailures(page) {
   return failures;
 }
 
-test("staging storefront renders a healthy Hub widget shell", async ({
+test("staging storefront renders a healthy Platform widget shell", async ({
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
@@ -146,7 +146,7 @@ test("staging storefront renders a healthy Hub widget shell", async ({
   ).toBe(true);
 
   const configResponse = await configResponsePromise;
-  expect(configResponse.status(), "Hub widget config status").toBe(200);
+  expect(configResponse.status(), "Platform widget config status").toBe(200);
 
   const iframe = iframeLocator(page);
   await expect(iframe).toHaveCount(1);
@@ -244,7 +244,7 @@ test("staging storefront renders a healthy Hub widget shell", async ({
   }
 
   const promptCount = await frame.locator(".aapv-prompt").count();
-  expect(promptCount, "Hub-controlled prompts").toBeGreaterThan(0);
+  expect(promptCount, "Platform-controlled prompts").toBeGreaterThan(0);
 
   const panelRadius = await frame.locator(".aapv-panel").evaluate((element) => {
     return Number.parseFloat(
@@ -379,7 +379,7 @@ test("staging preview exposes unread badge and product card rendering", async ({
   );
 
   await page.goto(
-    `${HUB_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}&preview=true`,
+    `${PLATFORM_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}&preview=true`,
     {
       waitUntil: "domcontentloaded",
     },
@@ -482,7 +482,7 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
   const turnId = "chat_turn_mock_rate_limit";
   let streamAttempts = 0;
 
-  await page.route(`${HUB_URL}/api/v1/widget/config**`, async (route) => {
+  await page.route(`${PLATFORM_URL}/api/v1/widget/config**`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -500,7 +500,7 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
     });
   });
 
-  await page.route(`${HUB_URL}/api/v1/widget/sessions`, async (route) => {
+  await page.route(`${PLATFORM_URL}/api/v1/widget/sessions`, async (route) => {
     await route.fulfill({
       status: 201,
       contentType: "application/json",
@@ -536,7 +536,7 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
   };
 
   await page.route(
-    `${HUB_URL}/api/v1/widget/sessions/${sessionId}/turns/stream`,
+    `${PLATFORM_URL}/api/v1/widget/sessions/${sessionId}/turns/stream`,
     async (route) => {
       streamAttempts += 1;
 
@@ -561,12 +561,12 @@ test("widget frame distinguishes provider rate-limit retry cooldown", async ({
   );
 
   await page.route(
-    `${HUB_URL}/api/v1/widget/sessions/${sessionId}/turns/${turnId}/retry/stream`,
+    `${PLATFORM_URL}/api/v1/widget/sessions/${sessionId}/turns/${turnId}/retry/stream`,
     fulfillCompletedTurn,
   );
 
   await page.goto(
-    `${HUB_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}`,
+    `${PLATFORM_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}`,
     {
       waitUntil: "domcontentloaded",
     },
@@ -645,7 +645,7 @@ test("staging widget restores product chat without empty flash or broken images"
   });
 
   await page.route(
-    `${HUB_URL}/api/v1/widget/sessions/${RESTORE_SESSION_ID}**`,
+    `${PLATFORM_URL}/api/v1/widget/sessions/${RESTORE_SESSION_ID}**`,
     async (route) => {
       if (!delayedSnapshot) {
         delayedSnapshot = true;

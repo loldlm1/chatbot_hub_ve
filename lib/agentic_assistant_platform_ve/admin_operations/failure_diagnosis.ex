@@ -158,7 +158,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis do
     "backend_watchdog_timeout" => %{
       label: "Backend watchdog timeout",
       summary:
-        "The Hub backend deadline failed the shopper-visible turn after the workflow stayed queued or running too long.",
+        "The Platform backend deadline failed the shopper-visible turn after the workflow stayed queued or running too long.",
       action_title: "Review workflow duration",
       action:
         "Compare the turn deadline, workflow steps, runtime jobs, and provider attempts. Increase deadlines only after confirming the workflow cannot be made faster or checkpointed."
@@ -166,7 +166,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis do
     "runtime_worker_crash" => %{
       label: "Runtime worker crash",
       summary:
-        "A Hub runtime worker row was retryable or discarded before the shopper-visible turn completed normally.",
+        "A Platform runtime worker row was retryable or discarded before the shopper-visible turn completed normally.",
       action_title: "Inspect runtime job evidence",
       action:
         "Review worker, state, job id, turn id, and bounded error type. Fix the runtime exception path before changing provider routing or retry budgets."
@@ -363,7 +363,8 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis do
   end
 
   defp runtime_worker_crash?(evidence) do
-    (evidence["origin"] == "hub_runtime_job" and evidence["state"] in ["discarded", "retryable"]) or
+    (evidence["origin"] == "platform_runtime_job" and
+       evidence["state"] in ["discarded", "retryable"]) or
       contains_any?(evidence["latest_error"], [
         "caseclauseerror",
         "case clause",
@@ -373,7 +374,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis do
   end
 
   defp workflow_step_failed?(evidence) do
-    evidence["origin"] == "hub_workflow_step" and
+    evidence["origin"] == "platform_workflow_step" and
       evidence["state"] in ["failed", "retrying"]
   end
 
@@ -721,7 +722,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosis do
   defp present_capability_gap_category?(_value), do: false
 
   defp runtime_origin?(value)
-       when value in ["hub_runtime_job", "hub_turn_lifecycle", "hub_workflow_step"],
+       when value in ["platform_runtime_job", "platform_turn_lifecycle", "platform_workflow_step"],
        do: true
 
   defp runtime_origin?(_value), do: false

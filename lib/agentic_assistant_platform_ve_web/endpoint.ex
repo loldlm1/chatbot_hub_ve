@@ -6,7 +6,7 @@ defmodule AgenticAssistantPlatformVeWeb.Endpoint do
   # Set :encryption_salt if you would also like to encrypt it.
   @session_options [
     store: :cookie,
-    key: "_chatbot_hub_ve_key",
+    key: "_agentic_assistant_platform_ve_key",
     signing_salt: "ohn6MTPy",
     same_site: "Lax"
   ]

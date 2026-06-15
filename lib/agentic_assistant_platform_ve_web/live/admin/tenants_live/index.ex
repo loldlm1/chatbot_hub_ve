@@ -85,7 +85,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLive.Index do
       current_path={@current_path}
       section={:admin}
     >
-      <.admin_header title="Tenants" subtitle="Hub tenant records and widget origins" />
+      <.admin_header title="Tenants" subtitle="Platform tenant records and widget origins" />
 
       <section class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div class="rounded-lg border border-base-300 bg-base-100 p-4">

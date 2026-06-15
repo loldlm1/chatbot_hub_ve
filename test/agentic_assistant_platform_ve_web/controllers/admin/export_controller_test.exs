@@ -25,7 +25,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ExportControllerTest do
           |> log_in_operator(operator)
           |> get(path)
 
-        assert response(conn, 200) =~ "chatbot_hub_ve_admin_export"
+        assert response(conn, 200) =~ "agentic_assistant_platform_ve_admin_export"
         assert get_resp_header(conn, "content-type") == ["application/json; charset=utf-8"]
         assert get_resp_header(conn, "cache-control") == ["no-store, private, max-age=0"]
         assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]

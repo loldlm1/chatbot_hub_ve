@@ -324,7 +324,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.TurnWorkspace do
       present?(Map.get(attempt, :ordered_route_fallback_reason))
   end
 
-  defp runtime_worker_failure?(%{origin: "hub_runtime_job", state: state})
+  defp runtime_worker_failure?(%{origin: "platform_runtime_job", state: state})
        when state in ["discarded", "retryable"],
        do: true
 

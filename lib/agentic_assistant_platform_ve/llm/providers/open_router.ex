@@ -191,7 +191,7 @@ defmodule AgenticAssistantPlatformVe.LLM.Providers.OpenRouter do
       {:error, reason} ->
         {:error,
          Error.invalid_response(
-           "OpenRouter response did not match the hub response shape",
+           "OpenRouter response did not match the platform response shape",
            ProviderResponseDiagnostics.success_parse_error_metadata(
              @provider,
              reason,

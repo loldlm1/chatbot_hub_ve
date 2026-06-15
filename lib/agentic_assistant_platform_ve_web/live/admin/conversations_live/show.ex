@@ -108,7 +108,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ConversationsLive.Show do
           <.metric
             label="Runtime worker failures"
             value={@workspace.overview.runtime_worker_failures}
-            detail="Discarded or retryable Hub workers"
+            detail="Discarded or retryable Platform workers"
           />
           <.metric
             label="Watchdog timeouts"
@@ -243,7 +243,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ConversationsLive.Show do
           </p>
           <h2 class="mt-1 font-semibold">Memory and runtime summary</h2>
           <p class="mt-1 max-w-3xl text-sm leading-6 text-base-content/70">
-            Bounded memory state, context-budget counters, and Hub runtime diagnostics. These are
+            Bounded memory state, context-budget counters, and Platform runtime diagnostics. These are
             diagnostic signals only, not transcript or provider payload exports.
           </p>
         </div>
@@ -320,7 +320,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ConversationsLive.Show do
     ~p"/admin/tenants/#{tenant_id}/turns/#{turn_id}?#{%{return_to: current}}"
   end
 
-  defp runtime_origin_label("hub_runtime_job"), do: "Hub runtime job"
-  defp runtime_origin_label("hub_runtime_warning"), do: "Hub runtime warning"
+  defp runtime_origin_label("platform_runtime_job"), do: "Platform runtime job"
+  defp runtime_origin_label("platform_runtime_warning"), do: "Platform runtime warning"
   defp runtime_origin_label(origin), do: origin || "Unknown runtime signal"
 end

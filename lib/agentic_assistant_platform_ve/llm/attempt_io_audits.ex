@@ -57,7 +57,7 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptIOAudits do
 
   @doc """
   Captures a provider success structure. The attempt can still fail later if the
-  hub cannot normalize or validate the response.
+  platform cannot normalize or validate the response.
   """
   def capture_response(scope, attempt, response_body, attrs \\ %{})
 

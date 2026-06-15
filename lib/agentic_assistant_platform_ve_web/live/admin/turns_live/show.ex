@@ -184,7 +184,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TurnsLive.Show do
           <.metric
             label="Runtime worker failures"
             value={@workspace.summary.runtime_worker_failures}
-            detail="Discarded or retryable Hub workers"
+            detail="Discarded or retryable Platform workers"
           />
           <.metric
             label="Watchdog timeouts"
@@ -336,8 +336,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TurnsLive.Show do
             rows={@workspace.diagnostics.tool_calls}
           />
           <.diagnostic_panel
-            title="Hub runtime"
-            empty="No Hub runtime diagnostics for this turn."
+            title="Platform runtime"
+            empty="No Platform runtime diagnostics for this turn."
             rows={@workspace.diagnostics.runtime_diagnostics}
           />
         </div>

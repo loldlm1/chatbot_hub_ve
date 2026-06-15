@@ -277,7 +277,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.EconomicsLive.Index do
           <div class="mb-4">
             <h2 id="observed-baseline-title" class="font-semibold">Observed baseline</h2>
             <p class="text-sm text-base-content/60">
-              Whole completed visible turns across the hub.
+              Whole completed visible turns across the platform.
             </p>
           </div>
           <dl class="grid gap-3 sm:grid-cols-2">

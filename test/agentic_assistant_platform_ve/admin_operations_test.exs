@@ -650,7 +650,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
     assert {:error, :not_found} = LLMAttemptAudit.get(other_scope, attempt.id)
   end
 
-  test "chat and turn audits expose Hub runtime failures separately from provider attempts" do
+  test "chat and turn audits expose Platform runtime failures separately from provider attempts" do
     scope = scope_fixture()
     session = chat_session_fixture(scope)
 
@@ -719,7 +719,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
 
     assert {:ok, turn_audit} = AdminOperations.turn_audit(scope, turn.public_id)
 
-    assert [%{origin: "hub_runtime_job", state: "discarded"} = runtime] =
+    assert [%{origin: "platform_runtime_job", state: "discarded"} = runtime] =
              turn_audit.runtime_diagnostics
 
     assert runtime.latest_error =~ "character varying(255)"
@@ -734,10 +734,10 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
     assert turn_workspace.summary.outcome_reason == "runtime_worker_crash"
 
     assert {:ok, session_audit} = AdminOperations.chat_session_audit(scope, session.public_id)
-    assert [%{origin: "hub_runtime_job"}] = session_audit.runtime_diagnostics
+    assert [%{origin: "platform_runtime_job"}] = session_audit.runtime_diagnostics
     assert session_audit.primary_diagnosis.category == "runtime_worker_crash"
     assert session_audit.failure_summary == %{}
-    assert session_audit.runtime_failure_summary == %{"hub_runtime_job" => 1}
+    assert session_audit.runtime_failure_summary == %{"platform_runtime_job" => 1}
 
     assert {:ok, session_workspace} = AdminOperations.session_workspace(scope, session.public_id)
     assert session_workspace.overview.provider_attempt_failures == 0
@@ -754,9 +754,9 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
     assert [%{status: "succeeded"}] = turn_audit.attempts
 
     runtime_origins = Enum.map(turn_audit.runtime_diagnostics, & &1.origin)
-    assert "hub_turn_lifecycle" in runtime_origins
-    assert "hub_workflow_step" in runtime_origins
-    assert "hub_runtime_job" in runtime_origins
+    assert "platform_turn_lifecycle" in runtime_origins
+    assert "platform_workflow_step" in runtime_origins
+    assert "platform_runtime_job" in runtime_origins
 
     assert turn_audit.primary_diagnosis.category == "backend_watchdog_timeout"
 

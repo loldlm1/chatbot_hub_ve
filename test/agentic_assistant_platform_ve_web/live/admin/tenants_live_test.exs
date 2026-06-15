@@ -415,7 +415,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLiveTest do
     assert audit_html =~ "Prompt, workflow, and structured evidence"
     assert audit_html =~ "Strict schema"
     assert audit_html =~ "Workflow timeline"
-    assert audit_html =~ "Hub runtime"
+    assert audit_html =~ "Platform runtime"
     assert audit_html =~ "[EMAIL]"
     refute audit_html =~ "ana@example.com"
   end

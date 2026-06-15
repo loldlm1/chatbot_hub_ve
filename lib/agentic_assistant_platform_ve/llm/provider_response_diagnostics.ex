@@ -1,7 +1,7 @@
 defmodule AgenticAssistantPlatformVe.LLM.ProviderResponseDiagnostics do
   @moduledoc """
   Safe diagnostics for provider responses that were received but could not be
-  normalized into the hub response contract.
+  normalized into the platform response contract.
   """
 
   alias AgenticAssistantPlatformVe.LLM.ProviderCorrelation

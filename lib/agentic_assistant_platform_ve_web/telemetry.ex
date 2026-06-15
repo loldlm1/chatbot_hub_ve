@@ -53,23 +53,23 @@ defmodule AgenticAssistantPlatformVeWeb.Telemetry do
       ),
 
       # Database Metrics
-      summary("chatbot_hub_ve.repo.query.total_time",
+      summary("agentic_assistant_platform_ve.repo.query.total_time",
         unit: {:native, :millisecond},
         description: "The sum of the other measurements"
       ),
-      summary("chatbot_hub_ve.repo.query.decode_time",
+      summary("agentic_assistant_platform_ve.repo.query.decode_time",
         unit: {:native, :millisecond},
         description: "The time spent decoding the data received from the database"
       ),
-      summary("chatbot_hub_ve.repo.query.query_time",
+      summary("agentic_assistant_platform_ve.repo.query.query_time",
         unit: {:native, :millisecond},
         description: "The time spent executing the query"
       ),
-      summary("chatbot_hub_ve.repo.query.queue_time",
+      summary("agentic_assistant_platform_ve.repo.query.queue_time",
         unit: {:native, :millisecond},
         description: "The time spent waiting for a database connection"
       ),
-      summary("chatbot_hub_ve.repo.query.idle_time",
+      summary("agentic_assistant_platform_ve.repo.query.idle_time",
         unit: {:native, :millisecond},
         description:
           "The time the connection spent waiting before being checked out for the query"

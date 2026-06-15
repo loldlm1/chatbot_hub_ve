@@ -62,7 +62,7 @@ Run the non-provider storefront shell smoke first:
 
 ```bash
 BASE_URL=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
 npm --prefix .qa/web exec playwright test \
   tests/staging-widget.spec.mjs \
@@ -77,7 +77,7 @@ intended:
 PHASE51_STAGING_CORRELATION=true \
 WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
 WIDGET_ORIGIN=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 npm --prefix .qa/web run test:admin-staging-correlation
 ```
 
@@ -89,7 +89,7 @@ PHASE51_STAGING_CORRELATION=true \
 PHASE51_STAGING_SESSION_ID="${PHASE51_STAGING_SESSION_ID:?set safe public session id}" \
 WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
 WIDGET_ORIGIN=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 npm --prefix .qa/web run test:admin-staging-correlation
 ```
 
@@ -137,7 +137,7 @@ Before the live run, execute the non-provider shell checks:
 ```bash
 cd .qa/web
 BASE_URL=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 npx playwright test \
   tests/staging-widget.spec.mjs \
   --project=chromium \
@@ -171,7 +171,7 @@ the test; never substitute real customer text.
 cd .qa/web
 PHASE51_STAGING_CORRELATION=true \
 WIDGET_ORIGIN=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 npm run test:admin-staging-correlation
 ```
 
@@ -194,7 +194,7 @@ cd .qa/web
 PHASE51_STAGING_CORRELATION=true \
 PHASE51_STAGING_SESSION_ID="${PHASE51_STAGING_SESSION_ID:?set safe public session id}" \
 WIDGET_ORIGIN=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 npm run test:admin-staging-correlation
 ```
 
@@ -405,7 +405,7 @@ Phase 50 adds a deterministic local widget smoke for failed-to-completed turn
 reconciliation. Run it locally first against a development server:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 BASE_URL=http://localhost:4000 npm run test:retry-state
 ```
 
@@ -415,7 +415,7 @@ low-privilege widget token from the Rails embed and must not serialize browser
 artifacts:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 
 BASE_URL=http://82.39.186.26:34159 \
 WIDGET_ORIGIN=http://82.39.186.26:34159 \
@@ -462,7 +462,7 @@ when a validated model is later disabled or discarded.
 
 The global admin workflow is:
 
-1. Open Hub admin and go to **OpenRouter models**.
+1. Open Platform admin and go to **OpenRouter models**.
 2. Add a model id without the `openrouter/` route prefix, for example
    `vendor/model-name`.
 3. Let the Oban validation worker run, or click **Retry** for a failed model
@@ -553,7 +553,7 @@ kamal app exec -d staging --reuse "env -u PHX_SERVER BAD_MODEL_ID=$BAD_MODEL_ID 
 
 After model admission QA, confirm tenant routing and the widget path:
 
-1. Open the active tenant in Hub admin.
+1. Open the active tenant in Platform admin.
 2. In **LLM routing**, set **Response mode** to live routes.
 3. Save only route ids returned by `OpenRouterCatalog.default_route_ids/0`.
 4. Try saving one pending/failed/disabled route id and confirm the form rejects
@@ -566,7 +566,7 @@ After model admission QA, confirm tenant routing and the widget path:
 Run the compact browser smoke against the deployed admin surface:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 npm ci
 npx playwright install chromium
 BASE_URL=http://82.39.186.26:34160 \
@@ -583,8 +583,8 @@ them for diagnosis.
 
 The current staging widget install has three separate credential classes:
 
-- Browser widget token: Hub `widget` token with `widget:chat`, rendered by Spree in the storefront snippet. This is browser-safe but still origin-restricted and stored in Hub as a digest.
-- E-commerce read token: Spree-side token used by Hub for read-only catalog, policy, and live-fact calls. This must never be rendered in HTML or JavaScript.
+- Browser widget token: Platform `widget` token with `widget:chat`, rendered by Spree in the storefront snippet. This is browser-safe but still origin-restricted and stored in Platform as a digest.
+- E-commerce read token: Spree-side token used by Platform for read-only catalog, policy, and live-fact calls. This must never be rendered in HTML or JavaScript.
 - Catalog event token: Platform `integration` token used by Spree for store-to-platform catalog event callbacks. This is server-only and must never be rendered in HTML or JavaScript.
 
 If the storefront shows `No disponible` or the platform returns `401` for widget config:
@@ -607,7 +607,7 @@ PASS widget.script src=http://82.39.186.26:34160/widget/v1/embed.js tenant=ten_.
 PASS widget.config status=200 enabled=true label=Asistente_IA prompts=3 position=bottom_right
 ```
 
-For a direct Hub config check without echoing the token, read it silently:
+For a direct Platform config check without echoing the token, read it silently:
 
 ```bash
 read -rsp "Widget token: " WIDGET_TOKEN
@@ -623,17 +623,17 @@ unset WIDGET_TOKEN
 Expected meanings:
 
 - `200`: token, tenant, origin, and widget settings are aligned.
-- `401`: token is missing, stale, revoked, wrong type, wrong tenant, missing required scope, tenant disabled, or origin rejected. Use Hub admin diagnostics for the safe reason.
+- `401`: token is missing, stale, revoked, wrong type, wrong tenant, missing required scope, tenant disabled, or origin rejected. Use Platform admin diagnostics for the safe reason.
 - `403`: preflight or frame/origin policy failed before widget auth. Confirm exact origin and frame CSP.
 - `429`: widget auth or session/message rate limit was reached. Wait for the retry window and check for repeated bad tokens.
 
-After a Hub widget asset deploy, run the compact Playwright smoke:
+After a Platform widget asset deploy, run the compact Playwright smoke:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/assets
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/assets"
 npm run typecheck
 
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 npm ci
 npx playwright install chromium
 BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium
@@ -838,7 +838,7 @@ itself is under test.
 
 For manual QA:
 
-1. Open the tenant in Hub admin.
+1. Open the tenant in Platform admin.
 2. Set `Response mode` to `Live routes`.
 3. Set `Workflow contract` to `Planned answer`.
 4. Put `cerebras/gpt-oss-120b` first in `Ordered LLM routes`.
@@ -877,13 +877,13 @@ the storefront widget for demos or operator review.
 ## Phase 23 Long Conversation Compaction And Economics QA
 
 Phase 23 makes required context compaction part of the chat turn. When a chat
-crosses the configured context budget, the hub should run a structured
+crosses the configured context budget, the platform should run a structured
 compaction request before planner/final-answer work, then continue with the
 structured summary plus recent redacted messages.
 
 For manual QA:
 
-1. Open the tenant in Hub admin.
+1. Open the tenant in Platform admin.
 2. Set `Context budget` to `App default (8k)`, `16k`, or `32k` for the pass.
 3. Run one linked long chat per budget. Do not compare budgets using many short
    unrelated chats.
@@ -971,9 +971,9 @@ For widget runtime QA after Phase 28:
    when available:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 BASE_URL=http://82.39.186.26:34159 \
-HUB_URL=http://82.39.186.26:34160 \
+PLATFORM_URL=http://82.39.186.26:34160 \
 TENANT_PUBLIC_ID=ten_g6PuNsp2Cjaz4cpT \
 RESTORE_SESSION_ID=chat_sess_... \
 npm test -- --project=chromium
@@ -1018,7 +1018,7 @@ whether the measured quality gain justifies enabling it broadly.
 
 ## Phase 30 Corpus Evaluation QA
 
-Phase 30 uses the deployed staging hub as the source of truth for manual QA
+Phase 30 uses the deployed staging platform as the source of truth for manual QA
 signals. The evaluator may review the latest staging chat sessions and create
 new staging sessions, but reports must keep only safe session/turn/trace IDs,
 aggregate runtime/catalog metadata, failure labels, and bounded redacted
@@ -1436,9 +1436,9 @@ conservative staging runtime controls are:
 
 Expected staging resource budget:
 
-- Hub web/release: target under 1.5-2.5 GiB RAM during normal smoke QA, with
+- Platform web/release: target under 1.5-2.5 GiB RAM during normal smoke QA, with
   short spikes possible on first Bumblebee/EXLA model load.
-- Hub Postgres accessory: target under 512 MiB-1 GiB for staging catalog/RAG QA.
+- Platform Postgres accessory: target under 512 MiB-1 GiB for staging catalog/RAG QA.
 - Host reserve: leave capacity for Spree, Docker, SSH, OS services, and swap.
 
 Production should not blindly reuse this shared raw-port staging budget. The
@@ -1552,9 +1552,9 @@ In `/admin`:
 2. Add exact origin `http://82.39.186.26:34159`.
 3. Create a widget token and copy the raw value only once.
 4. Create the read-only integration token in the source e-commerce admin.
-5. Configure the e-commerce connection to the staging store API and paste the source-owned bearer token once. The hub stores it encrypted and never renders it again.
+5. Configure the e-commerce connection to the staging store API and paste the source-owned bearer token once. The platform stores it encrypted and never renders it again.
 6. Set the connection source reference to the stable e-commerce store ID, for example `spree-main-ve`.
-7. Create a hub integration API key scoped to `integration:catalog:events` if the e-commerce backend will send webhook callbacks.
+7. Create a platform integration API key scoped to `integration:catalog:events` if the e-commerce backend will send webhook callbacks.
 8. Run catalog sync.
 9. Run RAG product chunk indexing.
 10. Install the generated widget snippet into the staging e-commerce app.
@@ -1624,7 +1624,7 @@ Sprint 14 staging closeout on 2026-06-15 used organization
 documents. Safe validation evidence:
 
 - A final committed image was deployed to staging and reported healthy.
-- `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `/up` returned `{"status":"ok","app":"agentic_assistant_platform_ve"}`.
 - `bin/migrate` reported migrations already up after deploy.
 - Allowed organization widget preflight from `http://82.39.186.26:34159`
   returned `204`.
@@ -1683,7 +1683,7 @@ commands for narrow checks only: docs review, formatting, compile/test checks
 for code changes, Kamal config validation, Docker build validation, or focused
 debugging that cannot be isolated on staging.
 
-For general Hub app smoke checks that are not specific to the storefront widget,
+For general Platform app smoke checks that are not specific to the storefront widget,
 you can still generate a temporary harness outside the repo:
 
 ```bash
@@ -1709,14 +1709,14 @@ bash /home/loldlm/.codex/skills/token-efficient-web-qa/scripts/qa-run.sh \
 For the e-commerce embed path, prefer the committed Phase 17 harness:
 
 ```bash
-cd /home/loldlm/elixir_projects/chatbot_hub_ve/.qa/web
+cd "${PLATFORM_REPO:?set Phoenix project checkout}/.qa/web"
 npm ci
 npx playwright install chromium
 BASE_URL=http://82.39.186.26:34159 npm test -- --project=chromium
 ```
 
 Report only pass/fail counts, failed test names, first useful error line, and
-artifact paths. If the committed harness fails before the new Hub image is
+artifact paths. If the committed harness fails before the new Platform image is
 deployed, the expected first failure is the old 268px closed launcher width.
 
 ## Logs And Status
@@ -1785,7 +1785,7 @@ Stop on the first provider auth, quota, timeout, or configuration failure.
 ## Manual Widget Live LLM QA
 
 The storefront widget stays on fake/demo responses until an operator changes the
-tenant widget settings in Hub admin. Use live widget mode only after the
+tenant widget settings in Platform admin. Use live widget mode only after the
 semantic RAG gate is green and current OpenRouter Free-model quota has been
 confirmed.
 
@@ -1801,7 +1801,7 @@ sessions.
 
 To run a manual staging widget QA pass:
 
-1. Open Hub admin for tenant `ten_g6PuNsp2Cjaz4cpT`.
+1. Open Platform admin for tenant `ten_g6PuNsp2Cjaz4cpT`.
 2. In **LLM routing**, set **Response mode** to live routes.
 3. Set **Ordered LLM routes** to the current measured route order, one route per
    line.
@@ -1832,7 +1832,7 @@ retrieval trace internals. Those controls are server-side admin settings only.
 Phase 22 makes the chat session the primary admin audit object. Use this after a
 manual widget or automated live-evaluation run:
 
-1. Open Hub admin for the tenant and go to **Activity**.
+1. Open Platform admin for the tenant and go to **Activity**.
 2. Use **Recent chats** as the primary entry point. A chat ID owns the child
    turn IDs, attempts, workflow steps, retrieval traces, and token totals.
 3. Open a chat audit page and verify:
@@ -1924,7 +1924,7 @@ After the run, open the chat session audit and verify:
 - Each evaluated prompt created a `chat_turn_*` row and linked attempts.
 - Attempt rows show provider correlation fields such as provider body id,
   generation id or safe request-id-like header when the provider returned one.
-- Timeout rows show `received=false`, Hub elapsed time, configured timeout, and
+- Timeout rows show `received=false`, Platform elapsed time, configured timeout, and
   the transport failure category.
 - Planner and answer calls for Cerebras/OpenRouter show a non-zero provider
   pacing gap when calls would otherwise start too close together.
@@ -1965,7 +1965,7 @@ kamal deploy -d staging
 ```
 
 If the widget breaks the staging e-commerce page, remove the widget snippet
-from the e-commerce app first, then debug the hub.
+from the e-commerce app first, then debug the platform.
 
 Database rollbacks must be considered separately from image rollbacks. Do not
 run destructive migration rollback commands unless the target version and data

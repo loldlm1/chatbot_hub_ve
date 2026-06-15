@@ -5,7 +5,7 @@ const STORE_URL =
   process.env.WIDGET_ORIGIN ||
   process.env.STOREFRONT_URL ||
   "http://82.39.186.26:34159";
-const HUB_URL = process.env.HUB_URL || "http://82.39.186.26:34160";
+const PLATFORM_URL = process.env.PLATFORM_URL || "http://82.39.186.26:34160";
 const TENANT_PUBLIC_ID =
   process.env.WIDGET_TENANT_PUBLIC_ID ||
   process.env.OPENROUTER_VALIDATION_TENANT_PUBLIC_ID ||
@@ -44,9 +44,9 @@ function safeDiagnostic(value) {
     .slice(0, 240);
 }
 
-function isHubRequest(url) {
+function isPlatformRequest(url) {
   try {
-    return new URL(url).origin === new URL(HUB_URL).origin;
+    return new URL(url).origin === new URL(PLATFORM_URL).origin;
   } catch {
     return false;
   }
@@ -298,15 +298,15 @@ async function runWidgetWorkflow(page) {
 }
 
 async function loginToAdmin(page) {
-  await page.goto(`${HUB_URL}/admin/login`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${PLATFORM_URL}/admin/login`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("Email").fill(ADMIN_EMAIL);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(`${HUB_URL}/admin`);
+  await expect(page).toHaveURL(`${PLATFORM_URL}/admin`);
 }
 
 async function tenantIdFromAdmin(page) {
-  await page.goto(`${HUB_URL}/admin/tenants`, {
+  await page.goto(`${PLATFORM_URL}/admin/tenants`, {
     waitUntil: "domcontentloaded",
   });
   const publicId = page.getByText(TENANT_PUBLIC_ID, { exact: true }).first();
@@ -354,7 +354,7 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
   expect(widget.sessionId).toMatch(/^chat_sess_/);
 
   page.on("console", (message) => {
-    if (message.type() === "error" && isHubRequest(message.location().url)) {
+    if (message.type() === "error" && isPlatformRequest(message.location().url)) {
       adminErrors.push(safeDiagnostic(message.text()));
     }
   });
@@ -362,7 +362,7 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
     adminErrors.push(safeDiagnostic(error.message)),
   );
   page.on("requestfailed", (request) => {
-    if (isHubRequest(request.url())) {
+    if (isPlatformRequest(request.url())) {
       failedRequests.push(
         `${request.method()} ${new URL(request.url()).pathname} ${safeDiagnostic(
           request.failure()?.errorText || "request_failed",
@@ -371,7 +371,7 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
     }
   });
   page.on("response", (response) => {
-    if (isHubRequest(response.url()) && response.status() >= 400) {
+    if (isPlatformRequest(response.url()) && response.status() >= 400) {
       failedResponses.push(
         `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`,
       );
@@ -380,9 +380,9 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
 
   await loginToAdmin(page);
   const tenantId = await tenantIdFromAdmin(page);
-  const tenantRoot = `${HUB_URL}/admin/tenants/${tenantId}`;
+  const tenantRoot = `${PLATFORM_URL}/admin/tenants/${tenantId}`;
 
-  await page.goto(`${HUB_URL}/admin`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${PLATFORM_URL}/admin`, { waitUntil: "domcontentloaded" });
   await expect(
     page.getByRole("heading", { name: "Operations overview" }),
   ).toBeVisible();
@@ -391,7 +391,7 @@ test("real widget workflow reconciles through the Phase 51 admin", async ({
   ).toBeVisible();
   await expectSafePage(page);
 
-  await page.goto(`${HUB_URL}/admin/analytics`, {
+  await page.goto(`${PLATFORM_URL}/admin/analytics`, {
     waitUntil: "domcontentloaded",
   });
   await expect(

@@ -58,7 +58,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosisTest do
      }},
     {"backend_watchdog_timeout",
      %{
-       origin: "hub_turn_lifecycle",
+       origin: "platform_turn_lifecycle",
        state: "failed",
        error_type: "timeout",
        failure_category: "backend_turn_deadline",
@@ -66,7 +66,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosisTest do
      }},
     {"runtime_worker_crash",
      %{
-       origin: "hub_runtime_job",
+       origin: "platform_runtime_job",
        worker: "AgenticAssistantPlatformVe.Chat.Workers.TurnWorker",
        job_id: 123,
        turn_id: "chat_turn_safe",
@@ -75,7 +75,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosisTest do
      }},
     {"workflow_step_failed",
      %{
-       origin: "hub_workflow_step",
+       origin: "platform_workflow_step",
        turn_id: "chat_turn_safe",
        stage: "answer",
        state: "failed",
@@ -132,7 +132,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosisTest do
 
     workflow_grounding =
       FailureDiagnosis.diagnose(%{
-        origin: "hub_workflow_step",
+        origin: "platform_workflow_step",
         state: "failed",
         stage: "final_answer",
         contract_failure: "unsupported_grounding_claims",
@@ -142,7 +142,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.FailureDiagnosisTest do
 
     workflow_retry_economics =
       FailureDiagnosis.diagnose(%{
-        origin: "hub_workflow_step",
+        origin: "platform_workflow_step",
         state: "failed",
         stage: "answer",
         failure_category: "retry_economics",

@@ -1191,7 +1191,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations do
       metadata = turn.metadata || %{}
 
       %{
-        origin: "hub_turn_lifecycle",
+        origin: "platform_turn_lifecycle",
         turn_id: turn.public_id,
         worker:
           if(metadata["timeout_layer"] == "backend_watchdog", do: inspect(TurnDeadlineWorker)),
@@ -1226,7 +1226,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations do
       metadata = Map.get(step, :metadata, %{}) || %{}
 
       %{
-        origin: "hub_workflow_step",
+        origin: "platform_workflow_step",
         turn_id: step.turn_id,
         worker: nil,
         job_id: nil,
@@ -1259,7 +1259,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations do
       |> Enum.filter(&is_map/1)
       |> Enum.map(fn warning ->
         %{
-          origin: "hub_runtime_warning",
+          origin: "platform_runtime_warning",
           turn_id: turn.public_id,
           worker: inspect(TurnWorker),
           job_id: nil,
@@ -1299,7 +1299,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations do
         latest_error = job.errors |> List.wrap() |> List.last() |> safe_job_error()
 
         %{
-          origin: "hub_runtime_job",
+          origin: "platform_runtime_job",
           turn_id: Map.get(turn_ids_by_internal_id, to_string(job.args["chat_turn_id"])),
           worker: job.worker,
           job_id: job.id,

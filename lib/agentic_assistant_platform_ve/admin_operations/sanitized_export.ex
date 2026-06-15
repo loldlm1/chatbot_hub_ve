@@ -17,7 +17,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExport do
   alias AgenticAssistantPlatformVe.Widget
   alias AgenticAssistantPlatformVe.Widget.Settings, as: WidgetSettings
 
-  @contract "chatbot_hub_ve_admin_export"
+  @contract "agentic_assistant_platform_ve_admin_export"
   @version 1
   @maximum_rows 100
   @maximum_depth 8

@@ -1,6 +1,6 @@
 defmodule AgenticAssistantPlatformVe.LLM.Providers.OpenRouter.UsageNormalizer do
   @moduledoc """
-  Normalizes OpenRouter usage and generation accounting into safe hub fields.
+  Normalizes OpenRouter usage and generation accounting into safe platform fields.
 
   OpenRouter response bodies and generation details may include provider-owned
   token and cost accounting. This module stores only compact counters and cost

@@ -34,7 +34,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SanitizedExportTest do
       assert result.filename =~ ".json"
 
       decoded = Jason.decode!(result.content)
-      assert decoded["contract"] == "chatbot_hub_ve_admin_export"
+      assert decoded["contract"] == "agentic_assistant_platform_ve_admin_export"
       assert decoded["version"] == 1
       assert decoded["tenant"]["public_id"] == scope.tenant_public_id
 

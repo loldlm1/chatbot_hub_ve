@@ -3,10 +3,10 @@ defmodule Mix.Tasks.Accounts.CreateOperator do
 
   alias AgenticAssistantPlatformVe.Accounts
 
-  @shortdoc "Creates or updates an internal hub operator account"
+  @shortdoc "Creates or updates an internal platform operator account"
 
   @moduledoc """
-  Creates or updates an internal hub operator account.
+  Creates or updates an internal platform operator account.
 
       mix accounts.create_operator --email owner@example.com --password "long-password"
 

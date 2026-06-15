@@ -54,7 +54,7 @@ When instructions conflict, use this order:
 - OTP app: `agentic_assistant_platform_ve`.
 - Elixir namespace: `AgenticAssistantPlatformVe`.
 - First vertical: e-commerce.
-- Product boundary: private multi-tenant chatbot hub, not only an e-commerce app.
+- Product boundary: private multi-tenant assistant platform, not only an e-commerce app.
 - API style: REST JSON v1 plus Phoenix LiveView admin.
 - Database: PostgreSQL with `pgvector`, `pg_trgm`, `citext`, and `pgcrypto`.
 - Durable jobs: Oban.
@@ -94,7 +94,7 @@ Core contexts include `Accounts`, `Tenants`, `ApiKeys`, `Chat`, `LLM`, `RAG`,
 `Usage`, and `Audit`.
 
 E-commerce contexts include `Ecommerce`, `Catalog`, and
-`EcommerceIntegrations`. Keep reusable hub code in core contexts and
+`EcommerceIntegrations`. Keep reusable platform code in core contexts and
 e-commerce-specific code under explicit e-commerce, catalog, or integration
 contexts.
 

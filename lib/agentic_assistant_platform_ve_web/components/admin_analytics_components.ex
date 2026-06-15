@@ -132,7 +132,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAnalyticsComponents do
               value={
                 format_latency_pair(@analytics.summary.wall_p50_ms, @analytics.summary.wall_p95_ms)
               }
-              detail="End-to-end Hub attempt time · milliseconds"
+              detail="End-to-end Platform attempt time · milliseconds"
             />
             <.metric
               label="Provider latency p50 / p95"

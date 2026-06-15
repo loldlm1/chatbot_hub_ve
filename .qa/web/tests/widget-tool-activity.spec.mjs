@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const HUB_URL = process.env.HUB_URL || "http://127.0.0.1:4000";
+const PLATFORM_URL = process.env.PLATFORM_URL || "http://127.0.0.1:4000";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_tool_activity_smoke";
 const SESSION_ID = "chat_sess_tool_activity_smoke";
 const TURN_ID = "chat_turn_tool_activity_smoke";
@@ -27,7 +27,7 @@ function activeSnapshot() {
     session: {
       id: SESSION_ID,
       status: "active",
-      origin: HUB_URL,
+      origin: PLATFORM_URL,
       metadata: {},
       last_seen_at: NOW,
       expires_at: EXPIRES_AT
@@ -67,7 +67,7 @@ function completedSnapshot() {
     session: {
       id: SESSION_ID,
       status: "active",
-      origin: HUB_URL,
+      origin: PLATFORM_URL,
       metadata: {},
       last_seen_at: NOW,
       expires_at: EXPIRES_AT
@@ -108,7 +108,7 @@ test("widget renders planner tool activity as transient status", async ({ page }
 
   let completed = false;
 
-  await page.route(`${HUB_URL}/api/v1/widget/config**`, async (route) => {
+  await page.route(`${PLATFORM_URL}/api/v1/widget/config**`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -116,7 +116,7 @@ test("widget renders planner tool activity as transient status", async ({ page }
     });
   });
 
-  await page.route(`${HUB_URL}/api/v1/widget/sessions/${SESSION_ID}**`, async (route) => {
+  await page.route(`${PLATFORM_URL}/api/v1/widget/sessions/${SESSION_ID}**`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -124,7 +124,7 @@ test("widget renders planner tool activity as transient status", async ({ page }
     });
   });
 
-  await page.goto(`${HUB_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}`, {
+  await page.goto(`${PLATFORM_URL}/widget/v1/frame?tenant_public_id=${TENANT_PUBLIC_ID}`, {
     waitUntil: "domcontentloaded"
   });
 

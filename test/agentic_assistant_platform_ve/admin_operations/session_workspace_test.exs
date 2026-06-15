@@ -160,12 +160,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspaceTest do
         primary_diagnosis: %{category: "runtime_worker_crash"},
         runtime_diagnostics: [
           %{
-            origin: "hub_runtime_job",
+            origin: "platform_runtime_job",
             state: "discarded",
             diagnosis: %{category: "runtime_worker_crash"}
           },
           %{
-            origin: "hub_turn_lifecycle",
+            origin: "platform_turn_lifecycle",
             state: "failed",
             failure_category: "backend_turn_deadline",
             timeout_layer: "backend_watchdog",

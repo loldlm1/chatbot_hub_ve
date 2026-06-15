@@ -12,7 +12,7 @@ between direct answers, planned answers, and planned tool answers.
 Final chat answers also use a strict structured presentation contract so the
 same provider call chooses the shopper-visible answer text, whether cards should
 be absent/related/recommended, and the ordered internal citation keys for any
-cards the hub may safely expose.
+cards the platform may safely expose.
 
 ## Initial Provider Strategy
 
@@ -157,10 +157,10 @@ all windows are capped at 31 inclusive days.
   must not be combined into one generic success rate.
 - Terminal failure means the cohort contains a failed/retrying attempt and no
   success inside the selected window.
-- Wall latency is the Hub attempt duration. Provider latency is the separately
+- Wall latency is the Platform attempt duration. Provider latency is the separately
   stored provider-reported elapsed time. Provider time is partial when absent
   and must never be replaced with wall time.
-- Estimated cost is the price snapshot written by the Hub at attempt time.
+- Estimated cost is the price snapshot written by the Platform at attempt time.
   Provider actual cost is separately normalized provider usage. Aggregates use
   integer micros and `Decimal`; missing provider cost remains missing coverage.
 - Prompt-budget utilization is measured only when a safe context manifest has
@@ -460,7 +460,7 @@ the request. The app still validates selected-card limits after parsing, so this
 does not loosen the local presentation contract. Cerebras also rejects requests
 that combine `tools` with `response_format`. Phase 22 avoids that conflict by
 removing provider tool calls from the normal widget workflow: the planner emits
-a structured discovery plan, the hub runs `search_products` when needed,
+a structured discovery plan, the platform runs `search_products` when needed,
 deterministically enriches merged candidates with available live facts
 server-side, and the final answer phase sends the strict schema with provider
 tools disabled. The same logical workflow is used for OpenRouter and Cerebras.
@@ -881,7 +881,7 @@ can be audited together without exposing prompt or provider payload data.
 
 ## Phase 6 Boundary Rules
 
-- Use hub-owned structs for requests, messages, responses, usage, errors, retries, and attempts.
+- Use platform-owned structs for requests, messages, responses, usage, errors, retries, and attempts.
 - Keep LangChain/provider structs inside `AgenticAssistantPlatformVe.LLM` adapters.
 - Store LLM attempt metadata, not raw prompts or raw provider payloads.
 - Retry only typed transient errors with the same compact request.

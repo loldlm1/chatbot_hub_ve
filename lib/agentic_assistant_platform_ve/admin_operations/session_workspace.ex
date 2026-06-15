@@ -194,7 +194,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.SessionWorkspace do
   defp memory_counts(%{counts: counts}) when is_map(counts), do: counts
   defp memory_counts(_memory), do: %{summaries: 0, peer_cards: 0, observations: 0, conclusions: 0}
 
-  defp runtime_worker_failure?(%{origin: "hub_runtime_job", state: state})
+  defp runtime_worker_failure?(%{origin: "platform_runtime_job", state: state})
        when state in ["discarded", "retryable"],
        do: true
 

@@ -668,7 +668,7 @@ defmodule AgenticAssistantPlatformVe.Operations.OpenRouterModelValidator do
 
   defp validation_session(%Scope{} = scope) do
     Chat.start_session(scope, %{
-      origin: "https://validation.chatbothub.local",
+      origin: "https://validation.agentic-assistant-platform.local",
       metadata: %{"purpose" => "openrouter_model_validation"}
     })
   end

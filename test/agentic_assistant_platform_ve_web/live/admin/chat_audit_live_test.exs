@@ -216,7 +216,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ChatAuditLiveTest do
     assert html =~ "Retry and fallback"
     assert html =~ "Strict schema"
     assert html =~ "Native tool loop"
-    assert html =~ "Hub runtime"
+    assert html =~ "Platform runtime"
     assert html =~ "Prompt, workflow, and structured evidence"
     assert html =~ "Raw safe turn metadata"
     assert html =~ "invalid_json"
