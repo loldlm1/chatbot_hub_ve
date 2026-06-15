@@ -5,6 +5,12 @@ so **Agentic Assistant Platform VE** can sync catalog/policy data and query live
 facts. `ChatbotHubVe` remains the current Phoenix runtime namespace during
 Phase 54.
 
+Phase 55 renames this public integration contract without keeping old route or
+header aliases while the system remains development/staging-only. The target
+contract path/header are `/agentic-assistant-platform/v1/*` and
+`X-Agentic-Assistant-Platform-Timestamp`. Spree Store VE must be updated in the
+same phase so staging reads continue to work.
+
 The first implementation example will be Spree Store VE, but the contract must remain framework-neutral.
 
 The platform calls these endpoints as an outbound server-to-server client.
@@ -43,7 +49,7 @@ Minimal widget snippet shape:
 
 ### E-Commerce Developer Setup
 
-1. Implement the read-only endpoints listed in this contract under `/chatbot-hub/v1`. The path is a compatibility contract name, not the product identity.
+1. Implement the read-only endpoints listed in this contract under the active platform contract path. During Phase 54 this path is `/chatbot-hub/v1`; Phase 55 renames it to `/agentic-assistant-platform/v1` with no old-name alias.
 2. Add a source-admin flow that creates read-only platform bearer tokens, shows the raw value once, stores only a digest or equivalent verification data, and supports revocation/rotation.
 3. Require server-side bearer authentication on every contract endpoint except a deliberately public health endpoint if your deployment policy allows it.
 4. Return product pages with stable `external_id`, pagination context, `updated_at`, and `checksum` values so the platform can perform idempotent sync.
@@ -93,6 +99,9 @@ Authorization: Bearer <integration_token>
 X-Chatbot-Hub-Timestamp: 2026-05-07T00:00:00Z
 X-Idempotency-Key: tenant-event-id
 ```
+
+After Phase 55, replace `X-Chatbot-Hub-Timestamp` with
+`X-Agentic-Assistant-Platform-Timestamp`.
 
 The integration token is server-only. It must never be sent to storefront browsers, templates, LiveView assigns, JavaScript payloads, logs, telemetry, or errors.
 

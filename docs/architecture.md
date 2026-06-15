@@ -13,6 +13,15 @@ The OTP app name remains `chatbot_hub_ve` and the Elixir namespace remains
 `ChatbotHubVe` during Phase 54. See `docs/platform-rebrand.md` for the technical
 rename gate.
 
+Phase 55 changes the technical namespace to `agentic_assistant_platform_ve` /
+`AgenticAssistantPlatformVe` and removes old public `ChatbotHub` / `chv` names
+without aliases while the system is still development/staging-only. Staging
+coordination includes Spree Store VE so the storefront widget and read-only
+e-commerce contract move together. The target public contract uses
+`window.AgenticAssistantPlatformVeWidget`, `aapv:*` browser event/storage names,
+`.aapv-*` DOM/CSS hooks, `/agentic-assistant-platform/v1/*`, and
+`X-Agentic-Assistant-Platform-Timestamp`.
+
 ## Core Boundaries
 
 - `Accounts`: internal operators and admin authentication.
@@ -124,6 +133,9 @@ API name, postMessage event names, localStorage keys, DOM/CSS hooks used by
 tests, API payloads, public error codes, and SSE event names. Do not change
 those contracts as part of internal refactors unless the change is explicitly
 planned with compatibility and staging QA.
+
+Phase 55 is the explicit contract-change phase. It does not keep old public
+aliases; tests and staging snippets should assert the renamed contract.
 
 Current widget contract inventory:
 

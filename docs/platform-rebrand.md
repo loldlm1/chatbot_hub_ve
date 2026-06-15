@@ -66,21 +66,31 @@ The Phase 55 inventory must cover:
 - widget globals, storage keys, CSS hooks, and public paths
 - tests, docs, scripts, and examples
 
-If public widget contracts are renamed, Phase 55 must provide aliases or an
-explicit migration plan so existing staging snippets do not break silently.
+Phase 55 execution removes old public runtime names instead of keeping aliases.
+This is safe only while the system remains development/staging-only. If
+production traffic exists before Phase 55 finishes, stop and write a new
+compatibility plan.
 
-Inventory from the Sprint 13 rename gate classifies these as public
-compatibility surfaces that require aliases before any removal:
+Phase 55 target public names:
 
-- `/widget/v1/embed.js` and `/widget/v1/frame`.
-- `window.ChatbotHubVeWidget`.
-- `chv:*` storage/event names, `.chv-*` DOM/CSS hooks, `#chv-widget-root`, and
-  `#chv-widget-iframe-container`.
-- `data-chatbot-hub-*` and `data-hub-origin` script attributes.
-- `/chatbot-hub/v1/*` e-commerce contract paths and
-  `X-Chatbot-Hub-Timestamp`.
-- Existing token prefixes and external smoke/env names such as
-  `CHATBOT_HUB_STOREFRONT_URL` and `bin/chatbot-hub-widget-smoke`.
+- Widget global: `window.AgenticAssistantPlatformVeWidget`.
+- Widget storage/event prefix: `aapv:*`.
+- Widget DOM/CSS hooks: `.aapv-*`, `#aapv-widget-root`, and
+  `#aapv-widget-iframe-container`.
+- Branded widget attributes: `data-platform-origin` and
+  `data-agentic-assistant-platform-*`.
+- E-commerce read-only contract path/header:
+  `/agentic-assistant-platform/v1/*` and
+  `X-Agentic-Assistant-Platform-Timestamp`.
+- Token prefixes: `aapv_wgt_*`, `aapv_int_*`, and Spree-owned
+  `spv_aapv_*`.
+- External smoke/env names: `AGENTIC_ASSISTANT_PLATFORM_*`,
+  `bin/agentic-assistant-platform-contract-smoke`, and
+  `bin/agentic-assistant-platform-widget-smoke`.
+
+Name-neutral paths such as `/widget/v1/embed.js`, `/widget/v1/frame`, and
+`/api/v1/widget/*` may stay if implementation confirms they do not carry old
+product naming.
 
 ## Non-Goals
 
