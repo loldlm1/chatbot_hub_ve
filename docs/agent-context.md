@@ -1,0 +1,54 @@
+# Agent Context Map
+
+Use this map to choose the smallest useful project context before editing.
+Reusable workflow rules live in installed Codex skills; this repo keeps only
+project-specific product, security, integration, and deployment context.
+
+## Default Context
+
+- `AGENTS.md`: always-loaded project invariants, skill routing, verification
+  expectations, and current documentation map.
+- `README.md`: setup, boot, local credentials, admin bootstrap, widget setup,
+  RAG/LLM local commands, and high-level architecture notes.
+- `docs/architecture.md`: core boundaries, widget runtime, prompt ownership,
+  data strategy, tenant scope convention, and token boundary.
+- `docs/security.md`: tenant/organization isolation, token classes, admin
+  operations, widget API, message data, AgentMemory, LLM, RAG, usage, and
+  e-commerce contract boundaries.
+
+## Task-Specific Context
+
+- E-commerce integration or Spree Store VE contract work:
+  `docs/ecommerce-integration-contract.md`.
+- LLM provider routing, model admission, prompt/runtime evaluation, or
+  OpenRouter work: `docs/llm-provider-evaluation.md`.
+- Organization/tenant/assistant architecture:
+  `docs/organization-tenant-model.md` and `docs/db-architecture-v1.md`.
+- Product rename or namespace work: `docs/platform-rebrand.md`.
+- Staging deploy, staging QA, Kamal, runtime secrets, or production smoke:
+  `docs/deployment/staging-runbook.md`.
+- Current roadmap status and phase links: `docs/next-integration-roadmap.md`.
+- Older sprint-plan execution references:
+  `docs/planner-execution-discipline.md`.
+
+## Historical Archives
+
+`docs/archive/` contains completed phase plans and closure notes. Keep these
+files tracked and present because the roadmap and later plans reference them.
+They are intentionally excluded from broad default `rg` searches to avoid
+context noise.
+
+When a current plan or doc references an archived plan, read the exact path
+explicitly:
+
+```bash
+sed -n '1,220p' docs/archive/phase-47-planned-tool-answer-evidence-review-and-xml-audit-plan.md
+```
+
+Search archived history intentionally with `--no-ignore`:
+
+```bash
+rg --no-ignore "Phase 47" docs/archive
+```
+
+Do not delete or untrack archived plans as part of documentation compaction.

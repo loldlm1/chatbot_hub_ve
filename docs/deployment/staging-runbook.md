@@ -1685,7 +1685,7 @@ For general Hub app smoke checks that are not specific to the storefront widget,
 you can still generate a temporary harness outside the repo:
 
 ```bash
-bash /home/loldlm/.agents/skills/token-efficient-web-qa/scripts/qa-bootstrap.sh \
+bash /home/loldlm/.codex/skills/token-efficient-web-qa/scripts/qa-bootstrap.sh \
   --dir /tmp/chatbot_hub_ve-web-qa \
   --url http://82.39.186.26:34160 \
   --package-manager npm
@@ -1698,7 +1698,7 @@ npx playwright install chromium
 Run compact smoke checks:
 
 ```bash
-bash /home/loldlm/.agents/skills/token-efficient-web-qa/scripts/qa-run.sh \
+bash /home/loldlm/.codex/skills/token-efficient-web-qa/scripts/qa-run.sh \
   --dir /tmp/chatbot_hub_ve-web-qa \
   --url http://82.39.186.26:34160 \
   --browsers chromium
