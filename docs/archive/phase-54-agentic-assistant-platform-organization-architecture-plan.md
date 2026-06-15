@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-14  
 **Estimated Complexity**: Critical / Security-Sensitive  
-**Status**: In progress
+**Status**: Completed 2026-06-15
 
 ## Overview
 
@@ -1497,6 +1497,90 @@ tenant and organization widgets, and hand off safe evidence.
     credential-bearing URLs.
 - **Validation**:
   - Proofread changed docs.
+
+### Sprint 14 Execution Handoff
+
+**Status**: Completed 2026-06-15.
+
+**Sprints 11-13 SWE review**:
+
+- Found and fixed one Sprint 11 integration issue before Sprint 14 closeout:
+  workflow-step completion now verifies the linked LLM attempt belongs to the
+  same runtime scope and session/turn before persisting the step completion.
+  Commit: `c609c27 Fix Sprint 11 workflow step attempt ownership`.
+- Sprint 12 product-facing rebrand stayed correctly bounded to copy/docs/admin
+  identity and did not rename OTP/module/widget compatibility surfaces.
+- Sprint 13 correctly isolated the full technical namespace rename into Phase
+  55 and left Phase 54 final QA free from hidden rename scope.
+
+**Sprint 14 implementation**:
+
+- Added `Seeds.phase54_staging_setup/1` and
+  `Seeds.phase54_staging_setup!/1` for the explicit Phase 54 staging
+  organization fixture.
+- Added `mix chatbot_hub_ve.phase54.staging_setup` with an explicit
+  `--reveal-token` option for one-time organization widget token handoff.
+- Updated the staging runbook with Phase 54 setup, idempotency, and token
+  handling boundaries.
+
+**Local validation**:
+
+- `mix test test/chatbot_hub_ve/seeds_test.exs` passed.
+- Focused Phase 54 suite passed: organizations, assistants, RAG retrieval/live
+  facts, chat ownership/runtime, organization widget, tenant widget, and owner
+  organization LiveView tests; 116 tests, 0 failures.
+- `git diff --check` passed.
+- `mix precommit` passed; 1067 tests, 0 failures. The module-size report still
+  prints existing warnings but did not fail the quality gate.
+- `MIX_ENV=test mix run .qa/web/support/admin_phase_54_local.exs` passed; 2
+  Playwright tests, 0 failures.
+
+**Staging validation**:
+
+- Staging deployed after sourcing the staging env so OpenRouter runtime config
+  could read `OPENROUTER_API_KEY`. Live QA first ran on
+  `c609c27f43892517e7c7dcde0b70173937fc39c2_uncommitted_02d30d28a10a7901`;
+  after the Sprint 14 commit, staging was redeployed to a committed image and
+  reported healthy.
+- `kamal app exec -d staging -p --reuse "bin/migrate"` reported migrations
+  already up after the final deploy.
+- `GET http://82.39.186.26:34160/up` returned
+  `{"status":"ok","app":"chatbot_hub_ve"}`.
+- Phase 54 fixture created organization `org_gmigpZRsXWS8Y6MM`, two tenant
+  stores, four synthetic active catalog documents, one organization catalog
+  assistant, enabled organization widget settings, and an organization widget
+  key generated only through the explicit reveal command.
+- Allowed organization widget preflight from
+  `http://82.39.186.26:34159` returned `204`.
+- Disallowed organization widget origin was blocked with a safe auth failure.
+- One real OpenRouter organization runtime turn completed on staging for session
+  `chat_sess_z4xZJjciXSAx5rK-LxY4BCq-` and turn
+  `chat_turn_poVD4B7kqggEKHjdVrBTXa9-`. It recorded two successful
+  organization-scoped OpenRouter attempts with model
+  `google/gemini-3.1-flash-lite-20260507`: planner and final answer.
+- The live OpenRouter turn returned four public citations across both seeded
+  stores: Phase 54 QA Principal Store and Phase 54 QA Sucursal Store.
+- The same live session was readable through the organization widget session
+  API from the allowed origin; the public snapshot showed one completed turn,
+  two messages, four citations, and both safe store labels.
+- Existing tenant staging widget shell smoke passed in Chromium:
+  `npm --prefix .qa/web test -- --project=chromium --reporter=dot tests/staging-widget.spec.mjs -g "staging storefront renders a healthy Hub widget shell"`.
+- A compact staging organization widget browser smoke from the e-commerce
+  origin passed: config `200`, session `201`, turn stream `200`, product cards
+  rendered, composer re-enabled, and the raw token was not present in the iframe
+  URL.
+
+**Release notes and residual risk**:
+
+- The public organization widget HTTP endpoint intentionally does not accept
+  provider or route selection from browser params. The live OpenRouter quota
+  check was executed through the same organization runtime/session records via
+  release eval with a validated server-side route override; the browser widget
+  smoke separately verified the public HTTP/widget path.
+- Phase 55 remains the recommended place for the full technical namespace and
+  release-command rename.
+- Final staging now runs the committed Sprint 14 image instead of an
+  `_uncommitted_` tag.
 
 ## Testing Strategy
 

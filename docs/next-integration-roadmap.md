@@ -178,14 +178,15 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-53-agentic-workflow-capability-routing-and-retry-economics-plan.md`.
 - Phase 54 Agentic Assistant Platform Organization Architecture:
-  in progress. Sprints 1-12 are complete: product rebrand framing,
+  complete. Sprints 1-14 delivered product rebrand framing,
   organization/tenant model, DB architecture V1, compact diagrams,
-  Organizations, agentic assistants, runtime assistant scopes, cross-tenant
-  RAG, organization widget credentials and runtime, owner diagnostics, a
-  Sprints 1-9 SWE review, organization agentic runtime completion, and
-  product-facing rebrand completion. Remaining work covers the Phase 55
-  technical rename gate and final QA/deploy/staging QA. Detailed implementation
-  plan lives at
+  Organizations, role-specific agentic assistants, runtime assistant scopes,
+  cross-tenant RAG/live-facts presentation, organization widget credentials and
+  runtime, owner diagnostics, Sprints 1-9 and 11-13 SWE reviews, organization
+  agentic runtime completion, product-facing rebrand completion, the Phase 55
+  technical rename gate, final local QA, staging deploy, and staging
+  organization widget QA with safe OpenRouter audit proof. Detailed
+  implementation plan archived at
   `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`.
 - Phase 55 Technical Namespace Rebrand: planned/deferred until explicitly
   approved. Detailed implementation plan archived at

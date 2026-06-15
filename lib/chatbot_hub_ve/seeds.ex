@@ -8,12 +8,82 @@ defmodule ChatbotHubVe.Seeds do
   after deploy.
   """
 
+  import Ecto.Query
+
+  alias ChatbotHubVe.Assistants
+  alias ChatbotHubVe.Assistants.KnowledgeScope
+  alias ChatbotHubVe.Catalog
+  alias ChatbotHubVe.Ecommerce.ConnectionSetting
+  alias ChatbotHubVe.Ecommerce.Product
   alias ChatbotHubVe.LLM.OpenRouterCatalog
   alias ChatbotHubVe.LLM.OpenRouterModel
+  alias ChatbotHubVe.OrganizationWidget
+  alias ChatbotHubVe.Organizations
+  alias ChatbotHubVe.Organizations.Organization
+  alias ChatbotHubVe.Organizations.OrganizationOrigin
   alias ChatbotHubVe.Repo
+  alias ChatbotHubVe.Tenants
+  alias ChatbotHubVe.Tenants.Scope
+  alias ChatbotHubVe.Tenants.Tenant
+  alias ChatbotHubVe.Tenants.TenantOrigin
 
   @app :chatbot_hub_ve
   @seed_contract "phase51_sprint16_model_catalog"
+  @phase54_seed_contract "phase54_staging_organization_widget_setup"
+  @phase54_default_origin "http://82.39.186.26:34159"
+  @phase54_default_organization_name "Phase 54 QA Mall"
+  @phase54_default_tenants [
+    %{
+      name: "Phase 54 QA Principal Store",
+      source_store_id: "phase54-main-store",
+      base_url: "https://phase54-main.example.com",
+      products: [
+        %{
+          external_id: "phase54_main_red_shoes",
+          name: "Zapatos rojos Phase 54 principal",
+          description: "Zapatos rojos deportivos disponibles en la tienda principal.",
+          price_min: "39.90",
+          price_max: "39.90",
+          categories: ["Calzado", "Deportivo"],
+          tags: ["phase54", "zapatos", "rojos"]
+        },
+        %{
+          external_id: "phase54_main_black_bag",
+          name: "Bolso negro Phase 54 principal",
+          description: "Bolso negro urbano para comparar resultados no relacionados.",
+          price_min: "24.50",
+          price_max: "24.50",
+          categories: ["Accesorios"],
+          tags: ["phase54", "bolso"]
+        }
+      ]
+    },
+    %{
+      name: "Phase 54 QA Sucursal Store",
+      source_store_id: "phase54-branch-store",
+      base_url: "https://phase54-branch.example.com",
+      products: [
+        %{
+          external_id: "phase54_branch_red_shoes",
+          name: "Zapatos rojos Phase 54 sucursal",
+          description: "Zapatos rojos livianos disponibles en la sucursal.",
+          price_min: "42.00",
+          price_max: "42.00",
+          categories: ["Calzado", "Casual"],
+          tags: ["phase54", "zapatos", "rojos"]
+        },
+        %{
+          external_id: "phase54_branch_blue_hat",
+          name: "Gorra azul Phase 54 sucursal",
+          description: "Gorra azul de prueba para validar aislamiento de consultas.",
+          price_min: "12.00",
+          price_max: "12.00",
+          categories: ["Accesorios"],
+          tags: ["phase54", "gorra"]
+        }
+      ]
+    }
+  ]
 
   @static_models [
     %{
@@ -141,6 +211,61 @@ defmodule ChatbotHubVe.Seeds do
     end
   end
 
+  def phase54_staging_setup(opts \\ []) do
+    opts = Keyword.new(opts)
+    {:ok, _started} = Application.ensure_all_started(@app)
+
+    Repo.transaction(fn ->
+      organization =
+        ensure_phase54_organization!(
+          Keyword.get(opts, :organization_name, @phase54_default_organization_name)
+        )
+
+      origin = Keyword.get(opts, :origin, @phase54_default_origin)
+      organization_origin = ensure_organization_origin!(organization, origin)
+
+      tenants =
+        opts
+        |> Keyword.get(:tenants, @phase54_default_tenants)
+        |> Enum.with_index()
+        |> Enum.map(fn {tenant_spec, index} ->
+          ensure_phase54_tenant_bundle!(organization, tenant_spec, origin, index)
+        end)
+
+      assistant = ensure_phase54_assistant!(organization, tenants)
+      settings = ensure_phase54_widget_settings!(organization)
+      token_summary = maybe_create_phase54_widget_token(organization, opts)
+
+      %{
+        phase54_staging: %{
+          seed_contract: @phase54_seed_contract,
+          organization_name: organization.name,
+          organization_public_id: organization.public_id,
+          organization_origin: organization_origin.origin,
+          tenant_count: length(tenants),
+          tenant_public_ids: Enum.map(tenants, & &1.tenant.public_id),
+          source_store_ids: Enum.map(tenants, & &1.connection.source_store_id),
+          assistant_public_id: assistant.public_id,
+          knowledge_scope_tenant_count: length(tenants),
+          widget_settings_enabled: settings.enabled,
+          product_count: Enum.sum(Enum.map(tenants, & &1.product_count)),
+          widget_token: token_summary
+        }
+      }
+    end)
+    |> case do
+      {:ok, summary} -> {:ok, summary}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def phase54_staging_setup!(opts \\ []) do
+    case phase54_staging_setup(opts) do
+      {:ok, summary} -> summary
+      {:error, reason} -> raise format_error(reason)
+    end
+  end
+
   def print_summary({:ok, summary}), do: print_summary(summary)
 
   def print_summary(%{} = summary) do
@@ -152,6 +277,26 @@ defmodule ChatbotHubVe.Seeds do
     IO.puts("  model_catalog.updated_count: #{catalog.updated_count}")
     IO.puts("  model_catalog.route_count: #{catalog.route_count}")
     IO.puts("  model_catalog.routes: #{Enum.join(catalog.route_ids, ",")}")
+
+    :ok
+  end
+
+  def print_phase54_staging_summary({:ok, summary}), do: print_phase54_staging_summary(summary)
+
+  def print_phase54_staging_summary(%{phase54_staging: setup}) do
+    IO.puts("Phase 54 staging setup summary:")
+    IO.puts("  organization.name: #{setup.organization_name}")
+    IO.puts("  organization.public_id: #{setup.organization_public_id}")
+    IO.puts("  organization.origin: #{setup.organization_origin}")
+    IO.puts("  tenants.count: #{setup.tenant_count}")
+    IO.puts("  tenants.public_ids: #{Enum.join(setup.tenant_public_ids, ",")}")
+    IO.puts("  tenants.source_store_ids: #{Enum.join(setup.source_store_ids, ",")}")
+    IO.puts("  assistant.public_id: #{setup.assistant_public_id}")
+    IO.puts("  knowledge_scope.tenant_count: #{setup.knowledge_scope_tenant_count}")
+    IO.puts("  widget_settings.enabled: #{setup.widget_settings_enabled}")
+    IO.puts("  catalog.product_count: #{setup.product_count}")
+    IO.puts("  widget_token.status: #{setup.widget_token.status}")
+    maybe_print_phase54_widget_token(setup.widget_token)
 
     :ok
   end
@@ -204,6 +349,277 @@ defmodule ChatbotHubVe.Seeds do
     |> Enum.reject(&(&1 == ""))
     |> Enum.uniq()
   end
+
+  defp ensure_phase54_organization!(name) do
+    attrs = %{
+      name: name,
+      status: "active",
+      kind: "mall",
+      metadata: %{"seeded_from" => @phase54_seed_contract},
+      settings: %{}
+    }
+
+    case first_by(Organization, :name, name) do
+      %Organization{} = organization ->
+        organization
+        |> Organizations.update_organization(attrs)
+        |> unwrap!()
+
+      nil ->
+        attrs
+        |> Organizations.create_organization()
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_phase54_tenant_bundle!(%Organization{} = organization, spec, origin, index) do
+    spec = Map.new(spec)
+    tenant = ensure_phase54_tenant!(Map.fetch!(spec, :name))
+    scope = Tenants.scope_for_tenant(tenant)
+    _origin = ensure_tenant_origin!(scope, origin)
+
+    _membership =
+      organization
+      |> Organizations.add_tenant(tenant, %{
+        relationship_type: "member",
+        display_order: index,
+        metadata: %{"seeded_from" => @phase54_seed_contract}
+      })
+      |> unwrap!()
+
+    connection = ensure_phase54_connection!(scope, spec)
+    products = ensure_phase54_products!(scope, connection, Map.fetch!(spec, :products))
+
+    %{tenant: tenant, scope: scope, connection: connection, product_count: length(products)}
+  end
+
+  defp ensure_phase54_tenant!(name) do
+    attrs = %{
+      name: name,
+      status: "active",
+      tier: "starter",
+      settings: %{"seeded_from" => @phase54_seed_contract}
+    }
+
+    case first_by(Tenant, :name, name) do
+      %Tenant{} = tenant ->
+        tenant
+        |> Tenants.update_tenant(attrs)
+        |> unwrap!()
+
+      nil ->
+        attrs
+        |> Tenants.create_tenant()
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_organization_origin!(%Organization{} = organization, origin) do
+    normalized_origin = normalize_origin!(OrganizationOrigin, origin)
+
+    case Repo.get_by(OrganizationOrigin,
+           organization_id: organization.id,
+           origin: normalized_origin
+         ) do
+      %OrganizationOrigin{} = existing ->
+        existing
+        |> OrganizationOrigin.changeset(%{origin: normalized_origin, status: "active"})
+        |> Repo.update!()
+
+      nil ->
+        organization
+        |> Organizations.add_origin(%{origin: normalized_origin, status: "active"})
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_tenant_origin!(%Scope{} = scope, origin) do
+    normalized_origin = normalize_origin!(TenantOrigin, origin)
+
+    case Repo.get_by(TenantOrigin, tenant_id: scope.tenant_id, origin: normalized_origin) do
+      %TenantOrigin{} = existing ->
+        existing
+        |> TenantOrigin.changeset(%{origin: normalized_origin, status: "active"})
+        |> Repo.update!()
+
+      nil ->
+        scope
+        |> Tenants.add_origin(%{origin: normalized_origin, status: "active"})
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_phase54_assistant!(%Organization{} = organization, tenant_bundles) do
+    assistant =
+      organization
+      |> Assistants.ensure_default_organization_assistant()
+      |> unwrap!()
+
+    %KnowledgeScope{} = knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+
+    Enum.each(tenant_bundles, fn %{tenant: tenant} ->
+      knowledge_scope
+      |> Assistants.add_scope_tenant(tenant.id,
+        metadata: %{"seeded_from" => @phase54_seed_contract}
+      )
+      |> unwrap!()
+    end)
+
+    Repo.preload(assistant, :default_knowledge_scope, force: true)
+  end
+
+  defp ensure_phase54_widget_settings!(%Organization{} = organization) do
+    organization
+    |> OrganizationWidget.update_settings(%{
+      enabled: true,
+      launcher_label: "Asistente IA",
+      welcome_message: "Hola, puedo ayudarte a buscar productos en las tiendas conectadas.",
+      input_placeholder: "Pregunta por productos",
+      suggested_prompts: [
+        "Busco zapatos rojos",
+        "Que opciones tienen disponibles?"
+      ],
+      primary_color: "#0F8FA3",
+      metadata: %{"seeded_from" => @phase54_seed_contract}
+    })
+    |> unwrap!()
+  end
+
+  defp ensure_phase54_connection!(%Scope{} = scope, spec) do
+    source_store_id = Map.fetch!(spec, :source_store_id)
+
+    attrs = %{
+      name: "#{Map.fetch!(spec, :name)} catalog",
+      provider: "custom",
+      source_store_id: source_store_id,
+      base_url: Map.fetch!(spec, :base_url),
+      status: "active",
+      auth_strategy: "bearer",
+      credential_hint: "phase54 synthetic credential",
+      raw_credential: "phase54-staging-synthetic-token-#{source_store_id}",
+      metadata: %{"seeded_from" => @phase54_seed_contract},
+      settings: %{}
+    }
+
+    case first_connection(scope, source_store_id) do
+      %ConnectionSetting{} = setting ->
+        setting
+        |> ConnectionSetting.update_changeset(attrs)
+        |> Repo.update!()
+        |> ConnectionSetting.redact_credential()
+
+      nil ->
+        scope
+        |> ChatbotHubVe.Ecommerce.create_connection_setting(attrs)
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_phase54_products!(%Scope{} = scope, %ConnectionSetting{} = connection, products) do
+    Enum.map(products, fn attrs ->
+      product = phase54_product(connection, attrs)
+
+      scope
+      |> Catalog.upsert_product(connection, product, enqueue_chunk_index?: false)
+      |> unwrap!()
+      |> elem(1)
+    end)
+  end
+
+  defp phase54_product(%ConnectionSetting{} = connection, attrs) do
+    attrs = Map.new(attrs)
+    external_id = Map.fetch!(attrs, :external_id)
+
+    %Product{
+      contract_version: "2026-05-07",
+      external_id: external_id,
+      variant_ids: ["#{external_id}_default"],
+      locale: "es-VE",
+      slug: external_id,
+      name: Map.fetch!(attrs, :name),
+      description: Map.fetch!(attrs, :description),
+      sku: String.upcase(external_id),
+      categories: Map.get(attrs, :categories, []),
+      tags: Map.get(attrs, :tags, []),
+      options: [],
+      status: "active",
+      purchasable: true,
+      in_stock: true,
+      currency: "USD",
+      price_min: Map.fetch!(attrs, :price_min),
+      price_max: Map.fetch!(attrs, :price_max),
+      popularity_score: "0.0",
+      updated_at: ~U[2026-06-15 00:00:00Z],
+      checksum: "sha256:#{external_id}:#{@phase54_seed_contract}",
+      url: connection.base_url <> "/products/" <> external_id,
+      image_urls: [],
+      metadata: %{"seeded_from" => @phase54_seed_contract}
+    }
+  end
+
+  defp maybe_create_phase54_widget_token(%Organization{} = organization, opts) do
+    if Keyword.get(opts, :reveal_widget_token?, false) do
+      timestamp = DateTime.utc_now(:second) |> DateTime.to_iso8601()
+
+      organization
+      |> OrganizationWidget.create_key(%{
+        name: "Phase 54 staging widget #{timestamp}",
+        metadata: %{"seeded_from" => @phase54_seed_contract}
+      })
+      |> unwrap!()
+      |> then(fn %{widget_key: widget_key, raw_token: raw_token} ->
+        %{
+          status: "created",
+          token_prefix: widget_key.token_prefix,
+          raw_token: raw_token
+        }
+      end)
+    else
+      existing_count =
+        organization
+        |> OrganizationWidget.list_keys(status: "active")
+        |> length()
+
+      %{status: "not_generated", active_key_count: existing_count}
+    end
+  end
+
+  defp maybe_print_phase54_widget_token(%{raw_token: raw_token}) when is_binary(raw_token) do
+    IO.puts("  widget_token.raw_token: #{raw_token}")
+  end
+
+  defp maybe_print_phase54_widget_token(%{active_key_count: count}) do
+    IO.puts("  widget_token.active_key_count: #{count}")
+    IO.puts("  widget_token.raw_token: not generated; rerun with explicit reveal if needed")
+  end
+
+  defp first_by(schema, field, value) do
+    schema
+    |> where([record], field(record, ^field) == ^value)
+    |> order_by([record], asc: record.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  defp first_connection(%Scope{} = scope, source_store_id) do
+    ConnectionSetting
+    |> where([setting], setting.tenant_id == ^scope.tenant_id)
+    |> where([setting], setting.provider == "custom")
+    |> where([setting], setting.source_store_id == ^source_store_id)
+    |> order_by([setting], asc: setting.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  defp normalize_origin!(schema, origin) do
+    case schema.normalize_origin(origin) do
+      {:ok, normalized_origin} -> normalized_origin
+      :error -> raise ArgumentError, "invalid Phase 54 staging origin"
+    end
+  end
+
+  defp unwrap!({:ok, value}), do: value
+  defp unwrap!({:error, reason}), do: raise(format_error(reason))
 
   defp utc_now, do: DateTime.utc_now(:second)
 

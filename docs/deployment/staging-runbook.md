@@ -1569,6 +1569,80 @@ Keep staging and future production values separate. `SPREE_STORE_TOKEN` remains
 only as an explicit external-provider fallback for integrations that cannot yet
 create source-owned tokens through their own admin.
 
+## Phase 54 Organization Widget Setup
+
+Phase 54 adds an explicit staging helper for the organization widget release
+candidate. The default platform seed remains model-catalog-only; this helper is
+run only when an operator intentionally prepares the Phase 54 QA fixture.
+
+The helper creates or updates:
+
+- one active organization,
+- two active tenant stores,
+- tenant and organization origins for `http://82.39.186.26:34159`,
+- organization memberships,
+- the default organization catalog assistant,
+- the assistant knowledge scope for both tenants,
+- enabled organization widget settings,
+- synthetic active catalog documents for deterministic organization RAG QA.
+
+Run the setup without generating a raw widget token:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); ChatbotHubVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\") |> ChatbotHubVe.Seeds.print_phase54_staging_summary()'"
+```
+
+The command is idempotent for the organization, tenants, origins,
+memberships, knowledge scope, widget settings, connections, and synthetic
+catalog records. It prints only public IDs, counts, source-store labels, and
+token status.
+
+Generate a one-time organization widget token only when a QA operator is ready
+to install or run the organization widget smoke:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/chatbot_hub_ve eval 'Application.ensure_all_started(:chatbot_hub_ve); ChatbotHubVe.Seeds.phase54_staging_setup(origin: \"http://82.39.186.26:34159\", reveal_widget_token?: true) |> ChatbotHubVe.Seeds.print_phase54_staging_summary()'"
+```
+
+The second command prints the raw `aap_org_wgt_*` token exactly for that
+handoff. Do not paste it into docs, shell history shared with other operators,
+Kamal secrets, app logs, screenshots, traces, or committed QA artifacts. If the
+token is lost, rerun the explicit reveal command to create a new token and
+revoke stale keys from the owner admin when practical.
+
+For local development, the same helper can be run through Mix:
+
+```bash
+mix chatbot_hub_ve.phase54.staging_setup --origin http://82.39.186.26:34159
+mix chatbot_hub_ve.phase54.staging_setup --origin http://82.39.186.26:34159 --reveal-token
+```
+
+Sprint 14 staging closeout on 2026-06-15 used organization
+`org_gmigpZRsXWS8Y6MM` with two tenant stores and four synthetic active catalog
+documents. Safe validation evidence:
+
+- A final committed image was deployed to staging and reported healthy.
+- `/up` returned `{"status":"ok","app":"chatbot_hub_ve"}`.
+- `bin/migrate` reported migrations already up after deploy.
+- Allowed organization widget preflight from `http://82.39.186.26:34159`
+  returned `204`.
+- Disallowed organization widget origin was blocked with a safe auth failure.
+- A real OpenRouter organization runtime turn completed for session
+  `chat_sess_z4xZJjciXSAx5rK-LxY4BCq-` and turn
+  `chat_turn_poVD4B7kqggEKHjdVrBTXa9-`, with successful planner and final
+  answer attempts on `google/gemini-3.1-flash-lite-20260507`.
+- The public organization widget session API returned one completed turn, two
+  messages, four public citations, and safe store labels for both Phase 54 QA
+  stores.
+- Chromium tenant widget shell smoke passed.
+- Chromium organization widget browser smoke from the e-commerce origin passed:
+  config `200`, session `201`, turn stream `200`, and product cards rendered.
+
+Do not paste the raw organization widget token, synthetic message text,
+provider request/response bodies, hidden reasoning, prompt payloads, or full
+transcripts into this runbook. Record only public IDs, status codes, safe store
+labels, attempt counts, provider/model labels, and aggregate citation counts.
+
 ## Webhook Smoke
 
 After creating a hub integration API key with `integration:catalog:events`, send
