@@ -136,7 +136,7 @@ defmodule AgenticAssistantPlatformVe.Assistants do
          %KnowledgeScope{} = scope <- get_default_knowledge_scope(assistant),
          {:scope, true} <- {:scope, scope.status == "active"},
          :ok <- ensure_scope_owner_active(assistant) do
-      {:ok, list_knowledge_scope_tenant_ids(scope, status: "active")}
+      {:ok, active_scope_tenant_ids(scope, assistant)}
     else
       {:assistant, false} -> {:error, :assistant_inactive}
       nil -> {:error, :knowledge_scope_not_found}
@@ -158,6 +158,34 @@ defmodule AgenticAssistantPlatformVe.Assistants do
     scope
     |> list_scope_tenants(opts)
     |> Enum.map(& &1.tenant_id)
+  end
+
+  defp active_scope_tenant_ids(
+         %KnowledgeScope{} = scope,
+         %Assistant{scope_type: "organization", organization_id: organization_id}
+       ) do
+    KnowledgeScopeTenant
+    |> join(:inner, [scope_tenant], tenant in Tenant, on: tenant.id == scope_tenant.tenant_id)
+    |> join(:inner, [scope_tenant, tenant], membership in OrganizationTenant,
+      on: membership.tenant_id == tenant.id
+    )
+    |> where([scope_tenant, tenant, membership], scope_tenant.knowledge_scope_id == ^scope.id)
+    |> where([scope_tenant, tenant, membership], scope_tenant.status == "active")
+    |> where([scope_tenant, tenant, membership], tenant.status == "active")
+    |> where(
+      [scope_tenant, tenant, membership],
+      membership.organization_id == ^organization_id and membership.status == "active"
+    )
+    |> order_by([scope_tenant, tenant, membership],
+      asc: scope_tenant.priority,
+      asc: scope_tenant.id
+    )
+    |> select([scope_tenant, _tenant, _membership], scope_tenant.tenant_id)
+    |> Repo.all()
+  end
+
+  defp active_scope_tenant_ids(%KnowledgeScope{} = scope, _assistant) do
+    list_knowledge_scope_tenant_ids(scope, status: "active")
   end
 
   def add_scope_tenant(scope, tenant_or_id, attrs \\ %{})

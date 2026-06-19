@@ -1,0 +1,104 @@
+{
+  "products": [
+    {
+      "external_id": "phase56_franela_algodon",
+      "name": "Franela basica de algodon",
+      "description": "Oferta de franela basica de algodon para uso diario en Venezuela.",
+      "sku": "SKU-FRANELA-BASICA",
+      "categories": ["Ropa", "Franelas"],
+      "tags": ["oferta", "algodon", "basico"],
+      "currency": "VES",
+      "price_min": "5311.36",
+      "price_max": "5311.36",
+      "metadata": {
+        "price_reference": {
+          "reference_currency": "USD",
+          "reference_price_min": "8.90",
+          "reference_price_max": "8.90"
+        }
+      }
+    },
+    {
+      "external_id": "phase56_polo_pique",
+      "name": "Polo pique casual",
+      "description": "Nuevo ingreso de polo pique casual para coleccion diaria.",
+      "sku": "SKU-POLO-PIQUE",
+      "categories": ["Ropa", "Polos"],
+      "tags": ["nuevo ingreso", "pique", "casual"],
+      "currency": "VES",
+      "price_min": "9996.11",
+      "price_max": "9996.11",
+      "metadata": {
+        "price_reference": {
+          "reference_currency": "USD",
+          "reference_price_min": "16.75",
+          "reference_price_max": "16.75"
+        }
+      }
+    },
+    {
+      "external_id": "phase56_pantalon_chino",
+      "name": "Pantalon chino arena",
+      "description": "Pantalon chino color arena para oficina y salida casual.",
+      "sku": "SKU-CHINO-ARENA",
+      "categories": ["Ropa", "Pantalones"],
+      "tags": ["arena", "chino", "casual"],
+      "currency": "VES",
+      "price_min": "16948.62",
+      "price_max": "16948.62",
+      "metadata": {
+        "price_reference": {
+          "reference_currency": "USD",
+          "reference_price_min": "28.40",
+          "reference_price_max": "28.40"
+        }
+      }
+    },
+    {
+      "external_id": "phase56_jogger_deleted",
+      "name": "Jogger urbano negro",
+      "description": "Jogger urbano negro que no debe aparecer cuando el origen lo marca eliminado.",
+      "sku": "SKU-JOGGER-NEGRO",
+      "categories": ["Ropa", "Pantalones"],
+      "tags": ["jogger", "urbano", "negro"],
+      "status": "deleted"
+    }
+  ],
+  "cases": [
+    {
+      "name": "offer_franela",
+      "query": "franela algodon oferta",
+      "expected_external_ids": ["phase56_franela_algodon"]
+    },
+    {
+      "name": "new_arrival_polo",
+      "query": "polo pique nuevo ingreso",
+      "expected_external_ids": ["phase56_polo_pique"]
+    },
+    {
+      "name": "category_pantalon",
+      "query": "pantalon chino arena",
+      "expected_external_ids": ["phase56_pantalon_chino"]
+    },
+    {
+      "name": "sku_lookup",
+      "query": "SKU-FRANELA-BASICA",
+      "expected_external_ids": ["phase56_franela_algodon"]
+    },
+    {
+      "name": "deleted_product_excluded",
+      "query": "jogger urbano negro",
+      "expected_external_ids": []
+    },
+    {
+      "name": "no_match",
+      "query": "producto marciano inventado",
+      "expected_external_ids": []
+    },
+    {
+      "name": "empty_query",
+      "query": "",
+      "expected_external_ids": []
+    }
+  ]
+}

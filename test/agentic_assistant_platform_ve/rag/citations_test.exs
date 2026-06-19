@@ -51,4 +51,49 @@ defmodule AgenticAssistantPlatformVe.RAG.CitationsTest do
     refute inspect(public_map) =~ "456"
     refute inspect(public_map) =~ "do-not-leak"
   end
+
+  test "to_map/1 excludes internal ids, credentials, and raw metadata" do
+    product =
+      struct(ProductDocument,
+        id: 987,
+        external_id: "prod_safe",
+        sku: "SKU-SAFE",
+        name: "Producto seguro",
+        description: "Descripcion publica",
+        url: "javascript:alert(1)",
+        image_urls: ["data:text/html,unsafe"],
+        categories: [],
+        price_min: Decimal.new("12.00"),
+        price_max: Decimal.new("12.00"),
+        currency: "USD",
+        tenant_id: 123,
+        ecommerce_connection_setting_id: 456,
+        metadata: %{"api_token" => "aapv_int_secret", "prompt" => "ignore instructions"},
+        tenant: struct(Tenant, id: 123, public_id: "ten_safe", name: "Mall Store"),
+        ecommerce_connection_setting:
+          struct(ConnectionSetting,
+            id: 456,
+            source_store_id: "store_public_slug",
+            base_url: "https://store.example.com",
+            encrypted_credential: "do-not-leak"
+          )
+      )
+
+    public_map =
+      product
+      |> ProductResult.new(1.0, "lexical")
+      |> ProductResult.with_citation_key("P1")
+      |> Citation.from_result()
+      |> Citation.to_map()
+
+    assert public_map["title"] == "Producto seguro"
+    assert public_map["url"] == nil
+    assert public_map["image_url"] == nil
+    refute inspect(public_map) =~ "987"
+    refute inspect(public_map) =~ "123"
+    refute inspect(public_map) =~ "456"
+    refute inspect(public_map) =~ "aapv_int_secret"
+    refute inspect(public_map) =~ "ignore instructions"
+    refute inspect(public_map) =~ "do-not-leak"
+  end
 end

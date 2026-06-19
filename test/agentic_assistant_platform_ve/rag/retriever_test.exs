@@ -4,8 +4,52 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
   alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Catalog
+  alias AgenticAssistantPlatformVe.Organizations
   alias AgenticAssistantPlatformVe.RAG
   alias AgenticAssistantPlatformVe.Tenants
+
+  @phase56_cases_path "test/support/fixtures/rag/phase_56_search_cases.json"
+
+  test "retrieve_products/3 satisfies Phase 56 Spanish storefront golden cases" do
+    scope = scope_fixture()
+    outside_scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+    outside_setting = connection_setting_fixture(outside_scope)
+    fixture = phase56_fixture()
+
+    seed_phase56_products(scope, setting, fixture["products"])
+
+    assert {:ok, {:inserted, _outside_document}} =
+             Catalog.upsert_product(
+               outside_scope,
+               outside_setting,
+               ecommerce_product(
+                 external_id: "phase56_franela_outside",
+                 name: "Franela basica de algodon",
+                 description: "Producto fuera del tenant solicitado."
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    for %{"name" => name, "query" => query, "expected_external_ids" => expected_ids} <-
+          fixture["cases"] do
+      assert {:ok, context} =
+               RAG.retrieve_products(scope, query,
+                 use_chunks: false,
+                 use_embeddings: false,
+                 top_k: 5
+               )
+
+      result_ids = Enum.map(context.results, & &1.product.external_id)
+
+      assert Enum.all?(expected_ids, &(&1 in result_ids)),
+             "Phase 56 case #{name} expected #{inspect(expected_ids)}, got #{inspect(result_ids)}"
+
+      refute "phase56_jogger_deleted" in result_ids
+      refute "phase56_franela_outside" in result_ids
+      refute inspect(context) =~ "aapv_"
+    end
+  end
 
   test "retrieve_products/3 returns tenant-scoped active product citations" do
     scope = scope_fixture()
@@ -160,6 +204,71 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
     refute context.prompt_text =~ "store-outside"
   end
 
+  test "retrieve_products/3 excludes disabled organization memberships at runtime" do
+    active_tenant = tenant_fixture()
+    disabled_membership_tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(active_tenant)
+    disabled_scope = Tenants.scope_for_tenant(disabled_membership_tenant)
+    organization = organization_fixture()
+
+    organization_tenant_fixture(organization, active_tenant)
+    organization_tenant_fixture(organization, disabled_membership_tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, scope.tenant_id)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, disabled_scope.tenant_id)
+    {:ok, _membership} = Organizations.remove_tenant(organization, disabled_scope.tenant_id)
+
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+    assert runtime_scope.allowed_tenant_ids == [scope.tenant_id]
+
+    setting = connection_setting_fixture(scope, source_store_id: "store-active")
+
+    disabled_setting =
+      connection_setting_fixture(disabled_scope, source_store_id: "store-disabled")
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(external_id: "prod_active_org", name: "Camisa blanca mall")
+             )
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               disabled_scope,
+               disabled_setting,
+               ecommerce_product(external_id: "prod_disabled_org", name: "Camisa blanca mall")
+             )
+
+    assert {:ok, context} =
+             RAG.retrieve_products(runtime_scope, "camisa blanca mall", use_chunks: false)
+
+    assert Enum.map(context.results, & &1.product.external_id) == ["prod_active_org"]
+    refute context.prompt_text =~ "store-disabled"
+  end
+
+  test "retrieve_products/3 excludes disabled organization knowledge-scope tenants" do
+    active_tenant = tenant_fixture()
+    disabled_scope_tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(active_tenant)
+    disabled_scope = Tenants.scope_for_tenant(disabled_scope_tenant)
+    organization = organization_fixture()
+
+    organization_tenant_fixture(organization, active_tenant)
+    organization_tenant_fixture(organization, disabled_scope_tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, scope.tenant_id)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, disabled_scope.tenant_id)
+
+    {:ok, _disabled_scope_tenant} =
+      Assistants.remove_scope_tenant(knowledge_scope, disabled_scope.tenant_id)
+
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+    assert runtime_scope.allowed_tenant_ids == [scope.tenant_id]
+  end
+
   test "retrieve_products/3 searches scoped organization chunks without leaking outside tenants" do
     tenant = tenant_fixture()
     outside_tenant = tenant_fixture()
@@ -244,5 +353,33 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
     assert context.retrieval_mode == "none"
     assert context.results == []
     assert context.citations == []
+  end
+
+  defp phase56_fixture do
+    @phase56_cases_path
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  defp seed_phase56_products(scope, setting, products) do
+    Enum.map(products, fn attrs ->
+      attrs = atomize_product_attrs(attrs)
+
+      assert {:ok, {_action, product}} =
+               Catalog.upsert_product(
+                 scope,
+                 setting,
+                 ecommerce_product(attrs),
+                 enqueue_chunk_index?: false
+               )
+
+      product
+    end)
+  end
+
+  defp atomize_product_attrs(attrs) do
+    attrs
+    |> Map.new(fn {key, value} -> {String.to_atom(key), value} end)
+    |> Map.update(:metadata, %{}, & &1)
   end
 end

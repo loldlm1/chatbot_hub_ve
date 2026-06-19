@@ -477,6 +477,24 @@ answers from current Rails catalog data without relying on Rails Python search.
 - **Validation**:
   - Focused assistant/RAG tests.
 
+### Sprint 4 Execution Notes
+
+Implemented on 2026-06-19.
+
+- Added synthetic Phase 56 Spanish storefront search cases for offer, new
+  arrival, category, SKU lookup, deleted-product exclusion, no-match, and empty
+  query behavior.
+- Verified golden cases through tenant-scoped Phoenix retrieval without Rails
+  Python search, browser tests, live LLM calls, or embedding downloads.
+- Strengthened citation and evidence tests so public citation/evidence payloads
+  exclude database IDs, raw metadata, credentials, token-like strings, and
+  unsafe URLs.
+- Fixed organization runtime scope tenant selection so disabled organization
+  memberships are excluded even when a stale knowledge-scope tenant row remains
+  active.
+- Added runtime-scope/RAG regression coverage for disabled organization
+  memberships and disabled knowledge-scope tenants.
+
 ## Sprint 5: Server-Side Storefront Search API For Next.js
 
 **Goal**: Expose a narrow, read-only Phoenix search endpoint that the Next.js

@@ -40,6 +40,30 @@ defmodule AgenticAssistantPlatformVe.Assistants.RuntimeScopeTest do
     assert runtime_scope.allowed_tenant_ids == [tenant.id]
   end
 
+  test "organization runtime scope excludes disabled memberships and scope tenants" do
+    active_tenant = tenant_fixture()
+    disabled_membership_tenant = tenant_fixture()
+    disabled_scope_tenant = tenant_fixture()
+    organization = organization_fixture()
+
+    organization_tenant_fixture(organization, active_tenant)
+    organization_tenant_fixture(organization, disabled_membership_tenant)
+    organization_tenant_fixture(organization, disabled_scope_tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(scope, active_tenant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(scope, disabled_membership_tenant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(scope, disabled_scope_tenant)
+
+    {:ok, _membership} = Organizations.remove_tenant(organization, disabled_membership_tenant.id)
+    {:ok, _scope_tenant} = Assistants.remove_scope_tenant(scope, disabled_scope_tenant.id)
+
+    assert {:ok, %RuntimeScope{} = runtime_scope} =
+             RuntimeScope.from_organization_assistant(assistant)
+
+    assert runtime_scope.allowed_tenant_ids == [active_tenant.id]
+  end
+
   test "rejects inactive organization runtime scopes" do
     organization = organization_fixture()
     {:ok, assistant} = Organizations.ensure_default_assistant(organization)
