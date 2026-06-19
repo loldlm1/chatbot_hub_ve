@@ -192,7 +192,10 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-55-technical-namespace-rebrand-plan.md`.
 - Phase 56 Phoenix RAG/Search Consolidation:
-  in progress; Sprint 1 baseline is complete. Detailed implementation plan archived at
+  complete. Staging is running Phoenix image
+  `967573eff279dfa9b3bd97a3ebabd6009172cde1`; semantic Bumblebee RAG is ready
+  for tenant `ten_b_4zorHBybq1pf-v`; server-side storefront search and the live
+  Rails widget RAG smoke passed. Detailed implementation plan archived at
   `docs/archive/phase-56-phoenix-rag-search-consolidation-plan.md`.
 
 ## Planning Principles

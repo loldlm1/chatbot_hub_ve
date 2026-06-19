@@ -742,6 +742,90 @@ off clear evidence for the next architecture child plan.
   - Proofread docs.
   - `git diff --check` in touched repos.
 
+### Sprint 7 Execution Notes
+
+- Local final gate passed after the staging boot-resilience fix:
+  - Focused embedding tests:
+    `test/agentic_assistant_platform_ve/rag/embeddings/serving_test.exs`,
+    `health_test.exs`, and `providers/bumblebee_test.exs`: 8 tests, 0
+    failures.
+  - `mix format --check-formatted`: passed.
+  - `mix compile --warnings-as-errors`: passed.
+  - `mix precommit`: passed with 1093 tests, 0 failures. The existing
+    module-size warnings remained warnings only.
+- Initial Sprint 7 deploy attempt against the Sprint 6 image
+  `806cbc4461f6466783b798bb8bb64cd2bb0a926e` exposed two staging deployment
+  realities:
+  - Direct `34160:4000` publishing cannot do a zero-downtime boot beside the
+    old container because the port is already allocated.
+  - The app previously crashed if Bumblebee model loading failed during OTP
+    supervision tree construction. The rollback image
+    `104d2a19666978986c9198e66616a8fc2e2b48a3` was restarted immediately and
+    returned Phoenix `/up` to healthy.
+- Added and committed the Sprint 7 boot-resilience fix as
+  `967573e fix: keep rag embedding serving boot tolerant`. The fix keeps
+  semantic RAG readiness visible while allowing Phoenix to boot without an
+  `Nx.Serving` child if model loading is temporarily unavailable.
+- Built and delivered image
+  `ghcr.io/loldlm1/agentic_assistant_platform_ve:967573eff279dfa9b3bd97a3ebabd6009172cde1`
+  with manifest digest
+  `sha256:421b495e14ce2305250b054821b9cf7a9d8a19ceb817b82a0e29f694b01eb892`.
+- Deployed the fixed image with the direct-port sequence:
+  `kamal build deliver -d staging`, stop rollback image, then
+  `kamal app boot -d staging --version 967573eff279dfa9b3bd97a3ebabd6009172cde1`.
+  The new container became healthy on port `34160`.
+- Ran `kamal app exec -d staging --reuse "bin/migrate"` after manual boot:
+  migrations were already up.
+- Cross-service staging health passed:
+  - Phoenix `http://82.39.186.26:34160/up`:
+    `{"status":"ok","app":"agentic_assistant_platform_ve"}`.
+  - Rails `http://82.39.186.26:34159/up`: green health page.
+  - Next.js `http://82.39.186.26:34161/api/health`: `{"status":"ok"}`.
+- Semantic RAG gate for tenant `ten_b_4zorHBybq1pf-v` passed:
+  - Provider: `:bumblebee`.
+  - Model: `sentence-transformers/all-MiniLM-L6-v2`.
+  - `serving_running=true`, `serving_state="running"`.
+  - `active_product_count=126`, `active_products_with_chunks=126`.
+  - Missing chunks, local-hash active chunks, pending chunks, and failed chunks:
+    all `0`.
+  - `semantic_ready=true`, `readiness_reason="ready"`.
+- Server-side storefront search smoke passed with a temporary
+  `integration:catalog:read` key kept inside the remote command:
+  - Endpoint: `POST /api/v1/storefront/search`.
+  - Status: `200`.
+  - Result count: `1`.
+  - Retrieval mode: `lexical`.
+  - Response key allowlist contained safe public product fields only.
+  - Token leak check: `false`.
+  - Temporary smoke token status after the command: `%{"revoked" => 1}`.
+- Browser QA:
+  - Installed the local Playwright Chromium cache because the first opt-in
+    widget smoke was blocked by a missing browser binary.
+  - `PHASE56_WIDGET_RAG_QA=true npm --prefix .qa/web run
+    test:phase-56-widget-rag`: passed 1 test in 17.0s.
+  - Safe output reported tenant `ten_b_4zorHBybq1pf-v`, one product card,
+    request statuses `config=[200,200]`, `sessionCreate=[201]`,
+    `turnStream=[200]`, and zero console/page/request failures.
+  - `npm --prefix .qa/web run test:phase-56-organization-rag`: 1 skipped,
+    because organization public ID and organization widget token fixtures were
+    intentionally not provided.
+
+### Phase 56 Closeout
+
+- Phase 56 completed its Phoenix scope: catalog sync hardening, chunk reindex
+  operations, semantic RAG readiness gates, server-side storefront search API,
+  widget/admin evidence tests, staging deploy, and live Rails storefront widget
+  RAG smoke.
+- Rails Python search inference retirement is ready to plan, but not ready to
+  execute immediately. The next plan should first connect the Next.js storefront
+  to the Phoenix search endpoint as a progressive enhancement and prove VE
+  storefront parity. After that, a dedicated Rails plan can remove or disable
+  `services/search_inference` with a clear rollback path.
+- Recommended next plan remains Next.js VE Commerce Parity. It should consume
+  Phoenix search server-side, keep the integration token out of the browser,
+  preserve Rails-backed fallback behavior, and cover Spanish/VE commerce
+  behavior before any Rails storefront retirement.
+
 ## Testing Strategy
 
 - Documentation-only sprint work:

@@ -59,6 +59,12 @@ Current status:
   `ghcr.io/loldlm1/spree_store_ve:ce8c1417afdb0c7590531b822053f78e9378fc14`.
   The Phoenix staging database was reset and relinked to the Rails staging
   store; the Rails staging database was not reset.
+- Phase 56 Phoenix RAG/Search Consolidation completed on June 19, 2026.
+  Phoenix staging is now running image
+  `ghcr.io/loldlm1/agentic_assistant_platform_ve:967573eff279dfa9b3bd97a3ebabd6009172cde1`.
+  The active tenant `ten_b_4zorHBybq1pf-v` has semantic Bumblebee RAG ready
+  with 126 active products, 126 products with chunks, and zero missing,
+  local-hash, pending, or failed active chunks.
 
 ## Phase 55 Rebrand Staging Closeout
 
@@ -150,18 +156,41 @@ These smokes disable screenshots, traces, and videos. Do not paste raw widget,
 organization widget, or integration token values into docs, shell history,
 screenshots, traces, or committed artifacts.
 
+Latest Phase 56 staging evidence:
+
+- `PHASE56_WIDGET_RAG_QA=true npm --prefix .qa/web run
+  test:phase-56-widget-rag`: passed on June 19, 2026 with one rendered product
+  card, config/session/stream statuses `200/201/200`, and zero browser
+  diagnostics.
+- `npm --prefix .qa/web run test:phase-56-organization-rag`: skipped by
+  default because organization fixture env was not provided.
+- Storefront search smoke passed through
+  `POST http://82.39.186.26:34160/api/v1/storefront/search` using a temporary
+  `integration:catalog:read` key that was revoked by the same command. The
+  response returned status `200`, one safe product result, retrieval mode
+  `lexical`, and no token leakage.
+
 Release observations:
 
-- The first Phoenix boot restarted until the new database finished migrations.
-  Running `bin/migrate` completed the expected Oban schema setup.
-- One transient local embedding model DNS failure appeared during boot; the app
-  recovered and reported healthy.
+- Direct `34160:4000` publishing still requires a short staging maintenance
+  window for app swaps. A normal side-by-side boot collides on the bound port
+  unless the old container is stopped first.
+- The first Phase 56 deploy attempt against image
+  `806cbc4461f6466783b798bb8bb64cd2bb0a926e` was rolled back because the app
+  crashed when Bumblebee model loading failed during startup. The fixed image
+  `967573eff279dfa9b3bd97a3ebabd6009172cde1` keeps Phoenix bootable and marks
+  semantic RAG blocked if serving cannot start.
+- The successful Phase 56 boot downloaded Bumblebee model artifacts into the
+  container cache and then reported healthy. Subsequent semantic RAG checks
+  reported `serving_state="running"` and `semantic_ready=true`.
 - The Rails deploy used normal migrations and accessory restart only. No Rails
   database reset was performed.
 - The immediate Rails rollback image before the rebrand deploy is
   `ghcr.io/loldlm1/spree_store_ve:66251ddb580172ff9171f9dc780e2cfc5c54b1c9`.
   Phoenix rollback across the service/database rename needs explicit operator
   review because Phase 55 intentionally removed old-name compatibility.
+- The immediate Phoenix rollback image before Phase 56 is
+  `ghcr.io/loldlm1/agentic_assistant_platform_ve:104d2a19666978986c9198e66616a8fc2e2b48a3`.
 
 Final live smoke evidence:
 
