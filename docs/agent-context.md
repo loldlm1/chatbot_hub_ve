@@ -28,6 +28,8 @@ project-specific product, security, integration, and deployment context.
 - Staging deploy, staging QA, Kamal, runtime secrets, or production smoke:
   `docs/deployment/staging-runbook.md`.
 - Current roadmap status and phase links: `docs/next-integration-roadmap.md`.
+- Planned Phase 56 Phoenix RAG/Search Consolidation:
+  `docs/archive/phase-56-phoenix-rag-search-consolidation-plan.md`.
 - Older sprint-plan execution references:
   `docs/planner-execution-discipline.md`.
 

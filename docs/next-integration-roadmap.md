@@ -188,9 +188,12 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   organization widget QA with safe OpenRouter audit proof. Detailed
   implementation plan archived at
   `docs/archive/phase-54-agentic-assistant-platform-organization-architecture-plan.md`.
-- Phase 55 Technical Namespace Rebrand: planned/deferred until explicitly
-  approved. Detailed implementation plan archived at
+- Phase 55 Technical Namespace Rebrand:
+  complete. Detailed implementation plan archived at
   `docs/archive/phase-55-technical-namespace-rebrand-plan.md`.
+- Phase 56 Phoenix RAG/Search Consolidation:
+  planned. Detailed implementation plan archived at
+  `docs/archive/phase-56-phoenix-rag-search-consolidation-plan.md`.
 
 ## Planning Principles
 
