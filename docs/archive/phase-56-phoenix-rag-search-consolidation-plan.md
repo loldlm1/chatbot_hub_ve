@@ -385,6 +385,28 @@ the Rails-backed staging tenant.
   - Migration review if a migration is added.
   - `mix ecto.migrate` in local/test if schema changes are made.
 
+### Sprint 3 Execution Notes
+
+Implemented on 2026-06-19.
+
+- Hardened `mix rag.reindex_chunks` with invalid-option checks, positive bounded
+  limits, DB-level product selection limits, summary-only output, and aggregate
+  inline/enqueue failure handling.
+- Hardened `mix rag.semantic_gate` with provider/model/dimension/serving-state
+  output, active product/chunk coverage, active local-hash/pending/failed chunk
+  counts, embedding status/model/dimension maps, and explicit readiness reason.
+- Added `Health.tenant_index_summary/1` stale-index signals:
+  `active_product_count`, `active_products_with_chunks`, and
+  `active_products_missing_chunks`.
+- Deterministic local mode remains supported without model downloads because
+  semantic readiness is not expected unless Bumblebee is configured and enabled.
+- Query/index review: current retrieval queries are covered by tenant/status
+  indexes, `catalog_products_searchable_text_trgm_index`,
+  `rag_chunks_search_vector_index`, and `rag_chunks_embedding_hnsw_index`.
+  No migration was added because Phase 56 does not yet have measured staging
+  evidence showing a missing predicate-specific index, and adding one now would
+  add write cost to catalog/RAG tables without a proven plan benefit.
+
 ## Sprint 4: Retrieval Quality, Grounding, And Safe Evidence
 
 **Goal**: Prove Phoenix retrieval and grounding produce useful, tenant-safe

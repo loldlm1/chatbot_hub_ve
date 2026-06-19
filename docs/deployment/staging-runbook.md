@@ -1883,12 +1883,19 @@ embedding provider was still `local:hash-v1`.
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(Application.get_env(:agentic_assistant_platform_ve, :rag) |> Keyword.take([:embedding_provider, :embedding_model, :embedding_dimensions]))'"
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); IO.inspect(AgenticAssistantPlatformVe.RAG.Embeddings.Health.runtime_summary())'"
 kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); {:ok, scope} = AgenticAssistantPlatformVe.Tenants.fetch_scope_by_public_id(\"ten_...\"); IO.inspect(AgenticAssistantPlatformVe.RAG.Embeddings.Health.tenant_index_summary(scope) |> Map.take([:active_local_hash_chunks, :active_pending_chunks, :active_failed_chunks, :semantic_ready]))'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); Mix.Tasks.Rag.SemanticGate.run([\"--tenant-public-id\", \"ten_...\"])'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); Mix.Tasks.Rag.ReindexChunks.run([\"--tenant-public-id\", \"ten_...\", \"--dry-run\", \"--limit\", \"250\"])'"
 ```
 
 The output must not contain product payloads, prompts, customer messages,
-tokens, or credentials. If Bumblebee is expected and the gate reports active
-`local:hash-v1`, pending, or failed chunks, reindex the tenant from the admin
-RAG page or a safe release command before live LLM QA.
+tokens, or credentials. `rag.semantic_gate` should report `serving_state`,
+`active_product_count`, `active_products_with_chunks`,
+`active_products_missing_chunks`, active local-hash/pending/failed chunk counts,
+and `readiness_reason`. If Bumblebee is expected and the gate reports
+`serving_not_running`, `active_products_missing_chunks`,
+`active_local_hash_chunks`, `active_pending_chunks`, or
+`active_failed_chunks`, reindex the tenant from the admin RAG page or a safe
+`rag.reindex_chunks` command before live LLM QA.
 
 ## Capped Live LLM QA
 
