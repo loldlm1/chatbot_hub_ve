@@ -74,6 +74,13 @@ The normal Spree Store VE path is the e-commerce integration token. `SPREE_STORE
 or any similar runtime env var is a compatibility fallback, not the preferred
 long-term onboarding UX for stores that can manage their own integration tokens.
 
+For Phase 56 staging, the Rails-backed Spree Store VE connection may use
+`SPREE_STORE_TOKEN` as a runtime-env fallback so the Phoenix release can verify
+catalog/RAG/search behavior without printing or storing a raw source token in
+seed output. That fallback is server-side only and should be replaced by the
+normal source-owned read-only token flow when the Spree admin onboarding path is
+ready.
+
 ## Staging QA Checklist
 
 - `/admin/tenants` can create the tenant and redirect to tenant setup.

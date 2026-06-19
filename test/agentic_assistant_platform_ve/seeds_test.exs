@@ -142,4 +142,97 @@ defmodule AgenticAssistantPlatformVe.SeedsTest do
     assert later_summary.widget_token == %{status: "not_generated", active_key_count: 1}
     refute inspect(later_summary) =~ token_summary.widget_token.raw_token
   end
+
+  test "phase56_staging_setup/1 creates an idempotent Spree Store VE staging fixture without raw tokens" do
+    opts = [
+      origin: "https://phase56-store.example.com",
+      tenant_name: "Phase 56 QA Store",
+      source_store_id: "phase56-store",
+      base_url: "https://phase56-store.example.com/",
+      runtime_env_var: "SPREE_STORE_TOKEN"
+    ]
+
+    assert {:ok, %{phase56_staging: first}} = Seeds.phase56_staging_setup(opts)
+
+    assert first.tenant_name == "Phase 56 QA Store"
+    assert String.starts_with?(first.tenant_public_id, "ten_")
+    assert first.tenant_origin == "https://phase56-store.example.com"
+    assert first.widget_settings_enabled == true
+    assert first.connection_provider == "spree_store_ve"
+    assert first.connection_source_store_id == "phase56-store"
+    assert first.connection_base_url == "https://phase56-store.example.com"
+    assert first.connection_credential_source == "runtime_env_var"
+    assert first.connection_credential_status == "configured"
+    assert first.catalog_product_count == 0
+    assert first.active_catalog_product_count == 0
+    assert first.widget_token == %{status: "not_generated", active_key_count: 0}
+    assert first.integration_token == %{status: "not_generated", active_key_count: 0}
+    refute inspect(first) =~ "aapv_wgt_"
+    refute inspect(first) =~ "aapv_int_"
+
+    assert Repo.aggregate(Tenant, :count) == 1
+    assert Repo.aggregate(TenantOrigin, :count) == 1
+    assert Repo.aggregate(Settings, :count) == 1
+    assert Repo.aggregate(ConnectionSetting, :count) == 1
+    assert Repo.aggregate(ProductDocument, :count) == 0
+    assert Repo.aggregate(ApiKey, :count) == 0
+
+    assert {:ok, %{phase56_staging: second}} = Seeds.phase56_staging_setup(opts)
+
+    assert second.tenant_public_id == first.tenant_public_id
+    assert second.connection_provider == "spree_store_ve"
+    assert second.connection_source_store_id == "phase56-store"
+    assert second.widget_token == %{status: "not_generated", active_key_count: 0}
+    assert second.integration_token == %{status: "not_generated", active_key_count: 0}
+
+    assert Repo.aggregate(Tenant, :count) == 1
+    assert Repo.aggregate(TenantOrigin, :count) == 1
+    assert Repo.aggregate(Settings, :count) == 1
+    assert Repo.aggregate(ConnectionSetting, :count) == 1
+    assert Repo.aggregate(ApiKey, :count) == 0
+  end
+
+  test "phase56_staging_setup/1 reveals raw widget and integration tokens only when explicit" do
+    opts = [
+      origin: "https://phase56-token.example.com",
+      tenant_name: "Phase 56 Token QA Store",
+      source_store_id: "phase56-token-store",
+      base_url: "https://phase56-token.example.com"
+    ]
+
+    assert {:ok, %{phase56_staging: safe_summary}} = Seeds.phase56_staging_setup(opts)
+    refute inspect(safe_summary) =~ "aapv_wgt_"
+    refute inspect(safe_summary) =~ "aapv_int_"
+
+    assert {:ok, %{phase56_staging: token_summary}} =
+             Seeds.phase56_staging_setup(
+               opts ++ [reveal_widget_token: true, reveal_integration_token: true]
+             )
+
+    assert token_summary.widget_token.status == "created"
+    assert token_summary.widget_token.active_key_count == 1
+    assert String.starts_with?(token_summary.widget_token.raw_token, "aapv_wgt_")
+
+    assert token_summary.widget_token.token_prefix ==
+             String.slice(token_summary.widget_token.raw_token, 0, 16)
+
+    assert token_summary.integration_token.status == "created"
+    assert token_summary.integration_token.active_key_count == 1
+    assert String.starts_with?(token_summary.integration_token.raw_token, "aapv_int_")
+
+    assert token_summary.integration_token.token_prefix ==
+             String.slice(token_summary.integration_token.raw_token, 0, 16)
+
+    assert Repo.aggregate(ApiKey, :count) == 2
+    stored_keys = Repo.all(ApiKey)
+
+    refute inspect(stored_keys) =~ token_summary.widget_token.raw_token
+    refute inspect(stored_keys) =~ token_summary.integration_token.raw_token
+
+    assert {:ok, %{phase56_staging: later_summary}} = Seeds.phase56_staging_setup(opts)
+    assert later_summary.widget_token == %{status: "not_generated", active_key_count: 1}
+    assert later_summary.integration_token == %{status: "not_generated", active_key_count: 1}
+    refute inspect(later_summary) =~ token_summary.widget_token.raw_token
+    refute inspect(later_summary) =~ token_summary.integration_token.raw_token
+  end
 end

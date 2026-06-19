@@ -83,6 +83,14 @@ catalog writes.
 
 The current `Catalog` boundary stores product-only derived read models. It keeps searchable text, product URLs for citations, checksums, metadata, sync runs, soft deletion state, tenant-scoped product identity, and nullable legacy product embeddings. It does not own the operational catalog; e-commerce systems remain the source of truth. Admin sync controls are intentionally narrow and enqueue known jobs only. Store policies, public API sync controls, and e-commerce mutations are deferred to later phases.
 
+Phase 56 makes this ownership explicit for Spree Store VE. Rails/Spree remains
+the source of truth for product admin, media management, VES/reference price
+calculation, stock, carts, checkout, payment proof, fiscal documents, and order
+state. Phoenix may persist only the derived catalog fields needed for search,
+RAG, public citations, and safe storefront search responses. Any field copied
+into `Catalog` must be treated as stale until the next sync or live-facts call,
+and Phoenix must not mutate Rails commerce state.
+
 ## API Strategy
 
 Use REST JSON v1 for public and server-to-server APIs. GraphQL is deferred because chat, sync, live facts, and webhook workflows map cleanly to REST resources and REST is easier for custom e-commerce integrations.

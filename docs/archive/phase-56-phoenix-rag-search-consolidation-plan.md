@@ -301,6 +301,22 @@ projection deterministic against the current Rails staging backend.
   - Proofread docs.
   - `git diff --check`.
 
+### Sprint 2 Execution Notes
+
+Implemented on 2026-06-19.
+
+- Added `mix agentic_assistant_platform_ve.phase56.staging_setup` for the
+  Spree Store VE staging tenant.
+- Added idempotent `Seeds.phase56_staging_setup/1` and safe summary printing.
+- Default setup reveals no raw widget or integration tokens.
+- Explicit reveal flags create one-time `aapv_wgt_*` or `aapv_int_*` tokens
+  only when an operator requests them.
+- The Phase 56 connection uses provider `spree_store_ve`,
+  `source_store_id=tienda_demo_1`, and server-only `SPREE_STORE_TOKEN` runtime
+  fallback by default.
+- Documented that Phoenix catalog products are derived search/RAG projections;
+  Rails remains operational commerce truth.
+
 ## Sprint 3: RAG Index Health, Reindex Operations, And Query Safety
 
 **Goal**: Make chunk indexing and semantic readiness operationally reliable for

@@ -2,14 +2,14 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   @moduledoc """
   Idempotent platform seed baseline.
 
-  Seeds are intentionally limited to global LLM model catalog data. Operator
-  login setup is handled by release bootstrap/reset from runtime environment.
-  Tenant, widget, origin, and e-commerce connection setup remains owner-managed
-  after deploy.
+  Seeds are intentionally limited to global LLM model catalog data. Explicit
+  staging setup helpers exist for release QA fixtures and keep raw tokens hidden
+  unless a caller deliberately asks for a one-time reveal.
   """
 
   import Ecto.Query
 
+  alias AgenticAssistantPlatformVe.ApiKeys
   alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Assistants.KnowledgeScope
   alias AgenticAssistantPlatformVe.Catalog
@@ -26,6 +26,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   alias AgenticAssistantPlatformVe.Tenants.Scope
   alias AgenticAssistantPlatformVe.Tenants.Tenant
   alias AgenticAssistantPlatformVe.Tenants.TenantOrigin
+  alias AgenticAssistantPlatformVe.Widget
 
   @app :agentic_assistant_platform_ve
   @seed_contract "phase51_sprint16_model_catalog"
@@ -84,6 +85,12 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       ]
     }
   ]
+  @phase56_seed_contract "phase56_spree_store_ve_rag_search_setup"
+  @phase56_default_origin "http://82.39.186.26:34159"
+  @phase56_default_tenant_name "Spree Store VE Staging"
+  @phase56_default_source_store_id "tienda_demo_1"
+  @phase56_default_base_url "http://82.39.186.26:34159"
+  @phase56_runtime_env_var "SPREE_STORE_TOKEN"
 
   @static_models [
     %{
@@ -266,6 +273,58 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  def phase56_staging_setup(opts \\ []) do
+    opts = Keyword.new(opts)
+    {:ok, _started} = Application.ensure_all_started(@app)
+
+    Repo.transaction(fn ->
+      tenant =
+        ensure_phase56_tenant!(Keyword.get(opts, :tenant_name, @phase56_default_tenant_name))
+
+      scope = Tenants.scope_for_tenant(tenant)
+      origin = ensure_tenant_origin!(scope, Keyword.get(opts, :origin, @phase56_default_origin))
+      widget_settings = ensure_phase56_widget_settings!(scope)
+      connection = ensure_phase56_connection!(scope, opts)
+      widget_token = phase56_token_summary(scope, "widget", opts[:reveal_widget_token] == true)
+
+      integration_token =
+        phase56_token_summary(scope, "integration", opts[:reveal_integration_token] == true)
+
+      product_count = phase56_product_count(scope)
+      active_product_count = phase56_product_count(scope, "active")
+
+      %{
+        phase56_staging: %{
+          seed_contract: @phase56_seed_contract,
+          tenant_name: tenant.name,
+          tenant_public_id: tenant.public_id,
+          tenant_origin: origin.origin,
+          widget_settings_enabled: widget_settings.enabled,
+          connection_provider: connection.provider,
+          connection_source_store_id: connection.source_store_id,
+          connection_base_url: connection.base_url,
+          connection_credential_source: connection.credential_source,
+          connection_credential_status: connection.credential_status,
+          catalog_product_count: product_count,
+          active_catalog_product_count: active_product_count,
+          widget_token: widget_token,
+          integration_token: integration_token
+        }
+      }
+    end)
+    |> case do
+      {:ok, summary} -> {:ok, summary}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def phase56_staging_setup!(opts \\ []) do
+    case phase56_staging_setup(opts) do
+      {:ok, summary} -> summary
+      {:error, reason} -> raise format_error(reason)
+    end
+  end
+
   def print_summary({:ok, summary}), do: print_summary(summary)
 
   def print_summary(%{} = summary) do
@@ -297,6 +356,29 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     IO.puts("  catalog.product_count: #{setup.product_count}")
     IO.puts("  widget_token.status: #{setup.widget_token.status}")
     maybe_print_phase54_widget_token(setup.widget_token)
+
+    :ok
+  end
+
+  def print_phase56_staging_summary({:ok, summary}), do: print_phase56_staging_summary(summary)
+
+  def print_phase56_staging_summary(%{phase56_staging: setup}) do
+    IO.puts("Phase 56 staging setup summary:")
+    IO.puts("  tenant.name: #{setup.tenant_name}")
+    IO.puts("  tenant.public_id: #{setup.tenant_public_id}")
+    IO.puts("  tenant.origin: #{setup.tenant_origin}")
+    IO.puts("  widget_settings.enabled: #{setup.widget_settings_enabled}")
+    IO.puts("  connection.provider: #{setup.connection_provider}")
+    IO.puts("  connection.source_store_id: #{setup.connection_source_store_id}")
+    IO.puts("  connection.base_url: #{setup.connection_base_url}")
+    IO.puts("  connection.credential_source: #{setup.connection_credential_source}")
+    IO.puts("  connection.credential_status: #{setup.connection_credential_status}")
+    IO.puts("  catalog.product_count: #{setup.catalog_product_count}")
+    IO.puts("  catalog.active_product_count: #{setup.active_catalog_product_count}")
+    IO.puts("  widget_token.status: #{setup.widget_token.status}")
+    maybe_print_phase56_token("widget_token", setup.widget_token)
+    IO.puts("  integration_token.status: #{setup.integration_token.status}")
+    maybe_print_phase56_token("integration_token", setup.integration_token)
 
     :ok
   end
@@ -414,6 +496,27 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  defp ensure_phase56_tenant!(name) do
+    attrs = %{
+      name: name,
+      status: "active",
+      tier: "starter",
+      settings: %{"seeded_from" => @phase56_seed_contract}
+    }
+
+    case first_by(Tenant, :name, name) do
+      %Tenant{} = tenant ->
+        tenant
+        |> Tenants.update_tenant(attrs)
+        |> unwrap!()
+
+      nil ->
+        attrs
+        |> Tenants.create_tenant()
+        |> unwrap!()
+    end
+  end
+
   defp ensure_organization_origin!(%Organization{} = organization, origin) do
     normalized_origin = normalize_origin!(OrganizationOrigin, origin)
 
@@ -485,6 +588,15 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     |> unwrap!()
   end
 
+  defp ensure_phase56_widget_settings!(%Scope{} = scope) do
+    {:ok, settings} = Widget.get_or_create_settings(scope)
+    metadata = Map.merge(settings.metadata || %{}, %{"seeded_from" => @phase56_seed_contract})
+
+    scope
+    |> Widget.update_settings(settings, %{enabled: true, metadata: metadata})
+    |> unwrap!()
+  end
+
   defp ensure_phase54_connection!(%Scope{} = scope, spec) do
     source_store_id = Map.fetch!(spec, :source_store_id)
 
@@ -501,7 +613,42 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       settings: %{}
     }
 
-    case first_connection(scope, source_store_id) do
+    case first_connection(scope, "custom", source_store_id) do
+      %ConnectionSetting{} = setting ->
+        setting
+        |> ConnectionSetting.update_changeset(attrs)
+        |> Repo.update!()
+        |> ConnectionSetting.redact_credential()
+
+      nil ->
+        scope
+        |> AgenticAssistantPlatformVe.Ecommerce.create_connection_setting(attrs)
+        |> unwrap!()
+    end
+  end
+
+  defp ensure_phase56_connection!(%Scope{} = scope, opts) do
+    source_store_id = Keyword.get(opts, :source_store_id, @phase56_default_source_store_id)
+    base_url = Keyword.get(opts, :base_url, @phase56_default_base_url)
+    runtime_env_var = Keyword.get(opts, :runtime_env_var, @phase56_runtime_env_var)
+
+    attrs = %{
+      name: "Spree Store VE staging catalog",
+      provider: "spree_store_ve",
+      source_store_id: source_store_id,
+      base_url: base_url,
+      status: "active",
+      auth_strategy: "bearer",
+      credential_hint: "runtime env #{runtime_env_var}",
+      metadata: %{"seeded_from" => @phase56_seed_contract},
+      settings: %{
+        "runtime_env_var" => runtime_env_var,
+        "receive_timeout" => "15000",
+        "connect_timeout" => "5000"
+      }
+    }
+
+    case first_connection(scope, "spree_store_ve", source_store_id) do
       %ConnectionSetting{} = setting ->
         setting
         |> ConnectionSetting.update_changeset(attrs)
@@ -584,6 +731,27 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  defp phase56_token_summary(%Scope{} = scope, token_type, true) do
+    timestamp = DateTime.utc_now(:second) |> DateTime.to_iso8601()
+    name = "Phase 56 #{token_type} #{timestamp}"
+
+    scope
+    |> ApiKeys.create_key(token_type, %{name: name})
+    |> unwrap!()
+    |> then(fn %{api_key: api_key, raw_token: raw_token} ->
+      %{
+        status: "created",
+        active_key_count: active_key_count(scope, token_type),
+        token_prefix: api_key.token_prefix,
+        raw_token: raw_token
+      }
+    end)
+  end
+
+  defp phase56_token_summary(%Scope{} = scope, token_type, false) do
+    %{status: "not_generated", active_key_count: active_key_count(scope, token_type)}
+  end
+
   defp maybe_print_phase54_widget_token(%{raw_token: raw_token}) when is_binary(raw_token) do
     IO.puts("  widget_token.raw_token: #{raw_token}")
   end
@@ -591,6 +759,34 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   defp maybe_print_phase54_widget_token(%{active_key_count: count}) do
     IO.puts("  widget_token.active_key_count: #{count}")
     IO.puts("  widget_token.raw_token: not generated; rerun with explicit reveal if needed")
+  end
+
+  defp maybe_print_phase56_token(label, %{raw_token: raw_token}) when is_binary(raw_token) do
+    IO.puts("  #{label}.raw_token: #{raw_token}")
+  end
+
+  defp maybe_print_phase56_token(label, %{active_key_count: count}) do
+    IO.puts("  #{label}.active_key_count: #{count}")
+    IO.puts("  #{label}.raw_token: not generated; rerun with explicit reveal if needed")
+  end
+
+  defp active_key_count(%Scope{} = scope, token_type) do
+    scope
+    |> ApiKeys.list_keys(token_type: token_type, status: "active")
+    |> length()
+  end
+
+  defp phase56_product_count(%Scope{} = scope) do
+    AgenticAssistantPlatformVe.Catalog.ProductDocument
+    |> where([product], product.tenant_id == ^scope.tenant_id)
+    |> Repo.aggregate(:count)
+  end
+
+  defp phase56_product_count(%Scope{} = scope, catalog_status) do
+    AgenticAssistantPlatformVe.Catalog.ProductDocument
+    |> where([product], product.tenant_id == ^scope.tenant_id)
+    |> where([product], product.catalog_status == ^catalog_status)
+    |> Repo.aggregate(:count)
   end
 
   defp first_by(schema, field, value) do
@@ -601,10 +797,10 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     |> Repo.one()
   end
 
-  defp first_connection(%Scope{} = scope, source_store_id) do
+  defp first_connection(%Scope{} = scope, provider, source_store_id) do
     ConnectionSetting
     |> where([setting], setting.tenant_id == ^scope.tenant_id)
-    |> where([setting], setting.provider == "custom")
+    |> where([setting], setting.provider == ^provider)
     |> where([setting], setting.source_store_id == ^source_store_id)
     |> order_by([setting], asc: setting.id)
     |> limit(1)
@@ -614,7 +810,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   defp normalize_origin!(schema, origin) do
     case schema.normalize_origin(origin) do
       {:ok, normalized_origin} -> normalized_origin
-      :error -> raise ArgumentError, "invalid Phase 54 staging origin"
+      :error -> raise ArgumentError, "invalid staging origin"
     end
   end
 

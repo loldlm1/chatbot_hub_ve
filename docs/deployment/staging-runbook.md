@@ -1658,6 +1658,60 @@ Keep staging and future production values separate. `SPREE_STORE_TOKEN` remains
 only as an explicit external-provider fallback for integrations that cannot yet
 create source-owned tokens through their own admin.
 
+## Phase 56 Rails-Backed Staging Setup
+
+Phase 56 adds an explicit staging helper for the Rails-backed Spree Store VE
+tenant used by RAG/search consolidation. The default platform seed remains
+model-catalog-only; this helper is run only when an operator intentionally
+prepares or verifies the Spree Store VE staging fixture.
+
+The helper creates or updates:
+
+- one active tenant for Spree Store VE staging,
+- an allowed tenant origin for `http://82.39.186.26:34159`,
+- enabled tenant widget settings,
+- one active `spree_store_ve` e-commerce connection with
+  `source_store_id=tienda_demo_1`,
+- a runtime-env credential fallback pointing at `SPREE_STORE_TOKEN`.
+
+Run the setup without generating raw widget or integration tokens:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase56_staging_setup(origin: \"http://82.39.186.26:34159\") |> AgenticAssistantPlatformVe.Seeds.print_phase56_staging_summary()'"
+```
+
+The command is idempotent for the tenant, origin, widget settings, and
+connection. It prints only public IDs, safe connection labels, credential source
+status, product counts, and token status. It does not print raw tokens by
+default.
+
+Generate one-time tenant widget or platform integration tokens only when a QA
+operator is ready to install them:
+
+```bash
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase56_staging_setup(origin: \"http://82.39.186.26:34159\", reveal_widget_token: true) |> AgenticAssistantPlatformVe.Seeds.print_phase56_staging_summary()'"
+kamal app exec -d staging --reuse "env -u PHX_SERVER bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase56_staging_setup(origin: \"http://82.39.186.26:34159\", reveal_integration_token: true) |> AgenticAssistantPlatformVe.Seeds.print_phase56_staging_summary()'"
+```
+
+The reveal commands print the raw `aapv_wgt_*` or `aapv_int_*` token exactly
+for that handoff. Do not paste raw tokens into docs, shell history shared with
+other operators, Kamal secrets, app logs, screenshots, traces, or committed QA
+artifacts. If a token is lost, rerun the explicit reveal command to create a new
+token and revoke stale keys from the owner admin when practical.
+
+For local development, the same helper can be run through Mix:
+
+```bash
+mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159
+mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159 --reveal-widget-token
+mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159 --reveal-integration-token
+```
+
+After setup, use the existing read-only contract smoke and catalog/RAG admin
+checks. Phoenix catalog products are derived search/RAG projections of Rails
+data. Rails remains the source of truth for product admin, prices, stock, carts,
+checkout, payment proof, fiscal documents, and media management.
+
 ## Phase 54 Organization Widget Setup
 
 Phase 54 adds an explicit staging helper for the organization widget release
