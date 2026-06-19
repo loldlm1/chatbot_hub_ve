@@ -571,6 +571,23 @@ server can call without exposing integration credentials to browsers.
   - Documentation review.
   - `git diff --check` in any touched repo.
 
+### Sprint 5 Execution Notes
+
+- Reused `integration:catalog:read` for the server-side storefront search
+  endpoint; no new API key scope was required.
+- Added `POST /api/v1/storefront/search` behind integration-token auth and no
+  widget CORS path.
+- Search runs against the Phoenix catalog/RAG projection with query embeddings
+  disabled, so the request path does not call Rails, LLM providers, or embedding
+  model downloads.
+- Response payloads expose only browser-safe product fields, retrieval mode,
+  query, limit, and count. They omit database IDs, tenant database IDs,
+  connection setting IDs, raw metadata, prompts, provider internals, token
+  prefixes/digests, and credentials.
+- Documented the Next.js server handoff with env names only:
+  `PHOENIX_STOREFRONT_SEARCH_URL`, `PHOENIX_STOREFRONT_SEARCH_TOKEN`, and
+  `PHOENIX_STOREFRONT_SEARCH_TIMEOUT_MS`.
+
 ## Sprint 6: Widget And Organization RAG Staging QA
 
 **Goal**: Validate the user-visible assistant path against current Rails-backed

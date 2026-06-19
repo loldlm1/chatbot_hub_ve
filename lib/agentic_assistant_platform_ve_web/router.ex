@@ -75,6 +75,12 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     plug AgenticAssistantPlatformVeWeb.Plugs.IntegrationTimestamp
   end
 
+  pipeline :storefront_search do
+    plug AgenticAssistantPlatformVeWeb.Plugs.IntegrationAuth,
+      scopes: ["integration:catalog:read"],
+      error_helper: AgenticAssistantPlatformVeWeb.Api.V1.Storefront.ErrorHelpers
+  end
+
   pipeline :admin_authenticated do
     plug :require_owner_operator
   end
@@ -223,6 +229,13 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     post "/sessions/:session_id/turns/:turn_id/retry/stream",
          OrganizationWidget.TurnStreamController,
          :retry
+  end
+
+  scope "/api/v1/storefront", AgenticAssistantPlatformVeWeb.Api.V1.Storefront,
+    as: :api_v1_storefront do
+    pipe_through [:api, :storefront_search]
+
+    post "/search", SearchController, :create
   end
 
   scope "/api/v1/integrations/catalog", AgenticAssistantPlatformVeWeb.Api.V1.Integrations,

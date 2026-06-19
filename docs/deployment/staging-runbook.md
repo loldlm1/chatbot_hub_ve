@@ -90,6 +90,33 @@ Closeout state on June 15, 2026:
   callback token prefix is `aapv_int`. Do not paste raw token values into docs,
   shell history, logs, screenshots, traces, or committed artifacts.
 
+## Phase 56 Next.js Server Search Handoff
+
+Phase 56 adds a server-side Phoenix storefront search endpoint for the future
+Next.js storefront integration:
+
+- Phoenix staging origin: `http://82.39.186.26:34160`
+- Next.js staging origin: `http://82.39.186.26:34161`
+- Endpoint: `POST http://82.39.186.26:34160/api/v1/storefront/search`
+- Required token type/scope: platform `integration` API key with
+  `integration:catalog:read`
+- Browser direct Phoenix search: out of scope
+
+Suggested Next.js server env names:
+
+```bash
+PHOENIX_STOREFRONT_SEARCH_URL=http://82.39.186.26:34160/api/v1/storefront/search
+PHOENIX_STOREFRONT_SEARCH_TOKEN=
+PHOENIX_STOREFRONT_SEARCH_TIMEOUT_MS=2500
+```
+
+Keep `PHOENIX_STOREFRONT_SEARCH_TOKEN` server-only. Do not expose it through
+`NEXT_PUBLIC_*`, rendered HTML, route payloads, browser logs, screenshots, or
+traces. The Next.js server should use a short timeout, treat Phoenix search as a
+progressive enhancement, and fall back to the current Rails-backed catalog/search
+flow if Phoenix search is unavailable or returns an authorization/configuration
+error.
+
 Release observations:
 
 - The first Phoenix boot restarted until the new database finished migrations.

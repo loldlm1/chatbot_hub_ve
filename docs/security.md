@@ -288,6 +288,14 @@ allowlisted structured-output retention policies.
 - Retrieval traces must not store raw prompts, unredacted customer messages, provider request/response bodies, widget tokens, integration/admin tokens, provider keys, or raw e-commerce credentials.
 - Product citations exposed to the widget may include browser-safe product titles, URLs, images, and confirmed live-fact fields.
 - Product citations must not expose internal citation keys, retrieval ranks, database IDs, tenant database IDs, connection setting IDs, raw metadata, provider internals, or secrets.
+- Server-side storefront search uses a platform `integration` token with
+  `integration:catalog:read`. It is for the Next.js server only, is not in the
+  widget CORS path, and must not expose the raw token to browsers, rendered
+  HTML, JavaScript payloads, logs, telemetry, or public API errors.
+- Server-side storefront search responses may expose only browser-safe product
+  fields and retrieval mode. They must not expose database IDs, tenant database
+  IDs, connection setting IDs, raw metadata, prompts, provider internals, token
+  prefixes/digests, or credentials.
 - The final answer presentation contract may use internal citation keys while the
   the platform validates the model decision, but the widget receives only selected
   ordered public cards plus `none`, `related`, or `recommended` display mode.

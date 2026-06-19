@@ -118,6 +118,10 @@ and revoking the old token in the source e-commerce admin.
 For callbacks into the platform, the platform infers tenant identity from its own
 integration token digest. Request params are not trusted for tenant identity.
 
+For server-side storefront search, the Next.js server may call the platform with
+a platform-owned `integration` token that has `integration:catalog:read`. That
+token is still server-only and must not be sent to the browser.
+
 ## Troubleshooting
 
 - **Widget does not load**: confirm the tenant is active, widget settings are enabled, the script includes `data-tenant-public-id`, and the script `src` points to the platform.
@@ -127,6 +131,10 @@ integration token digest. Request params are not trusted for tenant identity.
 - **E-commerce returns unauthorized**: rotate the connection credential in the platform, revoke the old token in the source e-commerce admin, and confirm the source endpoint accepts the new bearer token.
 - **Products sync repeatedly**: verify stable `external_id`, `updated_at`, and `checksum` values.
 - **RAG has stale or missing chunks**: open the tenant RAG admin page and enqueue tenant/product reindex after catalog sync.
+- **Storefront server search returns no products**: confirm the token is an
+  `integration` token with `integration:catalog:read`, the tenant is active,
+  catalog products are active, and RAG chunks or catalog searchable text have
+  been rebuilt after sync.
 - **Answers have no product chips**: confirm product URLs exist, RAG retrieval found products, and grounding metadata includes public citations.
 - **Widget preview works but storefront does not**: preview mode uses safe server config; storefront mode also requires a valid widget token and an allowed parent origin.
 - **Widget is disabled**: enable it in **Widget experience** for the tenant.
@@ -304,6 +312,79 @@ Reserved future policy callback path:
 
 ```http
 POST /api/v1/integrations/policies/updated
+```
+
+## Platform-Side Storefront Search
+
+This endpoint is for the Next.js server only. It gives the storefront server a
+narrow read-only way to query the platform's derived catalog/RAG index while
+Rails remains the commerce source of truth.
+
+```http
+POST /api/v1/storefront/search
+Authorization: Bearer <platform_integration_token>
+Content-Type: application/json
+```
+
+- The token must be a platform `integration` API key with
+  `integration:catalog:read`.
+- The endpoint is not in the widget CORS pipeline and is not browser-callable.
+- Tenant identity comes from the token digest, not from request params.
+- The endpoint does not call Rails, LLM providers, or embedding downloads in the
+  request path. It uses the local Phoenix catalog/RAG projection with query
+  embeddings disabled.
+- Responses are browser-safe if the Next.js server forwards them to UI code:
+  product titles, safe URLs/images, external product IDs/SKUs, price display
+  fields, stock/purchasability flags, retrieval mode, query, limit, and count.
+- Responses must not include database IDs, connection setting IDs, token
+  prefixes or digests, raw metadata, prompts, provider payloads, hidden
+  reasoning, or credentials.
+
+Request:
+
+```json
+{
+  "query": "franela algodon",
+  "limit": 5
+}
+```
+
+`query` is required, trimmed, capped at 200 characters, and must include at
+least two alphanumeric characters. `limit` is optional and capped at 5.
+
+Success:
+
+```json
+{
+  "search": {
+    "query": "franela algodon",
+    "limit": 5,
+    "result_count": 1,
+    "retrieval_mode": "lexical"
+  },
+  "results": [
+    {
+      "title": "Franela basica de algodon",
+      "external_id": "prod_franela_algodon",
+      "sku": "SKU-FRANELA",
+      "url": "https://store.example.com/products/franela",
+      "image_url": "https://store.example.com/images/franela.jpg",
+      "price_usd": "USD 8.90",
+      "retrieval_mode": "lexical"
+    }
+  ]
+}
+```
+
+Errors use the normal JSON error envelope:
+
+```json
+{
+  "error": {
+    "code": "invalid_query",
+    "message": "Query is invalid"
+  }
+}
 ```
 
 ### Catalog Sync Request

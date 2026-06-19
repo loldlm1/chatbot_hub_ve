@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationAuth do
 
   def call(conn, opts) do
     required_scopes = Keyword.get(opts, :scopes, [])
+    error_helper = Keyword.get(opts, :error_helper, ErrorHelpers)
 
     with {:ok, raw_token} <- bearer_token(conn),
          {:ok, %{api_key: api_key, scope: scope}} <-
@@ -17,13 +18,13 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.IntegrationAuth do
       |> assign(:integration_api_key, api_key)
     else
       {:error, :insufficient_scope} ->
-        ErrorHelpers.send_error(conn, 403, "insufficient_scope", "Forbidden")
+        error_helper.send_error(conn, 403, "insufficient_scope", "Forbidden")
 
       {:error, :tenant_inactive} ->
-        ErrorHelpers.send_error(conn, 403, "forbidden", "Forbidden")
+        error_helper.send_error(conn, 403, "forbidden", "Forbidden")
 
       {:error, _reason} ->
-        ErrorHelpers.send_error(conn, 401, "unauthorized", "Unauthorized")
+        error_helper.send_error(conn, 401, "unauthorized", "Unauthorized")
     end
   end
 
