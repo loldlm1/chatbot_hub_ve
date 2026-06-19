@@ -192,7 +192,7 @@ This roadmap defines the next planning phase after the Phoenix skeleton. It is i
   complete. Detailed implementation plan archived at
   `docs/archive/phase-55-technical-namespace-rebrand-plan.md`.
 - Phase 56 Phoenix RAG/Search Consolidation:
-  planned. Detailed implementation plan archived at
+  in progress; Sprint 1 baseline is complete. Detailed implementation plan archived at
   `docs/archive/phase-56-phoenix-rag-search-consolidation-plan.md`.
 
 ## Planning Principles

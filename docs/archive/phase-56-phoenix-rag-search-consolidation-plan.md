@@ -2,7 +2,7 @@
 
 **Generated**: 2026-06-19
 **Estimated Complexity**: High / Cross-App Integration
-**Status**: Planned
+**Status**: In progress; Sprint 1 complete
 **Master Roadmap Link**:
 `/home/loldlm/rails_projects/spree_store_ve/docs/plans/headless-spree-ve-platform-architecture-plan.md`
 
@@ -183,6 +183,51 @@ and exact Phase 56 acceptance gates before changing runtime code.
   - `mix rag.semantic_gate --tenant-public-id <safe tenant id>` when a tenant
     is available.
   - Rails contract smoke from the staging runbook, without printing tokens.
+
+### Sprint 1 Baseline Captured
+
+Captured on 2026-06-19 before runtime Phase 56 implementation.
+
+- Local repo:
+  - branch: `main`;
+  - worktree: clean before Sprint 1 edits;
+  - Elixir: `1.18.4`;
+  - Erlang/OTP: `28`;
+  - Mix: `1.18.4`.
+- Current route surface:
+  - admin owner routes exist under `/admin`;
+  - tenant widget routes exist under `/api/v1/widget`;
+  - organization widget routes exist under `/api/v1/organization_widget`;
+  - integration catalog event routes exist under
+    `/api/v1/integrations/catalog`;
+  - no server-side storefront search API route exists yet.
+- Current task surface:
+  - `mix rag.reindex_chunks`;
+  - `mix rag.semantic_gate`;
+  - `mix rag.embedding_benchmark`;
+  - `mix agentic_assistant_platform_ve.phase54.staging_setup`.
+- Public staging health:
+  - Phoenix `http://82.39.186.26:34160/up` responded healthy;
+  - Rails `http://82.39.186.26:34159/up` responded healthy;
+  - Next.js `http://82.39.186.26:34161/api/health` responded healthy.
+- Staging data baseline from safe aggregate release eval:
+  - Phoenix release image: `104d2a19666978986c9198e66616a8fc2e2b48a3`;
+  - active staging tenant public ID: `ten_b_4zorHBybq1pf-v`;
+  - tenant count: `1`;
+  - connection count: `1`;
+  - catalog product count: `126`;
+  - active catalog product count: `126`;
+  - RAG chunk count: `378`;
+  - active RAG chunk count: `378`;
+  - active local-hash chunks: `0`;
+  - active pending chunks: `0`;
+  - active failed chunks: `0`;
+  - semantic RAG ready: `true`.
+- Baseline conclusion:
+  - Phase 56 can continue without creating a prerequisite recovery plan.
+  - Rails Python search inference remains available and is not touched.
+  - The first runtime implementation need is Sprint 2 staging fixture/catalog
+    hardening, not a schema rebuild.
 
 ## Sprint 2: Rails-Backed Catalog Sync And Staging Fixture Hardening
 
