@@ -117,6 +117,39 @@ progressive enhancement, and fall back to the current Rails-backed catalog/searc
 flow if Phoenix search is unavailable or returns an authorization/configuration
 error.
 
+Phase 56 RAG/widget QA is opt-in to avoid spending provider calls during normal
+local validation:
+
+```bash
+PHASE56_WIDGET_RAG_QA=true \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+WIDGET_TENANT_PUBLIC_ID=ten_b_4zorHBybq1pf-v \
+npm --prefix .qa/web run test:phase-56-widget-rag
+```
+
+Expected safe output:
+
+- `phase56_widget_rag` JSON summary with public tenant/session IDs only.
+- `requestStatuses.config` contains `200`.
+- `requestStatuses.sessionCreate` is `[201]`.
+- `requestStatuses.turnStream` is `[200]`.
+- `productCardCount` is greater than `0`.
+
+Organization RAG QA requires an explicit organization fixture and token:
+
+```bash
+PHASE56_ORGANIZATION_RAG_QA=true \
+PLATFORM_URL=http://82.39.186.26:34160 \
+PHASE56_ORGANIZATION_PUBLIC_ID=org_... \
+PHASE56_ORGANIZATION_WIDGET_TOKEN=aap_org_wgt_... \
+PHASE56_FORBIDDEN_ORG_PRODUCT_TEXT="Zapatos rojos externo" \
+npm --prefix .qa/web run test:phase-56-organization-rag
+```
+
+These smokes disable screenshots, traces, and videos. Do not paste raw widget,
+organization widget, or integration token values into docs, shell history,
+screenshots, traces, or committed artifacts.
+
 Release observations:
 
 - The first Phoenix boot restarted until the new database finished migrations.

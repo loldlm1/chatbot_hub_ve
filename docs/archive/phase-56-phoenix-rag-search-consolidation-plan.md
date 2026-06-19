@@ -654,6 +654,22 @@ catalog/RAG data without broad Capybara-style tests.
   - Focused admin operation tests.
   - Optional owner-only admin browser QA if UI behavior changes.
 
+### Sprint 6 Execution Notes
+
+- Added opt-in Phase 56 Playwright smokes for tenant widget RAG and organization
+  widget RAG. They default to skipped unless staging fixture env is explicitly
+  provided.
+- The new smokes disable screenshots, traces, and video, and log only compact
+  safe JSON summaries with public IDs, request statuses, product-card counts,
+  and diagnostic counts.
+- Kept organization RAG correctness anchored in deterministic controller tests:
+  scoped tenants are retrievable, outside tenants are excluded, and wrong
+  origins fail safely.
+- Added admin audit regression coverage showing retrieval trace evidence exposes
+  trace public ID, retrieval mode, top-k, result count, live-facts status, and
+  safe product trace items while omitting raw prompts, provider payloads,
+  credentials, token-like values, metadata, and database IDs.
+
 ## Sprint 7: Staging Deploy, Evidence Report, And Retirement Handoff
 
 **Goal**: Deploy the consolidated Phoenix RAG/search path to staging and hand

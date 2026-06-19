@@ -2,9 +2,11 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.LLMAttemptAuditTest do
   use AgenticAssistantPlatformVe.DataCase, async: false
 
   alias AgenticAssistantPlatformVe.AdminOperations.LLMAttemptAudit
+  alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.LLM.Attempt
   alias AgenticAssistantPlatformVe.LLM.Attempts
+  alias AgenticAssistantPlatformVe.RAG
 
   test "provider spend summary is scoped to sibling attempts for the tenant turn" do
     scope = scope_fixture()
@@ -73,6 +75,88 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.LLMAttemptAuditTest do
 
     refute inspect(audit) =~ "OTHER_PRIVATE_MESSAGE"
     assert {:error, :not_found} = LLMAttemptAudit.get(scope, other_attempt.id)
+  end
+
+  test "surfaces safe retrieval trace evidence for an attempted storefront answer" do
+    scope = scope_fixture()
+    session = chat_session_fixture(scope)
+    setting = connection_setting_fixture(scope, source_store_id: "store-main")
+
+    assert {:ok, {:inserted, _document}} =
+             Catalog.upsert_product(
+               scope,
+               setting,
+               ecommerce_product(
+                 external_id: "prod_franela_admin",
+                 name: "Franela basica de algodon",
+                 description: "Franela en oferta para vitrinas VE",
+                 sku: "SKU-FRANELA-ADMIN",
+                 metadata: %{
+                   "provider_response" => "PRIVATE_PROVIDER_BODY",
+                   "authorization" => "Bearer PRIVATE_TOKEN"
+                 }
+               ),
+               enqueue_chunk_index?: false
+             )
+
+    assert {:ok, %{turn: turn}} =
+             Chat.start_widget_turn(scope, session.public_id, "Busco franela algodon",
+               client_turn_id: "attempt-retrieval-evidence",
+               enqueue?: false
+             )
+
+    assert {:ok, context, trace} =
+             RAG.build_grounding(scope, session, turn.user_message,
+               use_chunks: false,
+               use_embeddings: false
+             )
+
+    assert context.trace_public_id == trace.public_id
+    assert trace.result_count == 1
+
+    attempt =
+      attempt_fixture(scope, session, turn,
+        status: "succeeded",
+        workflow_phase: "final_answer",
+        input_tokens: 80,
+        output_tokens: 20,
+        provider_usage_total_tokens: 100,
+        estimated_cost_micros: 25,
+        provider_actual_cost_micros: 20
+      )
+
+    assert {:ok, audit} = LLMAttemptAudit.get(scope, attempt.id)
+
+    assert [
+             %{
+               id: trace_public_id,
+               query_redacted: "Busco franela algodon",
+               retrieval_mode: "lexical",
+               top_k: 5,
+               result_count: 1,
+               live_facts_status: "skipped",
+               items: [
+                 %{
+                   "external_id" => "prod_franela_admin",
+                   "sku" => "SKU-FRANELA-ADMIN",
+                   "retrieval_mode" => "lexical",
+                   "source_store_id" => "store-main"
+                 }
+               ]
+             }
+           ] = audit.prompt_references.retrieval_traces
+
+    assert trace_public_id == trace.public_id
+    assert audit.raw_safe_metadata.counts.retrieval_traces == 1
+
+    evidence_text = inspect(audit.prompt_references.retrieval_traces)
+    refute evidence_text =~ "PRIVATE_PROVIDER_BODY"
+    refute evidence_text =~ "PRIVATE_TOKEN"
+    refute evidence_text =~ "provider_response"
+    refute evidence_text =~ "authorization"
+    refute evidence_text =~ "tenant_id"
+    refute evidence_text =~ "ecommerce_connection_setting_id"
+    refute evidence_text =~ "raw_prompt"
   end
 
   defp attempt_fixture(scope, session, turn, attrs) do
