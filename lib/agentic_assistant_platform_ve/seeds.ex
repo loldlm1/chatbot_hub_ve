@@ -90,6 +90,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   @phase56_default_tenant_name "Spree Store VE Staging"
   @phase56_default_source_store_id "tienda_demo_1"
   @phase56_default_base_url "http://82.39.186.26:34159"
+  @phase56_default_public_storefront_base_url "http://82.39.186.26:34161/ve/es"
   @phase56_runtime_env_var "SPREE_STORE_TOKEN"
 
   @static_models [
@@ -303,6 +304,9 @@ defmodule AgenticAssistantPlatformVe.Seeds do
           connection_provider: connection.provider,
           connection_source_store_id: connection.source_store_id,
           connection_base_url: connection.base_url,
+          public_storefront_base_url:
+            connection.metadata["public_storefront_base_url"] ||
+              connection.metadata[:public_storefront_base_url],
           connection_credential_source: connection.credential_source,
           connection_credential_status: connection.credential_status,
           catalog_product_count: product_count,
@@ -371,6 +375,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     IO.puts("  connection.provider: #{setup.connection_provider}")
     IO.puts("  connection.source_store_id: #{setup.connection_source_store_id}")
     IO.puts("  connection.base_url: #{setup.connection_base_url}")
+    IO.puts("  connection.public_storefront_base_url: #{setup.public_storefront_base_url}")
     IO.puts("  connection.credential_source: #{setup.connection_credential_source}")
     IO.puts("  connection.credential_status: #{setup.connection_credential_status}")
     IO.puts("  catalog.product_count: #{setup.catalog_product_count}")
@@ -630,6 +635,15 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   defp ensure_phase56_connection!(%Scope{} = scope, opts) do
     source_store_id = Keyword.get(opts, :source_store_id, @phase56_default_source_store_id)
     base_url = Keyword.get(opts, :base_url, @phase56_default_base_url)
+
+    public_storefront_base_url =
+      opts
+      |> Keyword.get(
+        :public_storefront_base_url,
+        @phase56_default_public_storefront_base_url
+      )
+      |> normalize_absolute_url!("public storefront base URL")
+
     runtime_env_var = Keyword.get(opts, :runtime_env_var, @phase56_runtime_env_var)
 
     attrs = %{
@@ -640,7 +654,10 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       status: "active",
       auth_strategy: "bearer",
       credential_hint: "runtime env #{runtime_env_var}",
-      metadata: %{"seeded_from" => @phase56_seed_contract},
+      metadata: %{
+        "seeded_from" => @phase56_seed_contract,
+        "public_storefront_base_url" => public_storefront_base_url
+      },
       settings: %{
         "runtime_env_var" => runtime_env_var,
         "receive_timeout" => "15000",
@@ -813,6 +830,19 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       :error -> raise ArgumentError, "invalid staging origin"
     end
   end
+
+  defp normalize_absolute_url!(value, label) when is_binary(value) do
+    value = value |> String.trim() |> String.trim_trailing("/")
+    uri = URI.parse(value)
+
+    if uri.scheme in ["http", "https"] and is_binary(uri.host) and uri.host != "" do
+      value
+    else
+      raise ArgumentError, "invalid #{label}"
+    end
+  end
+
+  defp normalize_absolute_url!(_value, label), do: raise(ArgumentError, "invalid #{label}")
 
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, reason}), do: raise(format_error(reason))

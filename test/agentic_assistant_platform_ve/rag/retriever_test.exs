@@ -324,7 +324,10 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
 
     setting =
       connection_setting_fixture(scope,
-        base_url: "http://82.39.186.26:34159"
+        base_url: "http://82.39.186.26:34159",
+        metadata: %{
+          "public_storefront_base_url" => "http://82.39.186.26:34161/ve/es"
+        }
       )
 
     product =
@@ -339,7 +342,7 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
 
     assert {:ok, context} = RAG.retrieve_products(scope, "nivel aluminio", use_embeddings: false)
 
-    assert [%{url: "http://82.39.186.26:34159/products/nivel-de-aluminio"}] =
+    assert [%{url: "http://82.39.186.26:34161/ve/es/products/nivel-de-aluminio"}] =
              context.citations
 
     assert [%{image_url: "http://82.39.186.26:34159/images/nivel.jpg"}] = context.citations

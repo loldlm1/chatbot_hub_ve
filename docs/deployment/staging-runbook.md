@@ -1791,7 +1791,9 @@ token and revoke stale keys from the owner admin when practical.
 For local development, the same helper can be run through Mix:
 
 ```bash
-mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159
+mix agentic_assistant_platform_ve.phase56.staging_setup \
+  --origin http://82.39.186.26:34159 \
+  --public-storefront-base-url http://82.39.186.26:34161/ve/es
 mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159 --reveal-widget-token
 mix agentic_assistant_platform_ve.phase56.staging_setup --origin http://82.39.186.26:34159 --reveal-integration-token
 ```

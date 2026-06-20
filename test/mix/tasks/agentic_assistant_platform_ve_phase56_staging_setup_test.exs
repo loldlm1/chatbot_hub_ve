@@ -14,7 +14,9 @@ defmodule Mix.Tasks.AgenticAssistantPlatformVe.Phase56.StagingSetupTest do
           "--source-store-id",
           "phase56-task-store",
           "--base-url",
-          "https://phase56-task-store.example.com/"
+          "https://phase56-task-store.example.com/",
+          "--public-storefront-base-url",
+          "https://public.phase56-task-store.example.com/ve/es/"
         ])
       end)
 
@@ -24,6 +26,10 @@ defmodule Mix.Tasks.AgenticAssistantPlatformVe.Phase56.StagingSetupTest do
     assert output =~ "connection.provider: spree_store_ve"
     assert output =~ "connection.source_store_id: phase56-task-store"
     assert output =~ "connection.base_url: https://phase56-task-store.example.com"
+
+    assert output =~
+             "connection.public_storefront_base_url: https://public.phase56-task-store.example.com/ve/es"
+
     assert output =~ "connection.credential_source: runtime_env_var"
     assert output =~ "widget_token.status: not_generated"
     assert output =~ "integration_token.status: not_generated"

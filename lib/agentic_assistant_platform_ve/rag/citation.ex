@@ -60,12 +60,16 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
     product = result.product
     live_fact = result.live_fact
     connection_base_url = connection_base_url(product)
+    public_storefront_base_url = public_storefront_base_url(product)
     price_reference = PriceReference.for_citation(live_fact, product)
 
     %__MODULE__{
       key: result.citation_key || "P?",
       title: product.name,
-      url: safe_url(product.url, connection_base_url),
+      url:
+        product.url
+        |> safe_url(connection_base_url)
+        |> canonical_product_url(connection_base_url, public_storefront_base_url),
       image_url:
         product.image_urls |> List.wrap() |> List.first() |> safe_url(connection_base_url),
       description_excerpt: ProductDocument.description_excerpt(product),
@@ -153,6 +157,18 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
     end
   end
 
+  defp public_storefront_base_url(product) do
+    case Map.get(product, :ecommerce_connection_setting) do
+      %{metadata: metadata} when is_map(metadata) ->
+        metadata
+        |> Map.get("public_storefront_base_url", Map.get(metadata, :public_storefront_base_url))
+        |> normalize_optional_url()
+
+      _other ->
+        nil
+    end
+  end
+
   defp store_name(%{tenant: %{name: name}}) when is_binary(name) do
     name
     |> String.replace(~r/\s+/, " ")
@@ -188,6 +204,32 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
   defp present?(value) when is_binary(value), do: String.trim(value) != ""
   defp present?(value), do: not is_nil(value)
 
+  defp canonical_product_url(nil, _connection_base_url, _public_storefront_base_url), do: nil
+
+  defp canonical_product_url(value, _connection_base_url, nil), do: value
+
+  defp canonical_product_url(value, connection_base_url, public_storefront_base_url) do
+    source_uri = URI.parse(value)
+    connection_uri = URI.parse(connection_base_url || "")
+    public_uri = URI.parse(public_storefront_base_url)
+
+    with true <- valid_http_uri?(source_uri),
+         true <- valid_http_uri?(connection_uri),
+         true <- valid_http_uri?(public_uri),
+         true <- same_store_endpoint?(source_uri, connection_uri),
+         product_path when is_binary(product_path) <- product_path(source_uri.path) do
+      public_uri
+      |> Map.put(:path, join_paths(public_uri.path, product_path))
+      |> Map.put(:query, source_uri.query)
+      |> Map.put(:fragment, source_uri.fragment)
+      |> URI.to_string()
+    else
+      _other -> value
+    end
+  rescue
+    URI.Error -> value
+  end
+
   defp maybe_use_connection_scheme(value, nil), do: value
 
   defp maybe_use_connection_scheme(value, connection_base_url) do
@@ -218,6 +260,49 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
     normalize_host(url_uri.host) == normalize_host(base_uri.host) and
       same_port_or_default?(url_uri, base_uri)
   end
+
+  defp valid_http_uri?(%URI{scheme: scheme, host: host})
+       when scheme in ["http", "https"] and is_binary(host) and host != "",
+       do: true
+
+  defp valid_http_uri?(_uri), do: false
+
+  defp product_path(path) when is_binary(path) do
+    case String.split(path, "/products/", parts: 2) do
+      [_prefix, suffix] when suffix != "" -> "/products/" <> suffix
+      _other -> nil
+    end
+  end
+
+  defp product_path(_path), do: nil
+
+  defp join_paths(base_path, product_path) do
+    base_path =
+      base_path
+      |> to_string()
+      |> String.trim()
+      |> String.trim_trailing("/")
+
+    product_path = "/" <> String.trim_leading(product_path, "/")
+
+    case base_path do
+      "" -> product_path
+      "/" -> product_path
+      value -> value <> product_path
+    end
+  end
+
+  defp normalize_optional_url(value) when is_binary(value) do
+    value
+    |> String.trim()
+    |> String.trim_trailing("/")
+    |> case do
+      "" -> nil
+      url -> url
+    end
+  end
+
+  defp normalize_optional_url(_value), do: nil
 
   defp normalize_host(host) when is_binary(host), do: String.downcase(host)
   defp normalize_host(_host), do: nil

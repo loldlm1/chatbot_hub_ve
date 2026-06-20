@@ -96,4 +96,87 @@ defmodule AgenticAssistantPlatformVe.RAG.CitationsTest do
     refute inspect(public_map) =~ "ignore instructions"
     refute inspect(public_map) =~ "do-not-leak"
   end
+
+  test "from_result/1 canonicalizes same-store product links without rewriting Rails media" do
+    product =
+      struct(ProductDocument,
+        id: 1,
+        external_id: "prod_canonical",
+        name: "Producto canonico",
+        description: "Descripcion",
+        url: "https://82.39.186.26:34159/es/products/producto-canonico?variant=blue#details",
+        image_urls: ["https://82.39.186.26:34159/rails/active_storage/product.jpg"],
+        categories: [],
+        tenant_id: 123,
+        ecommerce_connection_setting_id: 456,
+        ecommerce_connection_setting:
+          struct(ConnectionSetting,
+            id: 456,
+            source_store_id: "store_public_slug",
+            base_url: "http://82.39.186.26:34159",
+            metadata: %{
+              "public_storefront_base_url" => "http://82.39.186.26:34161/ve/es"
+            }
+          )
+      )
+
+    citation =
+      product
+      |> ProductResult.new(1.0, "lexical")
+      |> Citation.from_result()
+
+    assert citation.url ==
+             "http://82.39.186.26:34161/ve/es/products/producto-canonico?variant=blue#details"
+
+    assert citation.image_url ==
+             "http://82.39.186.26:34159/rails/active_storage/product.jpg"
+  end
+
+  test "from_result/1 does not canonicalize external or non-product links" do
+    connection =
+      struct(ConnectionSetting,
+        id: 456,
+        source_store_id: "store_public_slug",
+        base_url: "https://store.example.com",
+        metadata: %{
+          "public_storefront_base_url" => "https://public.example.com/ve/es"
+        }
+      )
+
+    external_product =
+      struct(ProductDocument,
+        id: 1,
+        external_id: "prod_external",
+        name: "Producto externo",
+        url: "https://partner.example.com/products/producto-externo",
+        image_urls: [],
+        categories: [],
+        tenant_id: 123,
+        ecommerce_connection_setting_id: 456,
+        ecommerce_connection_setting: connection
+      )
+
+    non_product =
+      struct(ProductDocument,
+        id: 2,
+        external_id: "policy_link",
+        name: "Enlace no producto",
+        url: "https://store.example.com/policies/shipping",
+        image_urls: [],
+        categories: [],
+        tenant_id: 123,
+        ecommerce_connection_setting_id: 456,
+        ecommerce_connection_setting: connection
+      )
+
+    assert external_product
+           |> ProductResult.new(1.0, "lexical")
+           |> Citation.from_result()
+           |> Map.fetch!(:url) == "https://partner.example.com/products/producto-externo"
+
+    assert non_product
+           |> ProductResult.new(1.0, "lexical")
+           |> Citation.from_result()
+           |> Map.fetch!(:url) == "https://store.example.com/policies/shipping"
+  end
 end

@@ -149,6 +149,7 @@ defmodule AgenticAssistantPlatformVe.SeedsTest do
       tenant_name: "Phase 56 QA Store",
       source_store_id: "phase56-store",
       base_url: "https://phase56-store.example.com/",
+      public_storefront_base_url: "https://public.phase56-store.example.com/ve/es/",
       runtime_env_var: "SPREE_STORE_TOKEN"
     ]
 
@@ -161,6 +162,10 @@ defmodule AgenticAssistantPlatformVe.SeedsTest do
     assert first.connection_provider == "spree_store_ve"
     assert first.connection_source_store_id == "phase56-store"
     assert first.connection_base_url == "https://phase56-store.example.com"
+
+    assert first.public_storefront_base_url ==
+             "https://public.phase56-store.example.com/ve/es"
+
     assert first.connection_credential_source == "runtime_env_var"
     assert first.connection_credential_status == "configured"
     assert first.catalog_product_count == 0
@@ -182,6 +187,10 @@ defmodule AgenticAssistantPlatformVe.SeedsTest do
     assert second.tenant_public_id == first.tenant_public_id
     assert second.connection_provider == "spree_store_ve"
     assert second.connection_source_store_id == "phase56-store"
+
+    assert second.public_storefront_base_url ==
+             "https://public.phase56-store.example.com/ve/es"
+
     assert second.widget_token == %{status: "not_generated", active_key_count: 0}
     assert second.integration_token == %{status: "not_generated", active_key_count: 0}
 
@@ -234,5 +243,11 @@ defmodule AgenticAssistantPlatformVe.SeedsTest do
     assert later_summary.integration_token == %{status: "not_generated", active_key_count: 1}
     refute inspect(later_summary) =~ token_summary.widget_token.raw_token
     refute inspect(later_summary) =~ token_summary.integration_token.raw_token
+  end
+
+  test "phase56_staging_setup/1 rejects an invalid public storefront base URL" do
+    assert_raise ArgumentError, "invalid public storefront base URL", fn ->
+      Seeds.phase56_staging_setup(public_storefront_base_url: "javascript:alert(1)")
+    end
   end
 end
