@@ -51,7 +51,8 @@ When instructions conflict, use this order:
   `docs/agent/debugging.md` and the shared Rails-hosted protocol at
   `/home/loldlm/rails_projects/spree_store_ve/docs/observability-debugging.md`.
   Use bounded logs, `debug_session_id`, redaction, and debug bundles instead of
-  raw full logs.
+  raw full logs. When a bundle exists, review `manifest.json` first, then
+  browser and network JSONL files, then Sentry notes, then bounded service logs.
 
 ## Project Identity
 
