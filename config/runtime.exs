@@ -292,7 +292,10 @@ if sentry_dsn = System.get_env("SENTRY_DSN") do
   config :sentry,
     dsn: sentry_dsn,
     environment_name: sentry_environment,
-    release: System.get_env("RELEASE_NAME") || System.get_env("KAMAL_VERSION")
+    release:
+      System.get_env("SENTRY_RELEASE") ||
+        System.get_env("RELEASE_NAME") ||
+        System.get_env("KAMAL_VERSION")
 end
 
 if config_env() == :prod do

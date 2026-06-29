@@ -1,3 +1,4 @@
+<% sentry_enabled = ENV["SENTRY_DSN"].to_s.strip != "" %>
 # Kamal staging deployment for AgenticAssistantPlatformVe.
 #
 # Use:
@@ -59,6 +60,8 @@ env:
     OPENROUTER_PROVIDER_PROFILE: "weighted"
     OPENROUTER_VALIDATION_MAX_LIVE_ATTEMPTS: "50"
     LLM_MAX_COST_PER_MESSAGE_MICROS: "10000"
+    SENTRY_ENVIRONMENT: "<%= ENV.fetch("SENTRY_ENVIRONMENT", "staging") %>"
+    SENTRY_RELEASE: "<%= ENV["SENTRY_RELEASE"].to_s.strip %>"
   secret:
     - DATABASE_URL
     - SECRET_KEY_BASE
@@ -69,6 +72,9 @@ env:
     - SPREE_STORE_TOKEN
     - OPENROUTER_API_KEY
     - OPENROUTER_VALIDATION_TENANT_PUBLIC_ID
+<% if sentry_enabled %>
+    - SENTRY_DSN
+<% end %>
 
 accessories:
   postgres:
