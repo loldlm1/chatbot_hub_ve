@@ -1964,6 +1964,23 @@ load failures, and token/secret leakage. Logs must not contain raw customer
 messages, provider prompts, provider keys, widget tokens, integration tokens,
 admin tokens, or session tokens.
 
+For cross-stack observability acceptance, let the Rails repo orchestrate the
+debug bundle after Phoenix staging is deployed:
+
+```bash
+cd /home/loldlm/rails_projects/spree_store_ve
+export DEBUG_SESSION_ID=dbg_YYYYMMDD_observability_links
+export DEBUG_BUNDLE_DIR=/home/loldlm/rails_projects/spree_store_ve/tmp/debug/$DEBUG_SESSION_ID
+DEBUG_SESSION_ID=$DEBUG_SESSION_ID \
+DEBUG_BUNDLE_DIR=$DEBUG_BUNDLE_DIR \
+DEBUG_FLOW_NAME=observability-link-smoke \
+bin/capture-debug-bundle --since 15m --lines 300
+```
+
+The Phoenix evidence should be bounded in `phoenix.log` and correlated by
+`debug_session_id`. Production capture is approval-only and must not include raw
+customer messages, prompts, transcripts, provider payloads, tokens, or cookies.
+
 ## Semantic RAG Gate
 
 Before spending live OpenRouter requests, verify the staging tenant has semantic
