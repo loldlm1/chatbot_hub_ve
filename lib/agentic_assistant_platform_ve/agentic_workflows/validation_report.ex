@@ -1,0 +1,223 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
+  @moduledoc """
+  Builds safe validation reports for workflow-builder source bundles.
+
+  Reports are JSON-serializable maps intended for persistence and later admin
+  UI/API display. They never include raw prompt, message, provider, or tool
+  payload values.
+  """
+
+  @schema_url "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/validation-report.schema.json"
+  @kind "agentic_workflow_validation_report"
+  @max_text_length 500
+
+  def build(workflow_key, source_bundle, issues, opts \\ []) do
+    normalized_issues =
+      issues
+      |> List.wrap()
+      |> Enum.map(&normalize_issue/1)
+
+    normalized_issues =
+      if Enum.any?(normalized_issues, &(&1["severity"] == "error")) do
+        normalized_issues
+      else
+        [normalize_issue(source_bundle_valid_issue()) | normalized_issues]
+      end
+
+    errors = Enum.filter(normalized_issues, &(&1["severity"] == "error"))
+    warnings = Enum.filter(normalized_issues, &(&1["severity"] == "warning"))
+    infos = Enum.filter(normalized_issues, &(&1["severity"] == "info"))
+
+    %{
+      "$schema" => @schema_url,
+      "kind" => @kind,
+      "workflow_key" => safe_workflow_key(workflow_key),
+      "source_bundle" => normalize_source_bundle(source_bundle, workflow_key),
+      "valid" => errors == [],
+      "summary" => %{
+        "error_count" => length(errors),
+        "warning_count" => length(warnings),
+        "info_count" => length(infos),
+        "validation_scope" => option(opts, :validation_scope, "source_bundle")
+      },
+      "errors" => errors,
+      "warnings" => warnings,
+      "infos" => infos
+    }
+  end
+
+  defp normalize_issue(%{} = issue) do
+    code = issue |> value(:code, "invalid_shape") |> to_string()
+    severity = issue |> value(:severity, default_severity(code)) |> to_string()
+    phase = issue |> value(:phase, default_phase(code)) |> to_string()
+    source = issue |> value(:source, default_source(code)) |> to_string()
+    path = issue |> value(:path, "#") |> safe_text()
+
+    %{
+      "code" => code,
+      "severity" => severity,
+      "phase" => phase,
+      "location" => location(source, path, issue),
+      "message" => default_message(code),
+      "hint" => default_hint(code),
+      "blocking" => issue |> value(:blocking, severity == "error") |> truthy?()
+    }
+  end
+
+  defp normalize_issue(_issue), do: normalize_issue(%{code: "invalid_shape"})
+
+  defp source_bundle_valid_issue do
+    %{
+      code: "source_bundle_valid",
+      severity: "info",
+      phase: "source_bundle",
+      source: "workflow",
+      path: "#",
+      blocking: false
+    }
+  end
+
+  defp location(source, path, issue) do
+    %{"source" => source, "path" => path}
+    |> maybe_put("edge_id", value(issue, :edge_id, nil))
+    |> maybe_put("node_id", value(issue, :node_id, nil))
+    |> maybe_put("agent_ref", value(issue, :agent_ref, nil))
+    |> maybe_put("schema_ref", value(issue, :schema_ref, nil))
+    |> maybe_put("tool_grant_ref", value(issue, :tool_grant_ref, nil))
+    |> maybe_put("policy_ref", value(issue, :policy_ref, nil))
+  end
+
+  defp maybe_put(map, _key, nil), do: map
+
+  defp maybe_put(map, key, value) when is_binary(value) and value != "",
+    do: Map.put(map, key, value)
+
+  defp maybe_put(map, _key, _value), do: map
+
+  defp normalize_source_bundle(%{} = source_bundle, workflow_key) do
+    workflow_key = safe_workflow_key(workflow_key)
+
+    %{
+      "mermaid_path" =>
+        source_bundle
+        |> value(:mermaid_path, "docs/diagrams/agentic-workflow-builder/#{workflow_key}.mmd")
+        |> safe_text(),
+      "sidecar_path" =>
+        source_bundle
+        |> value(
+          :sidecar_path,
+          "docs/fixtures/agentic-workflow-builder/#{workflow_key}.sidecar.json"
+        )
+        |> safe_text()
+    }
+    |> maybe_put(
+      "compiled_example_path",
+      value(
+        source_bundle,
+        :compiled_example_path,
+        "docs/fixtures/agentic-workflow-builder/#{workflow_key}.compiled.example.json"
+      )
+    )
+  end
+
+  defp normalize_source_bundle(_source_bundle, workflow_key),
+    do: normalize_source_bundle(%{}, workflow_key)
+
+  defp default_severity("placeholder_hash_accepted"), do: "info"
+  defp default_severity("source_bundle_valid"), do: "info"
+  defp default_severity(_code), do: "error"
+
+  defp default_phase("invalid_context_mapping"), do: "mapping"
+  defp default_phase("invalid_edge_predicate"), do: "routing"
+  defp default_phase("unknown_predicate_path"), do: "routing"
+  defp default_phase("invalid_predicate_operator"), do: "routing"
+  defp default_phase("invalid_predicate_value"), do: "routing"
+  defp default_phase("invalid_schema_definition"), do: "schema"
+  defp default_phase("unsupported_schema_keyword"), do: "schema"
+  defp default_phase("schema_hash_mismatch"), do: "schema"
+  defp default_phase("schema_ref_conflict"), do: "schema"
+  defp default_phase("schema_ref_not_found"), do: "schema"
+  defp default_phase("unsafe_schema_metadata"), do: "security"
+  defp default_phase("placeholder_hash_accepted"), do: "compiler"
+  defp default_phase("source_bundle_valid"), do: "source_bundle"
+  defp default_phase(_code), do: "source_bundle"
+
+  defp default_source("invalid_context_mapping"), do: "compiled"
+  defp default_source("invalid_edge_predicate"), do: "compiled"
+  defp default_source("unknown_predicate_path"), do: "compiled"
+  defp default_source("invalid_predicate_operator"), do: "compiled"
+  defp default_source("invalid_predicate_value"), do: "compiled"
+  defp default_source("invalid_schema_definition"), do: "schema"
+  defp default_source("unsupported_schema_keyword"), do: "schema"
+  defp default_source("schema_hash_mismatch"), do: "schema"
+  defp default_source("schema_ref_conflict"), do: "schema"
+  defp default_source("schema_ref_not_found"), do: "schema"
+  defp default_source("unsafe_schema_metadata"), do: "workflow"
+  defp default_source("placeholder_hash_accepted"), do: "compiled"
+  defp default_source("source_bundle_valid"), do: "workflow"
+  defp default_source(_code), do: "workflow"
+
+  defp default_message("invalid_context_mapping"), do: "Context mapping is invalid"
+  defp default_message("invalid_edge_predicate"), do: "Edge predicate is invalid"
+  defp default_message("unknown_predicate_path"), do: "Predicate path cannot be resolved"
+  defp default_message("invalid_predicate_operator"), do: "Predicate operator is invalid"
+  defp default_message("invalid_predicate_value"), do: "Predicate value is not allowed"
+  defp default_message("invalid_schema_definition"), do: "Schema definition is invalid"
+  defp default_message("unsupported_schema_keyword"), do: "Schema uses an unsupported keyword"
+  defp default_message("schema_hash_mismatch"), do: "Schema hash does not match canonical schema"
+  defp default_message("schema_ref_conflict"), do: "Schema refs conflict"
+  defp default_message("schema_ref_not_found"), do: "Schema ref cannot be resolved"
+  defp default_message("unsafe_schema_metadata"), do: "Workflow artifact contains unsafe metadata"
+  defp default_message("placeholder_hash_accepted"), do: "Placeholder hash was accepted"
+  defp default_message("source_bundle_valid"), do: "Source bundle is schema-routable"
+  defp default_message(_code), do: "Workflow validation failed"
+
+  defp default_hint("invalid_context_mapping"),
+    do: "Check the producer path, consumer node, expected type, and audit projection."
+
+  defp default_hint("schema_ref_not_found"),
+    do: "Add a schema definition or update the json agent schema_ref."
+
+  defp default_hint("unsafe_schema_metadata"),
+    do: "Remove raw prompts, messages, provider payloads, tool payloads, credentials, or tokens."
+
+  defp default_hint("source_bundle_valid"),
+    do: "The bundle is ready for later compiler/runtime validation phases."
+
+  defp default_hint(_code), do: "Fix the referenced workflow-builder contract field."
+
+  defp value(map, key, default) do
+    Map.get(map, key, Map.get(map, to_string(key), default))
+  end
+
+  defp option(opts, key, default) do
+    case List.keyfind(opts, key, 0) || List.keyfind(opts, to_string(key), 0) do
+      {_key, value} -> value
+      nil -> default
+    end
+  end
+
+  defp safe_workflow_key(value) when is_binary(value) do
+    value = String.trim(value)
+
+    if Regex.match?(~r/^[a-z][a-z0-9_]*$/, value) do
+      value
+    else
+      "planned_tool_answer"
+    end
+  end
+
+  defp safe_workflow_key(_value), do: "planned_tool_answer"
+
+  defp safe_text(value) when is_binary(value) do
+    value
+    |> String.trim()
+    |> String.slice(0, @max_text_length)
+  end
+
+  defp safe_text(value) when is_atom(value), do: value |> Atom.to_string() |> safe_text()
+  defp safe_text(_value), do: "#"
+
+  defp truthy?(value) when is_boolean(value), do: value
+  defp truthy?(_value), do: false
+end

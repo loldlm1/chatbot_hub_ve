@@ -1,6 +1,8 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTest do
   use AgenticAssistantPlatformVe.DataCase, async: true
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
 
   test "valid workflow versions require computed schema refs" do
@@ -72,5 +74,76 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTe
 
     assert version.validation_status == "invalid"
     assert version.schema_refs == %{"items" => []}
+  end
+
+  test "validate_and_create_version persists valid tenant source bundles" do
+    scope = scope_fixture()
+    workflow = workflow_fixture(scope)
+
+    assert {:ok, version} =
+             AgenticWorkflows.validate_and_create_version(
+               scope,
+               workflow,
+               valid_version_attrs(workflow)
+             )
+
+    assert version.validation_status == "valid"
+    assert version.validation_report_json["valid"] == true
+    assert %{"items" => [planner_ref, answer_ref]} = version.schema_refs
+    assert planner_ref["name"] == "assistant_turn_plan"
+    assert answer_ref["name"] == "assistant_answer"
+    refute SchemaDefinition.placeholder_hash?(planner_ref["hash"])
+    refute SchemaDefinition.placeholder_hash?(answer_ref["hash"])
+  end
+
+  test "validate_and_create_version can persist invalid source bundles for review" do
+    scope = scope_fixture()
+    workflow = workflow_fixture(scope)
+
+    attrs =
+      workflow
+      |> valid_version_attrs()
+      |> Map.update!(:compiled_workflow_json, fn compiled ->
+        update_in(compiled, ["nodes"], fn nodes ->
+          Enum.map(nodes, fn
+            %{"id" => "planner_initial"} = node -> Map.delete(node, "schema_ref")
+            node -> node
+          end)
+        end)
+      end)
+      |> Map.put(:persist_invalid, true)
+
+    assert {:ok, version} =
+             AgenticWorkflows.validate_and_create_version(scope, workflow, attrs)
+
+    assert version.validation_status == "invalid"
+    assert version.validation_report_json["valid"] == false
+
+    assert Enum.any?(
+             version.validation_report_json["errors"],
+             &(&1["code"] == "schema_ref_not_found")
+           )
+  end
+
+  test "validate_and_create_version preserves organization owner checks" do
+    organization = organization_fixture()
+    other_organization = organization_fixture()
+    workflow = organization_workflow_fixture(organization)
+
+    assert {:ok, version} =
+             AgenticWorkflows.validate_and_create_version(
+               organization,
+               workflow,
+               valid_version_attrs(workflow)
+             )
+
+    assert version.validation_status == "valid"
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.validate_and_create_version(
+               other_organization,
+               workflow,
+               valid_version_attrs(workflow)
+             )
   end
 end

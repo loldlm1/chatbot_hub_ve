@@ -3,6 +3,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
   alias AgenticAssistantPlatformVe.Assistants.Assistant
@@ -101,6 +102,28 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     case Repo.transaction(multi) do
       {:ok, %{version: version}} -> {:ok, version}
       {:error, _step, reason, _changes} -> {:error, reason}
+    end
+  end
+
+  def validate_and_create_version(owner_scope, %Workflow{} = workflow, attrs) do
+    attrs = attrs_map(attrs)
+
+    validation_result =
+      SourceBundleValidator.validate_result(source_bundle_attrs(workflow, attrs))
+
+    persist_invalid? = truthy?(option(attrs, :persist_invalid, false))
+
+    version_attrs =
+      attrs
+      |> Map.drop([:persist_invalid, "persist_invalid"])
+      |> Map.put(:validation_status, if(validation_result.valid?, do: "valid", else: "invalid"))
+      |> Map.put(:validation_report_json, validation_result.report)
+      |> Map.put(:schema_refs, validation_result.schema_refs)
+
+    if validation_result.valid? or persist_invalid? do
+      create_version(owner_scope, workflow, version_attrs)
+    else
+      {:error, validation_result.report}
     end
   end
 
@@ -540,7 +563,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   defp attrs_map(nil), do: %{}
   defp attrs_map(attrs), do: Map.new(attrs)
 
+  defp source_bundle_attrs(%Workflow{} = workflow, attrs) do
+    %{
+      workflow_key: workflow.key,
+      mermaid_source: option(attrs, :mermaid_source, nil),
+      sidecar_json: option(attrs, :sidecar_json, %{}),
+      compiled_workflow_json: option(attrs, :compiled_workflow_json, %{})
+    }
+  end
+
   defp normalize_string(value) when is_atom(value), do: Atom.to_string(value)
   defp normalize_string(value) when is_binary(value), do: String.trim(value)
   defp normalize_string(value), do: value
+
+  defp truthy?(value) when is_boolean(value), do: value
+  defp truthy?(_value), do: false
 end

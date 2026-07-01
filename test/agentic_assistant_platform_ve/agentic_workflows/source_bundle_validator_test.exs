@@ -1,0 +1,142 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest do
+  use ExUnit.Case, async: true
+
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport
+
+  test "builds deterministic validation report counts" do
+    report =
+      ValidationReport.build(
+        "planned_tool_answer",
+        source_bundle_metadata(),
+        [%{code: "invalid_context_mapping", source: "compiled", path: "#/context_mappings/0"}]
+      )
+
+    assert report["valid"] == false
+    assert report["summary"]["error_count"] == 1
+    assert report["summary"]["warning_count"] == 0
+    assert report["summary"]["info_count"] == 0
+    assert [%{"code" => "invalid_context_mapping", "blocking" => true}] = report["errors"]
+  end
+
+  test "validates canonical planned_tool_answer source bundle" do
+    assert {:ok, report} = SourceBundleValidator.validate(canonical_source_bundle())
+
+    assert report["valid"] == true
+    assert report["summary"]["error_count"] == 0
+    assert [%{"code" => "source_bundle_valid"}] = report["infos"]
+
+    assert %{schema_refs: %{"items" => [planner_ref, answer_ref]}} =
+             SourceBundleValidator.validate_result(canonical_source_bundle())
+
+    assert planner_ref["name"] == "assistant_turn_plan"
+    assert answer_ref["name"] == "assistant_answer"
+    assert planner_ref["hash"] =~ ~r/^[a-f0-9]{64}$/
+    assert answer_ref["hash"] =~ ~r/^[a-f0-9]{64}$/
+  end
+
+  test "detects missing compiled schema refs" do
+    bundle =
+      canonical_source_bundle()
+      |> update_compiled_node("planner_initial", &Map.delete(&1, "schema_ref"))
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert report["valid"] == false
+    assert Enum.any?(report["errors"], &(&1["code"] == "schema_ref_not_found"))
+  end
+
+  test "detects invalid edge predicates" do
+    bundle =
+      canonical_source_bundle()
+      |> update_in(
+        ["compiled_workflow_json", "edges"],
+        fn edges ->
+          Enum.map(edges, fn
+            %{"id" => "edge.planner_initial.clarify", "condition" => condition} = edge ->
+              put_in(edge, ["condition"], Map.put(condition, "value", "delete_order"))
+
+            edge ->
+              edge
+          end)
+        end
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "invalid_predicate_value"))
+  end
+
+  test "detects invalid context mappings" do
+    bundle =
+      canonical_source_bundle()
+      |> update_in(
+        ["compiled_workflow_json", "context_mappings"],
+        fn [mapping | rest] ->
+          [Map.put(mapping, "from", "planner_initial.output.unknown") | rest]
+        end
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "invalid_context_mapping"))
+  end
+
+  test "detects unsafe schema metadata without echoing unsafe values" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["sidecar_json", "schema_definitions", Access.at(0), "raw_prompt"], "private")
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_schema_metadata"))
+    refute inspect(report) =~ "private"
+  end
+
+  defp update_compiled_node(bundle, node_id, fun) do
+    update_in(bundle, ["compiled_workflow_json", "nodes"], fn nodes ->
+      Enum.map(nodes, fn
+        %{"id" => ^node_id} = node -> fun.(node)
+        node -> node
+      end)
+    end)
+  end
+
+  defp canonical_source_bundle do
+    %{
+      "workflow_key" => "planned_tool_answer",
+      "mermaid_source" => fixture_text!("planned_tool_answer.mmd"),
+      "sidecar_json" => fixture_json!("planned_tool_answer.sidecar.json"),
+      "compiled_workflow_json" => fixture_json!("planned_tool_answer.compiled.example.json")
+    }
+  end
+
+  defp source_bundle_metadata do
+    %{
+      "mermaid_path" => "docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+      "sidecar_path" => "docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json",
+      "compiled_example_path" =>
+        "docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json"
+    }
+  end
+
+  defp fixture_json!(filename) do
+    filename
+    |> fixture_path()
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  defp fixture_text!(filename) do
+    filename
+    |> fixture_path()
+    |> File.read!()
+  end
+
+  defp fixture_path("planned_tool_answer.mmd") do
+    Path.expand(
+      "../../../docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+      __DIR__
+    )
+  end
+
+  defp fixture_path(filename) do
+    Path.expand("../../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
+  end
+end
