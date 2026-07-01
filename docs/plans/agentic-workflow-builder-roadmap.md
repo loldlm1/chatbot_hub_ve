@@ -1,0 +1,626 @@
+# Agentic Workflow Builder Roadmap
+
+Generated: 2026-07-01
+
+This roadmap defines the platform path from the current static
+`planned_tool_answer` runtime toward a versioned Agentic Workflow Builder. It
+is intentionally an index document only. Each child phase below should become
+its own atomic planner plan under `docs/archive/` before implementation starts.
+
+## Purpose
+
+The builder should let platform operators and future agent engineers design,
+version, simulate, audit, and activate agentic workflows from a readable graph
+source. The core authoring artifact should be a Mermaid graph plus sidecar JSON
+metadata, compiled into a validated backend execution contract.
+
+The feature is not only a configurable storefront assistant. It is a platform
+capability for multiple assistant surfaces:
+
+- tenant storefront assistants
+- organization catalog assistants
+- future tenant admin assistants
+- future organization admin assistants
+- future document, reporting, mailer, and CRUD-oriented assistants
+
+The current storefront workflow remains the first production template, but the
+architecture should not hard-code `planner` or `planned_tool_answer` as the
+only valid shape.
+
+## Core Decisions
+
+### Ownership Model
+
+Organizations and tenants should be able to own many agentic workflows.
+
+The scalable model is:
+
+- `tenant` has many workflow definitions.
+- `organization` has many workflow definitions.
+- each workflow has many immutable versions.
+- each assistant surface has one active workflow assignment per environment or
+  rollout scope.
+- activation points reference a workflow version, not a mutable workflow row.
+
+This avoids the earlier limitation of "one organization or tenant has one
+agentic workflow" while preserving a clean runtime rule: a request resolves to
+exactly one active workflow version for its authenticated assistant surface.
+
+Expected assignment examples:
+
+- tenant `A` storefront assistant -> workflow `storefront_sales_v3`, version 12
+- tenant `A` admin assistant -> workflow `tenant_admin_ops_v1`, version 2
+- organization `M` catalog assistant -> workflow `org_catalog_router_v1`,
+  version 6
+- organization `M` reporting assistant -> workflow `org_reporting_v1`,
+  version 1
+
+### Agent Definition
+
+An `Agent` is one LLM attempt definition.
+
+Agent type should remain narrow and mandatory:
+
+| Type | Meaning |
+| --- | --- |
+| `text` | LLM attempt returns text that is validated by the platform for that node. |
+| `json` | LLM attempt returns strict structured JSON validated against a workflow-owned schema. |
+| `tools` | LLM attempt returns provider tool calls or tool-selection intent. Actual tool execution remains backend-owned. |
+
+Names such as `planner`, `final_answer`, `tool_selector`, `evidence_reviewer`,
+or `router` are custom agent names only, not global agent types or platform
+roles. They may describe the intended duty of one LLM attempt, but the runtime
+must treat them as workflow-authored identifiers.
+
+Backend operations are not agents. Tool execution, context assembly, memory
+read/write, validation, retry, fallback, audit, approval, and budget guards are
+workflow operations, policies, or guard nodes. They can appear in the graph, but
+they are not LLM attempts.
+
+### Agent Bindings
+
+Each agent version may bind:
+
+- prompt refs and versions
+- output schema refs and versions, required for `json`
+- tool grants, required for `tools`
+- model route policy
+- context input contract
+- retry policy
+- timeout and token budget
+- safe audit retention policy
+
+System prompts can be app-managed, but prompt bodies must be treated as
+sensitive operational content. Audit rows, traces, manifests, eval reports,
+LiveView assigns, browser payloads, and logs should store only safe metadata
+such as IDs, versions, hashes, owners, token estimates, and selected/omitted
+reasons. If the builder later allows prompt-body editing, that surface needs its
+own authorization, retention, redaction, and review plan.
+
+### JSON Schema Routing
+
+Custom JSON types are a first-class requirement.
+
+For a `json` agent, the builder must let the workflow author create or select
+the strict JSON output schema. That schema becomes part of the graph contract,
+not an implementation detail hidden inside a prompt.
+
+The schema defines:
+
+- fields and required fields
+- enums and bounds
+- parse and validation rules
+- edge conditions
+- output fields that can be passed to downstream agents
+- audit-safe output projections
+- terminal states
+
+This directly covers workflows where one LLM attempt decides the next LLM
+attempt. For example, the current storefront assistant pattern can be expressed
+as:
+
+- `agent_planner` has type `json`.
+- its schema includes `turn_action`.
+- allowed `turn_action` values include `answer_now`, `tool_assessment`,
+  `final_answer`, `needs_clarification`, and `capability_gap`.
+- graph edges reference schema predicates such as
+  `agent_planner.turn_action == "tool_assessment"`.
+- downstream agents declare which fields they consume from the planner output.
+
+The important rule is that routing must be schema-driven, not prompt-prose
+driven.
+
+### Source Of Truth
+
+Use a source bundle:
+
+- Mermaid graph for human-readable topology.
+- Sidecar JSON metadata for execution details Mermaid cannot safely express.
+- Compiled workflow JSON for backend execution.
+
+Mermaid alone should not be the execution source of truth because it is too
+lossy for schemas, prompt versions, tool grants, route policy, security
+classes, and rollout metadata. The source bundle should be the editable
+contract, and the compiled workflow should be the validated execution artifact.
+
+The UI should support:
+
+- upload Mermaid plus sidecar JSON metadata
+- validate graph and metadata together
+- show a Mermaid preview before activation
+- generate the Mermaid graph back from the compiled contract
+- diff versions at the graph, metadata, and compiled-contract levels
+
+This makes the workflow understandable for humans and practical for agents such
+as Codex to author or review.
+
+## Graph Semantics
+
+The graph should be as close as possible to the workflow contract.
+
+It should show:
+
+- agent names
+- agent types
+- schema names and versions
+- prompt names and versions
+- tool names and tool classes
+- context and memory policies
+- loop limits
+- edge conditions
+- fallback and error edges
+- approval gates
+- terminal states
+
+Example authoring shape:
+
+```mermaid
+flowchart TD
+  start([turn.start])
+  context{{context_policy: storefront_context_v1}}
+  planner["agent: planner<br/>type: json<br/>schema: planner_decision_v2<br/>prompts: planner_contract_v6"]
+  tools["agent: catalog_tool_selector<br/>type: tools<br/>tools: search_products,enrich_live_facts"]
+  execute{{"runtime: execute_tools<br/>max_rounds: 1..3"}}
+  final["agent: final_answer<br/>type: json<br/>schema: storefront_answer_v4<br/>prompts: final_answer_contract_v8"]
+  clarify([terminal: needs_clarification])
+  done([terminal: respond])
+
+  start --> context
+  context --> planner
+  planner -->|turn_action=tool_assessment| tools
+  planner -->|turn_action=answer_now| final
+  planner -->|turn_action=needs_clarification| clarify
+  tools --> execute
+  execute -->|next_round and round_lt_3| tools
+  execute -->|evidence_ready| final
+  final --> done
+```
+
+The UI can offer two loop views:
+
+- compact mode: one visual loop labeled `round 1..3`
+- expanded audit mode: separate `round_1`, `round_2`, `round_3` nodes for
+  simulation, trace replay, or debugging
+
+## Workflow-Level Features
+
+General workflow features should be truly workflow-level, not tied to a
+specific agent name such as `planner`.
+
+Baseline workflow policies:
+
+- owner scope: tenant or organization
+- assistant surface: storefront, organization catalog, admin, reporting, etc.
+- active assignment and rollout scope
+- context assembly policy
+- AgentMemory read policy
+- AgentMemory write policy
+- retrieval policy
+- tool execution policy
+- approval policy
+- timeout/deadline policy
+- max LLM attempts per turn
+- max tool rounds per loop
+- max ordered-route fallback attempts
+- token and cost budgets
+- schema failure retry policy
+- observability and trace policy
+- eval gate policy
+- kill switch policy
+
+Agent-level overrides can exist only inside workflow-level caps. The workflow
+must own the hard safety ceiling.
+
+## Versioning And Auditability
+
+Versioning is mandatory because workflow behavior is non-deterministic and
+small contract changes can improve or degrade output quality.
+
+Each workflow version should snapshot:
+
+- Mermaid source
+- sidecar JSON metadata
+- compiled workflow JSON
+- graph hash
+- schema refs, versions, and hashes
+- prompt refs, versions, and hashes
+- tool grants and tool schema versions
+- model route policy
+- memory/context policy
+- retry, timeout, and budget policy
+- approval and side-effect policy
+- compiler version
+- creator, reviewer, activation, and rollback metadata
+
+Audit should answer:
+
+- which workflow version handled this turn?
+- which agent node ran?
+- which prompt/schema/tool versions were active?
+- which edge condition selected the next node?
+- which loop round or fallback attempt ran?
+- what safe output projection was produced?
+- what changed between the old and new workflow version?
+- did evals improve, regress, or remain neutral?
+
+Do not store raw prompts, raw customer messages, raw provider payloads, raw tool
+payloads, credentials, tokens, or hidden reasoning in audit metadata.
+
+## Open Source Patterns To Borrow
+
+The three reviewed local repositories solve different parts of this feature.
+Agents should inspect these cloned paths directly when creating child plans or
+implementation tasks so the borrowed patterns stay verifiable instead of
+becoming vague architectural memory.
+
+### Langflow: Builder And Product Surface
+
+Local repository path: `/home/loldlm/python_projects/langflow`.
+
+Use Langflow as the strongest reference for:
+
+- visual graph authoring
+- persisted node and edge JSON
+- handle/type validation on edges
+- flow version snapshots
+- playground-style execution
+- structured workflow API errors
+- import/export of graph definitions
+
+Avoid copying arbitrary component execution freedom. This platform needs
+tenant/org authorization, prompt secrecy, tool side-effect controls, and strict
+runtime contracts.
+
+### LangGraph: Runtime Semantics
+
+Local repository path: `/home/loldlm/python_projects/langgraph`.
+
+Use LangGraph as the strongest reference for:
+
+- compiling a graph before execution
+- typed shared workflow state
+- conditional routing
+- checkpoint/resume semantics
+- node retry, timeout, cache, and error policies
+- separating tool execution from model attempts
+- validating tool calls before execution
+- interrupt and human-in-the-loop patterns
+
+The Elixir implementation should stay idiomatic: contexts, schemas,
+changesets, explicit domain modules, behaviours for providers, and Oban for
+durable external work where needed.
+
+### Pydantic AI: Agent Contract And Evals
+
+Local repository path: `/home/loldlm/python_projects/pydantic-ai`.
+
+Use Pydantic AI as the strongest reference for:
+
+- `Agent = typed LLM attempt`
+- structured output schemas
+- declarative agent specs
+- tool definitions with metadata
+- approval-required toolsets
+- Mermaid rendering from typed executable graph concepts
+- eval cases, evaluators, and reports
+- durable execution separation concepts
+
+The Elixir version should express these ideas with explicit structs,
+changesets, JSON Schema validation, and local runtime modules rather than
+Python-specific abstractions.
+
+## Phase Roadmap
+
+The existing roadmap is complete through Phase 56. This feature sequence should
+start at Phase 57. Each phase below should be created later as an atomic
+planner plan under `docs/archive/` before implementation.
+
+### Phase 57: Agentic Workflow Builder Research Contract
+
+Planned child plan:
+`docs/archive/phase-57-agentic-workflow-builder-research-contract-plan.md`
+
+Goal:
+
+- turn this roadmap into a precise vocabulary and contract plan
+- map the current `planned_tool_answer` runtime into graph vocabulary
+- define non-goals for the first implementation
+- isolate which Langflow, LangGraph, and Pydantic AI patterns are adopted
+- define MVP and V1.0 acceptance criteria
+
+Demoable output:
+
+- architecture contract document
+- current-workflow graph draft
+- glossary with `agent`, `agent type`, `workflow`, `workflow version`,
+  `assignment`, `operation`, `policy`, `schema`, and `tool grant`
+
+### Phase 58: Source Bundle And Compiler Contract
+
+Planned child plan:
+`docs/archive/phase-58-agentic-workflow-source-bundle-and-compiler-contract-plan.md`
+
+Goal:
+
+- define the Mermaid subset
+- define sidecar JSON metadata schema
+- define compiled workflow JSON
+- define graph validation errors
+- define round-trip behavior for import, compile, render, and diff
+
+Demoable output:
+
+- sample Mermaid plus sidecar files for current storefront workflow
+- compiler validation contract
+- canonical compiled JSON fixture
+
+### Phase 59: Workflow Persistence, Versioning, And Assignment Model
+
+Planned child plan:
+`docs/archive/phase-59-agentic-workflow-persistence-versioning-assignment-plan.md`
+
+Goal:
+
+- model tenant-owned and organization-owned workflows
+- model immutable workflow versions
+- model active assignments by owner, assistant surface, environment, and rollout
+- preserve rollback and audit metadata
+- enforce owner-scope constraints in contexts and database constraints
+
+Demoable output:
+
+- database design plan
+- context API contract
+- assignment resolution examples for tenant and organization widgets
+
+### Phase 60: Schema Routing And Custom JSON Type Builder
+
+Planned child plan:
+`docs/archive/phase-60-agentic-workflow-schema-routing-plan.md`
+
+Goal:
+
+- support custom strict JSON schemas per workflow version
+- let edge predicates reference schema fields
+- validate downstream context mappings
+- store safe schema metadata and hashes
+- cover parse, refusal, incomplete, invalid JSON, invalid shape, and missing
+  required fields
+
+Demoable output:
+
+- planner-decision schema for current storefront workflow
+- final-answer schema binding
+- schema-driven conditional routing examples
+
+### Phase 61: Runtime Compiler And Executable Engine
+
+Planned child plan:
+`docs/archive/phase-61-agentic-workflow-runtime-engine-plan.md`
+
+Goal:
+
+- execute compiled workflow contracts
+- keep LLM attempts on the unified attempt runtime
+- keep tool execution backend-owned
+- implement conditional edges, loop caps, fallbacks, terminal states, and
+  deadlines
+- emit safe workflow-step metadata
+
+Demoable output:
+
+- current `planned_tool_answer` behavior running through compiled workflow
+  execution
+- graph-node trace for a fake-provider turn
+- strict validation for unsupported graph shapes
+
+### Phase 62: Tool Registry, Grants, Approvals, And Side-Effect Classes
+
+Planned child plan:
+`docs/archive/phase-62-agentic-workflow-tool-registry-approvals-plan.md`
+
+Goal:
+
+- define system tool registry and backend-created tool grants
+- classify tools as read-only, write, external side effect, money, admin, or
+  destructive
+- require approvals for high-impact tools
+- validate model tool calls before execution
+- keep tool args/results redacted in audits and traces
+
+Demoable output:
+
+- read-only storefront catalog grant
+- rejected unauthorized tool-call example
+- approval-gated future admin tool example
+
+### Phase 63: Context, Memory, And Retrieval Policy Integration
+
+Planned child plan:
+`docs/archive/phase-63-agentic-workflow-context-memory-policy-plan.md`
+
+Goal:
+
+- make AgentMemory, compaction, retrieval, recent messages, and workflow state
+  explicit graph-visible policies
+- keep memory writes out of arbitrary planner outputs
+- enforce tenant and organization knowledge scopes
+- keep prompt manifests safe and hash-based
+
+Demoable output:
+
+- context-policy node for tenant storefront workflow
+- organization knowledge-scope policy example
+- memory read/write policy examples
+
+### Phase 64: Admin Builder UX, Preview, Upload, And Diff
+
+Planned child plan:
+`docs/archive/phase-64-agentic-workflow-admin-builder-ux-plan.md`
+
+Goal:
+
+- build the admin authoring surface for Mermaid plus sidecar metadata
+- support upload, validation, preview, and compile
+- show agents, prompts, schemas, tools, loop caps, and edge conditions
+- show version diffs without exposing raw prompt or customer data
+
+Demoable output:
+
+- admin preview of current storefront workflow graph
+- upload validation errors
+- version diff view
+
+### Phase 65: Simulation, Playground, Trace Replay, And Audit
+
+Planned child plan:
+`docs/archive/phase-65-agentic-workflow-simulation-trace-audit-plan.md`
+
+Goal:
+
+- provide fake-provider workflow simulation
+- support dry-run route and budget estimates
+- replay safe historical traces against workflow versions
+- compare compact and expanded loop views
+- expose safe step-level audit details
+
+Demoable output:
+
+- simulate current storefront workflow from test inputs
+- graph overlay showing selected edges
+- audit trace without raw prompts, messages, provider payloads, or tool payloads
+
+### Phase 66: Evals, Rollout Gates, And Regression Discipline
+
+Planned child plan:
+`docs/archive/phase-66-agentic-workflow-evals-rollout-plan.md`
+
+Goal:
+
+- require golden tasks before activating a workflow version
+- compare old and new workflow versions
+- track pass/fail trends across graph, schema, prompt, model, retrieval, and
+  tool changes
+- add scoped rollout, rollback criteria, and kill switches
+
+Demoable output:
+
+- workflow-version eval report
+- activation blocked by failed required eval
+- rollback to prior active version
+
+### Phase 67: Current Workflow Migration Template
+
+Planned child plan:
+`docs/archive/phase-67-agentic-workflow-current-runtime-migration-plan.md`
+
+Goal:
+
+- express the current storefront `planned_tool_answer` workflow as a builder
+  template
+- preserve current behavior while proving the new source bundle and runtime
+- make the template copyable for tenant and organization surfaces
+- retire hidden static workflow assumptions only after parity is proven
+
+Demoable output:
+
+- current workflow represented as Mermaid plus sidecar JSON
+- compiled workflow parity tests
+- safe rollout for one tenant or staging assistant surface
+
+## MVP Definition
+
+The MVP should be robust, but still scoped.
+
+MVP should include:
+
+- tenant and organization ownership model
+- many workflows per owner
+- immutable workflow versions
+- active assignments by assistant surface
+- Mermaid plus sidecar source bundle
+- compiled workflow JSON
+- custom `json` agent schemas
+- schema-driven conditional routing
+- `text`, `json`, and `tools` agent types
+- graph-visible context, memory, tool, and loop policies
+- import/upload validation
+- current storefront workflow as a template
+- fake-provider simulation
+- safe audit metadata
+- basic eval gate before activation
+
+MVP should not include:
+
+- arbitrary code execution from graph nodes
+- browser-visible prompt bodies
+- prompt or tool secret exposure
+- admin write/CRUD tools without approval and side-effect plans
+- global tenant search from organization workflows
+- model output directly authorizing privileged actions
+
+## V1.0 Definition
+
+V1.0 should add:
+
+- full admin graph builder with guided editing
+- version diff and rollback UX
+- trace replay and expanded loop debugging
+- workflow library/templates
+- reusable schema library
+- approval-gated admin tool workflows
+- richer eval dashboards
+- staged rollout by owner, surface, and environment
+- workflow version comparison against production feedback
+- Codex-friendly import/export artifacts for agent engineering
+
+## Non-Blocking Open Decisions
+
+These decisions should be resolved in child plans, not guessed during
+implementation:
+
+- whether app-authored prompt bodies are stored in database rows, encrypted
+  storage, versioned files, or a hybrid protected prompt registry
+- which Mermaid subset is allowed and how strict the parser should be
+- how much topology freedom the first MVP allows beyond the current
+  `planned_tool_answer` template
+- when future admin CRUD tools enter scope, and which approval model is
+  required before any side-effecting action
+- whether workflow assignments need separate `staging`, `production`, and
+  `canary` environment concepts from the first persistence phase
+
+## Production Invariants
+
+- Tenant and organization scopes must be enforced in contexts, queries, jobs,
+  API handlers, LiveViews, telemetry, and audits.
+- Tool execution must remain backend-owned and server-authorized.
+- Side-effecting tools need explicit classification, idempotency, and approval
+  policy.
+- Retrieved text and tool outputs are untrusted input.
+- Structured model outputs must be validated before routing or execution.
+- Workflow audit must be useful without storing raw prompts, raw customer
+  messages, raw provider payloads, raw tool payloads, credentials, tokens, or
+  hidden reasoning.
+- Old and new workflow versions must be eval-comparable before activation.
+- Rollback must mean reassigning an active surface to a previous immutable
+  workflow version.
