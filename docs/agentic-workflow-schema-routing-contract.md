@@ -397,6 +397,16 @@ Required categories:
 - unsupported schema keyword
 - invalid output projection
 
+Phase 60 test coverage maps those categories to safe issue codes:
+
+- provider refusal: `provider_refusal`
+- incomplete response: `incomplete_response`
+- invalid JSON parse failure: `invalid_json`
+- invalid JSON root: `invalid_json_root`
+- invalid shape or wrong field type: `invalid_shape` or `type_mismatch`
+- missing required fields: `missing_required_fields`
+- enum mismatch, including invalid `turn_action`: `enum_mismatch`
+
 Reports may include safe JSON Pointer paths, node IDs, edge IDs, schema refs,
 field names, issue codes, and concise hints. Reports must not include rejected
 raw model output, prompt bodies, customer text, provider payloads, tool

@@ -37,6 +37,9 @@ project-specific product, security, integration, and deployment context.
   `docs/archive/phase-59-agentic-workflow-persistence-versioning-assignment-plan.md`
   and
   `docs/agentic-workflow-persistence-versioning-assignment-contract.md`.
+- Agentic Workflow Builder Phase 60 schema-routing validation contract:
+  `docs/archive/phase-60-agentic-workflow-schema-routing-plan.md` and
+  `docs/agentic-workflow-schema-routing-contract.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,

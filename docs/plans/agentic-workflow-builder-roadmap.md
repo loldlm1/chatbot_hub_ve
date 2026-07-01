@@ -454,23 +454,47 @@ Deferred from Phase 59:
 
 ### Phase 60: Schema Routing And Custom JSON Type Builder
 
-Planned child plan:
+Status: complete. Detailed child plan:
 `docs/archive/phase-60-agentic-workflow-schema-routing-plan.md`
 
-Goal:
+Completed output:
 
-- support custom strict JSON schemas per workflow version
-- let edge predicates reference schema fields
-- validate downstream context mappings
-- store safe schema metadata and hashes
-- cover parse, refusal, incomplete, invalid JSON, invalid shape, and missing
-  required fields
+- schema-routing contract at
+  `docs/agentic-workflow-schema-routing-contract.md`
+- accepted `jsv` JSON Schema validator dependency wrapped by
+  `AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator`
+- normalized schema definitions, canonical schema hashing, and app-managed
+  schema refs for `assistant_turn_plan` and `assistant_answer`
+- schema-aware edge predicate validation at
+  `AgenticAssistantPlatformVe.AgenticWorkflows.EdgePredicate`
+- downstream context mapping validation at
+  `AgenticAssistantPlatformVe.AgenticWorkflows.ContextMapping`
+- safe source-bundle validation and report generation at
+  `AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator` and
+  `AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport`
+- explicit `AgenticWorkflows.validate_and_create_version/3` API for creating
+  valid workflow versions or persisted invalid review snapshots
+- canonical sidecar, compiled workflow, and validation-report fixture updates
+  under `docs/fixtures/agentic-workflow-builder/`
+- focused tests for schema definitions, schema validation failures, edge
+  predicates, context mappings, source-bundle validation, and persistence
 
-Demoable output:
+Phase 60 established:
 
-- planner-decision schema for current storefront workflow
-- final-answer schema binding
-- schema-driven conditional routing examples
+- custom strict JSON schemas are workflow-version contract metadata, not
+  prompt prose
+- app-managed schemas have deterministic hashes and safe refs
+- edge predicates and context mappings fail closed before activation
+- validation reports use stable issue codes and safe bounded messages
+- current `planned_tool_answer` runtime behavior remains unchanged
+
+Deferred from Phase 60:
+
+- executable workflow runtime
+- chat runtime migration to persisted assignments
+- admin builder UI, upload, preview, diff, activation, and rollback UX
+- production bootstrap seed for `planned_tool_answer`
+- eval gates, rollout gates, and current-runtime parity proof
 
 ### Phase 61: Runtime Compiler And Executable Engine
 

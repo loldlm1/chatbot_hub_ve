@@ -12,8 +12,8 @@
   "summary": {
     "error_count": 0,
     "warning_count": 0,
-    "info_count": 2,
-    "validation_scope": "phase_58_contract_fixture"
+    "info_count": 1,
+    "validation_scope": "source_bundle"
   },
   "errors": [],
   "warnings": [],
@@ -24,22 +24,10 @@
       "phase": "source_bundle",
       "location": {
         "source": "workflow",
-        "path": "/"
+        "path": "#"
       },
-      "message": "The planned_tool_answer source bundle is valid for the Phase 58 fixture scope.",
-      "hint": "Later phases must run implementation-backed compiler validation before activation.",
-      "blocking": false
-    },
-    {
-      "code": "placeholder_hash_accepted",
-      "severity": "info",
-      "phase": "compiler",
-      "location": {
-        "source": "compiled",
-        "path": "/source_manifest"
-      },
-      "message": "Placeholder hashes are accepted for Phase 58 fixtures.",
-      "hint": "Deterministic hash computation belongs to a later compiler implementation phase.",
+      "message": "Source bundle is schema-routable.",
+      "hint": "The bundle is ready for later compiler/runtime validation phases.",
       "blocking": false
     }
   ]

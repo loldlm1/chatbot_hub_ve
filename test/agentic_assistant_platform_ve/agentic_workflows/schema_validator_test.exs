@@ -69,6 +69,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidatorTest do
              SchemaValidator.validate_decoded(definition, [])
   end
 
+  test "returns safe invalid-shape issues for wrong field types", %{answer_definition: definition} do
+    invalid = %{
+      "answer_text" => "Tenemos opciones disponibles.",
+      "card_mode" => "recommended",
+      "selected_products" => %{"raw_provider_payload" => "private"}
+    }
+
+    assert {:error, issues} = SchemaValidator.validate_decoded(definition, invalid)
+    assert Enum.any?(issues, &(&1.code in ["type_mismatch", "invalid_shape"]))
+    refute inspect(issues) =~ "private"
+  end
+
   test "handles provider refusal and incomplete responses without raw payloads", %{
     planner_definition: definition
   } do
