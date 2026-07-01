@@ -358,7 +358,7 @@
       "from": "final_answer",
       "to": "respond",
       "condition": {
-        "path": "final_answer.output.status",
+        "path": "final_answer.validation.status",
         "op": "eq",
         "value": "strict_json_valid"
       }
@@ -368,7 +368,7 @@
       "from": "final_answer",
       "to": "failed_public_safe",
       "condition": {
-        "path": "final_answer.output.status",
+        "path": "final_answer.validation.status",
         "op": "eq",
         "value": "schema_failure_exhausted"
       }

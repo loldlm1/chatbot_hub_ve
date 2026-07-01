@@ -484,8 +484,7 @@
             "gte",
             "lt",
             "lte",
-            "exists",
-            "missing"
+            "exists"
           ]
         },
         "value": {
