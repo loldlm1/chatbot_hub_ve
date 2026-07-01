@@ -85,12 +85,18 @@ Out of scope:
 
 Phase 58 selected JSON Schema Draft 2020-12. Phase 60 keeps that dialect.
 
-The implementation should use a local wrapper around the selected validator.
-The current preferred dependency is `jsv`, pending the Sprint 2 spike. As of
-2026-07-01, Hex package metadata reports `jsv` latest version `0.20.0`, updated
-2026-06-26, and HexDocs document `JSV.build/2`, `JSV.validate/3`,
-`JSV.normalize_error/1`, and Draft 2020-12 as the default meta-schema when no
-`$schema` is specified.
+The implementation should use
+`AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator` as the local
+wrapper around the selected validator. Phase 60 Sprint 2 accepted `jsv` as the
+validator dependency after confirming it compiled locally and supported the
+required API surface. As of 2026-07-01, Hex package metadata reports `jsv`
+latest version `0.20.0`, updated 2026-06-26, and HexDocs document
+`JSV.build/2`, `JSV.validate/3`, `JSV.normalize_error/1`, and Draft 2020-12 as
+the default meta-schema when no `$schema` is specified.
+
+The wrapper must remain the only app-facing integration point for JSV so later
+phases can adjust validator options, error normalization, or dependency choice
+without touching workflow compiler, persistence, or admin UI code.
 
 The Phase 60 MVP schema subset is:
 
