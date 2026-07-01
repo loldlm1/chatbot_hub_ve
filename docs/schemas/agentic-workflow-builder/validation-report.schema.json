@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/validation-report.schema.json",
+  "title": "Agentic Workflow Validation Report",
+  "description": "Structured validation report for Agentic Workflow Builder source bundles and compiled workflow contracts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "kind",
+    "workflow_key",
+    "source_bundle",
+    "valid",
+    "errors",
+    "warnings",
+    "infos"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "agentic_workflow_validation_report",
+        "agentic_workflow_validation_report_example"
+      ]
+    },
+    "example": {
+      "type": "boolean",
+      "default": false
+    },
+    "workflow_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "source_bundle": {
+      "$ref": "#/$defs/source_bundle"
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    },
+    "infos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    }
+  },
+  "$defs": {
+    "source_bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mermaid_path", "sidecar_path"],
+      "properties": {
+        "mermaid_path": {
+          "type": "string",
+          "pattern": "^docs/diagrams/agentic-workflow-builder/[a-z0-9_]+\\.mmd$"
+        },
+        "sidecar_path": {
+          "type": "string",
+          "pattern": "^docs/fixtures/agentic-workflow-builder/[a-z0-9_]+\\.sidecar\\.json$"
+        },
+        "compiled_example_path": {
+          "type": "string",
+          "pattern": "^docs/fixtures/agentic-workflow-builder/[a-z0-9_]+\\.compiled\\.example\\.json$"
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "error_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warning_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "info_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "validation_scope": {
+          "type": "string",
+          "enum": [
+            "phase_58_contract_fixture",
+            "source_bundle",
+            "compiled_workflow",
+            "activation_candidate"
+          ]
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "severity",
+        "phase",
+        "location",
+        "message",
+        "blocking"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/issue_code"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "warning", "info"]
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "parse",
+            "source_bundle",
+            "schema",
+            "topology",
+            "compiler",
+            "security",
+            "visibility"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "hint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "blocking": {
+          "type": "boolean"
+        }
+      }
+    },
+    "issue_code": {
+      "type": "string",
+      "enum": [
+        "invalid_mermaid_syntax",
+        "unsupported_mermaid_feature",
+        "missing_sidecar_node_metadata",
+        "missing_sidecar_edge_metadata",
+        "unknown_node_id",
+        "unknown_edge_endpoint",
+        "invalid_agent_type",
+        "missing_schema_ref",
+        "missing_tool_grant_ref",
+        "unknown_operation_type",
+        "invalid_edge_predicate",
+        "unknown_predicate_path",
+        "missing_loop_cap",
+        "unreachable_terminal",
+        "unsafe_audit_projection",
+        "mermaid_sidecar_metadata_conflict",
+        "placeholder_hash_accepted",
+        "source_bundle_valid"
+      ]
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["mermaid", "sidecar", "compiled", "schema", "workflow"]
+        },
+        "path": {
+          "type": "string",
+          "description": "JSON Pointer path for JSON sources or a stable workflow path."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "node_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "edge_id": {
+          "type": "string",
+          "pattern": "^edge\\.[a-z][a-z0-9_.-]*$"
+        },
+        "agent_ref": {
+          "type": "string",
+          "pattern": "^agent\\.[a-z][a-z0-9_]*$"
+        },
+        "schema_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]*$"
+        },
+        "prompt_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]*$"
+        },
+        "tool_grant_ref": {
+          "type": "string",
+          "pattern": "^grant\\.[a-z][a-z0-9_.-]*$"
+        },
+        "policy_ref": {
+          "type": "string",
+          "pattern": "^policy\\.[a-z][a-z0-9_.-]*$"
+        }
+      }
+    }
+  }
+}

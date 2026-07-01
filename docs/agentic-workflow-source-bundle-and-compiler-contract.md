@@ -433,6 +433,111 @@ or expose in debugging surfaces. It must explicitly exclude sensitive data
 classes such as raw prompts, raw messages, raw provider payloads, raw tool
 payloads, credentials, and hidden reasoning.
 
+## Validation Report And Error Taxonomy
+
+A validation taxonomy is the stable catalog of machine-readable compiler and
+validator issue categories. It prevents future UI and API clients from parsing
+human prose to understand what failed.
+
+Phase 58 designs validation reports for both:
+
+- future admin UI, which needs to highlight graph nodes, edges, JSON fields,
+  schema refs, prompt refs, tool grants, and policies
+- API clients and tests, which need stable codes and structured locations
+
+Validation reports are defined with JSON Schema Draft 2020-12 at:
+
+- `docs/schemas/agentic-workflow-builder/validation-report.schema.json`
+
+The current example report lives at:
+
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json`
+
+### Issue Shape
+
+Each issue must include:
+
+- `code`
+- `severity`
+- `phase`
+- `location`
+- `message`
+- `blocking`
+
+Issues may include a safe `hint`. Messages and hints must be safe for logs,
+admin UI, and API responses. They must not echo raw prompts, customer messages,
+provider payloads, tool payloads, credentials, token digests, authorization
+headers, or hidden reasoning.
+
+### Severities
+
+Allowed severities are:
+
+- `error`: blocks compilation or activation.
+- `warning`: should be reviewed, but does not necessarily block compilation.
+- `info`: provides safe context about accepted placeholders, normalization, or
+  validation scope.
+
+### Validation Phases
+
+Allowed phases are:
+
+- `parse`
+- `source_bundle`
+- `schema`
+- `topology`
+- `compiler`
+- `security`
+- `visibility`
+
+### Stable Issue Codes
+
+Phase 58 defines these initial codes:
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_mermaid_syntax` | Mermaid could not be parsed as an allowed flowchart. |
+| `unsupported_mermaid_feature` | Mermaid uses syntax outside the allowed subset. |
+| `missing_sidecar_node_metadata` | Mermaid node has no required sidecar metadata. |
+| `missing_sidecar_edge_metadata` | Mermaid edge has no required sidecar metadata. |
+| `unknown_node_id` | Metadata references a node ID not present in the source bundle. |
+| `unknown_edge_endpoint` | Edge source or target does not resolve to a known node. |
+| `invalid_agent_type` | Agent type is not `text`, `json`, or `tools`. |
+| `missing_schema_ref` | `json` agent is missing a schema ref. |
+| `missing_tool_grant_ref` | `tools` agent or tool operation is missing a tool grant ref. |
+| `unknown_operation_type` | Operation node uses a type outside the allowlist. |
+| `invalid_edge_predicate` | Edge condition shape is not valid. |
+| `unknown_predicate_path` | Edge condition references an unknown output or state path. |
+| `missing_loop_cap` | A cycle exists without an explicit workflow or node cap. |
+| `unreachable_terminal` | A terminal node cannot be reached from the start node. |
+| `unsafe_audit_projection` | Audit projection includes forbidden data. |
+| `mermaid_sidecar_metadata_conflict` | Mermaid label contradicts sidecar execution metadata. |
+| `placeholder_hash_accepted` | Placeholder hashes are accepted for Phase 58 fixtures only. |
+| `source_bundle_valid` | Source bundle passed validation for the stated scope. |
+
+Later phases may add codes, but existing codes should remain stable once
+implementation or tests depend on them.
+
+### Location Shape
+
+Locations should identify the smallest useful target:
+
+- whole workflow
+- Mermaid source line and column
+- sidecar JSON Pointer path
+- compiled JSON Pointer path
+- schema JSON Pointer path
+- node ID
+- edge ID
+- agent ref
+- schema ref
+- prompt ref
+- tool grant ref
+- policy ref
+
+Future UI should use these locations to place validation markers without
+exposing private runtime data.
+
 ## Ownership And Runtime Boundaries
 
 Workflow source bundles may be owner-neutral as examples or templates, but

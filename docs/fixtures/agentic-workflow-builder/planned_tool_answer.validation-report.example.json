@@ -1,0 +1,46 @@
+{
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/validation-report.schema.json",
+  "kind": "agentic_workflow_validation_report_example",
+  "example": true,
+  "workflow_key": "planned_tool_answer",
+  "source_bundle": {
+    "mermaid_path": "docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+    "sidecar_path": "docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json",
+    "compiled_example_path": "docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json"
+  },
+  "valid": true,
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "info_count": 2,
+    "validation_scope": "phase_58_contract_fixture"
+  },
+  "errors": [],
+  "warnings": [],
+  "infos": [
+    {
+      "code": "source_bundle_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "workflow",
+        "path": "/"
+      },
+      "message": "The planned_tool_answer source bundle is valid for the Phase 58 fixture scope.",
+      "hint": "Later phases must run implementation-backed compiler validation before activation.",
+      "blocking": false
+    },
+    {
+      "code": "placeholder_hash_accepted",
+      "severity": "info",
+      "phase": "compiler",
+      "location": {
+        "source": "compiled",
+        "path": "/source_manifest"
+      },
+      "message": "Placeholder hashes are accepted for Phase 58 fixtures.",
+      "hint": "Deterministic hash computation belongs to a later compiler implementation phase.",
+      "blocking": false
+    }
+  ]
+}
