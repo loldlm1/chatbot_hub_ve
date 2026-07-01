@@ -82,6 +82,37 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
              {:error, :not_found}
   end
 
+  test "organization runtime scope cannot load another organization's assignment" do
+    organization = organization_fixture()
+    other_organization = organization_fixture()
+    runtime_scope = organization_runtime_scope_fixture(organization)
+    other_runtime_scope = organization_runtime_scope_fixture(other_organization)
+    workflow = organization_workflow_fixture(other_organization)
+
+    version =
+      workflow_version_fixture(
+        other_organization,
+        workflow,
+        runtime_safe_version_attrs(workflow)
+      )
+
+    _assignment = assignment_fixture(other_runtime_scope, version, "organization_catalog")
+
+    assert Loader.load_active(runtime_scope, "organization_catalog", "development") ==
+             {:error, :not_found}
+  end
+
+  test "loader preserves tenant and organization surface rules" do
+    tenant_scope = tenant_runtime_scope_fixture()
+    organization_scope = organization_runtime_scope_fixture()
+
+    assert Loader.load_active(tenant_scope, "organization_catalog", "development") ==
+             {:error, :unsupported_surface}
+
+    assert Loader.load_active(organization_scope, "storefront", "development") ==
+             {:error, :unsupported_surface}
+  end
+
   test "invalid active versions fail before compile" do
     runtime_scope = tenant_runtime_scope_fixture()
     workflow = workflow_fixture(runtime_scope)

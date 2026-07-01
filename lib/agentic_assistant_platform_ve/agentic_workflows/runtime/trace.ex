@@ -8,7 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
   @max_events 80
   @max_string_length 160
   @max_list_items 20
-  @max_projection_items 24
+  @max_projection_items @max_list_items
   @allowed_keys MapSet.new(~w(
     agent_ref
     agent_type

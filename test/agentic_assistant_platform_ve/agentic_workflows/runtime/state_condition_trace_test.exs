@@ -109,6 +109,42 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.StateConditionTrac
     refute inspect(Trace.metadata(trace)) =~ "private"
   end
 
+  test "workflow metadata projection is bounded and drops unsafe attrs" do
+    trace =
+      Enum.reduce(1..30, Trace.new(), fn index, trace ->
+        trace
+        |> Trace.add("node_enter", %{
+          "node_id" => "node_#{index}",
+          "workflow_key" => "planned_tool_answer"
+        })
+        |> Trace.add("edge_selected", %{"edge_id" => "edge.#{index}"})
+      end)
+      |> Trace.add("terminal", %{
+        "node_id" => "respond",
+        "terminal_status" => "respond",
+        "loop_counts" => %{"planner_attempts_used" => 1}
+      })
+
+    metadata =
+      Trace.workflow_metadata(trace,
+        workflow_version_public_id: "wfv_safe",
+        compiled_hash: String.duplicate("a", 64),
+        graph_hash: "Bearer unsafe-token-value",
+        raw_prompt: "private prompt"
+      )
+
+    assert metadata["workflow_key"] == "planned_tool_answer"
+    assert metadata["workflow_version_public_id"] == "wfv_safe"
+    assert metadata["compiled_hash"] == String.duplicate("a", 64)
+    assert metadata["graph_hash"] == nil
+    assert length(metadata["selected_node_ids"]) == 20
+    assert length(metadata["selected_edge_ids"]) == 20
+    assert metadata["terminal_status"] == "respond"
+    assert metadata["loop_counts"] == %{"planner_attempts_used" => 1}
+    refute inspect(metadata) =~ "unsafe-token-value"
+    refute inspect(metadata) =~ "private prompt"
+  end
+
   defp predicate(path, op, value) do
     Condition.from_normalized(%{kind: :predicate, path: path, op: op, value: value})
   end

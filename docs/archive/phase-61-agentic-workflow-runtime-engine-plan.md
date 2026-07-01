@@ -939,3 +939,61 @@ Phase 61 is complete when:
 - Existing static chat runtime remains the default live path.
 - Focused tests and `mix precommit` pass.
 - Roadmap and handoff docs are updated after implementation.
+
+## Implementation Handoff
+
+Completed on July 1, 2026 as a shadow/runtime MVP. The implementation keeps
+the default live chat path on
+`AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow`; the Phase 61 runtime
+is available through explicit non-default runtime entrypoints and tests.
+
+Implemented modules:
+
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Node`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Edge`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Condition`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.State`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Engine`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerAdapter`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime`
+
+Implemented test coverage:
+
+- compiler success and fail-closed runtime artifact checks
+- unsupported node kind, unsupported agent type, unsupported operation type,
+  missing loop caps, unknown schema refs, unknown predicate paths, unsafe
+  audit projection, and example-only artifacts
+- runtime state, condition evaluation, bounded trace projection, and unsafe
+  metadata rejection
+- pure graph walking, ambiguous routing, missing routing, and limit failures
+- fake-provider shadow parity for fast answer, clarification, tool-assessment,
+  capability-gap, schema-exhaustion, and invalid-tool-call paths
+- optional assignment loader success and failure paths for tenant and
+  organization scopes, cross-owner rejection, unsupported surfaces, invalid
+  active versions, key mismatch, and example-only assigned artifacts
+- static chat runtime characterization confirming Phase 61 did not flip the
+  live execution path
+
+Validation completed:
+
+- `mix test test/agentic_assistant_platform_ve/agentic_workflows/runtime`
+- `mix test test/agentic_assistant_platform_ve/agentic_workflows_test.exs`
+- `mix test test/agentic_assistant_platform_ve/agentic_workflows`
+- `mix test test/agentic_assistant_platform_ve/chat/runtime/planned_workflow_test.exs`
+- `mix test test/agentic_assistant_platform_ve/chat/runtime/workflow_state_test.exs`
+- `mix test test/agentic_assistant_platform_ve/llm/attempt_runtime_test.exs`
+- `mix precommit`
+- `git diff --check`
+
+Deferred to later phases:
+
+- Phase 62: full tool registry, grants, approvals, and side-effect classes.
+- Phase 64: admin workflow upload, preview, diff, activation, rollback, and
+  simulation UI.
+- Phase 66: eval and rollout gates.
+- Phase 67: live chat migration to persisted assignments and any production or
+  staging bootstrap seed for `planned_tool_answer`.

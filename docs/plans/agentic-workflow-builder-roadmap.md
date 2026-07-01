@@ -498,7 +498,10 @@ Deferred from Phase 60:
 
 ### Phase 61: Runtime Compiler And Executable Engine
 
-Planned child plan:
+Status: complete as a shadow/runtime MVP. Live chat execution has not migrated
+to persisted assignments.
+
+Child plan:
 `docs/archive/phase-61-agentic-workflow-runtime-engine-plan.md`
 
 Goal:
@@ -512,10 +515,32 @@ Goal:
 
 Demoable output:
 
-- current `planned_tool_answer` behavior running through compiled workflow
-  execution
-- graph-node trace for a fake-provider turn
-- strict validation for unsupported graph shapes
+- compiled workflow JSON is transformed into runtime structs by
+  `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler`
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Engine` walks the graph
+  with injected handlers, conditional edges, loop caps, terminal states, and
+  fail-closed routing
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerAdapter`
+  proves fake-provider shadow parity for representative `planned_tool_answer`
+  paths
+- `AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader` optionally
+  resolves active tenant or organization assignments and compiles immutable
+  assigned versions for shadow use
+- safe runtime trace metadata records workflow version identity, selected
+  nodes, selected edges, condition results, loop counts, and terminal status
+  without raw prompts, customer messages, provider payloads, tool payloads,
+  credentials, tokens, or hidden reasoning
+- runtime tests cover compiler failures, engine routing, trace projection,
+  fake-provider parity, tenant/organization loader boundaries, unsupported
+  graph shapes, example-only artifacts, and static chat runtime preservation
+
+Still deferred:
+
+- default live chat migration to persisted assignments
+- production or staging bootstrap seed for `planned_tool_answer`
+- full tool registry, grants, approvals, and side-effect classes
+- admin upload, preview, diff, activation, rollback, and simulation UI
+- eval and rollout gates
 
 ### Phase 62: Tool Registry, Grants, Approvals, And Side-Effect Classes
 

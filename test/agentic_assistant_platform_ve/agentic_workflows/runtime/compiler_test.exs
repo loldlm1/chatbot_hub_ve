@@ -77,6 +77,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
     assert_issue(issues, "unsupported_node_kind")
   end
 
+  test "rejects unsupported operation type" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> update_node("execute_tools", &Map.put(&1, "operation_type", "send_email"))
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "unsupported_operation_type")
+  end
+
   test "rejects unknown edge node refs" do
     compiled =
       update_in(runtime_safe_compiled_workflow_fixture(), ["edges"], fn [first | rest] ->
@@ -94,6 +103,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
 
     assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
     assert_issue(issues, "schema_ref_not_found")
+  end
+
+  test "rejects unknown predicate paths before execution" do
+    compiled =
+      update_edge("edge.planner_initial.fast_response", fn edge ->
+        put_in(edge, ["condition", "all"], [
+          %{"path" => "planner_initial.output.unknown", "op" => "eq", "value" => true}
+        ])
+      end)
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "unknown_predicate_path")
   end
 
   test "rejects invalid context mappings" do
@@ -134,6 +155,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
       Enum.map(nodes, fn
         %{"id" => ^node_id} = node -> fun.(node)
         node -> node
+      end)
+    end)
+  end
+
+  defp update_edge(edge_id, fun) do
+    update_in(runtime_safe_compiled_workflow_fixture(), ["edges"], fn edges ->
+      Enum.map(edges, fn
+        %{"id" => ^edge_id} = edge -> fun.(edge)
+        edge -> edge
       end)
     end)
   end
