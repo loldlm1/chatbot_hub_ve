@@ -337,21 +337,30 @@ planner plan under `docs/archive/` before implementation.
 
 ### Phase 57: Agentic Workflow Builder Research Contract
 
-Planned child plan:
+Status: complete. Detailed child plan:
 `docs/archive/phase-57-agentic-workflow-builder-research-contract-plan.md`
 
-Goal:
+Completed output:
 
-- turn this roadmap into a precise vocabulary and contract plan
-- map the current `planned_tool_answer` runtime into graph vocabulary
-- define non-goals for the first implementation
-- isolate which Langflow, LangGraph, and Pydantic AI patterns are adopted
-- define MVP and V1.0 acceptance criteria
+- architecture contract at `docs/agentic-workflow-builder-contract.md`
+- current `planned_tool_answer` Mermaid graph at
+  `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`
+- source-bundle examples at
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`
+  and
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+- open-source pattern notes at
+  `docs/agentic-workflow-builder-open-source-patterns.md`
 
-Demoable output:
+Phase 57 established:
 
-- architecture contract document
-- current-workflow graph draft
+- `Agent = one LLM attempt definition`
+- agent type is limited to `text`, `json`, or `tools`
+- names such as `planner` are custom workflow-authored agent names only
+- backend operations are not agents
+- prompt-body editing is out of MVP
+- Mermaid plus sidecar JSON is the source bundle
+- compiled workflow JSON is the future execution artifact
 - glossary with `agent`, `agent type`, `workflow`, `workflow version`,
   `assignment`, `operation`, `policy`, `schema`, and `tool grant`
 

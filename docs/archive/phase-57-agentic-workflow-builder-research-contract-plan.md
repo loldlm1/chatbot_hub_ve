@@ -2,7 +2,7 @@
 
 **Generated**: 2026-07-01
 **Estimated Complexity**: High / Architecture And Agent Runtime Contract
-**Status**: Planned
+**Status**: Completed 2026-07-01
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
 
@@ -601,3 +601,59 @@ Phase 58 can start when:
 - Backend and frontend ownership boundaries are explicit.
 - Prompt-body editing is explicitly out of MVP.
 - The roadmap either remains confirmed or is updated with documented reasons.
+
+## Completion Notes
+
+Completed on 2026-07-01.
+
+Created Phase 57 outputs:
+
+- `docs/agentic-workflow-builder-contract.md`
+- `docs/agentic-workflow-builder-open-source-patterns.md`
+- `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+
+Updated handoff docs:
+
+- `docs/agent-context.md`
+- `docs/plans/agentic-workflow-builder-roadmap.md`
+- `docs/archive/phase-57-agentic-workflow-builder-research-contract-plan.md`
+
+Sprint commits:
+
+- Baseline roadmap and Phase 57 plan:
+  `docs: plan agentic workflow builder`
+- Sprint 1:
+  `docs: capture phase 57 workflow builder baseline`
+- Sprint 2:
+  `docs: add planned tool answer workflow fixtures`
+- Sprint 3:
+  `docs: record workflow builder open source patterns`
+- Sprint 4:
+  `docs: split workflow builder backend frontend contracts`
+
+Validation completed during execution:
+
+- Verified referenced project/runtime/open-source paths exist.
+- Validated fixture JSON with `jq`.
+- Reviewed the Mermaid fixture manually; local `mmdc` was not installed.
+- Reviewed sensitive-term matches as deny-list or policy wording only.
+- Checked misleading `planner` wording and confirmed it is treated as a custom
+  agent name only, not a platform type.
+- Ran trailing-whitespace checks on changed docs and fixtures.
+- Ran `git diff --check` after each sprint.
+
+No Mix tests or `mix precommit` were run because Phase 57 changed docs and
+fixtures only and added no Elixir code.
+
+Phase 58 can start from:
+
+- `docs/agentic-workflow-builder-contract.md`
+- `docs/agentic-workflow-builder-open-source-patterns.md`
+- `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+
+Phase 58 should formalize the Mermaid subset, sidecar JSON schema, compiled
+workflow JSON schema, validation error shape, and round-trip rendering rules.

@@ -24,6 +24,16 @@ project-specific product, security, integration, and deployment context.
   OpenRouter work: `docs/llm-provider-evaluation.md`.
 - Organization/tenant/assistant architecture:
   `docs/organization-tenant-model.md` and `docs/db-architecture-v1.md`.
+- Agentic Workflow Builder planning and contracts:
+  `docs/plans/agentic-workflow-builder-roadmap.md`,
+  `docs/archive/phase-57-agentic-workflow-builder-research-contract-plan.md`,
+  `docs/agentic-workflow-builder-contract.md`, and
+  `docs/agentic-workflow-builder-open-source-patterns.md`.
+- Current workflow-builder Phase 57 artifacts:
+  `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,
+  and
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`.
 - Product rename or namespace work: `docs/platform-rebrand.md`.
 - Staging deploy, staging QA, Kamal, runtime secrets, or production smoke:
   `docs/deployment/staging-runbook.md`.
