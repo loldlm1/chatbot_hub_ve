@@ -1,14 +1,26 @@
 {
-  "$schema": "https://agentic-assistant-platform-ve.local/schemas/compiled-agentic-workflow.example.json",
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/compiled-workflow.schema.json",
   "kind": "compiled_agentic_workflow_example",
   "example": true,
   "not_runtime_artifact": true,
-  "compiled_by": "phase_58_compiler_placeholder",
+  "compiler": {
+    "name": "phase_58_compiler_placeholder",
+    "version": "phase_58_contract",
+    "contract_version": "phase_58"
+  },
   "workflow_version": {
     "workflow_key": "planned_tool_answer",
     "version": "example-current-runtime",
     "owner_scope_modes": ["tenant", "organization"],
     "assistant_surfaces": ["storefront", "organization_catalog"]
+  },
+  "source_manifest": {
+    "mermaid_path": "docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+    "sidecar_path": "docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json",
+    "graph_hash": "placeholder-until-compiler-implementation",
+    "sidecar_hash": "placeholder-until-compiler-implementation",
+    "compiled_hash": "placeholder-until-compiler-implementation",
+    "hash_status": "placeholder"
   },
   "execution": {
     "start_node_id": "turn_start",

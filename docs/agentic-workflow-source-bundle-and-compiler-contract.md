@@ -325,6 +325,114 @@ provider payloads, raw tool arguments or results, credentials, token digests,
 authorization headers, or hidden reasoning. Validation reports must also avoid
 embedding raw offending private values in messages or hints.
 
+## Compiled Workflow JSON Contract
+
+Compiled workflow JSON is the future backend execution artifact produced from
+the Mermaid plus sidecar source bundle. It is not hand-authored by operators.
+
+Phase 58 defines the compiled shape with JSON Schema Draft 2020-12 at:
+
+- `docs/schemas/agentic-workflow-builder/compiled-workflow.schema.json`
+
+The current example fixture lives at:
+
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+
+The example fixture is explicitly marked as not a runtime artifact until a
+later compiler implementation exists.
+
+### Required Compiled Sections
+
+Compiled workflow JSON must include:
+
+- schema and kind metadata
+- compiler metadata
+- immutable workflow version metadata
+- source manifest with Mermaid and sidecar paths
+- graph, sidecar, and compiled hash fields
+- execution metadata
+- start node
+- terminal nodes
+- hard workflow limits
+- nodes
+- edges
+- audit projection
+
+Phase 58 examples may use placeholder hashes. Later implementation phases must
+replace them with deterministic hashing rules before activation or persistence
+depends on hashes.
+
+### Node Kinds
+
+Compiled nodes have one of these kinds:
+
+- `agent`
+- `operation`
+- `terminal`
+
+Agent nodes must include agent ref and agent type. `json` agent nodes should
+include schema refs. `tools` agent nodes should include tool grant refs.
+
+Operation nodes must include an operation type and policy ref. Tool execution
+operations must include the tool grant ref and side-effect class.
+
+Terminal nodes must include terminal type.
+
+### Edge Conditions
+
+Edges connect compiled node IDs. Edges may be unconditional or may include a
+condition expression.
+
+Phase 58 supports a deliberately small predicate language:
+
+- `eq`
+- `neq`
+- `in`
+- `not_in`
+- `gt`
+- `gte`
+- `lt`
+- `lte`
+- `exists`
+- `missing`
+- `all`
+- `any`
+
+Allowed condition paths must point only to:
+
+- validated `json` agent output fields
+- validation status fields
+- validated `tools` agent tool-call status
+- server-owned workflow-state fields
+- safe operation result status fields
+
+The contract distinguishes model-owned output from server-owned state. For
+example, `planner_initial.output.turn_action` is model-owned structured output
+validated by schema, while `workflow_state.tool_rounds_remaining` is
+server-owned runtime state.
+
+Future compilers must reject:
+
+- arbitrary code
+- dynamic expressions
+- raw provider payload paths
+- raw tool payload paths
+- regex execution
+- prompt-body paths
+- customer-message paths
+- secret or credential paths
+- conditions that route on unvalidated `json` output
+
+Cycles must have explicit caps through workflow hard limits or node/edge policy
+metadata. Missing caps should produce `missing_loop_cap`.
+
+### Audit Projection
+
+Compiled audit projection lists safe metadata fields that runtime may persist
+or expose in debugging surfaces. It must explicitly exclude sensitive data
+classes such as raw prompts, raw messages, raw provider payloads, raw tool
+payloads, credentials, and hidden reasoning.
+
 ## Ownership And Runtime Boundaries
 
 Workflow source bundles may be owner-neutral as examples or templates, but
