@@ -208,6 +208,123 @@ sidecar metadata. Generated Mermaid must not reconstruct prompt bodies, raw
 messages, provider payloads, raw tool payloads, credentials, token digests,
 authorization headers, or hidden reasoning.
 
+## Sidecar JSON Contract
+
+The sidecar JSON file is the authoritative execution metadata source for a
+workflow source bundle. Phase 58 defines the sidecar structure with JSON Schema
+Draft 2020-12 at:
+
+- `docs/schemas/agentic-workflow-builder/sidecar.schema.json`
+
+The sidecar owns:
+
+- workflow key, name, description, supported owner scopes, and supported
+  assistant surfaces
+- Mermaid source reference
+- runtime source references for planning and parity review
+- agent definitions
+- operation definitions
+- tool grants
+- context, loop, retry, audit, and eval policies
+- edge predicate metadata
+- placeholder refs and hashes that later phases will make deterministic
+
+### Agent Metadata
+
+Each agent definition must include:
+
+- `id`
+- `custom_name`
+- `type`
+- `prompt_refs`
+- `output_projection`
+
+Agent `type` is restricted to:
+
+- `text`
+- `json`
+- `tools`
+
+`json` agents must include `schema_ref`. `tools` agents must include
+`tool_grant_ref`. Prompt refs are metadata only. Prompt bodies do not belong in
+the sidecar.
+
+### Operation Metadata
+
+Operations represent backend-owned deterministic or server-authorized work.
+They are not agents because they are not LLM attempts.
+
+Allowed Phase 58 operation types are:
+
+- `assemble_context`
+- `select_agent_memory`
+- `retrieve_context`
+- `execute_tools`
+- `validate_schema`
+- `validate_tool_calls`
+- `persist_audit_projection`
+- `route_retry_fallback`
+- `approval_gate`
+
+Later phases may extend this allowlist only through a contract update and
+implementation plan.
+
+### Tool Grant Metadata
+
+Tool grants are permission metadata, not execution authority by themselves.
+They must include:
+
+- tool grant ID
+- side-effect class
+- approval requirement
+- tool refs and schema versions
+- argument validation policy
+- result projection policy
+
+The first MVP grant is read-only storefront catalog access. Future write,
+external side-effect, money, admin, or destructive grants require approval and
+side-effect plans before implementation.
+
+### Policy Metadata
+
+Sidecar policies define workflow-level ceilings and visibility rules. The MVP
+contract includes policies for:
+
+- context and retrieval scope
+- AgentMemory visibility
+- loop limits
+- retry behavior
+- safe audit retention
+- eval gate requirement
+
+Agent-level overrides may exist in future phases only inside workflow-level
+caps.
+
+### Visibility And Security Rules
+
+Browser-safe preview fields may include:
+
+- workflow key and name
+- owner scope modes
+- assistant surfaces
+- node IDs and edge IDs
+- agent custom names and types
+- schema ref names and versions
+- prompt ref names, versions, and hashes
+- tool grant names and side-effect classes
+- policy IDs
+- loop caps
+- safe edge predicate summaries
+
+Audit-safe fields may additionally include selected node ID, selected edge ID,
+loop counts, retry labels, route/fallback labels, safe validation status, and
+safe terminal status.
+
+The sidecar must not include raw prompt bodies, raw customer messages, raw
+provider payloads, raw tool arguments or results, credentials, token digests,
+authorization headers, or hidden reasoning. Validation reports must also avoid
+embedding raw offending private values in messages or hints.
+
 ## Ownership And Runtime Boundaries
 
 Workflow source bundles may be owner-neutral as examples or templates, but

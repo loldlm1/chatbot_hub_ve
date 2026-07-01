@@ -1,5 +1,5 @@
 {
-  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-sidecar.example.json",
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/sidecar.schema.json",
   "kind": "agentic_workflow_sidecar_example",
   "example": true,
   "workflow": {

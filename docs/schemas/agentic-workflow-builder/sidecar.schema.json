@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/sidecar.schema.json",
+  "title": "Agentic Workflow Builder Sidecar",
+  "description": "Authoritative execution metadata for an Agentic Workflow Builder Mermaid source bundle.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "kind",
+    "workflow",
+    "source",
+    "agents",
+    "operations",
+    "tool_grants",
+    "policies",
+    "edge_predicates"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["agentic_workflow_sidecar", "agentic_workflow_sidecar_example"]
+    },
+    "example": {
+      "type": "boolean",
+      "default": false
+    },
+    "workflow": {
+      "$ref": "#/$defs/workflow"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/agent"
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/operation"
+      }
+    },
+    "tool_grants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tool_grant"
+      }
+    },
+    "policies": {
+      "$ref": "#/$defs/policies"
+    },
+    "edge_predicates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge_predicate"
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Reserved for later phases. Extension values must remain safe metadata.",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+    },
+    "safe_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "placeholder_or_hash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Phase 58 allows placeholder hashes. Later phases should replace this with deterministic hash constraints."
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "description",
+        "supported_owner_scopes",
+        "supported_assistant_surfaces"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "supported_owner_scopes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["tenant", "organization"]
+          }
+        },
+        "supported_assistant_surfaces": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "storefront",
+              "organization_catalog",
+              "tenant_admin",
+              "organization_admin",
+              "reporting"
+            ]
+          }
+        },
+        "first_parity_target": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mermaid_path"],
+      "properties": {
+        "mermaid_path": {
+          "type": "string",
+          "pattern": "^docs/diagrams/agentic-workflow-builder/[a-z0-9_]+\\.mmd$"
+        },
+        "runtime_sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "custom_name", "type", "prompt_refs", "output_projection"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^agent\\.[a-z][a-z0-9_]*$"
+        },
+        "custom_name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["text", "json", "tools"]
+        },
+        "schema_ref": {
+          "$ref": "#/$defs/schema_ref"
+        },
+        "tool_grant_ref": {
+          "type": "string",
+          "pattern": "^grant\\.[a-z][a-z0-9_.-]*$"
+        },
+        "prompt_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/prompt_ref"
+          }
+        },
+        "allowed_stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "output_projection": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "json"
+              }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["schema_ref"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tools"
+              }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["tool_grant_ref"]
+          }
+        }
+      ]
+    },
+    "schema_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "source", "hash"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "hash": {
+          "$ref": "#/$defs/placeholder_or_hash"
+        }
+      }
+    },
+    "prompt_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "source", "hash"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "hash": {
+          "$ref": "#/$defs/placeholder_or_hash"
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "policy_ref"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^operation\\.[a-z][a-z0-9_.-]*$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "assemble_context",
+            "select_agent_memory",
+            "retrieve_context",
+            "execute_tools",
+            "validate_schema",
+            "validate_tool_calls",
+            "persist_audit_projection",
+            "route_retry_fallback",
+            "approval_gate"
+          ]
+        },
+        "tool_grant_ref": {
+          "type": "string",
+          "pattern": "^grant\\.[a-z][a-z0-9_.-]*$"
+        },
+        "policy_ref": {
+          "type": "string",
+          "pattern": "^policy\\.[a-z][a-z0-9_.-]*$"
+        }
+      }
+    },
+    "tool_grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "side_effect_class",
+        "approval_required",
+        "tools",
+        "argument_policy",
+        "result_projection"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^grant\\.[a-z][a-z0-9_.-]*$"
+        },
+        "side_effect_class": {
+          "$ref": "#/$defs/side_effect_class"
+        },
+        "approval_required": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/tool_ref"
+          }
+        },
+        "argument_policy": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "result_projection": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "side_effect_class": {
+      "type": "string",
+      "enum": [
+        "read_only",
+        "write",
+        "external_side_effect",
+        "money",
+        "admin",
+        "destructive"
+      ]
+    },
+    "tool_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "schema_version", "source"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "policies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["context", "loop_limits", "retry", "audit", "eval_gate"],
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/context_policy"
+        },
+        "loop_limits": {
+          "$ref": "#/$defs/loop_limits"
+        },
+        "retry": {
+          "$ref": "#/$defs/retry_policy"
+        },
+        "audit": {
+          "$ref": "#/$defs/audit_policy"
+        },
+        "eval_gate": {
+          "$ref": "#/$defs/eval_gate_policy"
+        }
+      }
+    },
+    "context_policy": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "agent_memory",
+        "retrieval_scope",
+        "organization_scope",
+        "prompt_content_visibility"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^policy\\.context\\.[a-z][a-z0-9_.-]*$"
+        },
+        "agent_memory": {
+          "type": "string",
+          "enum": ["none", "read_only", "read_write"]
+        },
+        "retrieval_scope": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "organization_scope": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "prompt_content_visibility": {
+          "type": "string",
+          "enum": ["metadata_only"]
+        }
+      }
+    },
+    "loop_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_llm_attempts_per_turn",
+        "default_tool_rounds",
+        "max_tool_rounds",
+        "max_planner_attempts"
+      ],
+      "properties": {
+        "max_llm_attempts_per_turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "default_tool_rounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_tool_rounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_planner_attempts": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "retry_policy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "strict_schema_retry_budget": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "ordered_route_fallback": {
+          "type": "boolean"
+        },
+        "quality_retry": {
+          "type": "boolean"
+        }
+      }
+    },
+    "audit_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "store_raw_prompts",
+        "store_raw_messages",
+        "store_raw_provider_payloads",
+        "store_raw_tool_payloads"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^policy\\.audit\\.[a-z][a-z0-9_.-]*$"
+        },
+        "store_raw_prompts": {
+          "const": false
+        },
+        "store_raw_messages": {
+          "const": false
+        },
+        "store_raw_provider_payloads": {
+          "const": false
+        },
+        "store_raw_tool_payloads": {
+          "const": false
+        }
+      }
+    },
+    "eval_gate_policy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "required_before_activation": {
+          "type": "boolean"
+        },
+        "minimum_scope": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "edge_predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "allowed_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          }
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          }
+        }
+      }
+    }
+  }
+}
