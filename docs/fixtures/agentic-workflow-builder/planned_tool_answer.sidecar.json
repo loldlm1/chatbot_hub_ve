@@ -1,0 +1,194 @@
+{
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-sidecar.example.json",
+  "kind": "agentic_workflow_sidecar_example",
+  "example": true,
+  "workflow": {
+    "key": "planned_tool_answer",
+    "name": "Planned Tool Answer",
+    "description": "Owner-neutral example source-bundle metadata for the current storefront assistant workflow.",
+    "supported_owner_scopes": ["tenant", "organization"],
+    "supported_assistant_surfaces": ["storefront", "organization_catalog"],
+    "first_parity_target": true
+  },
+  "source": {
+    "mermaid_path": "docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+    "runtime_sources": [
+      "lib/agentic_assistant_platform_ve/chat/workflow.ex",
+      "lib/agentic_assistant_platform_ve/chat/runtime/planned_workflow.ex",
+      "lib/agentic_assistant_platform_ve/chat/runtime/workflow_state.ex",
+      "lib/agentic_assistant_platform_ve/chat/runtime/planner_phase.ex",
+      "lib/agentic_assistant_platform_ve/chat/runtime/native_tool_orchestrator_phase.ex",
+      "lib/agentic_assistant_platform_ve/chat/runtime/final_answer_phase.ex",
+      "lib/agentic_assistant_platform_ve/chat/planner_decision.ex",
+      "lib/agentic_assistant_platform_ve/chat/recommendation_presentation.ex",
+      "lib/agentic_assistant_platform_ve/chat/prompts/contracts.ex",
+      "lib/agentic_assistant_platform_ve/llm/tools.ex"
+    ]
+  },
+  "agents": [
+    {
+      "id": "agent.planner",
+      "custom_name": "planner",
+      "type": "json",
+      "schema_ref": {
+        "name": "assistant_turn_plan",
+        "version": "current",
+        "source": "AgenticAssistantPlatformVe.Chat.PlannerDecision.response_format/0",
+        "hash": "placeholder-until-phase-58"
+      },
+      "prompt_refs": [
+        {
+          "name": "planner_contract",
+          "version": "current",
+          "source": "AgenticAssistantPlatformVe.Chat.Prompts.Contracts.planner/2",
+          "hash": "placeholder-until-phase-58"
+        }
+      ],
+      "allowed_stages": ["initial_plan", "evidence_review", "terminal_decision"],
+      "output_projection": "planner_safe_metadata"
+    },
+    {
+      "id": "agent.tool_orchestrator",
+      "custom_name": "tool_orchestrator",
+      "type": "tools",
+      "tool_grant_ref": "grant.storefront_catalog_read_only",
+      "prompt_refs": [
+        {
+          "name": "tool_orchestrator_contract",
+          "version": "current",
+          "source": "AgenticAssistantPlatformVe.Chat.Prompts.Contracts.tool_orchestrator/0",
+          "hash": "placeholder-until-phase-58"
+        }
+      ],
+      "output_projection": "tool_call_metadata"
+    },
+    {
+      "id": "agent.final_answer",
+      "custom_name": "final_answer",
+      "type": "json",
+      "schema_ref": {
+        "name": "assistant_answer",
+        "version": "current",
+        "source": "AgenticAssistantPlatformVe.Chat.RecommendationPresentation.response_format/0",
+        "hash": "placeholder-until-phase-58"
+      },
+      "prompt_refs": [
+        {
+          "name": "final_answer_contract",
+          "version": "current",
+          "source": "AgenticAssistantPlatformVe.Chat.Prompts.Contracts.final_answer/0",
+          "hash": "placeholder-until-phase-58"
+        }
+      ],
+      "output_projection": "final_answer_public_metadata"
+    }
+  ],
+  "operations": [
+    {
+      "id": "operation.assemble_context",
+      "type": "assemble_context",
+      "policy_ref": "policy.context.storefront_context_v1"
+    },
+    {
+      "id": "operation.execute_tools",
+      "type": "execute_tools",
+      "tool_grant_ref": "grant.storefront_catalog_read_only",
+      "policy_ref": "policy.tools.read_only_execution_v1"
+    },
+    {
+      "id": "operation.validate_schema",
+      "type": "validate_schema",
+      "policy_ref": "policy.validation.strict_structured_output_v1"
+    },
+    {
+      "id": "operation.persist_audit_projection",
+      "type": "persist_audit_projection",
+      "policy_ref": "policy.audit.safe_metadata_v1"
+    }
+  ],
+  "tool_grants": [
+    {
+      "id": "grant.storefront_catalog_read_only",
+      "side_effect_class": "read_only",
+      "approval_required": false,
+      "tools": [
+        {
+          "name": "search_catalog",
+          "schema_version": "current",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "search_products",
+          "schema_version": "current",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "get_product_context",
+          "schema_version": "current",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "get_live_facts",
+          "schema_version": "current",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        }
+      ],
+      "argument_policy": "validate_before_execution",
+      "result_projection": "safe_tool_metadata"
+    }
+  ],
+  "policies": {
+    "context": {
+      "id": "policy.context.storefront_context_v1",
+      "agent_memory": "read_only",
+      "retrieval_scope": "owner_derived",
+      "organization_scope": "explicit_knowledge_scope_only",
+      "prompt_content_visibility": "metadata_only"
+    },
+    "loop_limits": {
+      "max_llm_attempts_per_turn": 7,
+      "default_tool_rounds": 2,
+      "max_tool_rounds": 3,
+      "max_planner_attempts": 3
+    },
+    "retry": {
+      "strict_schema_retry_budget": "route_local",
+      "ordered_route_fallback": true,
+      "quality_retry": false
+    },
+    "audit": {
+      "id": "policy.audit.safe_metadata_v1",
+      "store_raw_prompts": false,
+      "store_raw_messages": false,
+      "store_raw_provider_payloads": false,
+      "store_raw_tool_payloads": false
+    },
+    "eval_gate": {
+      "required_before_activation": true,
+      "minimum_scope": "golden_tasks_for_owner_surface"
+    }
+  },
+  "edge_predicates": [
+    {
+      "from": "planner.output.turn_action",
+      "allowed_values": [
+        "answer_now",
+        "needs_clarification",
+        "tool_assessment",
+        "final_answer",
+        "capability_gap"
+      ]
+    },
+    {
+      "from": "workflow_state",
+      "fields": [
+        "planner_stage",
+        "allowed_next_actions",
+        "planner_attempts_used",
+        "tool_rounds_used",
+        "max_tool_rounds",
+        "terminal_state"
+      ]
+    }
+  ]
+}

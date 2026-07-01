@@ -1,0 +1,367 @@
+{
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/compiled-agentic-workflow.example.json",
+  "kind": "compiled_agentic_workflow_example",
+  "example": true,
+  "not_runtime_artifact": true,
+  "compiled_by": "phase_58_compiler_placeholder",
+  "workflow_version": {
+    "workflow_key": "planned_tool_answer",
+    "version": "example-current-runtime",
+    "owner_scope_modes": ["tenant", "organization"],
+    "assistant_surfaces": ["storefront", "organization_catalog"]
+  },
+  "execution": {
+    "start_node_id": "turn_start",
+    "terminal_node_ids": [
+      "respond",
+      "failed_public_safe"
+    ],
+    "hard_limits": {
+      "max_llm_attempts_per_turn": 7,
+      "default_tool_rounds": 2,
+      "max_tool_rounds": 3,
+      "max_planner_attempts": 3
+    }
+  },
+  "nodes": [
+    {
+      "id": "turn_start",
+      "kind": "terminal",
+      "terminal_type": "start"
+    },
+    {
+      "id": "assemble_context",
+      "kind": "operation",
+      "operation_type": "assemble_context",
+      "policy_ref": "policy.context.storefront_context_v1"
+    },
+    {
+      "id": "planner_initial",
+      "kind": "agent",
+      "agent_ref": "agent.planner",
+      "agent_type": "json",
+      "stage": "initial_plan",
+      "schema_ref": "assistant_turn_plan",
+      "allowed_next_actions_source": "workflow_state.allowed_next_actions"
+    },
+    {
+      "id": "tool_orchestrator",
+      "kind": "agent",
+      "agent_ref": "agent.tool_orchestrator",
+      "agent_type": "tools",
+      "tool_grant_ref": "grant.storefront_catalog_read_only"
+    },
+    {
+      "id": "execute_tools",
+      "kind": "operation",
+      "operation_type": "execute_tools",
+      "tool_grant_ref": "grant.storefront_catalog_read_only",
+      "side_effect_class": "read_only"
+    },
+    {
+      "id": "planner_review",
+      "kind": "agent",
+      "agent_ref": "agent.planner",
+      "agent_type": "json",
+      "stage": "evidence_review",
+      "schema_ref": "assistant_turn_plan",
+      "allowed_next_actions_source": "workflow_state.allowed_next_actions"
+    },
+    {
+      "id": "planner_terminal",
+      "kind": "agent",
+      "agent_ref": "agent.planner",
+      "agent_type": "json",
+      "stage": "terminal_decision",
+      "schema_ref": "assistant_turn_plan",
+      "allowed_next_actions_source": "workflow_state.allowed_next_actions"
+    },
+    {
+      "id": "final_answer",
+      "kind": "agent",
+      "agent_ref": "agent.final_answer",
+      "agent_type": "json",
+      "schema_ref": "assistant_answer"
+    },
+    {
+      "id": "respond_fast_path",
+      "kind": "terminal",
+      "terminal_type": "respond_fast_path"
+    },
+    {
+      "id": "needs_clarification",
+      "kind": "terminal",
+      "terminal_type": "needs_clarification"
+    },
+    {
+      "id": "respond",
+      "kind": "terminal",
+      "terminal_type": "respond"
+    },
+    {
+      "id": "failed_public_safe",
+      "kind": "terminal",
+      "terminal_type": "failed_public_safe"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge.start.context",
+      "from": "turn_start",
+      "to": "assemble_context"
+    },
+    {
+      "id": "edge.context.planner_initial",
+      "from": "assemble_context",
+      "to": "planner_initial"
+    },
+    {
+      "id": "edge.planner_initial.fast_response",
+      "from": "planner_initial",
+      "to": "respond_fast_path",
+      "condition": {
+        "all": [
+          {
+            "path": "planner_initial.output.turn_action",
+            "op": "eq",
+            "value": "answer_now"
+          },
+          {
+            "path": "planner_initial.validation.simple_answer_safe",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge.planner_initial.clarify",
+      "from": "planner_initial",
+      "to": "needs_clarification",
+      "condition": {
+        "path": "planner_initial.output.turn_action",
+        "op": "eq",
+        "value": "needs_clarification"
+      }
+    },
+    {
+      "id": "edge.planner_initial.final",
+      "from": "planner_initial",
+      "to": "final_answer",
+      "condition": {
+        "path": "planner_initial.output.turn_action",
+        "op": "in",
+        "value": ["final_answer", "capability_gap"]
+      }
+    },
+    {
+      "id": "edge.planner_initial.tools",
+      "from": "planner_initial",
+      "to": "tool_orchestrator",
+      "condition": {
+        "all": [
+          {
+            "path": "planner_initial.output.turn_action",
+            "op": "eq",
+            "value": "tool_assessment"
+          },
+          {
+            "path": "workflow_state.tool_rounds_remaining",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge.tools.execute",
+      "from": "tool_orchestrator",
+      "to": "execute_tools",
+      "condition": {
+        "path": "tool_orchestrator.tool_calls.status",
+        "op": "eq",
+        "value": "valid"
+      }
+    },
+    {
+      "id": "edge.tools.failed",
+      "from": "tool_orchestrator",
+      "to": "failed_public_safe",
+      "condition": {
+        "path": "tool_orchestrator.tool_calls.status",
+        "op": "eq",
+        "value": "invalid"
+      }
+    },
+    {
+      "id": "edge.execute.planner_review",
+      "from": "execute_tools",
+      "to": "planner_review",
+      "condition": {
+        "all": [
+          {
+            "path": "workflow_state.planner_attempts_remaining",
+            "op": "gt",
+            "value": 1
+          },
+          {
+            "path": "workflow_state.terminal_decision_required",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge.execute.planner_terminal",
+      "from": "execute_tools",
+      "to": "planner_terminal",
+      "condition": {
+        "path": "workflow_state.terminal_decision_required",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "edge.planner_review.tools",
+      "from": "planner_review",
+      "to": "tool_orchestrator",
+      "condition": {
+        "all": [
+          {
+            "path": "planner_review.output.turn_action",
+            "op": "eq",
+            "value": "tool_assessment"
+          },
+          {
+            "path": "workflow_state.tool_rounds_used",
+            "op": "lt",
+            "value": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge.planner_review.final",
+      "from": "planner_review",
+      "to": "final_answer",
+      "condition": {
+        "path": "planner_review.output.turn_action",
+        "op": "in",
+        "value": ["final_answer", "capability_gap"]
+      }
+    },
+    {
+      "id": "edge.planner_review.clarify",
+      "from": "planner_review",
+      "to": "needs_clarification",
+      "condition": {
+        "path": "planner_review.output.turn_action",
+        "op": "eq",
+        "value": "needs_clarification"
+      }
+    },
+    {
+      "id": "edge.planner_review.terminal",
+      "from": "planner_review",
+      "to": "planner_terminal",
+      "condition": {
+        "path": "workflow_state.terminal_decision_required",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "edge.planner_terminal.fast_response",
+      "from": "planner_terminal",
+      "to": "respond_fast_path",
+      "condition": {
+        "all": [
+          {
+            "path": "planner_terminal.output.turn_action",
+            "op": "eq",
+            "value": "answer_now"
+          },
+          {
+            "path": "planner_terminal.validation.simple_answer_safe",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "edge.planner_terminal.clarify",
+      "from": "planner_terminal",
+      "to": "needs_clarification",
+      "condition": {
+        "path": "planner_terminal.output.turn_action",
+        "op": "eq",
+        "value": "needs_clarification"
+      }
+    },
+    {
+      "id": "edge.planner_terminal.final",
+      "from": "planner_terminal",
+      "to": "final_answer",
+      "condition": {
+        "path": "planner_terminal.output.turn_action",
+        "op": "in",
+        "value": ["final_answer", "capability_gap"]
+      }
+    },
+    {
+      "id": "edge.final.respond",
+      "from": "final_answer",
+      "to": "respond",
+      "condition": {
+        "path": "final_answer.output.status",
+        "op": "eq",
+        "value": "strict_json_valid"
+      }
+    },
+    {
+      "id": "edge.final.failed",
+      "from": "final_answer",
+      "to": "failed_public_safe",
+      "condition": {
+        "path": "final_answer.output.status",
+        "op": "eq",
+        "value": "schema_failure_exhausted"
+      }
+    },
+    {
+      "id": "edge.fast_response.respond",
+      "from": "respond_fast_path",
+      "to": "respond"
+    },
+    {
+      "id": "edge.clarify.respond",
+      "from": "needs_clarification",
+      "to": "respond"
+    }
+  ],
+  "audit_projection": {
+    "include": [
+      "workflow_version",
+      "node_id",
+      "agent_ref",
+      "agent_type",
+      "schema_ref",
+      "prompt_ref_hashes",
+      "tool_grant_ref",
+      "edge_id",
+      "condition_result",
+      "loop_counts",
+      "safe_status"
+    ],
+    "exclude": [
+      "raw_prompts",
+      "raw_messages",
+      "raw_provider_payloads",
+      "raw_tool_payloads",
+      "credentials",
+      "hidden_reasoning"
+    ]
+  }
+}
