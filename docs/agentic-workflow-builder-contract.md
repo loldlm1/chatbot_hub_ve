@@ -416,6 +416,123 @@ The backend owns:
 Later phases must keep business rules inside contexts or domain modules, not
 inside controllers, LiveViews, or provider adapters.
 
+### Backend Context Responsibilities
+
+Later implementation should introduce a dedicated workflow-builder boundary,
+for example an `AgenticWorkflows` context or similarly explicit domain area.
+The exact module names belong to the implementation phase, but the ownership is
+fixed here.
+
+The backend context should own:
+
+- workflow definition CRUD under tenant or organization scope
+- immutable workflow version creation
+- source-bundle validation
+- compiled workflow generation and persistence
+- active assignment resolution
+- rollback through assignment changes
+- version diff metadata
+- activation gates
+- eval result linkage
+- safe audit events
+
+It must not depend on LiveView assigns, controller params, browser payloads, or
+provider SDK structs for business decisions.
+
+### Compiler Responsibilities
+
+The compiler should accept:
+
+- Mermaid source
+- sidecar JSON metadata
+- owner scope
+- assistant surface
+- compiler version
+
+The compiler should produce:
+
+- compiled workflow JSON
+- normalized Mermaid source when round-trip rendering is supported
+- graph hash
+- validation report
+- safe source manifest
+
+Validation errors should be field-addressable:
+
+```json
+{
+  "code": "invalid_edge_predicate",
+  "severity": "error",
+  "location": {
+    "source": "sidecar",
+    "path": "/edges/3/condition/path",
+    "node_id": "planner_initial",
+    "edge_id": "edge.planner_initial.tools"
+  },
+  "message": "Edge predicate references an unknown schema field."
+}
+```
+
+The compiler should reject unknown graph features rather than silently ignoring
+them.
+
+### Runtime Responsibilities
+
+The runtime should execute only compiled workflow JSON.
+
+It should:
+
+- resolve tenant or organization owner scope before execution
+- resolve active assignment for the authenticated assistant surface
+- initialize bounded workflow state
+- run LLM attempts through the existing attempt runtime boundary
+- validate `json` outputs before routing
+- validate `tools` output before backend tool execution
+- run operation nodes only from an allowlist
+- apply loop, retry, timeout, and cost ceilings
+- record selected node and edge IDs in safe workflow-step metadata
+- expose public-safe terminal failures
+
+The runtime should not:
+
+- execute arbitrary code from graph metadata
+- trust model output as authorization
+- persist raw prompts, customer text, provider payloads, tool payloads, or
+  hidden reasoning
+- let organization workflows search tenants outside explicit knowledge scopes
+
+### Persistence And Versioning Responsibilities
+
+Persistence should model these concepts separately:
+
+- workflow definition
+- workflow version
+- workflow assignment
+- source bundle
+- compiled workflow
+- schema reference
+- prompt reference
+- tool grant reference
+- eval gate result
+- activation and rollback audit event
+
+Workflow versions should be immutable. Assignments should point to versions.
+
+### Tool And Approval Responsibilities
+
+Backend tool registry and grants should be server-created. A `tools` agent may
+request a tool call, but execution requires:
+
+- tool is registered
+- tool grant exists for the workflow version
+- tool side-effect class is allowed
+- tool arguments validate against the registered schema
+- tenant or organization scope authorizes the requested data
+- approval exists when side-effect policy requires it
+
+Read-only storefront catalog tools are the first safe grant. Write/admin tools
+belong to later phases.
+
 ## Frontend Builder Boundary
 
 The frontend builder owns:
@@ -431,6 +548,145 @@ The frontend builder owns:
 The browser must not receive prompt bodies, provider keys, tool credentials,
 raw customer messages, raw provider payloads, raw tool payloads, token digests,
 authorization headers, or hidden reasoning.
+
+### Frontend Authoring Responsibilities
+
+The frontend should make the source bundle understandable without pretending
+Mermaid alone is the execution contract.
+
+It should support:
+
+- paste or upload Mermaid source
+- paste or upload sidecar JSON metadata
+- graph preview
+- source-bundle validation
+- node and edge validation markers
+- schema ref selection by metadata
+- prompt ref selection by metadata
+- tool grant selection by metadata
+- assignment target selection by owner and assistant surface
+- activation and rollback confirmation flows
+
+The builder should display prompt names, versions, hashes, and owners only.
+Prompt-body editing is out of MVP scope.
+
+### Frontend Validation Presentation
+
+Validation errors should be attached to:
+
+- whole workflow
+- Mermaid source
+- sidecar JSON path
+- node ID
+- edge ID
+- schema ref
+- prompt ref
+- tool grant ref
+- assignment target
+
+The frontend should preserve invalid user input while showing errors, so authors
+can fix the source bundle without losing work.
+
+### Frontend Diff Responsibilities
+
+Version diff should show:
+
+- graph node changes
+- graph edge changes
+- schema ref changes
+- prompt ref version/hash changes
+- tool grant changes
+- loop, retry, timeout, and budget policy changes
+- assignment and activation metadata
+
+Diff views must not reconstruct prompt bodies, raw model requests, raw
+provider responses, raw customer messages, or raw tool payloads.
+
+### Frontend Audit And Trace Presentation
+
+Safe trace views may show:
+
+- workflow version
+- selected node IDs
+- selected edge IDs
+- agent custom names
+- agent types
+- schema names and hashes
+- prompt names and hashes
+- tool grant names
+- loop counts
+- retry and fallback labels
+- public-safe terminal status
+
+Trace views must not expose hidden reasoning, raw prompts, raw messages,
+provider payloads, raw tool arguments, raw tool results, credentials, token
+digests, or authorization headers.
+
+## Agent-Engineer Artifact Requirements
+
+Artifacts should be stable enough for Codex and future agents to inspect,
+modify, and validate without reconstructing context from runtime code.
+
+### File Naming
+
+Use predictable file names:
+
+- Mermaid: `docs/diagrams/agentic-workflow-builder/<workflow_key>.mmd`
+- Sidecar JSON: `docs/fixtures/agentic-workflow-builder/<workflow_key>.sidecar.json`
+- Compiled example JSON:
+  `docs/fixtures/agentic-workflow-builder/<workflow_key>.compiled.example.json`
+
+### Stable IDs
+
+Example node and edge IDs should be deterministic:
+
+- node IDs: `<kind>_<purpose>` or established runtime names
+- edge IDs: `edge.<source>.<target>` with suffixes when multiple edges share a
+  source and target
+- agent refs: `agent.<custom_name>`
+- operation refs: `operation.<operation_type>`
+- policy refs: `policy.<domain>.<name>`
+- tool grant refs: `grant.<scope>_<capability>_<side_effect_class>`
+
+### JSON Shape
+
+JSON examples should be ordered for reviewability:
+
+1. schema/kind/example metadata
+2. workflow/version metadata
+3. source refs
+4. agents
+5. operations
+6. tool grants
+7. policies
+8. nodes
+9. edges
+10. audit projection
+
+### Import And Export
+
+Import should accept Mermaid plus sidecar JSON together. Export should include
+both source files and, when available, the compiled workflow JSON and validation
+report.
+
+Exported bundles should be safe to attach to implementation plans. They must
+not include prompt bodies, customer text, provider payloads, tool payloads,
+credentials, secrets, token digests, or hidden reasoning.
+
+### Review Checklist
+
+Before a workflow source bundle is treated as valid planning context, verify:
+
+- every agent has type `text`, `json`, or `tools`
+- every `json` agent has a schema ref
+- every `tools` agent has a tool grant ref
+- every operation uses a known operation type
+- every conditional edge references known output or state fields
+- every loop has an explicit cap
+- terminal nodes are reachable
+- owner scope and assistant surface are explicit
+- prompt refs are metadata-only
+- audit projection excludes sensitive payloads
 
 ## Security And Privacy Invariants
 
