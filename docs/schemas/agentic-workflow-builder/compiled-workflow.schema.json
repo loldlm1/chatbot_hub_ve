@@ -10,6 +10,7 @@
     "kind",
     "workflow_version",
     "source_manifest",
+    "schema_definitions",
     "execution",
     "nodes",
     "edges",
@@ -39,6 +40,12 @@
     },
     "source_manifest": {
       "$ref": "#/$defs/source_manifest"
+    },
+    "schema_definitions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/schema_definition"
+      }
     },
     "execution": {
       "$ref": "#/$defs/execution"
@@ -171,6 +178,75 @@
           "enum": ["placeholder", "computed"]
         }
       }
+    },
+    "schema_definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "source",
+        "source_ref",
+        "dialect",
+        "strict",
+        "hash",
+        "routeable_fields",
+        "audit_projection"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["app_managed", "workflow_owned"]
+        },
+        "source_ref": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "dialect": {
+          "type": "string",
+          "enum": ["https://json-schema.org/draft/2020-12/schema"]
+        },
+        "strict": {
+          "type": "boolean"
+        },
+        "hash": {
+          "$ref": "#/$defs/placeholder_or_hash"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "routeable_fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          }
+        },
+        "audit_projection": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "workflow_owned"
+              }
+            },
+            "required": ["source"]
+          },
+          "then": {
+            "required": ["schema"]
+          }
+        }
+      ]
     },
     "execution": {
       "type": "object",

@@ -5,6 +5,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
 
   alias AgenticAssistantPlatformVe.Accounts.User
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
 
   @validation_statuses ~w(pending valid invalid)
@@ -147,6 +148,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
     |> validate_length(:compiler_version, min: 1, max: 120)
     |> validate_length(:compiler_contract_version, min: 1, max: 120)
     |> validate_map_fields()
+    |> validate_schema_refs_for_valid_status()
     |> ArtifactSafety.validate_artifact_fields([
       :mermaid_source,
       :sidecar_json,
@@ -200,6 +202,37 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
       if is_map(value), do: [], else: [{field, "must be a map"}]
     end)
   end
+
+  defp validate_schema_refs_for_valid_status(changeset) do
+    validate_change(changeset, :schema_refs, fn :schema_refs, value ->
+      if get_field(changeset, :validation_status) == "valid" do
+        validate_schema_refs(value)
+      else
+        []
+      end
+    end)
+  end
+
+  defp validate_schema_refs(%{"items" => items}) when is_list(items) and items != [] do
+    if Enum.all?(items, &valid_schema_ref?/1) do
+      []
+    else
+      [schema_refs: "must contain safe schema refs with computed hashes"]
+    end
+  end
+
+  defp validate_schema_refs(_value),
+    do: [schema_refs: "must contain at least one schema ref for valid workflow versions"]
+
+  defp valid_schema_ref?(%{} = ref) do
+    Enum.all?(["name", "version", "source", "hash"], &present_string?(Map.get(ref, &1))) and
+      not SchemaDefinition.placeholder_hash?(Map.get(ref, "hash"))
+  end
+
+  defp valid_schema_ref?(_ref), do: false
+
+  defp present_string?(value) when is_binary(value), do: String.trim(value) != ""
+  defp present_string?(_value), do: false
 
   defp normalize_text(changeset, field) do
     update_change(changeset, field, fn

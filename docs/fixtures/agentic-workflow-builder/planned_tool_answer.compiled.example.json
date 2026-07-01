@@ -22,6 +22,37 @@
     "compiled_hash": "placeholder-until-compiler-implementation",
     "hash_status": "placeholder"
   },
+  "schema_definitions": [
+    {
+      "name": "assistant_turn_plan",
+      "version": "current",
+      "source": "app_managed",
+      "source_ref": "AgenticAssistantPlatformVe.Chat.PlannerDecision.response_format/0",
+      "dialect": "https://json-schema.org/draft/2020-12/schema",
+      "strict": true,
+      "hash": "b4e8c9b80ffea437c3549d20fac9f34bd04fa8984eed11a447dff119f640d64c",
+      "routeable_fields": [
+        "turn_action",
+        "evidence_gap",
+        "capability_gap_category",
+        "planner_stage_echo",
+        "evidence_judgement",
+        "query_revision.reason"
+      ],
+      "audit_projection": "planner_safe_metadata"
+    },
+    {
+      "name": "assistant_answer",
+      "version": "current",
+      "source": "app_managed",
+      "source_ref": "AgenticAssistantPlatformVe.Chat.RecommendationPresentation.response_format/0",
+      "dialect": "https://json-schema.org/draft/2020-12/schema",
+      "strict": true,
+      "hash": "fb3a3be6d8fac0898f6b691f4987e58adebf81a756216fd1219b3fbb21878bde",
+      "routeable_fields": [],
+      "audit_projection": "final_answer_public_metadata"
+    }
+  ],
   "execution": {
     "start_node_id": "turn_start",
     "terminal_node_ids": [

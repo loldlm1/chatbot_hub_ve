@@ -1,5 +1,6 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.OrganizationsFixtures
@@ -81,7 +82,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
       sidecar_hash: "placeholder-sidecar-hash",
       compiled_hash: "placeholder-compiled-hash",
       hash_status: "placeholder",
-      schema_refs: %{"items" => []},
+      schema_refs: SchemaRegistry.app_managed_schema_refs(),
       prompt_refs: %{"items" => []},
       tool_grant_refs: %{"items" => []},
       model_route_policy: %{},

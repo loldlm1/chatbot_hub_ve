@@ -53,6 +53,42 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition do
 
   def from_response_format(_response_format, _opts), do: {:error, :invalid_response_format}
 
+  def from_schema(attrs) when is_map(attrs) do
+    with name when is_binary(name) and name != "" <- get_value(attrs, "name"),
+         version when is_binary(version) and version != "" <- get_value(attrs, "version"),
+         source when source in ["app_managed", "workflow_owned"] <- get_value(attrs, "source"),
+         source_ref when is_binary(source_ref) and source_ref != "" <-
+           get_value(attrs, "source_ref"),
+         dialect when is_binary(dialect) and dialect != "" <- get_value(attrs, "dialect"),
+         strict when is_boolean(strict) <- get_value(attrs, "strict"),
+         %{} = schema <- get_value(attrs, "schema") do
+      computed_hash = hash_schema(schema)
+      provided_hash = get_value(attrs, "hash")
+
+      if hash_compatible?(provided_hash, computed_hash) do
+        {:ok,
+         %__MODULE__{
+           name: name,
+           version: version,
+           source: source,
+           source_ref: source_ref,
+           dialect: dialect,
+           strict: strict,
+           schema: schema,
+           hash: computed_hash,
+           routeable_fields: string_list(get_value(attrs, "routeable_fields")),
+           audit_projection: string_or_nil(get_value(attrs, "audit_projection"))
+         }}
+      else
+        {:error, :schema_hash_mismatch}
+      end
+    else
+      _invalid -> {:error, :invalid_schema_definition}
+    end
+  end
+
+  def from_schema(_attrs), do: {:error, :invalid_schema_definition}
+
   def hash_schema(schema) do
     schema
     |> canonical_json()
@@ -125,6 +161,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition do
   defp string_list_option(opts, key) do
     opts
     |> Keyword.get(key, [])
+    |> string_list()
+  end
+
+  defp string_list(value) do
+    value
     |> List.wrap()
     |> Enum.flat_map(fn
       value when is_binary(value) and value != "" -> [value]
@@ -140,4 +181,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition do
   end
 
   defp string_or_nil(_value), do: nil
+
+  defp hash_compatible?(nil, _computed_hash), do: true
+  defp hash_compatible?(hash, _computed_hash) when hash in ["", "placeholder"], do: true
+  defp hash_compatible?(hash, computed_hash) when is_binary(hash), do: hash == computed_hash
+  defp hash_compatible?(_hash, _computed_hash), do: false
 end
