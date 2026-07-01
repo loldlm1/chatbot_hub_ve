@@ -26,6 +26,7 @@ defmodule AgenticAssistantPlatformVe.DataCase do
       use Oban.Testing, repo: AgenticAssistantPlatformVe.Repo
       import AgenticAssistantPlatformVe.DataCase
       import AgenticAssistantPlatformVe.AccountsFixtures
+      import AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
       import AgenticAssistantPlatformVe.ApiKeysFixtures
       import AgenticAssistantPlatformVe.ChatFixtures
       import AgenticAssistantPlatformVe.EcommerceFixtures

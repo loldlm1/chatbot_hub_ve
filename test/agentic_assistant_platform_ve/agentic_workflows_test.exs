@@ -1,6 +1,7 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
   use AgenticAssistantPlatformVe.DataCase, async: true
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
@@ -116,14 +117,14 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
 
   test "assignment changesets enforce owner scope and one active assignment per owner surface" do
     tenant = tenant_fixture()
-    workflow = workflow_fixture(tenant)
-    version = workflow_version_fixture(workflow)
-    {:ok, assistant} = Assistants.ensure_default_tenant_assistant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope)
+    version = workflow_version_fixture(runtime_scope, workflow)
 
     attrs = %{
       owner_scope_type: "tenant",
       tenant_id: tenant.id,
-      assistant_id: assistant.id,
+      assistant_id: runtime_scope.assistant_id,
       agentic_workflow_id: workflow.id,
       agentic_workflow_version_id: version.id,
       assistant_surface: "storefront",
@@ -143,80 +144,230 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert %{tenant_id: [_message]} = errors_on(changeset)
   end
 
-  defp workflow_fixture(tenant \\ tenant_fixture()) do
-    {:ok, workflow} =
-      %Workflow{}
-      |> Workflow.create_changeset(%{
-        owner_scope_type: "tenant",
-        tenant_id: tenant.id,
-        key: "planned_tool_answer_#{System.unique_integer([:positive])}",
-        name: "Planned Tool Answer"
-      })
-      |> Repo.insert()
+  test "context scopes workflow creation, listing, lookup, and update by owner" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
 
-    workflow
+    assert {:ok, %Workflow{} = workflow} =
+             AgenticWorkflows.create_workflow(
+               scope,
+               valid_workflow_attrs(key: "planned_tool_answer")
+             )
+
+    assert AgenticWorkflows.get_workflow(scope, workflow.public_id).id == workflow.id
+    assert AgenticWorkflows.get_workflow(other_scope, workflow.public_id) == nil
+
+    assert [listed] = AgenticWorkflows.list_workflows(scope, key: "planned_tool_answer")
+    assert listed.id == workflow.id
+    assert AgenticWorkflows.list_workflows(other_scope, key: "planned_tool_answer") == []
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.update_workflow(other_scope, workflow, %{name: "Wrong Owner"})
+
+    assert {:ok, updated} =
+             AgenticWorkflows.update_workflow(scope, workflow, %{
+               name: "Updated Planned Tool Answer",
+               metadata: %{"source" => "phase_59_test"}
+             })
+
+    assert updated.name == "Updated Planned Tool Answer"
+    assert updated.metadata == %{"source" => "phase_59_test"}
   end
 
-  defp workflow_version_fixture(%Workflow{} = workflow) do
-    {:ok, version} =
-      %WorkflowVersion{}
-      |> WorkflowVersion.create_changeset(valid_version_attrs(workflow))
-      |> Repo.insert()
+  test "context supports organization-owned workflows" do
+    organization = organization_fixture()
+    other_organization = organization_fixture()
 
-    version
+    assert {:ok, %Workflow{} = workflow} =
+             AgenticWorkflows.create_workflow(
+               organization,
+               valid_workflow_attrs(key: "organization_planned_tool_answer")
+             )
+
+    assert AgenticWorkflows.get_workflow(organization, workflow.public_id).id == workflow.id
+    assert AgenticWorkflows.get_workflow(other_organization, workflow.public_id) == nil
+
+    assert [listed] =
+             AgenticWorkflows.list_workflows(organization,
+               key: "organization_planned_tool_answer"
+             )
+
+    assert listed.owner_scope_type == "organization"
+    assert listed.organization_id == organization.id
   end
 
-  defp valid_version_attrs(%Workflow{} = workflow, overrides \\ []) do
-    sidecar = fixture_json!("planned_tool_answer.sidecar.json")
-    compiled = fixture_json!("planned_tool_answer.compiled.example.json")
-    validation_report = fixture_json!("planned_tool_answer.validation-report.example.json")
+  test "context appends workflow versions and keeps cross-owner version access generic" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    workflow = workflow_fixture(scope)
 
-    %{
-      agentic_workflow_id: workflow.id,
-      version_number: 1,
-      validation_status: "valid",
-      mermaid_source: fixture_text!("planned_tool_answer.mmd"),
-      sidecar_json: sidecar,
-      compiled_workflow_json: compiled,
-      validation_report_json: validation_report,
-      source_manifest: compiled["source_manifest"] || %{},
-      graph_hash: "placeholder-graph-hash",
-      sidecar_hash: "placeholder-sidecar-hash",
-      compiled_hash: "placeholder-compiled-hash",
-      hash_status: "placeholder",
-      schema_refs: %{"items" => []},
-      prompt_refs: %{"items" => []},
-      tool_grant_refs: %{"items" => []},
-      model_route_policy: %{},
-      context_memory_policy: %{},
-      retry_timeout_budget_policy: %{},
-      approval_policy: %{},
-      compiler_name: "phase_59_test",
-      compiler_version: "phase_59",
-      compiler_contract_version: "phase_58",
-      metadata: %{}
-    }
-    |> Map.merge(Map.new(overrides))
+    assert {:ok, pending_version} =
+             AgenticWorkflows.create_version(
+               scope,
+               workflow,
+               valid_version_attrs(workflow, validation_status: "pending")
+             )
+
+    assert pending_version.version_number == 1
+    assert pending_version.validation_status == "pending"
+
+    assert {:ok, invalid_version} =
+             AgenticWorkflows.create_version(
+               scope,
+               workflow,
+               valid_version_attrs(workflow, validation_status: "invalid")
+             )
+
+    assert invalid_version.version_number == 2
+    assert invalid_version.validation_status == "invalid"
+
+    assert Enum.map(AgenticWorkflows.list_versions(scope, workflow), & &1.version_number) == [
+             2,
+             1
+           ]
+
+    assert AgenticWorkflows.list_versions(other_scope, workflow) == []
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.create_version(
+               other_scope,
+               workflow,
+               valid_version_attrs(workflow)
+             )
   end
 
-  defp fixture_json!(filename) do
-    filename
-    |> fixture_path()
-    |> File.read!()
-    |> Jason.decode!()
+  test "tenant activation resolves the active workflow version and rejects unsupported states" do
+    tenant = tenant_fixture()
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope)
+
+    pending_version =
+      workflow_version_fixture(runtime_scope, workflow, validation_status: "pending")
+
+    valid_version = workflow_version_fixture(runtime_scope, workflow, validation_status: "valid")
+
+    assert {:error, :invalid_version_status} =
+             AgenticWorkflows.activate_version(runtime_scope, pending_version, "storefront")
+
+    assert {:error, :unsupported_surface} =
+             AgenticWorkflows.activate_version(
+               runtime_scope,
+               valid_version,
+               "organization_catalog"
+             )
+
+    assert {:ok, %Assignment{} = assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, valid_version, "storefront",
+               environment: "staging",
+               activation_reason: "initial"
+             )
+
+    assert assignment.activation_reason == "initial"
+    assert assignment.workflow_version.id == valid_version.id
+
+    assert {:ok, resolved} =
+             AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "staging")
+
+    assert resolved.id == assignment.id
+    assert resolved.workflow.id == workflow.id
+    assert resolved.workflow_version.id == valid_version.id
   end
 
-  defp fixture_text!(filename) do
-    filename
-    |> fixture_path()
-    |> File.read!()
+  test "organization activation resolves organization catalog assignments" do
+    organization = organization_fixture()
+    runtime_scope = organization_runtime_scope_fixture(organization)
+    workflow = organization_workflow_fixture(organization)
+    version = workflow_version_fixture(organization, workflow)
+
+    assert {:ok, assignment} =
+             AgenticWorkflows.activate_version(
+               runtime_scope,
+               version,
+               "organization_catalog",
+               environment: "production",
+               activation_reason: "initial"
+             )
+
+    assert assignment.owner_scope_type == "organization"
+    assert assignment.organization_id == organization.id
+
+    assert {:ok, resolved} =
+             AgenticWorkflows.resolve_active_version(
+               runtime_scope,
+               "organization_catalog",
+               "production"
+             )
+
+    assert resolved.workflow_version.id == version.id
   end
 
-  defp fixture_path("planned_tool_answer.mmd") do
-    Path.expand("../../docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd", __DIR__)
+  test "activation replaces the current assignment and rollback points to a prior version" do
+    tenant = tenant_fixture()
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope)
+    version_1 = workflow_version_fixture(runtime_scope, workflow, version_label: "v1")
+    version_2 = workflow_version_fixture(runtime_scope, workflow, version_label: "v2")
+
+    assert {:ok, initial_assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, version_1, "storefront",
+               activation_reason: "initial"
+             )
+
+    assert {:ok, upgrade_assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, version_2, "storefront",
+               activation_reason: "upgrade"
+             )
+
+    reloaded_initial = Repo.get!(Assignment, initial_assignment.id)
+    assert reloaded_initial.status == "replaced"
+    assert reloaded_initial.replaced_by_assignment_id == upgrade_assignment.id
+
+    assert {:ok, rollback_assignment} =
+             AgenticWorkflows.rollback_to_version(runtime_scope, version_1, "storefront")
+
+    assert rollback_assignment.activation_reason == "rollback"
+
+    reloaded_upgrade = Repo.get!(Assignment, upgrade_assignment.id)
+    assert reloaded_upgrade.status == "replaced"
+    assert reloaded_upgrade.replaced_by_assignment_id == rollback_assignment.id
+
+    assert {:ok, resolved} =
+             AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "development")
+
+    assert resolved.id == rollback_assignment.id
+    assert resolved.workflow_version.id == version_1.id
   end
 
-  defp fixture_path(filename) do
-    Path.expand("../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
+  test "cross-owner activation and rollback return generic not found errors" do
+    owner_runtime_scope = tenant_runtime_scope_fixture()
+    other_runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(other_runtime_scope)
+    version = workflow_version_fixture(other_runtime_scope, workflow)
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.activate_version(owner_runtime_scope, version, "storefront")
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.rollback_to_version(owner_runtime_scope, version, "storefront")
+  end
+
+  test "inactive assistants fail closed during activation and resolution" do
+    tenant = tenant_fixture()
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope)
+    version = workflow_version_fixture(runtime_scope, workflow)
+
+    assert {:ok, _assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront")
+
+    runtime_scope.assistant_id
+    |> Assistants.get_assistant!()
+    |> Assistants.disable_assistant()
+
+    assert {:error, :assistant_inactive} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront")
+
+    assert {:error, :assistant_inactive} =
+             AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "development")
   end
 end

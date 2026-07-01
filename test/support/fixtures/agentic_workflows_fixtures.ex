@@ -1,0 +1,122 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.OrganizationsFixtures
+  alias AgenticAssistantPlatformVe.TenantsFixtures
+
+  def unique_workflow_key do
+    "planned_tool_answer_#{System.unique_integer([:positive])}"
+  end
+
+  def valid_workflow_attrs(attrs \\ %{}) do
+    Enum.into(attrs, %{
+      key: unique_workflow_key(),
+      name: "Planned Tool Answer",
+      description: "Persistence fixture for the planned tool answer workflow.",
+      status: "active",
+      metadata: %{}
+    })
+  end
+
+  def workflow_fixture(owner_scope \\ TenantsFixtures.scope_fixture(), attrs \\ %{}) do
+    {:ok, workflow} =
+      owner_scope
+      |> AgenticWorkflows.create_workflow(valid_workflow_attrs(attrs))
+
+    workflow
+  end
+
+  def organization_workflow_fixture(
+        organization \\ OrganizationsFixtures.organization_fixture(),
+        attrs \\ %{}
+      ) do
+    {:ok, workflow} =
+      organization
+      |> AgenticWorkflows.create_workflow(valid_workflow_attrs(attrs))
+
+    workflow
+  end
+
+  def workflow_version_fixture(owner_scope, %Workflow{} = workflow, attrs \\ %{}) do
+    {:ok, version} =
+      owner_scope
+      |> AgenticWorkflows.create_version(workflow, valid_version_attrs(workflow, attrs))
+
+    version
+  end
+
+  def tenant_runtime_scope_fixture(tenant \\ TenantsFixtures.tenant_fixture()) do
+    {:ok, runtime_scope} = RuntimeScope.from_tenant(tenant)
+    runtime_scope
+  end
+
+  def organization_runtime_scope_fixture(
+        organization \\ OrganizationsFixtures.organization_fixture()
+      ) do
+    {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+    runtime_scope
+  end
+
+  def assignment_fixture(runtime_scope, version, surface, opts \\ []) do
+    {:ok, assignment} = AgenticWorkflows.activate_version(runtime_scope, version, surface, opts)
+    assignment
+  end
+
+  def valid_version_attrs(%Workflow{} = workflow, overrides \\ %{}) do
+    sidecar = fixture_json!("planned_tool_answer.sidecar.json")
+    compiled = fixture_json!("planned_tool_answer.compiled.example.json")
+    validation_report = fixture_json!("planned_tool_answer.validation-report.example.json")
+
+    %{
+      agentic_workflow_id: workflow.id,
+      version_number: 1,
+      validation_status: "valid",
+      mermaid_source: fixture_text!("planned_tool_answer.mmd"),
+      sidecar_json: sidecar,
+      compiled_workflow_json: compiled,
+      validation_report_json: validation_report,
+      source_manifest: compiled["source_manifest"] || %{},
+      graph_hash: "placeholder-graph-hash",
+      sidecar_hash: "placeholder-sidecar-hash",
+      compiled_hash: "placeholder-compiled-hash",
+      hash_status: "placeholder",
+      schema_refs: %{"items" => []},
+      prompt_refs: %{"items" => []},
+      tool_grant_refs: %{"items" => []},
+      model_route_policy: %{},
+      context_memory_policy: %{},
+      retry_timeout_budget_policy: %{},
+      approval_policy: %{},
+      compiler_name: "phase_59_test",
+      compiler_version: "phase_59",
+      compiler_contract_version: "phase_58",
+      metadata: %{}
+    }
+    |> Map.merge(Map.new(overrides))
+  end
+
+  def fixture_json!(filename) do
+    filename
+    |> fixture_path()
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  def fixture_text!(filename) do
+    filename
+    |> fixture_path()
+    |> File.read!()
+  end
+
+  defp fixture_path("planned_tool_answer.mmd") do
+    Path.expand(
+      "../../../docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+      __DIR__
+    )
+  end
+
+  defp fixture_path(filename) do
+    Path.expand("../../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
+  end
+end

@@ -1,0 +1,546 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
+  import Ecto.Query
+
+  alias Ecto.Multi
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
+  alias AgenticAssistantPlatformVe.Assistants.Assistant
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.Organizations.Organization
+  alias AgenticAssistantPlatformVe.Repo
+  alias AgenticAssistantPlatformVe.Tenants.Scope
+  alias AgenticAssistantPlatformVe.Tenants.Tenant
+
+  @default_list_limit 100
+  @max_list_limit 500
+  @tenant_surface "storefront"
+  @tenant_role "tenant_ecommerce"
+  @organization_surface "organization_catalog"
+  @organization_role "organization_catalog"
+
+  def create_workflow(owner_scope, attrs) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
+      attrs =
+        attrs
+        |> attrs_map()
+        |> Map.merge(owner_attrs)
+
+      %Workflow{}
+      |> Workflow.create_changeset(attrs)
+      |> Repo.insert()
+    end
+  end
+
+  def list_workflows(owner_scope, opts \\ []) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
+      Workflow
+      |> scope_query(owner_attrs)
+      |> filter_workflows(opts)
+      |> order_by([workflow], asc: workflow.name, asc: workflow.id)
+      |> limit(^bounded_limit(opts))
+      |> Repo.all()
+    else
+      {:error, _reason} -> []
+    end
+  end
+
+  def get_workflow(owner_scope, public_id) when is_binary(public_id) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
+      Workflow
+      |> scope_query(owner_attrs)
+      |> where([workflow], workflow.public_id == ^public_id)
+      |> Repo.one()
+    else
+      {:error, _reason} -> nil
+    end
+  end
+
+  def get_workflow(_owner_scope, _public_id), do: nil
+
+  def update_workflow(owner_scope, %Workflow{} = workflow, attrs) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow) do
+      workflow
+      |> Workflow.update_changeset(attrs_map(attrs))
+      |> Repo.update()
+    end
+  end
+
+  def create_version(owner_scope, %Workflow{} = workflow, attrs) do
+    attrs = attrs_map(attrs)
+
+    multi =
+      Multi.new()
+      |> Multi.run(:owner, fn _repo, _changes -> owner_attrs(owner_scope) end)
+      |> Multi.run(:workflow, fn repo, %{owner: owner_attrs} ->
+        with %Workflow{} = locked_workflow <- lock_workflow(repo, workflow.id),
+             :ok <- ensure_workflow_owner(owner_attrs, locked_workflow) do
+          {:ok, locked_workflow}
+        else
+          nil -> {:error, :not_found}
+          {:error, _reason} = error -> error
+        end
+      end)
+      |> Multi.run(:version_number, fn repo, %{workflow: workflow} ->
+        {:ok, next_version_number(repo, workflow)}
+      end)
+      |> Multi.run(:version, fn repo, %{workflow: workflow, version_number: version_number} ->
+        attrs =
+          attrs
+          |> Map.delete(:version_number)
+          |> Map.delete("version_number")
+          |> Map.put(:agentic_workflow_id, workflow.id)
+          |> Map.put(:version_number, version_number)
+
+        %WorkflowVersion{}
+        |> WorkflowVersion.create_changeset(attrs)
+        |> repo.insert()
+      end)
+
+    case Repo.transaction(multi) do
+      {:ok, %{version: version}} -> {:ok, version}
+      {:error, _step, reason, _changes} -> {:error, reason}
+    end
+  end
+
+  def list_versions(owner_scope, %Workflow{} = workflow, opts \\ []) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow) do
+      WorkflowVersion
+      |> where([version], version.agentic_workflow_id == ^workflow.id)
+      |> filter_versions(opts)
+      |> order_by([version], desc: version.version_number, desc: version.id)
+      |> limit(^bounded_limit(opts))
+      |> Repo.all()
+    else
+      {:error, _reason} -> []
+    end
+  end
+
+  def activate_version(
+        %RuntimeScope{} = runtime_scope,
+        %WorkflowVersion{} = version,
+        surface,
+        opts \\ []
+      ) do
+    do_activate_version(
+      runtime_scope,
+      version,
+      surface,
+      opts,
+      option(opts, :activation_reason, "manual")
+    )
+  end
+
+  def resolve_active_version(runtime_scope, surface, environment, opts \\ [])
+
+  def resolve_active_version(%RuntimeScope{} = runtime_scope, surface, environment, opts) do
+    surface = normalize_string(surface)
+    environment = normalize_string(environment)
+    rollout_scope = normalize_string(option(opts, :rollout_scope, "default"))
+
+    with :ok <- validate_runtime_surface(runtime_scope, surface),
+         {:ok, _assistant} <- verify_runtime_scope(runtime_scope),
+         {:ok, owner_attrs} <- owner_attrs(runtime_scope),
+         %Assignment{} = assignment <-
+           active_assignment_query(
+             owner_attrs,
+             runtime_scope.assistant_id,
+             surface,
+             environment,
+             rollout_scope
+           )
+           |> preload([:workflow, :workflow_version, :assistant])
+           |> Repo.one(),
+         :ok <- ensure_resolved_assignment_active(assignment) do
+      {:ok, assignment}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def resolve_active_version(_runtime_scope, _surface, _environment, _opts),
+    do: {:error, :invalid_scope}
+
+  def rollback_to_version(runtime_scope, version, surface, opts \\ [])
+
+  def rollback_to_version(
+        %RuntimeScope{} = runtime_scope,
+        %WorkflowVersion{} = version,
+        surface,
+        opts
+      ) do
+    do_activate_version(runtime_scope, version, surface, opts, "rollback")
+  end
+
+  def rollback_to_version(_runtime_scope, _version, _surface, _opts), do: {:error, :invalid_scope}
+
+  defp do_activate_version(
+         %RuntimeScope{} = runtime_scope,
+         %WorkflowVersion{} = version,
+         surface,
+         opts,
+         reason
+       ) do
+    surface = normalize_string(surface)
+    environment = normalize_string(option(opts, :environment, "development"))
+    rollout_scope = normalize_string(option(opts, :rollout_scope, "default"))
+    metadata = option(opts, :metadata, %{})
+    activated_by_id = option(opts, :activated_by_id, nil)
+    activated_at = option(opts, :activated_at, DateTime.utc_now(:second))
+    reason = normalize_string(reason)
+
+    multi =
+      Multi.new()
+      |> Multi.run(:surface, fn _repo, _changes ->
+        with :ok <- validate_runtime_surface(runtime_scope, surface) do
+          {:ok, surface}
+        end
+      end)
+      |> Multi.run(:assistant, fn _repo, _changes -> verify_runtime_scope(runtime_scope) end)
+      |> Multi.run(:owner, fn _repo, _changes -> owner_attrs(runtime_scope) end)
+      |> Multi.run(:version, fn repo, %{owner: owner_attrs} ->
+        fetch_activatable_version(repo, owner_attrs, version.id)
+      end)
+      |> Multi.run(:current_assignment, fn repo, %{owner: owner_attrs} ->
+        assignment =
+          owner_attrs
+          |> active_assignment_query(
+            runtime_scope.assistant_id,
+            surface,
+            environment,
+            rollout_scope
+          )
+          |> lock("FOR UPDATE")
+          |> repo.one()
+
+        {:ok, assignment}
+      end)
+      |> Multi.run(:replace_current, fn repo, changes ->
+        case changes.current_assignment do
+          nil ->
+            {:ok, nil}
+
+          assignment ->
+            assignment
+            |> Assignment.replace_changeset(%{
+              status: "replaced",
+              deactivated_at: activated_at,
+              metadata: assignment.metadata || %{}
+            })
+            |> repo.update()
+        end
+      end)
+      |> Multi.run(:assignment, fn repo, %{owner: owner_attrs, version: version} ->
+        attrs =
+          owner_attrs
+          |> Map.merge(%{
+            assistant_id: runtime_scope.assistant_id,
+            agentic_workflow_id: version.agentic_workflow_id,
+            agentic_workflow_version_id: version.id,
+            assistant_surface: surface,
+            environment: environment,
+            rollout_scope: rollout_scope,
+            status: "active",
+            activation_reason: reason,
+            activated_by_id: activated_by_id,
+            activated_at: activated_at,
+            metadata: metadata
+          })
+
+        %Assignment{}
+        |> Assignment.create_changeset(attrs)
+        |> repo.insert()
+      end)
+      |> Multi.run(:link_replacement, fn repo, changes ->
+        case changes.replace_current do
+          nil ->
+            {:ok, changes.assignment}
+
+          replaced ->
+            replaced
+            |> Assignment.replace_changeset(%{
+              status: "replaced",
+              deactivated_at: replaced.deactivated_at,
+              replaced_by_assignment_id: changes.assignment.id,
+              metadata: replaced.metadata || %{}
+            })
+            |> repo.update()
+        end
+      end)
+
+    case Repo.transaction(multi) do
+      {:ok, %{assignment: assignment}} ->
+        {:ok, Repo.preload(assignment, [:workflow, :workflow_version, :assistant])}
+
+      {:error, _step, reason, _changes} ->
+        {:error, reason}
+    end
+  end
+
+  defp active_assignment_query(owner_attrs, assistant_id, surface, environment, rollout_scope) do
+    Assignment
+    |> scope_query(owner_attrs)
+    |> where(
+      [assignment],
+      assignment.assistant_id == ^assistant_id and
+        assignment.assistant_surface == ^surface and
+        assignment.environment == ^environment and
+        assignment.rollout_scope == ^rollout_scope and
+        assignment.status == "active"
+    )
+  end
+
+  defp fetch_activatable_version(repo, owner_attrs, version_id) when is_integer(version_id) do
+    version =
+      WorkflowVersion
+      |> where([version], version.id == ^version_id)
+      |> preload(:workflow)
+      |> repo.one()
+
+    with %WorkflowVersion{} = version <- version,
+         %Workflow{} = workflow <- version.workflow,
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_valid(version) do
+      {:ok, version}
+    else
+      nil -> {:error, :not_found}
+      %Ecto.Association.NotLoaded{} -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp fetch_activatable_version(_repo, _owner_attrs, _version_id), do: {:error, :not_found}
+
+  defp ensure_resolved_assignment_active(%Assignment{} = assignment) do
+    with :ok <- ensure_workflow_active(assignment.workflow),
+         :ok <- ensure_version_valid(assignment.workflow_version),
+         :ok <- ensure_assistant_active(assignment.assistant) do
+      :ok
+    end
+  end
+
+  defp verify_runtime_scope(%RuntimeScope{} = runtime_scope) do
+    with %Assistant{} = assistant <- Repo.get(Assistant, runtime_scope.assistant_id),
+         :ok <- ensure_assistant_matches_runtime_scope(assistant, runtime_scope),
+         :ok <- ensure_assistant_active(assistant),
+         :ok <- ensure_runtime_owner_active(runtime_scope) do
+      {:ok, assistant}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp ensure_assistant_matches_runtime_scope(
+         %Assistant{scope_type: "tenant"} = assistant,
+         %RuntimeScope{scope_type: "tenant"} = runtime_scope
+       ) do
+    if assistant.tenant_id == runtime_scope.tenant_id and
+         assistant.role == runtime_scope.role and
+         assistant.role == @tenant_role do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_assistant_matches_runtime_scope(
+         %Assistant{scope_type: "organization"} = assistant,
+         %RuntimeScope{scope_type: "organization"} = runtime_scope
+       ) do
+    if assistant.organization_id == runtime_scope.organization_id and
+         assistant.role == runtime_scope.role and
+         assistant.role == @organization_role do
+      :ok
+    else
+      {:error, :not_found}
+    end
+  end
+
+  defp ensure_assistant_matches_runtime_scope(_assistant, _runtime_scope),
+    do: {:error, :not_found}
+
+  defp ensure_runtime_owner_active(%RuntimeScope{scope_type: "tenant"} = runtime_scope) do
+    case Repo.get(Tenant, runtime_scope.tenant_id) do
+      %Tenant{status: "active"} -> :ok
+      %Tenant{} -> {:error, :owner_inactive}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp ensure_runtime_owner_active(%RuntimeScope{scope_type: "organization"} = runtime_scope) do
+    case Repo.get(Organization, runtime_scope.organization_id) do
+      %Organization{status: "active"} -> :ok
+      %Organization{} -> {:error, :owner_inactive}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp ensure_runtime_owner_active(_runtime_scope), do: {:error, :invalid_scope}
+
+  defp validate_runtime_surface(
+         %RuntimeScope{scope_type: "tenant", role: @tenant_role},
+         @tenant_surface
+       ),
+       do: :ok
+
+  defp validate_runtime_surface(
+         %RuntimeScope{scope_type: "organization", role: @organization_role},
+         @organization_surface
+       ),
+       do: :ok
+
+  defp validate_runtime_surface(%RuntimeScope{}, _surface), do: {:error, :unsupported_surface}
+
+  defp ensure_workflow_owner(owner_attrs, %Workflow{} = workflow) do
+    if owner_matches?(owner_attrs, workflow), do: :ok, else: {:error, :not_found}
+  end
+
+  defp ensure_workflow_active(%Workflow{status: "active"}), do: :ok
+  defp ensure_workflow_active(%Workflow{}), do: {:error, :workflow_inactive}
+  defp ensure_workflow_active(_workflow), do: {:error, :not_found}
+
+  defp ensure_version_valid(%WorkflowVersion{validation_status: "valid"}), do: :ok
+  defp ensure_version_valid(%WorkflowVersion{}), do: {:error, :invalid_version_status}
+  defp ensure_version_valid(_version), do: {:error, :not_found}
+
+  defp ensure_assistant_active(%Assistant{status: "active"}), do: :ok
+  defp ensure_assistant_active(%Assistant{}), do: {:error, :assistant_inactive}
+  defp ensure_assistant_active(_assistant), do: {:error, :not_found}
+
+  defp owner_attrs(%Scope{} = scope) when is_integer(scope.tenant_id) do
+    {:ok, %{owner_scope_type: "tenant", tenant_id: scope.tenant_id, organization_id: nil}}
+  end
+
+  defp owner_attrs(%Organization{} = organization) when is_integer(organization.id) do
+    {:ok, %{owner_scope_type: "organization", tenant_id: nil, organization_id: organization.id}}
+  end
+
+  defp owner_attrs(%RuntimeScope{scope_type: "tenant"} = scope)
+       when is_integer(scope.tenant_id) do
+    {:ok, %{owner_scope_type: "tenant", tenant_id: scope.tenant_id, organization_id: nil}}
+  end
+
+  defp owner_attrs(%RuntimeScope{scope_type: "organization"} = scope)
+       when is_integer(scope.organization_id) do
+    {:ok,
+     %{owner_scope_type: "organization", tenant_id: nil, organization_id: scope.organization_id}}
+  end
+
+  defp owner_attrs(_scope), do: {:error, :invalid_scope}
+
+  defp owner_matches?(
+         %{owner_scope_type: "tenant", tenant_id: tenant_id},
+         %Workflow{owner_scope_type: "tenant", tenant_id: tenant_id}
+       ),
+       do: true
+
+  defp owner_matches?(
+         %{owner_scope_type: "organization", organization_id: organization_id},
+         %Workflow{owner_scope_type: "organization", organization_id: organization_id}
+       ),
+       do: true
+
+  defp owner_matches?(_owner_attrs, _workflow), do: false
+
+  defp scope_query(query, %{owner_scope_type: "tenant", tenant_id: tenant_id}) do
+    where(query, [record], record.owner_scope_type == "tenant" and record.tenant_id == ^tenant_id)
+  end
+
+  defp scope_query(query, %{owner_scope_type: "organization", organization_id: organization_id}) do
+    where(
+      query,
+      [record],
+      record.owner_scope_type == "organization" and record.organization_id == ^organization_id
+    )
+  end
+
+  defp lock_workflow(repo, workflow_id) when is_integer(workflow_id) do
+    Workflow
+    |> where([workflow], workflow.id == ^workflow_id)
+    |> lock("FOR UPDATE")
+    |> repo.one()
+  end
+
+  defp lock_workflow(_repo, _workflow_id), do: nil
+
+  defp next_version_number(repo, %Workflow{} = workflow) do
+    WorkflowVersion
+    |> where([version], version.agentic_workflow_id == ^workflow.id)
+    |> select([version], coalesce(max(version.version_number), 0))
+    |> repo.one()
+    |> Kernel.+(1)
+  end
+
+  defp filter_workflows(query, opts) do
+    Enum.reduce(opts_list(opts), query, fn
+      {:status, status}, query when is_binary(status) ->
+        where(query, [workflow], workflow.status == ^status)
+
+      {"status", status}, query when is_binary(status) ->
+        where(query, [workflow], workflow.status == ^status)
+
+      {:key, key}, query when is_binary(key) ->
+        where(query, [workflow], workflow.key == ^key)
+
+      {"key", key}, query when is_binary(key) ->
+        where(query, [workflow], workflow.key == ^key)
+
+      {_key, _value}, query ->
+        query
+    end)
+  end
+
+  defp filter_versions(query, opts) do
+    Enum.reduce(opts_list(opts), query, fn
+      {:validation_status, status}, query when is_binary(status) ->
+        where(query, [version], version.validation_status == ^status)
+
+      {"validation_status", status}, query when is_binary(status) ->
+        where(query, [version], version.validation_status == ^status)
+
+      {_key, _value}, query ->
+        query
+    end)
+  end
+
+  defp bounded_limit(opts) do
+    opts
+    |> option(:limit, @default_list_limit)
+    |> clamp_limit()
+  end
+
+  defp clamp_limit(limit) when is_integer(limit) and limit > 0 and limit <= @max_list_limit,
+    do: limit
+
+  defp clamp_limit(limit) when is_integer(limit) and limit > @max_list_limit, do: @max_list_limit
+  defp clamp_limit(_limit), do: @default_list_limit
+
+  defp option(opts, key, default) when is_list(opts) do
+    case List.keyfind(opts, key, 0) || List.keyfind(opts, to_string(key), 0) do
+      {_key, value} -> value
+      nil -> default
+    end
+  end
+
+  defp option(%{} = opts, key, default) do
+    Map.get(opts, key, Map.get(opts, to_string(key), default))
+  end
+
+  defp option(_opts, _key, default), do: default
+
+  defp opts_list(opts) when is_list(opts), do: opts
+  defp opts_list(%{} = opts), do: Map.to_list(opts)
+  defp opts_list(_opts), do: []
+
+  defp attrs_map(nil), do: %{}
+  defp attrs_map(attrs), do: Map.new(attrs)
+
+  defp normalize_string(value) when is_atom(value), do: Atom.to_string(value)
+  defp normalize_string(value) when is_binary(value), do: String.trim(value)
+  defp normalize_string(value), do: value
+end
