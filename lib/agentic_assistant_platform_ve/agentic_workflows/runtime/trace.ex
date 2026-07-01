@@ -8,19 +8,27 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
   @max_events 80
   @max_string_length 160
   @max_list_items 20
+  @max_projection_items 24
   @allowed_keys MapSet.new(~w(
     agent_ref
     agent_type
+    compiled_hash
     condition_result
+    condition_results
     edge_id
     error_code
     event
+    event_count
+    graph_hash
     loop_counts
     node_id
     node_kind
     safe_status
     schema_ref
+    selected_edge_ids
+    selected_node_ids
     terminal_status
+    terminal_node_id
     tool_grant_ref
     workflow_key
     workflow_version_public_id
@@ -48,6 +56,66 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
       "event_count" => length(trace.events),
       "events" => trace.events
     }
+  end
+
+  def workflow_metadata(%__MODULE__{} = trace, attrs \\ %{}) do
+    attrs = attrs_map(attrs)
+    compiled_workflow = attr(attrs, :compiled_workflow)
+    workflow = attr(attrs, :workflow)
+    workflow_version = attr(attrs, :workflow_version)
+
+    source_manifest =
+      first_present([
+        attr(attrs, :source_manifest),
+        field(compiled_workflow, :source_manifest),
+        field(workflow_version, :source_manifest)
+      ]) || %{}
+
+    metadata =
+      %{
+        "workflow_key" =>
+          first_present([
+            attr(attrs, :workflow_key),
+            field(compiled_workflow, :workflow_key),
+            field(workflow, :key),
+            latest_event_value(trace, "workflow_key")
+          ]),
+        "workflow_version_public_id" =>
+          first_present([
+            attr(attrs, :workflow_version_public_id),
+            field(workflow_version, :public_id)
+          ]),
+        "graph_hash" =>
+          first_present([
+            attr(attrs, :graph_hash),
+            field(source_manifest, :graph_hash),
+            field(workflow_version, :graph_hash)
+          ]),
+        "compiled_hash" =>
+          first_present([
+            attr(attrs, :compiled_hash),
+            field(source_manifest, :compiled_hash),
+            field(workflow_version, :compiled_hash)
+          ]),
+        "selected_node_ids" => selected_node_ids(trace),
+        "selected_edge_ids" => selected_edge_ids(trace),
+        "condition_results" => condition_results(trace),
+        "loop_counts" => latest_event_value(trace, "loop_counts"),
+        "terminal_status" => latest_event_value(trace, "terminal_status"),
+        "terminal_node_id" => latest_terminal_node_id(trace),
+        "event_count" => length(trace.events)
+      }
+      |> reject_empty()
+      |> project_event()
+
+    if ArtifactSafety.safe?(metadata),
+      do: metadata,
+      else: %{"event_count" => length(trace.events)}
+  end
+
+  def put_workflow_metadata(metadata, %__MODULE__{} = trace, attrs \\ %{})
+      when is_map(metadata) do
+    Map.put(metadata, "agentic_workflow_runtime", workflow_metadata(trace, attrs))
   end
 
   defp project_event(attrs) do
@@ -79,4 +147,88 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
   end
 
   defp bound_value(_value), do: nil
+
+  defp selected_node_ids(%__MODULE__{} = trace) do
+    trace.events
+    |> Enum.filter(&(&1["event"] == "node_enter"))
+    |> Enum.map(& &1["node_id"])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.take(@max_projection_items)
+  end
+
+  defp selected_edge_ids(%__MODULE__{} = trace) do
+    trace.events
+    |> Enum.filter(&(&1["event"] == "edge_selected"))
+    |> Enum.map(& &1["edge_id"])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.take(@max_projection_items)
+  end
+
+  defp condition_results(%__MODULE__{} = trace) do
+    trace.events
+    |> Enum.filter(&Map.has_key?(&1, "condition_result"))
+    |> Enum.map(fn event ->
+      %{
+        "edge_id" => event["edge_id"],
+        "result" => event["condition_result"]
+      }
+      |> reject_empty()
+    end)
+    |> Enum.take(@max_projection_items)
+  end
+
+  defp latest_terminal_node_id(%__MODULE__{} = trace) do
+    trace.events
+    |> Enum.reverse()
+    |> Enum.find_value(fn
+      %{"event" => "terminal", "node_id" => node_id} -> node_id
+      _event -> nil
+    end)
+  end
+
+  defp latest_event_value(%__MODULE__{} = trace, key) do
+    trace.events
+    |> Enum.reverse()
+    |> Enum.find_value(fn event -> Map.get(event, key) end)
+  end
+
+  defp attrs_map(attrs) when is_list(attrs), do: Map.new(attrs)
+  defp attrs_map(%{} = attrs), do: attrs
+  defp attrs_map(_attrs), do: %{}
+
+  defp attr(%{} = attrs, key) when is_atom(key) do
+    Map.get(attrs, key) || Map.get(attrs, Atom.to_string(key))
+  end
+
+  defp attr(_attrs, _key), do: nil
+
+  defp field(%{} = map, key) when is_atom(key) do
+    Map.get(map, key) || Map.get(map, Atom.to_string(key))
+  end
+
+  defp field(_map, _key), do: nil
+
+  defp first_present(values) do
+    Enum.find(values, fn
+      nil -> false
+      "" -> false
+      [] -> false
+      value when is_map(value) -> map_size(value) > 0
+      _value -> true
+    end)
+  end
+
+  defp reject_empty(map) do
+    map
+    |> Enum.reject(fn
+      {_key, nil} -> true
+      {_key, ""} -> true
+      {_key, []} -> true
+      {_key, value} when is_map(value) -> map_size(value) == 0
+      _entry -> false
+    end)
+    |> Map.new()
+  end
 end

@@ -97,6 +97,33 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     |> Map.merge(Map.new(overrides))
   end
 
+  def runtime_safe_version_attrs(%Workflow{} = workflow, overrides \\ %{}) do
+    compiled =
+      overrides
+      |> Map.new()
+      |> Map.get(:compiled_workflow_json, runtime_safe_compiled_workflow_fixture())
+      |> put_in(["workflow_version", "workflow_key"], workflow.key)
+
+    manifest = compiled["source_manifest"] || %{}
+    compiler = compiled["compiler"] || %{}
+
+    valid_version_attrs(
+      workflow,
+      %{
+        compiled_workflow_json: compiled,
+        source_manifest: manifest,
+        graph_hash: manifest["graph_hash"],
+        sidecar_hash: manifest["sidecar_hash"],
+        compiled_hash: manifest["compiled_hash"],
+        hash_status: manifest["hash_status"] || "computed",
+        compiler_name: compiler["name"] || "phase_61_runtime_compiler_test",
+        compiler_version: compiler["version"] || "phase_61_test",
+        compiler_contract_version: compiler["contract_version"] || "phase_61"
+      }
+      |> Map.merge(Map.new(overrides))
+    )
+  end
+
   def runtime_safe_compiled_workflow_fixture(overrides \\ %{}) do
     "planned_tool_answer.compiled.example.json"
     |> fixture_json!()

@@ -429,6 +429,16 @@ JSON. It must not execute a mutable workflow definition row. Runtime execution
 should use `resolve_active_version/4`, then read the resolved immutable
 `agentic_workflow_version_id` and `compiled_workflow_json`.
 
+Phase 61 adds an optional runtime loader and executable graph engine for
+shadow parity, fake-provider validation, and tests only. The default live chat
+path remains the static `AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow`
+runtime until a later migration phase explicitly flips adoption.
+
+Production seeding, rollout gates, and default chat execution through persisted
+assignments remain deferred. Phase 67 owns current-runtime parity adoption and
+any production or staging bootstrap that would make persisted assignments the
+live execution source.
+
 Phase 64 should build admin upload, preview, diff, activation, and rollback UI
 against this context. That phase should also add `Audit.Event` integration for
 operator-visible workflow actions.

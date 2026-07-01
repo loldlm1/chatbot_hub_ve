@@ -1,0 +1,189 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
+  use AgenticAssistantPlatformVe.DataCase, async: true
+
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace
+
+  test "loads and compiles an active tenant workflow version" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, runtime_safe_version_attrs(workflow))
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "shadow"
+      )
+
+    assert {:ok, loaded} =
+             Loader.load_active(runtime_scope, "storefront", "staging", rollout_scope: "shadow")
+
+    assert loaded.assignment.id == assignment.id
+    assert loaded.workflow.id == workflow.id
+    assert loaded.workflow_version.id == version.id
+    assert loaded.compiled_workflow.workflow_key == workflow.key
+  end
+
+  test "runtime entrypoint exposes the optional loader without changing chat defaults" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, runtime_safe_version_attrs(workflow))
+
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert {:ok, loaded} = Runtime.load_active(runtime_scope, "storefront", "development")
+    assert loaded.compiled_workflow.workflow_key == workflow.key
+  end
+
+  test "loads organization catalog assignments through organization runtime scope" do
+    organization = organization_fixture()
+    runtime_scope = organization_runtime_scope_fixture(organization)
+    workflow = organization_workflow_fixture(organization)
+
+    version =
+      workflow_version_fixture(organization, workflow, runtime_safe_version_attrs(workflow))
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "organization_catalog",
+        environment: "production",
+        rollout_scope: "default"
+      )
+
+    assert {:ok, loaded} =
+             Loader.load_active(runtime_scope, "organization_catalog", "production",
+               rollout_scope: "default"
+             )
+
+    assert loaded.assignment.id == assignment.id
+    assert loaded.workflow_version.public_id == version.public_id
+  end
+
+  test "missing and cross-owner assignments return generic not found" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    other_runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(other_runtime_scope)
+
+    version =
+      workflow_version_fixture(
+        other_runtime_scope,
+        workflow,
+        runtime_safe_version_attrs(workflow)
+      )
+
+    _assignment = assignment_fixture(other_runtime_scope, version, "storefront")
+
+    assert Loader.load_active(runtime_scope, "storefront", "development") ==
+             {:error, :not_found}
+  end
+
+  test "invalid active versions fail before compile" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, runtime_safe_version_attrs(workflow))
+
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    version
+    |> Ecto.Changeset.change(validation_status: "invalid")
+    |> Repo.update!()
+
+    assert Loader.load_active(runtime_scope, "storefront", "development") ==
+             {:error, :invalid_version}
+  end
+
+  test "example-only assigned artifacts are rejected by the runtime compiler" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+    version = workflow_version_fixture(runtime_scope, workflow)
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert {:error, %CompileError{} = error} =
+             Loader.load_active(runtime_scope, "storefront", "development")
+
+    assert Enum.any?(error.issues, &(&1.code == "example_runtime_artifact"))
+  end
+
+  test "compiled workflow key must match resolved immutable workflow" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    compiled =
+      runtime_safe_compiled_workflow_fixture(%{
+        "workflow_version" => %{"workflow_key" => "different_workflow"}
+      })
+
+    manifest = compiled["source_manifest"]
+    compiler = compiled["compiler"]
+
+    version =
+      workflow_version_fixture(
+        runtime_scope,
+        workflow,
+        valid_version_attrs(workflow,
+          compiled_workflow_json: compiled,
+          source_manifest: manifest,
+          graph_hash: manifest["graph_hash"],
+          sidecar_hash: manifest["sidecar_hash"],
+          compiled_hash: manifest["compiled_hash"],
+          hash_status: manifest["hash_status"],
+          compiler_name: compiler["name"],
+          compiler_version: compiler["version"],
+          compiler_contract_version: compiler["contract_version"]
+        )
+      )
+
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert Loader.load_active(runtime_scope, "storefront", "development") ==
+             {:error, :invalid_runtime_assignment}
+  end
+
+  test "safe trace metadata is suitable for workflow step and attempt metadata" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, runtime_safe_version_attrs(workflow))
+
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert {:ok, loaded} = Loader.load_active(runtime_scope, "storefront", "development")
+
+    assert {:ok, result} =
+             Runtime.run_planned_tool_answer_shadow(loaded.compiled_workflow,
+               planner_decisions: %{
+                 "planner_initial" => %{
+                   "turn_action" => "answer_now",
+                   "simple_answer_safe" => true,
+                   "raw_prompt" => "private"
+                 }
+               }
+             )
+
+    metadata =
+      %{"workflow_phase" => "planner"}
+      |> Trace.put_workflow_metadata(result.trace, loaded)
+
+    runtime_metadata = metadata["agentic_workflow_runtime"]
+
+    assert metadata["workflow_phase"] == "planner"
+    assert runtime_metadata["workflow_version_public_id"] == version.public_id
+    assert runtime_metadata["workflow_key"] == workflow.key
+    assert runtime_metadata["compiled_hash"] == version.compiled_hash
+    assert "planner_initial" in runtime_metadata["selected_node_ids"]
+    assert "respond" in runtime_metadata["selected_node_ids"]
+    assert "edge.planner_initial.fast_response" in runtime_metadata["selected_edge_ids"]
+    assert runtime_metadata["terminal_status"] == "respond"
+    assert runtime_metadata["terminal_node_id"] == "respond"
+    assert is_map(runtime_metadata["loop_counts"])
+    refute inspect(metadata) =~ "private"
+  end
+end

@@ -9,9 +9,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime do
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerAdapter
 
   def compile(compiled_workflow_json), do: Compiler.compile(compiled_workflow_json)
+
+  def load_active(runtime_scope, surface, environment, opts \\ []),
+    do: Loader.load_active(runtime_scope, surface, environment, opts)
 
   def run_planned_tool_answer_shadow(%CompiledWorkflow{} = workflow, opts \\ []) do
     PlannedToolAnswerAdapter.run(workflow, Map.new(opts))
