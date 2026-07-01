@@ -63,6 +63,12 @@
         "$ref": "#/$defs/edge"
       }
     },
+    "context_mappings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/context_mapping"
+      }
+    },
     "audit_projection": {
       "$ref": "#/$defs/audit_projection"
     }
@@ -495,6 +501,47 @@
           }
         }
       }
+    },
+    "context_mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to",
+        "input",
+        "expected_type",
+        "required",
+        "audit_projection"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^mapping\\.[a-z][a-z0-9_.-]*$"
+        },
+        "from": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/node_id"
+        },
+        "input": {
+          "$ref": "#/$defs/identifier"
+        },
+        "expected_type": {
+          "$ref": "#/$defs/json_type"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "audit_projection": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "json_type": {
+      "type": "string",
+      "enum": ["string", "integer", "number", "boolean", "null", "array", "object"]
     },
     "audit_projection": {
       "type": "object",

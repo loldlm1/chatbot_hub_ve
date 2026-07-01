@@ -69,6 +69,12 @@
         "$ref": "#/$defs/edge_predicate"
       }
     },
+    "context_mappings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/context_mapping"
+      }
+    },
     "extensions": {
       "type": "object",
       "description": "Reserved for later phases. Extension values must remain safe metadata.",
@@ -603,6 +609,47 @@
           }
         }
       }
+    },
+    "context_mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to",
+        "input",
+        "expected_type",
+        "required",
+        "audit_projection"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^mapping\\.[a-z][a-z0-9_.-]*$"
+        },
+        "from": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "input": {
+          "$ref": "#/$defs/identifier"
+        },
+        "expected_type": {
+          "$ref": "#/$defs/json_type"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "audit_projection": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "json_type": {
+      "type": "string",
+      "enum": ["string", "integer", "number", "boolean", "null", "array", "object"]
     }
   }
 }

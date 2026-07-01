@@ -384,6 +384,53 @@
       "to": "respond"
     }
   ],
+  "context_mappings": [
+    {
+      "id": "mapping.planner_initial.tool_objective",
+      "from": "planner_initial.output.tool_objective",
+      "to": "tool_orchestrator",
+      "input": "tool_objective",
+      "expected_type": "string",
+      "required": true,
+      "audit_projection": "planner_safe_metadata"
+    },
+    {
+      "id": "mapping.planner_initial.normalized_query",
+      "from": "planner_initial.output.normalized_query",
+      "to": "tool_orchestrator",
+      "input": "normalized_query",
+      "expected_type": "string",
+      "required": true,
+      "audit_projection": "planner_safe_metadata"
+    },
+    {
+      "id": "mapping.execute_tools.safe_tool_metadata",
+      "from": "execute_tools.output.safe_tool_metadata",
+      "to": "final_answer",
+      "input": "tool_evidence",
+      "expected_type": "object",
+      "required": true,
+      "audit_projection": "tool_call_metadata"
+    },
+    {
+      "id": "mapping.planner_review.evidence_gap",
+      "from": "planner_review.output.evidence_gap",
+      "to": "final_answer",
+      "input": "evidence_gap",
+      "expected_type": "string",
+      "required": true,
+      "audit_projection": "planner_safe_metadata"
+    },
+    {
+      "id": "mapping.planner_terminal.turn_action",
+      "from": "planner_terminal.output.turn_action",
+      "to": "final_answer",
+      "input": "turn_action",
+      "expected_type": "string",
+      "required": true,
+      "audit_projection": "planner_safe_metadata"
+    }
+  ],
   "audit_projection": {
     "include": [
       "workflow_version",

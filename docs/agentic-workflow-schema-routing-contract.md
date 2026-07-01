@@ -332,6 +332,7 @@ execution exists.
 
 A mapping should declare:
 
+- `id`: stable mapping identifier
 - producer node ID
 - producer path
 - consumer node ID
@@ -361,6 +362,18 @@ Mappings must not pass or imply:
 
 Invalid mappings must fail closed with `invalid_context_mapping` or
 `unsafe_schema_metadata`, depending on the failure.
+
+Phase 60 canonical examples use metadata-only mappings such as:
+
+- `planner_initial.output.tool_objective` to `tool_orchestrator.tool_objective`
+- `planner_initial.output.normalized_query` to
+  `tool_orchestrator.normalized_query`
+- `execute_tools.output.safe_tool_metadata` to `final_answer.tool_evidence`
+- planner `evidence_gap` and `turn_action` fields to final-answer context
+
+These mappings describe data flow only. They do not grant tool access,
+authorize retrieval, expand tenant or organization scope, or pass raw prompt,
+message, provider, or tool payload content.
 
 ## Parse And Validation Failure Taxonomy
 
