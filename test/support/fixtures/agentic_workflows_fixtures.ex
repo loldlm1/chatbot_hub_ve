@@ -97,6 +97,23 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     |> Map.merge(Map.new(overrides))
   end
 
+  def runtime_safe_compiled_workflow_fixture(overrides \\ %{}) do
+    "planned_tool_answer.compiled.example.json"
+    |> fixture_json!()
+    |> Map.drop(["example", "not_runtime_artifact"])
+    |> Map.put("kind", "compiled_agentic_workflow")
+    |> Map.put("compiler", %{
+      "name" => "phase_61_runtime_compiler_test",
+      "version" => "phase_61_test",
+      "contract_version" => "phase_61"
+    })
+    |> put_in(["source_manifest", "graph_hash"], test_hash("graph"))
+    |> put_in(["source_manifest", "sidecar_hash"], test_hash("sidecar"))
+    |> put_in(["source_manifest", "compiled_hash"], test_hash("compiled"))
+    |> put_in(["source_manifest", "hash_status"], "computed")
+    |> deep_merge(overrides)
+  end
+
   def fixture_json!(filename) do
     filename
     |> fixture_path()
@@ -119,5 +136,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
 
   defp fixture_path(filename) do
     Path.expand("../../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
+  end
+
+  defp test_hash(label) do
+    :crypto.hash(:sha256, label)
+    |> Base.encode16(case: :lower)
+  end
+
+  defp deep_merge(map, overrides) when is_map(map) and is_map(overrides) do
+    Map.merge(map, overrides, fn _key, left, right ->
+      if is_map(left) and is_map(right), do: deep_merge(left, right), else: right
+    end)
   end
 end
