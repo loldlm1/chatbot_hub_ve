@@ -81,6 +81,36 @@ Do not expand `Chat.Workflow` into the builder persistence layer.
 `Chat.Workflow` remains the current static runtime helper until later runtime
 migration phases deliberately wire persisted assignments into execution.
 
+## Phase 59 Implementation Output
+
+Implemented on 2026-07-01:
+
+- Migration:
+  `priv/repo/migrations/20260701195838_create_agentic_workflow_persistence.exs`
+- Public context:
+  `lib/agentic_assistant_platform_ve/agentic_workflows.ex`
+- Schemas and helper modules:
+  - `AgenticAssistantPlatformVe.AgenticWorkflows.Workflow`
+  - `AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion`
+  - `AgenticAssistantPlatformVe.AgenticWorkflows.Assignment`
+  - `AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety`
+- Fixtures:
+  `test/support/fixtures/agentic_workflows_fixtures.ex`
+- Focused tests:
+  - `test/agentic_assistant_platform_ve/agentic_workflows_test.exs`
+  - `test/agentic_assistant_platform_ve/agentic_workflows/artifact_safety_test.exs`
+
+The implementation exposes owner-scoped workflow CRUD, append-only version
+creation, assignment activation, active assignment resolution, and rollback as
+reassignment. It intentionally does not wire persisted assignments into
+`Chat.Workflow` execution, does not seed `planned_tool_answer`, does not emit
+`Audit.Event` rows, and does not implement compiler or eval behavior.
+
+`environment` and `rollout_scope` are persistence fields only in Phase 59.
+Later rollout phases may define staging, production, canary, cohort, or
+percentage semantics without changing the owner/assistant/version assignment
+shape.
+
 ## Owner Scope Rules
 
 Workflow definitions are owned by exactly one security boundary:
@@ -388,10 +418,16 @@ Required validation:
 ## Later-Phase Handoff
 
 Phase 60 should attach custom JSON schema definitions, schema refs, and schema
-hashes to workflow versions without changing assignment ownership rules.
+hashes to workflow versions without changing assignment ownership rules. The
+Phase 59 fields `schema_refs`, `prompt_refs`, `tool_grant_refs`,
+`compiled_workflow_json`, and `validation_report_json` are the safe attachment
+points for schema-routing metadata, schema hashes, and compiler validation
+reports.
 
 Phase 61 must resolve an active assignment before reading compiled workflow
-JSON. It must not execute a mutable workflow definition row.
+JSON. It must not execute a mutable workflow definition row. Runtime execution
+should use `resolve_active_version/4`, then read the resolved immutable
+`agentic_workflow_version_id` and `compiled_workflow_json`.
 
 Phase 64 should build admin upload, preview, diff, activation, and rollback UI
 against this context. That phase should also add `Audit.Event` integration for
@@ -401,7 +437,9 @@ Phase 66 owns eval gates. Phase 59 stores activation fields that make later
 gates possible, but it must not block activation on eval reports.
 
 Phase 67 owns current-runtime parity and any production/staging bootstrap of
-the `planned_tool_answer` workflow.
+the `planned_tool_answer` workflow. Phase 59 proves persistence and resolver
+behavior only; it does not prove behavioral parity with the current static
+chat runtime.
 
 ## Rollback And Deployment Notes
 

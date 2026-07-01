@@ -3,9 +3,15 @@
 **Generated**: 2026-07-01
 **Estimated Complexity**: High / Persistence, Tenant-Organization Scoping, And
 Workflow Activation Safety
-**Status**: Planned
+**Status**: Complete
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
+
+**Completed**: 2026-07-01. Implemented persistence contract, migration,
+schemas, artifact safety, `AgenticWorkflows` context API, fixtures, focused
+tests, and documentation handoff. Runtime compiler/execution, admin UI,
+production seed/bootstrap, eval gates, and `Audit.Event` integration remain
+deferred to later phases.
 
 ## Overview
 

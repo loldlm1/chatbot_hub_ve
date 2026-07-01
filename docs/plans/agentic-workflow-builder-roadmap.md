@@ -409,22 +409,48 @@ Phase 58 established:
 
 ### Phase 59: Workflow Persistence, Versioning, And Assignment Model
 
-Planned child plan:
+Status: complete. Detailed child plan:
 `docs/archive/phase-59-agentic-workflow-persistence-versioning-assignment-plan.md`
 
-Goal:
+Completed output:
 
-- model tenant-owned and organization-owned workflows
-- model immutable workflow versions
-- model active assignments by owner, assistant surface, environment, and rollout
-- preserve rollback and audit metadata
-- enforce owner-scope constraints in contexts and database constraints
+- persistence contract at
+  `docs/agentic-workflow-persistence-versioning-assignment-contract.md`
+- additive migration creating `agentic_workflows`,
+  `agentic_workflow_versions`, and `agentic_workflow_assignments`
+- Ecto schemas under `AgenticAssistantPlatformVe.AgenticWorkflows` for
+  workflow definitions, immutable versions, assignments, and artifact safety
+- owner-scoped `AgenticWorkflows` context API for workflow CRUD, append-only
+  version creation, activation, active assignment resolution, and rollback
+- reusable fixtures at `test/support/fixtures/agentic_workflows_fixtures.ex`
+- focused tests for tenant and organization ownership, versioning, activation,
+  rollback, cross-owner failures, duplicate active assignments, and unsafe
+  artifact rejection
 
-Demoable output:
+Phase 59 established:
 
-- database design plan
-- context API contract
-- assignment resolution examples for tenant and organization widgets
+- workflow definitions are mutable owner-scoped rows
+- workflow versions are immutable append-only snapshots
+- assignment rows are activation history, and rollback is reassignment to a
+  prior valid workflow version
+- assignments are scoped by owner, `agentic_assistants`, assistant surface,
+  environment, and rollout scope
+- activation is supported for tenant `storefront` and organization
+  `organization_catalog` runtime scopes only
+- `environment` and `rollout_scope` are stored for future rollout phases, but
+  canary and rollout-gate behavior remains deferred
+- raw prompts, raw messages, provider payloads, tool payloads, credentials,
+  tokens, token digests, authorization headers, and hidden reasoning are
+  rejected before workflow artifact persistence
+
+Deferred from Phase 59:
+
+- runtime compiler implementation
+- chat runtime execution through persisted assignments
+- admin builder, upload, preview, activation, and rollback UI
+- production bootstrap seed for `planned_tool_answer`
+- eval gates, rollout gates, and current-runtime parity proof
+- `Audit.Event` integration
 
 ### Phase 60: Schema Routing And Custom JSON Type Builder
 

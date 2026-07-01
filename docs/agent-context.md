@@ -33,6 +33,10 @@ project-specific product, security, integration, and deployment context.
 - Agentic Workflow Builder Phase 58 source-bundle/compiler contract:
   `docs/agentic-workflow-source-bundle-and-compiler-contract.md` and
   `docs/schemas/agentic-workflow-builder/`.
+- Agentic Workflow Builder Phase 59 persistence/versioning/assignment contract:
+  `docs/archive/phase-59-agentic-workflow-persistence-versioning-assignment-plan.md`
+  and
+  `docs/agentic-workflow-persistence-versioning-assignment-contract.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,
