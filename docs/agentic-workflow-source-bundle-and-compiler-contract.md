@@ -107,6 +107,107 @@ Phase 58 does not define a packaged export format. Future admin builder work
 may define a directory manifest, zip archive, or API-native export payload, but
 that packaging must preserve the source-bundle boundary above.
 
+## Mermaid Flowchart Subset
+
+The builder source bundle uses Mermaid flowcharts for topology, review, and
+safe audit context. Mermaid should stay close to the compiled contract, but it
+is not the execution source of truth.
+
+### Allowed Baseline Syntax
+
+Phase 58 allows this baseline:
+
+- `flowchart` or `graph`.
+- Direction `TD`, `TB`, or `LR`.
+- Stable node IDs using lowercase letters, numbers, and underscores.
+- Directed edges with `-->`.
+- Edge labels with safe predicate summaries, for example
+  `turn_action=tool_assessment and rounds_remaining`.
+- Node labels with safe execution summaries.
+- Common node shapes for semantic readability:
+  - `([label])` for start or important terminals.
+  - `[label]` for agent nodes.
+  - `{{label}}` for backend operations or policies.
+  - `{label}` for future explicit decision nodes.
+  - `[/label/]` or `[\label\]` only as display variants, not execution
+    semantics.
+- `subgraph` only for display grouping unless future sidecar metadata defines
+  a semantic group.
+
+`BT` and `RL` orientations are render-only candidates for future workflows.
+They should not be used in MVP fixtures unless a later phase explicitly accepts
+them for authoring.
+
+### Unsupported Or Display-Only Syntax
+
+Future compilers must fail closed or treat the following as display-only unless
+sidecar metadata explicitly defines safe semantics:
+
+- Mermaid `click` callbacks or links.
+- Remote URLs embedded in Mermaid.
+- Inline styling that implies security, state, owner, environment, rollout, or
+  execution behavior.
+- `classDef`, `style`, and `linkStyle` as execution metadata.
+- Comments that carry hidden execution metadata.
+- Sequence, state, class, gantt, journey, or other non-flowchart Mermaid
+  diagram types.
+- Undirected edges or bidirectional arrows as executable transitions.
+- Edge syntax that implies unbounded dynamic execution.
+
+Styling may help future visual design, but it must not affect graph hashes,
+compiled workflow semantics, tool grants, approval policy, tenant or
+organization scope, or audit visibility.
+
+### Visual Label Consistency
+
+Mermaid labels should make safe execution metadata visible enough that a human
+reviewer can audit the graph without reading the entire sidecar.
+
+Agent labels should show:
+
+- custom agent name
+- agent type: `text`, `json`, or `tools`
+- schema ref for `json` agents
+- prompt ref names
+- stage when the same agent ref appears in multiple stages
+- tool grant ref for `tools` agents
+
+Operation labels should show:
+
+- operation type
+- policy ref when relevant
+- tool grant ref when relevant
+- loop or round cap when relevant
+- side-effect class when relevant
+
+Terminal labels should show the terminal type. Edge labels should show safe
+predicate summaries or transition reasons.
+
+These labels are review aids. If labels and sidecar metadata disagree on a
+recognizable execution field, the future compiler must return
+`mermaid_sidecar_metadata_conflict`.
+
+### Normalization Expectations
+
+Future compiler implementations should normalize the graph before hashing,
+diffing, rendering, or compiling.
+
+Normalization should:
+
+- extract stable node IDs from Mermaid source
+- rely on sidecar edge IDs for authoritative edge identity
+- derive missing display edge IDs only for validation messages
+- normalize whitespace and safe HTML line breaks in labels
+- ignore layout-only differences for execution hashes
+- ignore styling differences for execution hashes
+- preserve source line references when available for validation reports
+- require sidecar metadata for execution behavior
+
+Generated Mermaid should be derivable from compiled workflow JSON plus safe
+sidecar metadata. Generated Mermaid must not reconstruct prompt bodies, raw
+messages, provider payloads, raw tool payloads, credentials, token digests,
+authorization headers, or hidden reasoning.
+
 ## Ownership And Runtime Boundaries
 
 Workflow source bundles may be owner-neutral as examples or templates, but

@@ -4,7 +4,7 @@ flowchart TD
   planner_initial["agent: planner<br/>type: json<br/>stage: initial_plan<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
   fast_response([terminal: respond_fast_path])
   clarify([terminal: needs_clarification])
-  tool_agent["agent: tool_orchestrator<br/>type: tools<br/>tools: search_catalog,search_products,get_product_context,get_live_facts"]
+  tool_agent["agent: tool_orchestrator<br/>type: tools<br/>grant: storefront_catalog_read_only<br/>tools: search_catalog,search_products,get_product_context,get_live_facts"]
   execute_tools{{"operation: execute_tools<br/>grant: storefront_catalog_read_only<br/>round: 1..3"}}
   planner_review["agent: planner<br/>type: json<br/>stage: evidence_review<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
   planner_terminal["agent: planner<br/>type: json<br/>stage: terminal_decision<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
