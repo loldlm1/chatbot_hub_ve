@@ -366,22 +366,46 @@ Phase 57 established:
 
 ### Phase 58: Source Bundle And Compiler Contract
 
-Planned child plan:
+Status: complete. Detailed child plan:
 `docs/archive/phase-58-agentic-workflow-source-bundle-and-compiler-contract-plan.md`
 
-Goal:
+Completed output:
 
-- define the Mermaid subset
-- define sidecar JSON metadata schema
-- define compiled workflow JSON
-- define graph validation errors
-- define round-trip behavior for import, compile, render, and diff
+- source-bundle and compiler contract at
+  `docs/agentic-workflow-source-bundle-and-compiler-contract.md`
+- JSON Schema Draft 2020-12 sidecar schema at
+  `docs/schemas/agentic-workflow-builder/sidecar.schema.json`
+- JSON Schema Draft 2020-12 compiled workflow schema at
+  `docs/schemas/agentic-workflow-builder/compiled-workflow.schema.json`
+- JSON Schema Draft 2020-12 validation report schema at
+  `docs/schemas/agentic-workflow-builder/validation-report.schema.json`
+- canonical current workflow source-bundle fixture updates at
+  `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`
+  and
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`
+- canonical compiled example fixture update at
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+- validation report example at
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json`
 
-Demoable output:
+Phase 58 established:
 
-- sample Mermaid plus sidecar files for current storefront workflow
-- compiler validation contract
-- canonical compiled JSON fixture
+- sidecar JSON is authoritative for execution metadata
+- Mermaid is human-readable topology and audit context
+- Mermaid labels must visibly mirror safe execution metadata
+- Mermaid and sidecar metadata conflicts are compiler validation errors
+- JSON Schema Draft 2020-12 is the contract schema dialect
+- Phase 58 hashes are placeholders until a later compiler implementation
+- validation reports target both admin UI highlighting and API clients
+- the initial validation taxonomy includes stable codes such as
+  `invalid_mermaid_syntax`, `missing_schema_ref`,
+  `missing_tool_grant_ref`, `invalid_edge_predicate`,
+  `missing_loop_cap`, `unsafe_audit_projection`, and
+  `mermaid_sidecar_metadata_conflict`
+- import/export packaging is deferred to the admin builder phase
+- Phase 59 can now plan persistence around workflow definitions, immutable
+  workflow versions, source bundles, compiled artifacts, validation reports,
+  and assignments
 
 ### Phase 59: Workflow Persistence, Versioning, And Assignment Model
 

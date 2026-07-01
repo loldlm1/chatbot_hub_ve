@@ -27,13 +27,18 @@ project-specific product, security, integration, and deployment context.
 - Agentic Workflow Builder planning and contracts:
   `docs/plans/agentic-workflow-builder-roadmap.md`,
   `docs/archive/phase-57-agentic-workflow-builder-research-contract-plan.md`,
+  `docs/archive/phase-58-agentic-workflow-source-bundle-and-compiler-contract-plan.md`,
   `docs/agentic-workflow-builder-contract.md`, and
   `docs/agentic-workflow-builder-open-source-patterns.md`.
-- Current workflow-builder Phase 57 artifacts:
+- Agentic Workflow Builder Phase 58 source-bundle/compiler contract:
+  `docs/agentic-workflow-source-bundle-and-compiler-contract.md` and
+  `docs/schemas/agentic-workflow-builder/`.
+- Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`,
   and
-  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`.
+  `docs/fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json`.
 - Product rename or namespace work: `docs/platform-rebrand.md`.
 - Staging deploy, staging QA, Kamal, runtime secrets, or production smoke:
   `docs/deployment/staging-runbook.md`.

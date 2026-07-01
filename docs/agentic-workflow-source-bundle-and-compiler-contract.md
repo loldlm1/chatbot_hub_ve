@@ -538,6 +538,157 @@ Locations should identify the smallest useful target:
 Future UI should use these locations to place validation markers without
 exposing private runtime data.
 
+## Import, Compile, Render, And Export Membership
+
+Future compiler implementations should treat import and compile as a single
+source-bundle validation boundary.
+
+### Import
+
+Import accepts:
+
+- Mermaid source
+- sidecar JSON metadata
+- owner scope context when validating an activation candidate
+- assistant surface context when validating an activation candidate
+- compiler version
+
+Import must preserve invalid user input so future admin UX can show precise
+errors without destroying work in progress.
+
+Phase 58 does not define zip, archive, or API packaging. It defines only source
+bundle membership and file naming.
+
+### Compile
+
+Compile must validate Mermaid and sidecar JSON together before producing a
+compiled workflow artifact.
+
+Compile must:
+
+- parse Mermaid as an allowed flowchart
+- parse sidecar JSON
+- validate sidecar JSON against the sidecar schema
+- validate Mermaid node IDs and edge endpoints against sidecar metadata
+- validate agent, operation, tool grant, policy, and predicate metadata
+- reject metadata conflicts between Mermaid labels and sidecar execution fields
+- reject unsupported graph features
+- reject cycles without explicit caps
+- reject unsafe audit projection
+- return a validation report
+
+Compile should produce compiled workflow JSON only when blocking errors are
+absent. Runtime execution must never run from Mermaid or sidecar JSON directly.
+
+### Render
+
+Render means generating Mermaid from compiled workflow JSON plus safe sidecar
+metadata.
+
+Generated Mermaid must:
+
+- preserve node IDs
+- preserve edge IDs through sidecar or compiled metadata
+- show safe execution summaries
+- show agent names and types
+- show schema refs, prompt refs, tool grants, operation types, loop caps, and
+  terminal types when available
+- omit prompt bodies and private runtime payloads
+
+Generated Mermaid may choose a layout direction appropriate to the surface, but
+layout-only differences must not change execution semantics.
+
+### Export Membership
+
+Until the admin builder phase defines packaging, an exportable planning bundle
+contains:
+
+- Mermaid source
+- sidecar JSON
+- compiled workflow JSON when available
+- validation report when available
+
+Exports must not include raw prompts, raw messages, provider payloads, raw tool
+payloads, credentials, token digests, authorization headers, or hidden
+reasoning.
+
+## Round-Trip Rules
+
+Round-trip behavior should keep source, compiled contract, and rendered graph
+close enough that humans and agents can review changes safely.
+
+Required preservation:
+
+- workflow key
+- node IDs
+- edge IDs
+- agent refs
+- agent types
+- schema refs
+- prompt refs
+- tool grant refs
+- operation types
+- policy refs
+- edge conditions
+- hard limits and loop caps
+- terminal node types
+- audit projection include/exclude lists
+
+Allowed display-only changes:
+
+- Mermaid whitespace
+- safe line wrapping
+- safe HTML line breaks
+- layout direction when explicitly display-only
+- style and class changes that do not imply execution behavior
+- subgraph grouping when not promoted to execution metadata
+
+Round-trip validation must fail if a regenerated or imported Mermaid graph
+visually contradicts authoritative sidecar metadata.
+
+## Diff Rules
+
+Diffs should distinguish execution changes from display-only changes.
+
+Execution diffs include:
+
+- node added, removed, or changed
+- edge added, removed, or changed
+- condition changed
+- schema ref changed
+- prompt ref version or hash changed
+- tool grant changed
+- operation type changed
+- policy changed
+- loop cap changed
+- retry, timeout, token, or cost budget changed
+- audit projection changed
+- owner scope or assistant surface support changed
+- compiler version changed
+
+Display-only diffs include:
+
+- layout direction changes that do not alter execution
+- whitespace changes
+- safe label wrapping
+- styling changes
+- non-semantic grouping changes
+
+Diff output must not reconstruct or expose:
+
+- prompt bodies
+- raw customer messages
+- raw provider requests or responses
+- raw tool arguments or results
+- credentials
+- token digests
+- authorization headers
+- hidden reasoning
+
+Future activation gates should treat execution diffs as requiring validation,
+eval comparison, and rollout review. Display-only diffs may still require
+review, but they should not change runtime behavior.
+
 ## Ownership And Runtime Boundaries
 
 Workflow source bundles may be owner-neutral as examples or templates, but

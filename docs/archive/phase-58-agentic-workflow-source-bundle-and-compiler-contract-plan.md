@@ -3,6 +3,7 @@
 **Generated**: 2026-07-01
 **Estimated Complexity**: High / Architecture Contract, Schema Design, And
 Workflow Compiler Specification
+**Status**: Completed 2026-07-01
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
 
@@ -686,3 +687,60 @@ Phase 58 is complete when:
 - Local validation commands have been run or limitations are recorded.
 - Future Phase 59, 60, and 61 implementers can rely on the schema names, file
   names, validation taxonomy, and source-bundle boundary.
+
+## Completion Notes
+
+Completed on 2026-07-01.
+
+Created Phase 58 outputs:
+
+- `docs/agentic-workflow-source-bundle-and-compiler-contract.md`
+- `docs/schemas/agentic-workflow-builder/sidecar.schema.json`
+- `docs/schemas/agentic-workflow-builder/compiled-workflow.schema.json`
+- `docs/schemas/agentic-workflow-builder/validation-report.schema.json`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json`
+
+Updated Phase 57 fixtures into Phase 58 canonical examples:
+
+- `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`
+- `docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json`
+
+Updated handoff docs:
+
+- `docs/agent-context.md`
+- `docs/plans/agentic-workflow-builder-roadmap.md`
+- `docs/archive/phase-58-agentic-workflow-source-bundle-and-compiler-contract-plan.md`
+
+Sprint commits:
+
+- Plan checkpoint:
+  `docs: plan phase 58 workflow contract`
+- Sprint 1:
+  `docs: define phase 58 source bundle contract`
+- Sprint 2:
+  `docs: specify workflow mermaid subset`
+- Sprint 3:
+  `docs: add workflow sidecar schema contract`
+- Sprint 4:
+  `docs: add compiled workflow schema contract`
+- Sprint 5:
+  `docs: define workflow compiler validation taxonomy`
+- Sprint 6:
+  `docs: document workflow round trip contract`
+
+Validation completed during execution:
+
+- Validated all JSON schema and fixture files with `jq`.
+- Ran `git diff --check` for each sprint.
+- Confirmed current source-bundle paths exist.
+- Reviewed sensitive-term matches as deny-list or policy wording only.
+- Reviewed the Mermaid fixture manually; local `mmdc` was not installed.
+
+The optional Python `jsonschema` package was not installed, so
+fixture-against-schema validation was not run locally. Phase 58 still produced
+Draft 2020-12 schemas and JSON-valid fixtures for later implementation-backed
+validation.
+
+No Mix tests or `mix precommit` were run because Phase 58 changed docs,
+schemas, and fixtures only and added no Elixir code.
