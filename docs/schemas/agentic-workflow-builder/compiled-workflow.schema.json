@@ -12,6 +12,7 @@
     "source_manifest",
     "schema_definitions",
     "tool_grants",
+    "context_policy",
     "execution",
     "nodes",
     "edges",
@@ -54,6 +55,9 @@
       "items": {
         "$ref": "#/$defs/tool_grant"
       }
+    },
+    "context_policy": {
+      "$ref": "#/$defs/context_policy"
     },
     "execution": {
       "$ref": "#/$defs/execution"
@@ -351,6 +355,295 @@
         },
         "source": {
           "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "context_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "agent_memory",
+        "recent_messages",
+        "compaction",
+        "retrieval",
+        "organization_scope",
+        "prompt_content_visibility",
+        "manifest_projection",
+        "workflow_state_projection"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^policy\\.context\\.[a-z][a-z0-9_.-]*$"
+        },
+        "agent_memory": {
+          "$ref": "#/$defs/agent_memory_policy"
+        },
+        "recent_messages": {
+          "$ref": "#/$defs/recent_messages_policy"
+        },
+        "compaction": {
+          "$ref": "#/$defs/compaction_policy"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrieval_policy"
+        },
+        "organization_scope": {
+          "$ref": "#/$defs/organization_scope_policy"
+        },
+        "prompt_content_visibility": {
+          "type": "string",
+          "enum": ["metadata_only"]
+        },
+        "manifest_projection": {
+          "$ref": "#/$defs/manifest_projection_policy"
+        },
+        "workflow_state_projection": {
+          "$ref": "#/$defs/workflow_state_projection_policy"
+        }
+      }
+    },
+    "agent_memory_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "read_layers", "write_mode", "write_executable"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["none", "read_only", "read_write"]
+        },
+        "read_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memory_read_layer"
+          },
+          "uniqueItems": true
+        },
+        "write_mode": {
+          "type": "string",
+          "enum": ["none", "completed_safe_turn_only", "metadata_only"]
+        },
+        "write_executable": {
+          "type": "boolean",
+          "const": false
+        },
+        "context_assembler_ref": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "query_plan_ref": {
+          "$ref": "#/$defs/safe_ref"
+        }
+      }
+    },
+    "memory_read_layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "phases"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "current_state",
+            "peer_card",
+            "commitments",
+            "relevant_conclusions",
+            "contradictions",
+            "negative_findings",
+            "stale_markers",
+            "recent_transcript",
+            "workflow_state"
+          ]
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["planner", "tool_orchestrator", "final_answer"]
+          },
+          "uniqueItems": true
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12000
+        },
+        "authority": {
+          "type": "string",
+          "enum": ["reference_only", "server_owned_state"]
+        }
+      }
+    },
+    "recent_messages_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "window"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["redacted_recent_messages"]
+        },
+        "window": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "max_messages": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "store_content": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "compaction_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "summary_types", "store_content"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["disabled", "session_summaries"]
+        },
+        "summary_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["short", "current_state"]
+          },
+          "uniqueItems": true
+        },
+        "required_when": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "store_content": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "retrieval_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "scope_source",
+        "mode",
+        "top_k",
+        "live_facts",
+        "tool_scope_intersection"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["owner_derived", "explicit_knowledge_scope_only"]
+        },
+        "scope_source": {
+          "type": "string",
+          "enum": ["trusted_runtime_scope"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["none", "lexical", "vector", "hybrid"]
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "live_facts": {
+          "type": "string",
+          "enum": ["disabled", "server_authorized_optional", "server_authorized_required"]
+        },
+        "trace_projection": {
+          "$ref": "#/$defs/safe_ref"
+        },
+        "tool_scope_intersection": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "organization_scope_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "scope_source",
+        "allow_artifact_tenant_ids",
+        "allow_global_tenant_search"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["tenant_only", "explicit_knowledge_scope_only"]
+        },
+        "scope_source": {
+          "type": "string",
+          "enum": ["trusted_runtime_scope"]
+        },
+        "allow_artifact_tenant_ids": {
+          "type": "boolean",
+          "const": false
+        },
+        "allow_global_tenant_search": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "manifest_projection_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "include", "exclude"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^projection\\.context\\.[a-z][a-z0-9_.-]*$"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          },
+          "uniqueItems": true
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "workflow_state_projection_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "include"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^projection\\.workflow_state\\.[a-z][a-z0-9_.-]*$"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/safe_ref"
+          },
+          "uniqueItems": true
         }
       }
     },

@@ -12,7 +12,7 @@
   "summary": {
     "error_count": 0,
     "warning_count": 0,
-    "info_count": 1,
+    "info_count": 2,
     "validation_scope": "source_bundle"
   },
   "errors": [],
@@ -28,6 +28,18 @@
       },
       "message": "Source bundle is schema-routable.",
       "hint": "The bundle is ready for later compiler/runtime validation phases.",
+      "blocking": false
+    },
+    {
+      "code": "source_bundle_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "sidecar",
+        "path": "#/policies/context"
+      },
+      "message": "Context policy is metadata-only and scope-derived.",
+      "hint": "Runtime retrieval scope must still be derived from trusted tenant or organization assistant scope.",
       "blocking": false
     }
   ]

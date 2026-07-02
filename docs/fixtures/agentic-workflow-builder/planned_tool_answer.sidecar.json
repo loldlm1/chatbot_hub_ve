@@ -175,10 +175,136 @@
   "policies": {
     "context": {
       "id": "policy.context.storefront_context_v1",
-      "agent_memory": "read_only",
-      "retrieval_scope": "owner_derived",
-      "organization_scope": "explicit_knowledge_scope_only",
-      "prompt_content_visibility": "metadata_only"
+      "agent_memory": {
+        "mode": "read_only",
+        "read_layers": [
+          {
+            "name": "current_state",
+            "phases": ["planner", "final_answer"],
+            "required": false,
+            "max_items": 8,
+            "authority": "reference_only"
+          },
+          {
+            "name": "summary",
+            "phases": ["planner", "final_answer"],
+            "required": false,
+            "max_items": 6,
+            "authority": "reference_only"
+          },
+          {
+            "name": "peer_card",
+            "phases": ["planner", "final_answer"],
+            "required": false,
+            "max_items": 12,
+            "authority": "reference_only"
+          },
+          {
+            "name": "relevant_conclusions",
+            "phases": ["planner", "tool_orchestrator", "final_answer"],
+            "required": false,
+            "max_items": 12,
+            "authority": "reference_only"
+          },
+          {
+            "name": "negative_findings",
+            "phases": ["planner", "tool_orchestrator", "final_answer"],
+            "required": false,
+            "max_items": 8,
+            "authority": "reference_only"
+          },
+          {
+            "name": "recent_transcript",
+            "phases": ["planner", "final_answer"],
+            "required": false,
+            "max_items": 12,
+            "authority": "reference_only"
+          },
+          {
+            "name": "workflow_state",
+            "phases": ["planner", "tool_orchestrator", "final_answer"],
+            "required": true,
+            "authority": "server_owned_state"
+          }
+        ],
+        "write_mode": "completed_safe_turn_only",
+        "write_executable": false,
+        "context_assembler_ref": "AgenticAssistantPlatformVe.AgentMemory.ContextAssembler",
+        "query_plan_ref": "AgenticAssistantPlatformVe.AgentMemory.QueryPlan"
+      },
+      "recent_messages": {
+        "source": "redacted_recent_messages",
+        "window": "bounded_recent_messages_v1",
+        "max_messages": 12,
+        "store_content": false
+      },
+      "compaction": {
+        "mode": "session_summaries",
+        "summary_types": ["short", "current_state"],
+        "required_when": "token_threshold_exceeded",
+        "store_content": false
+      },
+      "retrieval": {
+        "scope": "owner_derived",
+        "scope_source": "trusted_runtime_scope",
+        "mode": "hybrid",
+        "top_k": 5,
+        "live_facts": "server_authorized_optional",
+        "trace_projection": "projection.context.safe_manifest_v1",
+        "tool_scope_intersection": true
+      },
+      "organization_scope": {
+        "mode": "explicit_knowledge_scope_only",
+        "scope_source": "trusted_runtime_scope",
+        "allow_artifact_tenant_ids": false,
+        "allow_global_tenant_search": false
+      },
+      "prompt_content_visibility": "metadata_only",
+      "manifest_projection": {
+        "id": "projection.context.safe_manifest_v1",
+        "include": [
+          "layer_names",
+          "prompt_layer_ids",
+          "content_hashes",
+          "token_estimates",
+          "source_ranges",
+          "omission_reasons",
+          "query_hashes",
+          "retrieval_trace_public_id",
+          "retrieval_mode",
+          "top_k",
+          "result_count",
+          "live_facts_status",
+          "policy_refs"
+        ],
+        "exclude": [
+          "prompt_bodies",
+          "message_content",
+          "transcript_content",
+          "provider_payloads",
+          "tool_arguments",
+          "tool_results",
+          "credentials",
+          "tokens",
+          "authorization_headers",
+          "hidden_reasoning"
+        ]
+      },
+      "workflow_state_projection": {
+        "id": "projection.workflow_state.safe_v1",
+        "include": [
+          "planner_stage",
+          "allowed_next_actions",
+          "llm_attempts_used",
+          "planner_attempts_used",
+          "tool_rounds_used",
+          "loop_limits",
+          "terminal_status",
+          "selected_edge_ids",
+          "selected_node_ids",
+          "safe_blocked_reasons"
+        ]
+      }
     },
     "loop_limits": {
       "max_llm_attempts_per_turn": 7,
