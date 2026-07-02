@@ -109,6 +109,25 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.StateConditionTrac
     refute inspect(Trace.metadata(trace)) =~ "private"
   end
 
+  test "trace keeps safe tool authorization metadata only" do
+    trace =
+      Trace.new()
+      |> Trace.add("node_result", %{
+        "tool_grant_ref" => "grant.storefront_catalog_read_only",
+        "side_effect_class" => "read_only",
+        "approval_required" => false,
+        "tool_authorization_status" => "authorized",
+        "tool_names" => ["search_catalog"],
+        "argument_hashes" => [String.duplicate("a", 64)],
+        "tool_args" => %{"query" => "private"}
+      })
+
+    [event] = Trace.events(trace)
+    assert event["tool_authorization_status"] == "authorized"
+    assert event["tool_names"] == ["search_catalog"]
+    refute inspect(Trace.metadata(trace)) =~ "private"
+  end
+
   test "workflow metadata projection is bounded and drops unsafe attrs" do
     trace =
       Enum.reduce(1..30, Trace.new(), fn index, trace ->

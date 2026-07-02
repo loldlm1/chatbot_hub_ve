@@ -11,6 +11,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Engine
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Node
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.State
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.Authorizer
 
   @planner_output_keys ~w(
     turn_action
@@ -26,7 +27,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
       workflow
       |> State.from_compiled_workflow(workflow_state: value(context, :workflow_state, %{}))
 
-    Engine.run(workflow, state, handlers(), context: context)
+    Engine.run(workflow, state, handlers(),
+      context: Map.put(context, :compiled_workflow, workflow)
+    )
   end
 
   def handlers do
@@ -65,19 +68,30 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
   end
 
   defp tool_orchestrator(%Node{} = node, %State{} = state, context) do
-    tool_calls =
-      value(context, :tool_calls, %{})
-      |> Map.get(node.id, %{"status" => "valid"})
+    payload =
+      context
+      |> value(:tool_calls, %{})
+      |> Map.get(node.id, default_tool_call_payload())
+
+    {tool_calls, metadata} = authorize_tool_calls(node, context, payload)
 
     state =
       state
       |> State.increment_llm_attempts()
       |> State.put_tool_calls(node.id, tool_calls)
 
-    {:ok, state, %{"safe_status" => "tool_selection"}}
+    {:ok, state, Map.merge(%{"safe_status" => "tool_selection"}, metadata)}
   end
 
   defp execute_tools(%Node{} = node, %State{} = state, context) do
+    unless tools_authorized?(state) do
+      {:error, :unauthorized_tool_call}
+    else
+      do_execute_tools(node, state, context)
+    end
+  end
+
+  defp do_execute_tools(%Node{} = node, %State{} = state, context) do
     output =
       value(context, :execute_tools_output, %{
         "safe_tool_metadata" => %{"status" => "evidence_ready"},
@@ -157,7 +171,83 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
   defp planner_stage("planner_terminal"), do: "terminal_decision"
   defp planner_stage(_node_id), do: "initial_plan"
 
+  defp authorize_tool_calls(%Node{}, _context, %{"status" => "invalid"}) do
+    tool_calls = %{
+      "status" => "invalid",
+      "tool_authorization_status" => "blocked",
+      "blocked_reason" => "invalid_tool_selection"
+    }
+
+    {tool_calls, tool_calls}
+  end
+
+  defp authorize_tool_calls(%Node{} = node, context, payload) do
+    workflow = value(context, :compiled_workflow, nil)
+    raw_calls = raw_tool_calls(payload)
+
+    case Authorizer.authorize(workflow, node, raw_calls,
+           scope_kind: value(context, :scope_kind, "tenant")
+         ) do
+      {:ok, _authorized_calls, metadata} ->
+        tool_calls =
+          metadata
+          |> Map.take(~w(
+            argument_field_names
+            argument_hashes
+            approval_required
+            side_effect_class
+            tool_authorization_status
+            tool_grant_ref
+            tool_names
+          ))
+          |> Map.put("status", "valid")
+
+        {tool_calls, metadata}
+
+      {:error, _issue, metadata} ->
+        tool_calls =
+          metadata
+          |> Map.take(~w(
+            approval_required
+            blocked_reason
+            side_effect_class
+            tool_authorization_status
+            tool_grant_ref
+            tool_names
+          ))
+          |> Map.put("status", "invalid")
+
+        {tool_calls, metadata}
+    end
+  end
+
+  defp raw_tool_calls(%{"calls" => calls}) when is_list(calls), do: calls
+  defp raw_tool_calls(%{"tool_calls" => calls}) when is_list(calls), do: calls
+  defp raw_tool_calls(calls) when is_list(calls), do: calls
+  defp raw_tool_calls(_payload), do: default_tool_call_payload()["calls"]
+
+  defp default_tool_call_payload do
+    %{
+      "status" => "valid",
+      "calls" => [
+        %{
+          "tool" => "search_catalog",
+          "arguments" => %{"query" => "shadow catalog query", "limit" => 1}
+        }
+      ]
+    }
+  end
+
+  defp tools_authorized?(%State{} = state) do
+    case State.path_value(state, "tool_orchestrator.tool_calls.tool_authorization_status") do
+      {:ok, "authorized"} -> true
+      _status -> false
+    end
+  end
+
   defp value(map, key, default) when is_map(map) do
     Map.get(map, key, Map.get(map, to_string(key), default))
   end
+
+  defp value(_map, _key, default), do: default
 end

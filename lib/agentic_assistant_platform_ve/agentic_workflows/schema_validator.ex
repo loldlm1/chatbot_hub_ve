@@ -19,6 +19,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator do
     items
     maxItems
     maxLength
+    maximum
+    minimum
     minItems
     minLength
     properties

@@ -12,6 +12,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
   @allowed_keys MapSet.new(~w(
     agent_ref
     agent_type
+    approval_required
+    argument_field_names
+    argument_hash
+    argument_hashes
+    blocked_reason
     compiled_hash
     condition_result
     condition_results
@@ -27,9 +32,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
     schema_ref
     selected_edge_ids
     selected_node_ids
+    side_effect_class
     terminal_status
     terminal_node_id
+    tool_authorization_status
     tool_grant_ref
+    tool_name
+    tool_names
     workflow_key
     workflow_version_public_id
   ))

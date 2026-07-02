@@ -65,6 +65,60 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     assert "edge.final.respond" in edge_ids(result.trace)
   end
 
+  test "authorized catalog tool calls record safe trace metadata", %{workflow: workflow} do
+    assert {:ok, result} =
+             Runtime.run_planned_tool_answer_shadow(workflow,
+               planner_decisions: %{
+                 "planner_initial" => %{"turn_action" => "tool_assessment"},
+                 "planner_review" => %{"turn_action" => "final_answer"}
+               },
+               tool_calls: %{
+                 "tool_orchestrator" => %{
+                   "status" => "valid",
+                   "calls" => [
+                     %{
+                       "tool" => "search_catalog",
+                       "arguments" => %{"query" => "camisa", "limit" => 1}
+                     }
+                   ]
+                 }
+               },
+               workflow_state_after_tools: %{"terminal_decision_required" => false}
+             )
+
+    assert result.terminal_node_id == "respond"
+
+    metadata = Trace.metadata(result.trace)
+    assert inspect(metadata) =~ "tool_authorization_status"
+    assert inspect(metadata) =~ "search_catalog"
+    refute inspect(metadata) =~ "camisa"
+  end
+
+  test "unauthorized tool calls fail before execute-tools success", %{workflow: workflow} do
+    assert {:ok, result} =
+             Runtime.run_planned_tool_answer_shadow(workflow,
+               planner_decisions: %{
+                 "planner_initial" => %{"turn_action" => "tool_assessment"}
+               },
+               tool_calls: %{
+                 "tool_orchestrator" => %{
+                   "status" => "valid",
+                   "calls" => [
+                     %{"tool" => "checkout", "arguments" => %{"note" => "private"}}
+                   ]
+                 }
+               }
+             )
+
+    assert result.terminal_node_id == "failed_public_safe"
+    assert "edge.tools.failed" in edge_ids(result.trace)
+    refute "edge.tools.execute" in selected_edge_ids(result.trace)
+
+    metadata = Trace.metadata(result.trace)
+    assert inspect(metadata) =~ "unknown_tool"
+    refute inspect(metadata) =~ "private"
+  end
+
   test "capability gap routes through final answer", %{workflow: workflow} do
     assert {:ok, result} =
              Runtime.run_planned_tool_answer_shadow(workflow,
@@ -105,6 +159,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
 
     assert result.terminal_node_id == "failed_public_safe"
     assert "edge.tools.failed" in edge_ids(result.trace)
+    refute "edge.tools.execute" in selected_edge_ids(result.trace)
   end
 
   test "trace stays payload-safe for shadow parity", %{workflow: workflow} do
@@ -125,6 +180,14 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
   defp edge_ids(trace) do
     trace
     |> Trace.events()
+    |> Enum.map(& &1["edge_id"])
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp selected_edge_ids(trace) do
+    trace
+    |> Trace.events()
+    |> Enum.filter(&(&1["event"] == "edge_selected"))
     |> Enum.map(& &1["edge_id"])
     |> Enum.reject(&is_nil/1)
   end
