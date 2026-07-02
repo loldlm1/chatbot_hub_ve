@@ -40,6 +40,10 @@ project-specific product, security, integration, and deployment context.
 - Agentic Workflow Builder Phase 60 schema-routing validation contract:
   `docs/archive/phase-60-agentic-workflow-schema-routing-plan.md` and
   `docs/agentic-workflow-schema-routing-contract.md`.
+- Agentic Workflow Builder Phase 62 tool registry, grants, approvals, and
+  side-effect classes:
+  `docs/archive/phase-62-agentic-workflow-tool-registry-approvals-plan.md`
+  and `docs/agentic-workflow-tool-registry-approvals-contract.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,

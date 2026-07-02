@@ -544,7 +544,10 @@ Still deferred:
 
 ### Phase 62: Tool Registry, Grants, Approvals, And Side-Effect Classes
 
-Planned child plan:
+Status: complete as backend and shadow-runtime tool authorization hardening.
+Live chat execution has not migrated to persisted workflow assignments.
+
+Child plan:
 `docs/archive/phase-62-agentic-workflow-tool-registry-approvals-plan.md`
 
 Goal:
@@ -556,16 +559,44 @@ Goal:
 - validate model tool calls before execution
 - keep tool args/results redacted in audits and traces
 
-Demoable output:
+Completed output:
 
-- read-only storefront catalog grant
-- rejected unauthorized tool-call example
-- approval-gated future admin tool example
+- Phase 62 contract:
+  `docs/agentic-workflow-tool-registry-approvals-contract.md`
+- app-managed registry wrappers for current read-only catalog tools:
+  `search_catalog`, `search_products`, `get_product_context`, and
+  `get_live_facts`
+- source-bundle and compiled-workflow grant validation against registry names,
+  schema versions, and schema hashes
+- safe persistence summaries in existing workflow-version `tool_grant_refs`
+  and `approval_policy` fields
+- compiled runtime contracts with normalized `tool_grants` and
+  `tool_grant_index`
+- shadow runtime `ToolCall` normalization and `Authorizer` checks before fake
+  execute-tools success
+- safe trace metadata for grant ref, side-effect class, approval requirement,
+  authorization status, blocked reason, bounded tool names, and argument hashes
+- approval-gated future metadata example that remains non-executable and fails
+  closed if promoted into an active compiled contract
+- focused tests for registry metadata, approval policy, grant normalization,
+  source-bundle validation, compiled runtime validation, authorizer behavior,
+  trace projection, shadow runtime parity, and unchanged live chat behavior
 
 Approval-gated examples are Phase 62 metadata only. They must remain
 non-executable until a later child plan defines approval persistence, reviewer
 authorization, audit events, idempotency, expiry, revocation, replay
 protection, rollout gates, and operator UI.
+
+Still deferred:
+
+- default live chat migration to persisted workflow assignments
+- admin builder upload, preview, diff, activation, rollback, and simulation UI
+- approval request persistence, approval decision UI, reviewer identity, expiry,
+  revocation, and replay protection
+- eval gates, rollout gates, canary controls, and kill switches
+- production or staging bootstrap seed for `planned_tool_answer`
+- cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, and money movement tools
 
 ### Phase 63: Context, Memory, And Retrieval Policy Integration
 
