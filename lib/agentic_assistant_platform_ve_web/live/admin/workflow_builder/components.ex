@@ -843,7 +843,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
                   ]}
                 >
                   <div class="break-all font-semibold">{edge[:from]} -> {edge[:to]}</div>
-                  <p class="mt-1 break-words text-xs text-base-content/65">
+                  <p class="mt-1 break-all text-xs text-base-content/65">
                     {edge[:condition]}
                   </p>
                   <div class="mt-2 flex flex-wrap gap-2">
@@ -1307,7 +1307,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
                     class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
                   >
                     <div class="break-all font-semibold">{edge.from} -> {edge.to}</div>
-                    <p class="mt-1 break-words text-xs text-base-content/65">
+                    <p class="mt-1 break-all text-xs text-base-content/65">
                       {edge.condition}
                     </p>
                     <.status :if={edge.fallback?} value="fallback" compact />

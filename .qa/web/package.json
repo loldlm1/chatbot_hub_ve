@@ -14,7 +14,8 @@
     "test:live-widget": "playwright test tests/widget-live-workflow.spec.ts --project=chromium --reporter=dot",
     "test:phase-56-widget-rag": "playwright test tests/phase-56-widget-rag.spec.mjs --project=chromium --reporter=dot",
     "test:phase-56-organization-rag": "playwright test tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot",
-    "test:phase-56-rag": "playwright test tests/phase-56-widget-rag.spec.mjs tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot"
+    "test:phase-56-rag": "playwright test tests/phase-56-widget-rag.spec.mjs tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot",
+    "test:phase-65-workflow-simulation": "playwright test tests/admin-workflow-simulation.spec.mjs --project=chromium --reporter=dot"
   },
   "devDependencies": {
     "@playwright/test": "1.60.0"

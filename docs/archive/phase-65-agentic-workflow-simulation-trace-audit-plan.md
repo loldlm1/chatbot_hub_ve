@@ -3,9 +3,46 @@
 **Generated**: 2026-07-02
 **Estimated Complexity**: High / Security-Sensitive Admin LiveView UX,
 Shadow Runtime Simulation, Trace Safety, Browser QA Required
-**Status**: Planned
+**Status**: Complete
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
+
+**Completed**: 2026-07-02
+
+## Implementation Summary
+
+Phase 65 delivered the workflow simulation, replay, graph overlay, and
+step-audit surface described in this plan without adding migrations, new graph
+JavaScript dependencies, live provider calls, real tool execution, live chat
+runtime migration, eval gates, or rollout gates.
+
+Implemented outputs:
+
+- safe simulation/replay contract documentation
+- curated `planned_tool_answer` scenarios for deterministic shadow-runtime
+  simulation
+- `AgenticWorkflows` context APIs for scenario listing, version simulation,
+  safe trace replay, and historical replay metadata availability
+- safe result, budget, graph overlay, trace, replay, and audit projections
+- tenant and organization builder simulation panels with URL-backed scenario
+  selection
+- latest ephemeral simulation replay controls and safe unavailable-state
+  historical replay hook
+- safe admin audit events for simulation and trace replay
+- focused backend simulation tests, admin LiveView tests, full precommit gate,
+  and tracked Phase 65 browser smoke coverage
+
+Validation completed:
+
+- `mix test test/agentic_assistant_platform_ve/agentic_workflows/runtime/planned_tool_answer_parity_test.exs`
+- `mix test test/agentic_assistant_platform_ve/agentic_workflows/simulation`
+- `mix test test/agentic_assistant_platform_ve_web/live/admin/workflow_builder_live_test.exs`
+- `mix precommit`
+- `MIX_ENV=test mix run .qa/web/support/admin_phase_65_local.exs`
+
+Phase 66 remains responsible for eval reports, activation gates, rollout gates,
+canary controls, kill switches, and rollback criteria based on simulation and
+eval evidence.
 
 ## Overview
 

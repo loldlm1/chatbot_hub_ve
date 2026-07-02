@@ -674,22 +674,31 @@ Still deferred:
 
 ### Phase 65: Simulation, Playground, Trace Replay, And Audit
 
-Planned child plan:
+Status: complete. Detailed child plan:
 `docs/archive/phase-65-agentic-workflow-simulation-trace-audit-plan.md`
 
-Goal:
+Completed output:
 
-- provide fake-provider workflow simulation
-- support dry-run route and budget estimates
-- replay safe historical traces against workflow versions
-- compare compact and expanded loop views
-- expose safe step-level audit details
+- deterministic fake-provider workflow simulation from existing tenant and
+  organization builder pages
+- curated `planned_tool_answer` scenarios with safe runtime projection and
+  approximate budget estimates
+- server-rendered graph overlays, selected nodes/edges, condition outcomes,
+  loop counters, policy/tool summaries, trace events, and step-audit details
+- latest ephemeral simulation replay and a safe historical replay hook that
+  returns unavailable when no compatible safe metadata exists
+- safe `admin.agentic_workflow.simulate` and
+  `admin.agentic_workflow.trace_replay` audit metadata
+- focused backend, LiveView, precommit, and Phase 65 browser smoke coverage
 
-Demoable output:
+Still deferred:
 
-- simulate current storefront workflow from test inputs
-- graph overlay showing selected edges
-- audit trace without raw prompts, messages, provider payloads, or tool payloads
+- eval gates, rollout gates, canary controls, kill switches, and activation
+  blocking based on simulation evidence
+- default live chat migration to persisted workflow assignments
+- production or staging bootstrap seed for `planned_tool_answer`
+- prompt-body editing, durable simulation records, approval decision
+  persistence, and side-effecting tools
 
 ### Phase 66: Evals, Rollout Gates, And Regression Discipline
 

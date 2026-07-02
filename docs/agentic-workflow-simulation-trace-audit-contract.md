@@ -5,6 +5,10 @@ immutable agentic workflow versions. This contract is the source of truth for
 what Phase 65 may execute, project, audit, and hand to the existing admin
 workflow-builder pages.
 
+Status: implemented on 2026-07-02 for existing tenant and organization builder
+pages. Phase 66 owns eval gates, rollout gates, canary controls, kill switches,
+and activation blocking based on simulation evidence.
+
 ## Scope
 
 Simulation is a deterministic shadow-runtime exercise of a selected workflow
