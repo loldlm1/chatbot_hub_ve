@@ -223,6 +223,49 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   def simulate_version(_owner_scope, _workflow, _version, _scenario_id, _opts),
     do: {:error, Simulation.safe_error(:not_found)}
 
+  def replay_simulation_trace(owner_scope, workflow, version, metadata, opts \\ [])
+
+  def replay_simulation_trace(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        metadata,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version) do
+      Simulation.replay(workflow, version, metadata, opts)
+    else
+      {:error, reason} -> {:error, Simulation.safe_error(reason)}
+    end
+  end
+
+  def replay_simulation_trace(_owner_scope, _workflow, _version, _metadata, _opts),
+    do: {:error, Simulation.safe_error(:not_found)}
+
+  def latest_trace_replay_metadata(owner_scope, workflow, version, opts \\ [])
+
+  def latest_trace_replay_metadata(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version) do
+      Simulation.historical_metadata(workflow, version, opts)
+    else
+      {:error, reason} -> {:error, Simulation.safe_error(reason)}
+    end
+  end
+
+  def latest_trace_replay_metadata(_owner_scope, _workflow, _version, _opts),
+    do: {:error, Simulation.safe_error(:not_found)}
+
   def active_assignment_summary(owner_scope, surface, environment \\ "development", opts \\ []) do
     surface = normalize_string(surface)
     environment = normalize_string(environment)

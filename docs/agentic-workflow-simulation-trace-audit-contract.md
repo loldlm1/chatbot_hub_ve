@@ -124,8 +124,16 @@ counts, terminal status, terminal node ID, event count, graph hash, compiled
 hash, workflow key, and workflow version public ID.
 
 Replay must reject unsafe keys, unsafe values, oversized lists, oversized maps,
-workflow-version mismatches, graph hash mismatches, and compiled hash
-mismatches with safe reason codes.
+and workflow-version mismatches with safe reason codes. Graph hash and compiled
+hash mismatches must be shown as safe warnings against the selected immutable
+version and must never silently claim parity.
+
+Replay projections may include bounded step-audit rows derived from safe trace
+metadata: node ID, node kind, edge ID, condition result, terminal status,
+loop-count metadata, policy refs, tool grant refs, tool authorization status,
+blocked reason, error code, and safe status. Step-audit rows must not include
+raw prompts, messages, provider payloads, tool arguments, tool results, hidden
+reasoning, credentials, tokens, token digests, or authorization headers.
 
 ## Budget Estimates
 

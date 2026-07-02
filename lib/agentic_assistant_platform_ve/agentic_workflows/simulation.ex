@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Simulation do
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation.Projection
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation.Replay
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation.Runner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
@@ -17,4 +18,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Simulation do
   def safe_error(reason), do: Projection.safe_error(reason)
 
   def audit_metadata(projection), do: Projection.audit_metadata(projection)
+
+  def replay(%Workflow{} = workflow, %WorkflowVersion{} = version, metadata, opts \\ []),
+    do: Replay.replay(workflow, version, metadata, opts)
+
+  def historical_metadata(%Workflow{} = workflow, %WorkflowVersion{} = version, opts \\ []),
+    do: Replay.historical_metadata(workflow, version, opts)
 end

@@ -54,6 +54,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Simulation.Projection do
         selected_node_ids: selected_node_ids,
         selected_edge_ids: selected_edge_ids,
         condition_results: condition_results,
+        replay_metadata: workflow_metadata,
         loop_counts: loop_counts(state, workflow_metadata),
         compact_loop: compact_loop(state, compiled),
         expanded_steps: expanded_steps(events),

@@ -604,6 +604,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   attr :scenarios, :list, default: []
   attr :selected_scenario_id, :string, default: nil
   attr :simulation_result, :map, default: nil
+  attr :trace_replay_result, :map, default: nil
 
   def simulation_playground(assigns) do
     assigns =
@@ -692,6 +693,30 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
           </button>
         </div>
       </form>
+
+      <div
+        :if={@selected_version}
+        class="mt-4 flex flex-wrap gap-2"
+        data-simulation-trace-replay
+      >
+        <button
+          type="button"
+          class="btn btn-outline btn-sm"
+          phx-click="replay_simulation_trace"
+          disabled={!can_replay_latest?(@simulation_result)}
+          data-replay-latest-simulation
+        >
+          Replay latest simulation
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          phx-click="load_historical_trace_replay"
+          data-load-historical-replay
+        >
+          Load historical replay
+        </button>
+      </div>
 
       <div :if={@simulation_result} class="mt-5 space-y-4" data-simulation-result>
         <div class="grid gap-3 md:grid-cols-4">
@@ -924,6 +949,109 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
                     step["terminal_status"]
                   ])}
                 </p>
+              </li>
+            </ol>
+          </article>
+        </div>
+      </div>
+
+      <div :if={@trace_replay_result} class="mt-5 space-y-4" data-simulation-step-audit>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <h3 class="font-semibold">Trace replay step audit</h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Safe metadata overlay only. Replay does not reconstruct prompts, messages, provider payloads, or tool payloads.
+            </p>
+          </div>
+          <.status value={@trace_replay_result.result_status || "unavailable"} compact />
+        </div>
+
+        <div class="grid gap-3 md:grid-cols-4">
+          <.summary_item label="Replay" value={get_in(@trace_replay_result, [:replay, :status])} />
+          <.summary_item label="Terminal" value={simulation_terminal(@trace_replay_result)} />
+          <.summary_item
+            label="Replayed nodes"
+            value={length(simulation_items(@trace_replay_result, :selected_node_ids))}
+          />
+          <.summary_item
+            label="Replayed edges"
+            value={length(simulation_items(@trace_replay_result, :selected_edge_ids))}
+          />
+        </div>
+
+        <div
+          :if={@trace_replay_result[:reason_code]}
+          class="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm"
+        >
+          Safe reason: <span class="break-all font-semibold">{@trace_replay_result.reason_code}</span>
+        </div>
+
+        <article
+          :if={simulation_items(@trace_replay_result, :warnings) != []}
+          class="min-w-0 rounded-md border border-warning/30 bg-warning/10 p-4"
+        >
+          <h4 class="text-sm font-semibold">Replay warnings</h4>
+          <ul class="mt-2 space-y-2">
+            <li
+              :for={warning <- simulation_items(@trace_replay_result, :warnings)}
+              class="break-all rounded-md border border-warning/30 bg-base-100 p-3 text-sm"
+            >
+              {warning[:code] || warning["code"]}
+            </li>
+          </ul>
+        </article>
+
+        <div class="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h4 class="font-semibold">Replay overlay summary</h4>
+            <dl class="mt-3 grid gap-2 text-sm">
+              <.summary_item
+                label="Trace events"
+                value={get_in(@trace_replay_result, [:trace, :event_count]) || 0}
+              />
+              <.summary_item
+                label="Loop counts"
+                value={format_safe_map(@trace_replay_result[:loop_counts])}
+              />
+              <.summary_item
+                label="Conditions"
+                value={condition_result_summary(@trace_replay_result)}
+              />
+            </dl>
+          </article>
+
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h4 class="font-semibold">Step details</h4>
+            <.empty_projection_list
+              :if={simulation_items(@trace_replay_result, :step_audit) == []}
+              message="No replayable steps are available for this metadata."
+            />
+            <ol
+              :if={simulation_items(@trace_replay_result, :step_audit) != []}
+              class="mt-3 space-y-2"
+            >
+              <li
+                :for={step <- simulation_items(@trace_replay_result, :step_audit)}
+                class="rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold">#{step["step_index"]}</span>
+                  <.status value={step["event"] || "replayed_step"} compact />
+                  <.status :if={step["safe_status"]} value={step["safe_status"]} compact />
+                </div>
+                <dl class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div
+                    :for={{label, value} <- step_detail_rows(step)}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-200/30 p-2"
+                  >
+                    <dt class="text-xs font-semibold uppercase tracking-[0.08em] text-base-content/55">
+                      {label}
+                    </dt>
+                    <dd class="mt-1 break-words text-xs text-base-content/75">
+                      {display_value(value)}
+                    </dd>
+                  </div>
+                </dl>
               </li>
             </ol>
           </article>
@@ -1394,6 +1522,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   defp can_run_simulation?(%{validation_status: "valid"}, scenarios), do: scenarios != []
   defp can_run_simulation?(_version, _scenarios), do: false
 
+  defp can_replay_latest?(%{replay_metadata: metadata}) when is_map(metadata), do: true
+  defp can_replay_latest?(_result), do: false
+
   defp simulation_panel_status(nil, _scenarios), do: "no version"
   defp simulation_panel_status(_version, []), do: "unsupported"
   defp simulation_panel_status(%{validation_status: "valid"}, _scenarios), do: "ready"
@@ -1419,6 +1550,47 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   end
 
   defp simulation_items(_result, _key), do: []
+
+  defp condition_result_summary(result) do
+    result
+    |> simulation_items(:condition_results)
+    |> Enum.take(8)
+    |> Enum.map(fn
+      %{"edge_id" => edge_id, "result" => value} ->
+        "#{edge_id}=#{format_safe_scalar(value)}"
+
+      %{edge_id: edge_id, result: value} ->
+        "#{edge_id}=#{format_safe_scalar(value)}"
+
+      _entry ->
+        nil
+    end)
+    |> compact_join()
+  end
+
+  defp step_detail_rows(step) do
+    [
+      {"Node", step["node_id"]},
+      {"Node kind", step["node_kind"]},
+      {"Agent", compact_join([step["agent_ref"], step["agent_type"]])},
+      {"Schema", step["schema_ref"]},
+      {"Edge", step["edge_id"]},
+      {"Condition", step["condition_result"]},
+      {"Terminal", compact_join([step["terminal_status"], step["terminal_node_id"]])},
+      {"Loop counts", format_safe_map(step["loop_counts"])},
+      {"Policy", compact_join([step["context_policy_ref"], step["retrieval_policy_ref"]])},
+      {"Tool grant", step["tool_grant_ref"]},
+      {"Tool status", step["tool_authorization_status"]},
+      {"Blocked reason", step["blocked_reason"]},
+      {"Error", step["error_code"]}
+    ]
+    |> Enum.reject(fn
+      {_label, nil} -> true
+      {_label, ""} -> true
+      {_label, "Unavailable"} -> true
+      _row -> false
+    end)
+  end
 
   defp can_activate?(%{validation_status: "valid"}), do: true
   defp can_activate?(_version), do: false
@@ -1469,12 +1641,33 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   defp display_value(""), do: "Unavailable"
   defp display_value(true), do: "Yes"
   defp display_value(false), do: "No"
+  defp display_value(value) when is_map(value), do: format_safe_map(value)
+  defp display_value(value) when is_list(value), do: compact_join(value)
   defp display_value(value), do: value
+
+  defp format_safe_map(value) when is_map(value) and map_size(value) > 0 do
+    value
+    |> Enum.take(8)
+    |> Enum.map(fn {key, value} -> "#{key}=#{format_safe_scalar(value)}" end)
+    |> compact_join()
+  end
+
+  defp format_safe_map(_value), do: "Unavailable"
+
+  defp format_safe_scalar(nil), do: "Unavailable"
+  defp format_safe_scalar(true), do: "true"
+  defp format_safe_scalar(false), do: "false"
+  defp format_safe_scalar(value) when is_binary(value), do: value
+  defp format_safe_scalar(value) when is_number(value), do: to_string(value)
+  defp format_safe_scalar(value) when is_atom(value), do: Atom.to_string(value)
+  defp format_safe_scalar(_value), do: "Unavailable"
 
   defp compact_join(values) do
     values
     |> List.wrap()
+    |> Enum.map(&format_safe_scalar/1)
     |> Enum.reject(&is_nil/1)
+    |> Enum.reject(&(&1 == "Unavailable"))
     |> Enum.reject(&(&1 == ""))
     |> Enum.join(" · ")
     |> case do

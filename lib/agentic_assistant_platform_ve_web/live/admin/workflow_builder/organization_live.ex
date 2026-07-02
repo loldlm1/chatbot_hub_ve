@@ -101,6 +101,14 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     {:noreply, run_simulation(socket, scenario_id)}
   end
 
+  def handle_event("replay_simulation_trace", _params, socket) do
+    {:noreply, replay_simulation_trace(socket)}
+  end
+
+  def handle_event("load_historical_trace_replay", _params, socket) do
+    {:noreply, load_historical_trace_replay(socket)}
+  end
+
   def handle_event("confirm_assignment_action", %{"action" => action}, socket)
       when action in ["activate", "rollback"] do
     if assignment_action_available?(socket, action) do
@@ -204,6 +212,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
           scenarios={@simulation_scenarios}
           selected_scenario_id={@selected_simulation_scenario_id}
           simulation_result={@simulation_result}
+          trace_replay_result={@trace_replay_result}
         />
 
         <.assignment_action_panel
@@ -326,6 +335,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     |> assign(:simulation_scenarios, simulation_scenarios)
     |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
     |> assign(:simulation_result, nil)
+    |> assign(:trace_replay_result, nil)
   end
 
   defp selected_workflow([], _public_id), do: nil
@@ -452,13 +462,84 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
       end
 
     record_simulation(socket, result)
-    assign(socket, :simulation_result, result)
+
+    socket
+    |> assign(:simulation_result, result)
+    |> assign(:trace_replay_result, nil)
   end
 
   defp run_simulation(socket, _scenario_id) do
     result = Simulation.safe_error(:not_found)
     record_simulation(socket, result)
-    assign(socket, :simulation_result, result)
+
+    socket
+    |> assign(:simulation_result, result)
+    |> assign(:trace_replay_result, nil)
+  end
+
+  defp replay_simulation_trace(
+         %{
+           assigns: %{
+             selected_workflow: %Workflow{} = workflow,
+             selected_version: version,
+             simulation_result: %{replay_metadata: metadata}
+           }
+         } = socket
+       ) do
+    result =
+      case AgenticWorkflows.replay_simulation_trace(
+             socket.assigns.organization,
+             workflow,
+             version,
+             metadata
+           ) do
+        {:ok, projection} -> projection
+        {:error, projection} -> projection
+      end
+
+    record_trace_replay(socket, result, "latest_simulation")
+    assign(socket, :trace_replay_result, result)
+  end
+
+  defp replay_simulation_trace(socket) do
+    result = Simulation.safe_error(:trace_replay_metadata_unavailable)
+    record_trace_replay(socket, result, "latest_simulation")
+    assign(socket, :trace_replay_result, result)
+  end
+
+  defp load_historical_trace_replay(
+         %{assigns: %{selected_workflow: %Workflow{} = workflow, selected_version: version}} =
+           socket
+       ) do
+    result =
+      case AgenticWorkflows.latest_trace_replay_metadata(
+             socket.assigns.organization,
+             workflow,
+             version
+           ) do
+        {:ok, metadata} ->
+          case AgenticWorkflows.replay_simulation_trace(
+                 socket.assigns.organization,
+                 workflow,
+                 version,
+                 metadata
+               ) do
+            {:ok, projection} -> projection
+            {:error, projection} -> projection
+          end
+
+        {:error, projection} ->
+          projection
+      end
+
+    record_trace_replay(socket, result, "historical_metadata")
+    assign(socket, :trace_replay_result, result)
+  end
+
+  defp load_historical_trace_replay(socket) do
+    result = Simulation.safe_error(:not_found)
+    record_trace_replay(socket, result, "historical_metadata")
+    assign(socket, :trace_replay_result, result)
   end
 
   defp simulation_opts(socket) do
@@ -519,6 +600,35 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
       })
 
     AdminAudit.record_socket(socket, "admin.agentic_workflow.simulate",
+      target_type: "agentic_workflow_version",
+      target_id: (version && version.public_id) || (workflow && workflow.public_id),
+      metadata: metadata
+    )
+  end
+
+  defp record_trace_replay(socket, result, replay_source) do
+    workflow = socket.assigns.selected_workflow
+    version = socket.assigns.selected_version
+
+    metadata =
+      result
+      |> Simulation.audit_metadata()
+      |> Map.merge(%{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        allowed_tenant_count: Keyword.get(simulation_opts(socket), :allowed_tenant_count, 0),
+        replay_source: replay_source,
+        workflow_ref: workflow && workflow.key,
+        workflow_public_id: workflow && workflow.public_id,
+        version_public_id: version && version.public_id,
+        version_number: version && version.version_number,
+        validation_status: version && version.validation_status,
+        surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      })
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.trace_replay",
       target_type: "agentic_workflow_version",
       target_id: (version && version.public_id) || (workflow && workflow.public_id),
       metadata: metadata

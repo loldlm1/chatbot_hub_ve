@@ -332,6 +332,90 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     refute html =~ "raw_prompt"
   end
 
+  test "tenant builder replays latest ephemeral simulation trace with safe step audit", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Replay Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Replay Workflow")
+    version = runtime_safe_workflow_version_fixture(scope, workflow, version_label: "Replay v1")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    render_submit(view, "run_simulation", %{
+      "scenario_id" => "fast_answer"
+    })
+
+    html = render_click(element(view, "[data-replay-latest-simulation]"))
+
+    assert html =~ "Trace replay step audit"
+    assert html =~ "replayed_node"
+    assert html =~ "planner_initial"
+    assert html =~ "replayed_edge"
+    assert html =~ "edge.planner_initial.fast_response"
+    assert has_element?(view, "[data-simulation-step-audit]")
+    refute html =~ "raw_prompt"
+    refute html =~ "provider_response"
+    refute html =~ "tool_result"
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.trace_replay")
+    assert event.tenant_id == tenant.id
+    assert event.target_id == version.public_id
+    assert event.metadata["owner_scope_type"] == "tenant"
+    assert event.metadata["replay_source"] == "latest_simulation"
+    assert event.metadata["result_status"] == "replayed"
+    assert event.metadata["selected_edge_count"] > 0
+    refute inspect(event.metadata) =~ "events"
+    refute inspect(event.metadata) =~ "raw_prompt"
+  end
+
+  test "organization builder handles unavailable historical replay as safe metadata", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    organization = organization_fixture(name: "Historical Replay Mall")
+
+    workflow =
+      organization_workflow_fixture(organization,
+        key: "planned_tool_answer",
+        name: "Historical Replay Workflow"
+      )
+
+    version = runtime_safe_workflow_version_fixture(organization, workflow)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/organizations/#{organization.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    html = render_click(element(view, "[data-load-historical-replay]"))
+
+    assert html =~ "Trace replay step audit"
+    assert html =~ "historical_trace_unavailable"
+    assert has_element?(view, "[data-simulation-step-audit]")
+    refute html =~ "raw_prompt"
+    refute html =~ "provider_response"
+    refute html =~ "tool_result"
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.trace_replay")
+    assert event.tenant_id == nil
+    assert event.target_id == version.public_id
+    assert event.metadata["owner_scope_type"] == "organization"
+    assert event.metadata["organization_id"] == organization.id
+    assert event.metadata["replay_source"] == "historical_metadata"
+    assert event.metadata["reason_code"] == "historical_trace_unavailable"
+    refute inspect(event.metadata) =~ "tenant_ids"
+    refute inspect(event.metadata) =~ "raw_prompt"
+  end
+
   test "organization builder runs simulation with bounded allowed tenant metadata", %{
     conn: conn
   } do
