@@ -11,6 +11,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextMapping
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.EdgePredicate
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator
@@ -39,6 +40,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
         schema_issues ++
         tool_grant_issues ++
         context_policy_issues ++
+        eval_policy_issues(bundle) ++
         schema_ref_issues(bundle, schema_definitions) ++
         tool_grant_ref_issues(bundle, tool_grants) ++
         edge_predicate_issues(bundle, schema_definitions) ++
@@ -279,6 +281,108 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
 
   defp context_memory_policy(%{sidecar_json: sidecar, compiled_workflow_json: compiled}) do
     ContextPolicy.normalize_bundle(sidecar, compiled)
+  end
+
+  defp eval_policy_issues(bundle) do
+    sidecar_policy = get_in_if_map(bundle.sidecar_json, ["policies", "eval_gate"])
+    compiled_policy = get_in_if_map(bundle.compiled_workflow_json, ["eval_gate_policy"])
+
+    validate_eval_policy(sidecar_policy, "sidecar", "#/policies/eval_gate") ++
+      validate_eval_policy(compiled_policy, "compiled", "#/eval_gate_policy")
+  end
+
+  defp validate_eval_policy(%{} = policy, source, path) do
+    []
+    |> maybe_issue(
+      policy["required_before_activation"] != true,
+      issue("missing_required_eval_gate", source, "#{path}/required_before_activation")
+    )
+    |> maybe_issue(
+      policy["minimum_scope"] != "golden_tasks_for_owner_surface",
+      issue("invalid_eval_gate_policy", source, "#{path}/minimum_scope")
+    )
+    |> maybe_issue(
+      not SuiteRegistry.known_suite_ref?(policy["suite_ref"]),
+      issue("unknown_eval_suite_ref", source, "#{path}/suite_ref")
+    )
+    |> maybe_issue(
+      not SuiteRegistry.supported_runner?(policy["runner"]),
+      issue("unsupported_eval_runner", source, "#{path}/runner")
+    )
+    |> maybe_issue(
+      policy["baseline_strategy"] != "active_assignment_or_thresholds",
+      issue("unsupported_eval_baseline_strategy", source, "#{path}/baseline_strategy")
+    )
+    |> maybe_issue(
+      policy["failure_policy"] != "block_activation",
+      issue("unsupported_eval_failure_policy", source, "#{path}/failure_policy")
+    )
+    |> maybe_issue(
+      policy["rollback_policy"] != "prior_known_good_only",
+      issue("unsupported_eval_rollback_policy", source, "#{path}/rollback_policy")
+    )
+    |> maybe_issue(
+      policy["stale_report_policy"] != "block_activation",
+      issue("unsupported_eval_stale_report_policy", source, "#{path}/stale_report_policy")
+    )
+    |> Kernel.++(rollout_gate_issues(policy["rollout_gate"], source, "#{path}/rollout_gate"))
+    |> Kernel.++(kill_switch_issues(policy["kill_switch"], source, "#{path}/kill_switch"))
+  end
+
+  defp validate_eval_policy(_policy, source, path) do
+    [issue("invalid_eval_gate_policy", source, path)]
+  end
+
+  defp rollout_gate_issues(%{} = rollout_gate, source, path) do
+    []
+    |> maybe_issue(
+      not ArtifactSafety.safe?(rollout_gate),
+      issue("unsafe_rollout_gate_metadata", source, path)
+    )
+    |> maybe_issue(
+      rollout_gate["mode"] not in ["default_scope", "metadata_only"],
+      issue("unsupported_rollout_gate_mode", source, "#{path}/mode")
+    )
+    |> maybe_issue(
+      rollout_gate["environment_source"] != "assignment_environment",
+      issue("unsupported_rollout_gate_mode", source, "#{path}/environment_source")
+    )
+    |> maybe_issue(
+      rollout_gate["rollout_scope_source"] != "assignment_rollout_scope",
+      issue("unsupported_rollout_gate_mode", source, "#{path}/rollout_scope_source")
+    )
+  end
+
+  defp rollout_gate_issues(_rollout_gate, source, path) do
+    [issue("unsupported_rollout_gate_mode", source, path)]
+  end
+
+  defp kill_switch_issues(%{} = kill_switch, source, path) do
+    []
+    |> maybe_issue(
+      not ArtifactSafety.safe?(kill_switch),
+      issue("unsafe_kill_switch_metadata", source, path)
+    )
+    |> maybe_issue(
+      kill_switch["supported"] != true,
+      issue("invalid_eval_gate_policy", source, "#{path}/supported")
+    )
+    |> maybe_issue(
+      kill_switch["default_state"] != "inactive",
+      issue("invalid_eval_gate_policy", source, "#{path}/default_state")
+    )
+    |> maybe_issue(
+      kill_switch["scope"] != "owner_surface_environment_rollout_scope",
+      issue("invalid_eval_gate_policy", source, "#{path}/scope")
+    )
+    |> maybe_issue(
+      kill_switch["store_raw_operator_notes"] != false,
+      issue("unsafe_kill_switch_metadata", source, "#{path}/store_raw_operator_notes")
+    )
+  end
+
+  defp kill_switch_issues(_kill_switch, source, path) do
+    [issue("invalid_eval_gate_policy", source, path)]
   end
 
   defp tool_grant_ref_issues(bundle, tool_grants) do

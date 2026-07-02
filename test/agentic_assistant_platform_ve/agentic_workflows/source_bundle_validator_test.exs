@@ -223,6 +223,44 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
     assert Enum.any?(report["errors"], &(&1["code"] == "memory_write_not_executable"))
   end
 
+  test "detects unknown eval suite refs" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["sidecar_json", "policies", "eval_gate", "suite_ref"], "workflow_eval.unknown")
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unknown_eval_suite_ref"))
+  end
+
+  test "detects unsupported eval runners" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["compiled_workflow_json", "eval_gate_policy", "runner"], "live_provider")
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsupported_eval_runner"))
+  end
+
+  test "detects unsafe rollout and kill-switch metadata" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(
+        ["sidecar_json", "policies", "eval_gate", "rollout_gate", "token"],
+        "aapv_int_private_token"
+      )
+      |> put_in(
+        ["compiled_workflow_json", "eval_gate_policy", "kill_switch", "raw_prompt"],
+        "private"
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_schema_metadata"))
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_rollout_gate_metadata"))
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_kill_switch_metadata"))
+    refute inspect(report) =~ "aapv_int_private_token"
+    refute inspect(report) =~ "private"
+  end
+
   test "detects unsafe manifest projection fields" do
     bundle =
       canonical_source_bundle()

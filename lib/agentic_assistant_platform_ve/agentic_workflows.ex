@@ -5,6 +5,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalCaseResult
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
@@ -274,6 +276,71 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   def latest_trace_replay_metadata(_owner_scope, _workflow, _version, _opts),
     do: {:error, Simulation.safe_error(:not_found)}
 
+  def eval_suites_for_version(owner_scope, workflow, version, opts \\ [])
+
+  def eval_suites_for_version(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version),
+         :ok <- ensure_version_valid(version) do
+      SuiteRegistry.summaries(opts)
+    else
+      {:error, _reason} -> []
+    end
+  end
+
+  def eval_suites_for_version(_owner_scope, _workflow, _version, _opts), do: []
+
+  def run_eval_suite(owner_scope, workflow, version, suite_ref, opts \\ [])
+
+  def run_eval_suite(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        suite_ref,
+        opts
+      )
+      when is_binary(suite_ref) do
+    attrs = attrs_map(opts)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         surface = eval_surface(owner_attrs, attrs),
+         environment = eval_environment(attrs),
+         rollout_scope = eval_rollout_scope(attrs),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version),
+         :ok <- ensure_version_valid(version),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         {:ok, eval_result} <-
+           EvalRunner.run(workflow, version, suite_ref, %{
+             owner_attrs: owner_attrs,
+             assistant_id: assistant.id,
+             assistant_surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope,
+             generated_by_id: option(attrs, :generated_by_id, nil),
+             allowed_tenant_count: option(attrs, :allowed_tenant_count, nil),
+             terminal_decision_required: option(attrs, :terminal_decision_required, nil),
+             final_answer_validation_status: option(attrs, :final_answer_validation_status, nil)
+           }),
+         {:ok, eval_run} <-
+           create_eval_run(owner_scope, workflow, version, eval_result.eval_run_attrs),
+         {:ok, _case_results} <-
+           create_eval_case_results(owner_scope, eval_run, eval_result.case_result_attrs) do
+      {:ok, Repo.preload(eval_run, :case_results)}
+    end
+  end
+
+  def run_eval_suite(_owner_scope, _workflow, _version, _suite_ref, _opts),
+    do: {:error, :not_found}
+
   def create_eval_run(owner_scope, workflow, version, attrs \\ [])
 
   def create_eval_run(
@@ -361,6 +428,20 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   end
 
   def create_eval_case_result(_owner_scope, _eval_run, _attrs), do: {:error, :not_found}
+
+  defp create_eval_case_results(owner_scope, %EvalRun{} = eval_run, case_result_attrs) do
+    case_result_attrs
+    |> Enum.reduce_while({:ok, []}, fn attrs, {:ok, case_results} ->
+      case create_eval_case_result(owner_scope, eval_run, attrs) do
+        {:ok, case_result} -> {:cont, {:ok, [case_result | case_results]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, case_results} -> {:ok, Enum.reverse(case_results)}
+      {:error, _reason} = error -> error
+    end
+  end
 
   def create_gate_decision(owner_scope, workflow, version, attrs \\ [])
 

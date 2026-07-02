@@ -169,6 +169,17 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_phase("invalid_organization_scope_policy"), do: "retrieval"
   defp default_phase("unsafe_manifest_projection"), do: "security"
   defp default_phase("context_policy_ref_not_found"), do: "context_policy"
+  defp default_phase("invalid_eval_gate_policy"), do: "eval_gate"
+  defp default_phase("unknown_eval_suite_ref"), do: "eval_gate"
+  defp default_phase("unsupported_eval_runner"), do: "eval_gate"
+  defp default_phase("unsupported_eval_baseline_strategy"), do: "eval_gate"
+  defp default_phase("unsupported_eval_failure_policy"), do: "eval_gate"
+  defp default_phase("unsupported_eval_rollback_policy"), do: "eval_gate"
+  defp default_phase("unsupported_eval_stale_report_policy"), do: "eval_gate"
+  defp default_phase("unsupported_rollout_gate_mode"), do: "eval_gate"
+  defp default_phase("unsafe_rollout_gate_metadata"), do: "security"
+  defp default_phase("unsafe_kill_switch_metadata"), do: "security"
+  defp default_phase("missing_required_eval_gate"), do: "eval_gate"
   defp default_phase("placeholder_hash_accepted"), do: "compiler"
   defp default_phase("source_bundle_valid"), do: "source_bundle"
   defp default_phase(_code), do: "source_bundle"
@@ -205,6 +216,17 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_source("invalid_organization_scope_policy"), do: "workflow"
   defp default_source("unsafe_manifest_projection"), do: "workflow"
   defp default_source("context_policy_ref_not_found"), do: "workflow"
+  defp default_source("invalid_eval_gate_policy"), do: "workflow"
+  defp default_source("unknown_eval_suite_ref"), do: "workflow"
+  defp default_source("unsupported_eval_runner"), do: "workflow"
+  defp default_source("unsupported_eval_baseline_strategy"), do: "workflow"
+  defp default_source("unsupported_eval_failure_policy"), do: "workflow"
+  defp default_source("unsupported_eval_rollback_policy"), do: "workflow"
+  defp default_source("unsupported_eval_stale_report_policy"), do: "workflow"
+  defp default_source("unsupported_rollout_gate_mode"), do: "workflow"
+  defp default_source("unsafe_rollout_gate_metadata"), do: "workflow"
+  defp default_source("unsafe_kill_switch_metadata"), do: "workflow"
+  defp default_source("missing_required_eval_gate"), do: "workflow"
   defp default_source("placeholder_hash_accepted"), do: "compiled"
   defp default_source("source_bundle_valid"), do: "workflow"
   defp default_source(_code), do: "workflow"
@@ -252,6 +274,34 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
 
   defp default_message("context_policy_ref_not_found"),
     do: "Context policy ref cannot be resolved"
+
+  defp default_message("invalid_eval_gate_policy"), do: "Eval gate policy is invalid"
+  defp default_message("unknown_eval_suite_ref"), do: "Eval suite ref cannot be resolved"
+  defp default_message("unsupported_eval_runner"), do: "Eval runner is not supported"
+
+  defp default_message("unsupported_eval_baseline_strategy"),
+    do: "Eval baseline strategy is not supported"
+
+  defp default_message("unsupported_eval_failure_policy"),
+    do: "Eval failure policy is not supported"
+
+  defp default_message("unsupported_eval_rollback_policy"),
+    do: "Eval rollback policy is not supported"
+
+  defp default_message("unsupported_eval_stale_report_policy"),
+    do: "Eval stale report policy is not supported"
+
+  defp default_message("unsupported_rollout_gate_mode"),
+    do: "Rollout gate mode is not supported"
+
+  defp default_message("unsafe_rollout_gate_metadata"),
+    do: "Rollout gate metadata contains unsafe data"
+
+  defp default_message("unsafe_kill_switch_metadata"),
+    do: "Kill switch metadata contains unsafe data"
+
+  defp default_message("missing_required_eval_gate"),
+    do: "Required eval gate is missing"
 
   defp default_message("placeholder_hash_accepted"), do: "Placeholder hash was accepted"
   defp default_message("source_bundle_valid"), do: "Source bundle is schema-routable"

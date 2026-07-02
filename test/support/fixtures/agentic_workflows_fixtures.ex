@@ -49,6 +49,14 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     version
   end
 
+  def runtime_safe_workflow_version_fixture(owner_scope, %Workflow{} = workflow, attrs \\ %{}) do
+    {:ok, version} =
+      owner_scope
+      |> AgenticWorkflows.create_version(workflow, runtime_safe_version_attrs(workflow, attrs))
+
+    version
+  end
+
   def tenant_runtime_scope_fixture(tenant \\ TenantsFixtures.tenant_fixture()) do
     {:ok, runtime_scope} = RuntimeScope.from_tenant(tenant)
     runtime_scope
