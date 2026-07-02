@@ -434,13 +434,16 @@
     "tool_ref": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "schema_version", "source"],
+      "required": ["name", "schema_version", "schema_hash", "source"],
       "properties": {
         "name": {
           "$ref": "#/$defs/identifier"
         },
         "schema_version": {
           "$ref": "#/$defs/safe_ref"
+        },
+        "schema_hash": {
+          "$ref": "#/$defs/hash"
         },
         "source": {
           "$ref": "#/$defs/safe_ref"

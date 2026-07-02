@@ -14,6 +14,20 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTe
              |> Repo.insert()
 
     assert %{"items" => [_planner_ref, _answer_ref]} = version.schema_refs
+    assert %{"items" => [_grant_ref]} = version.tool_grant_refs
+  end
+
+  test "valid workflow versions reject missing tool grant refs" do
+    workflow = workflow_fixture()
+
+    assert {:error, changeset} =
+             %WorkflowVersion{}
+             |> WorkflowVersion.create_changeset(
+               valid_version_attrs(workflow, tool_grant_refs: %{"items" => []})
+             )
+             |> Repo.insert()
+
+    assert %{tool_grant_refs: [_message]} = errors_on(changeset)
   end
 
   test "valid workflow versions reject missing schema refs" do
@@ -90,8 +104,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTe
     assert version.validation_status == "valid"
     assert version.validation_report_json["valid"] == true
     assert %{"items" => [planner_ref, answer_ref]} = version.schema_refs
+    assert %{"items" => [grant_ref]} = version.tool_grant_refs
+    assert %{"items" => [approval_item]} = version.approval_policy
     assert planner_ref["name"] == "assistant_turn_plan"
     assert answer_ref["name"] == "assistant_answer"
+    assert grant_ref["id"] == "grant.storefront_catalog_read_only"
+    assert approval_item["approval_required"] == false
     refute SchemaDefinition.placeholder_hash?(planner_ref["hash"])
     refute SchemaDefinition.placeholder_hash?(answer_ref["hash"])
   end

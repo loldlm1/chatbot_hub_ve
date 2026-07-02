@@ -119,6 +119,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       |> Map.put(:validation_status, if(validation_result.valid?, do: "valid", else: "invalid"))
       |> Map.put(:validation_report_json, validation_result.report)
       |> Map.put(:schema_refs, validation_result.schema_refs)
+      |> Map.put(:tool_grant_refs, validation_result.tool_grant_refs)
+      |> Map.put(:approval_policy, validation_result.approval_policy)
 
     if validation_result.valid? or persist_invalid? do
       create_version(owner_scope, workflow, version_attrs)

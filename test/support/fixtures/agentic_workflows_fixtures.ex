@@ -1,6 +1,7 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.OrganizationsFixtures
@@ -84,11 +85,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
       hash_status: "placeholder",
       schema_refs: SchemaRegistry.app_managed_schema_refs(),
       prompt_refs: %{"items" => []},
-      tool_grant_refs: %{"items" => []},
+      tool_grant_refs: storefront_tool_grant_refs(),
       model_route_policy: %{},
       context_memory_policy: %{},
       retry_timeout_budget_policy: %{},
-      approval_policy: %{},
+      approval_policy: storefront_approval_policy(),
       compiler_name: "phase_59_test",
       compiler_version: "phase_59",
       compiler_contract_version: "phase_58",
@@ -163,6 +164,28 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
 
   defp fixture_path(filename) do
     Path.expand("../../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
+  end
+
+  defp storefront_tool_grant_refs do
+    {:ok, grant} =
+      "planned_tool_answer.sidecar.json"
+      |> fixture_json!()
+      |> get_in(["tool_grants"])
+      |> List.first()
+      |> ToolGrant.normalize()
+
+    %{"items" => [ToolGrant.to_ref(grant)]}
+  end
+
+  defp storefront_approval_policy do
+    {:ok, grant} =
+      "planned_tool_answer.sidecar.json"
+      |> fixture_json!()
+      |> get_in(["tool_grants"])
+      |> List.first()
+      |> ToolGrant.normalize()
+
+    ToolGrant.approval_summary([grant])
   end
 
   defp test_hash(label) do

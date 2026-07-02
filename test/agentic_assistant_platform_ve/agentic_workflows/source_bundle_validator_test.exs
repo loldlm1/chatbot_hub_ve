@@ -59,6 +59,50 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
     assert answer_ref["name"] == "assistant_answer"
     assert planner_ref["hash"] =~ ~r/^[a-f0-9]{64}$/
     assert answer_ref["hash"] =~ ~r/^[a-f0-9]{64}$/
+
+    assert %{tool_grant_refs: %{"items" => [grant_ref]}} =
+             SourceBundleValidator.validate_result(canonical_source_bundle())
+
+    assert grant_ref["id"] == "grant.storefront_catalog_read_only"
+
+    assert Enum.map(grant_ref["tools"], & &1["name"]) == [
+             "search_catalog",
+             "search_products",
+             "get_product_context",
+             "get_live_facts"
+           ]
+  end
+
+  test "detects unknown tool grant refs" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(
+        ["sidecar_json", "agents", Access.at(1), "tool_grant_ref"],
+        "grant.unknown_read_only"
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unknown_tool_grant_ref"))
+  end
+
+  test "detects unknown tool refs" do
+    bundle =
+      canonical_source_bundle()
+      |> update_in(["sidecar_json", "tool_grants", Access.at(0), "tools"], fn tools ->
+        [
+          %{
+            "name" => "checkout",
+            "schema_version" => "checkout_v1",
+            "schema_hash" => String.duplicate("a", 64),
+            "source" => "AgenticAssistantPlatformVe.LLM.Tools"
+          }
+          | tools
+        ]
+      end)
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unknown_tool_ref"))
+    refute inspect(report) =~ "tool_args"
   end
 
   test "detects missing compiled schema refs" do

@@ -149,6 +149,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
     |> validate_length(:compiler_contract_version, min: 1, max: 120)
     |> validate_map_fields()
     |> validate_schema_refs_for_valid_status()
+    |> validate_tool_grant_refs_for_valid_status()
     |> ArtifactSafety.validate_artifact_fields([
       :mermaid_source,
       :sidecar_json,
@@ -230,6 +231,51 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
   end
 
   defp valid_schema_ref?(_ref), do: false
+
+  defp validate_tool_grant_refs_for_valid_status(changeset) do
+    validate_change(changeset, :tool_grant_refs, fn :tool_grant_refs, value ->
+      if get_field(changeset, :validation_status) == "valid" do
+        validate_tool_grant_refs(value)
+      else
+        []
+      end
+    end)
+  end
+
+  defp validate_tool_grant_refs(%{"items" => items}) when is_list(items) and items != [] do
+    if Enum.all?(items, &valid_tool_grant_ref?/1) do
+      []
+    else
+      [tool_grant_refs: "must contain safe tool grant refs with computed tool schema hashes"]
+    end
+  end
+
+  defp validate_tool_grant_refs(_value),
+    do: [tool_grant_refs: "must contain at least one tool grant ref for valid workflow versions"]
+
+  defp valid_tool_grant_ref?(%{} = grant) do
+    Enum.all?(
+      ["id", "side_effect_class", "argument_policy", "result_projection"],
+      &present_string?(Map.get(grant, &1))
+    ) and is_boolean(Map.get(grant, "approval_required")) and
+      valid_tool_refs?(Map.get(grant, "tools"))
+  end
+
+  defp valid_tool_grant_ref?(_grant), do: false
+
+  defp valid_tool_refs?(tools) when is_list(tools) and tools != [] do
+    Enum.all?(tools, fn
+      %{} = tool ->
+        Enum.all?(["name", "schema_version", "source", "schema_hash"], fn field ->
+          present_string?(Map.get(tool, field))
+        end) and not SchemaDefinition.placeholder_hash?(Map.get(tool, "schema_hash"))
+
+      _tool ->
+        false
+    end)
+  end
+
+  defp valid_tool_refs?(_tools), do: false
 
   defp present_string?(value) when is_binary(value), do: String.trim(value) != ""
   defp present_string?(_value), do: false

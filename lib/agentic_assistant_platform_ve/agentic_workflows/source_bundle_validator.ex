@@ -13,6 +13,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport
 
   def validate(source_bundle, opts \\ []) do
@@ -28,12 +29,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
   def validate_result(source_bundle, opts \\ []) do
     bundle = normalize_source_bundle(source_bundle)
     {schema_definitions, schema_issues} = schema_definitions(bundle)
+    {tool_grants, tool_grant_issues} = tool_grants(bundle)
 
     issues =
       artifact_safety_issues(bundle) ++
         source_metadata_issues(bundle) ++
         schema_issues ++
+        tool_grant_issues ++
         schema_ref_issues(bundle, schema_definitions) ++
+        tool_grant_ref_issues(bundle, tool_grants) ++
         edge_predicate_issues(bundle, schema_definitions) ++
         context_mapping_issues(bundle, schema_definitions)
 
@@ -48,7 +52,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
     %{
       valid?: report["valid"],
       report: report,
-      schema_refs: schema_refs(schema_definitions)
+      schema_refs: schema_refs(schema_definitions),
+      tool_grant_refs: tool_grant_refs(tool_grants),
+      approval_policy: approval_policy(tool_grants)
     }
   end
 
@@ -262,6 +268,121 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
 
   defp compiled_schema_ref_issues(_compiled_json, _schema_names), do: []
 
+  defp tool_grants(%{sidecar_json: %{"tool_grants" => grants}}),
+    do: ToolGrant.normalize_many(grants)
+
+  defp tool_grants(_bundle), do: {[], [ToolGrant.issue("invalid_tool_grant", "#/tool_grants")]}
+
+  defp tool_grant_ref_issues(bundle, tool_grants) do
+    grant_ids = tool_grants |> Enum.map(& &1.id) |> MapSet.new()
+
+    sidecar_tool_grant_ref_issues(bundle.sidecar_json, grant_ids) ++
+      compiled_tool_grant_ref_issues(bundle.compiled_workflow_json, grant_ids)
+  end
+
+  defp sidecar_tool_grant_ref_issues(sidecar, grant_ids) do
+    sidecar_agent_tool_grant_ref_issues(sidecar, grant_ids) ++
+      sidecar_operation_tool_grant_ref_issues(sidecar, grant_ids)
+  end
+
+  defp sidecar_agent_tool_grant_ref_issues(%{"agents" => agents}, grant_ids)
+       when is_list(agents) do
+    agents
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {agent, index} ->
+      case agent do
+        %{"type" => "tools", "tool_grant_ref" => grant_ref} when is_binary(grant_ref) ->
+          if MapSet.member?(grant_ids, grant_ref) do
+            []
+          else
+            [
+              ToolGrant.issue("unknown_tool_grant_ref", "#/agents/#{index}/tool_grant_ref",
+                tool_grant_ref: grant_ref
+              )
+            ]
+          end
+
+        %{"type" => "tools"} ->
+          [ToolGrant.issue("missing_tool_grant_ref", "#/agents/#{index}/tool_grant_ref")]
+
+        _agent ->
+          []
+      end
+    end)
+  end
+
+  defp sidecar_agent_tool_grant_ref_issues(_sidecar, _grant_ids), do: []
+
+  defp sidecar_operation_tool_grant_ref_issues(%{"operations" => operations}, grant_ids)
+       when is_list(operations) do
+    operations
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {operation, index} ->
+      case operation do
+        %{"type" => "execute_tools", "tool_grant_ref" => grant_ref} when is_binary(grant_ref) ->
+          if MapSet.member?(grant_ids, grant_ref) do
+            []
+          else
+            [
+              ToolGrant.issue("unknown_tool_grant_ref", "#/operations/#{index}/tool_grant_ref",
+                tool_grant_ref: grant_ref
+              )
+            ]
+          end
+
+        %{"type" => "execute_tools"} ->
+          [ToolGrant.issue("missing_tool_grant_ref", "#/operations/#{index}/tool_grant_ref")]
+
+        _operation ->
+          []
+      end
+    end)
+  end
+
+  defp sidecar_operation_tool_grant_ref_issues(_sidecar, _grant_ids), do: []
+
+  defp compiled_tool_grant_ref_issues(%{"nodes" => nodes}, grant_ids) when is_list(nodes) do
+    nodes
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {node, index} ->
+      case node do
+        %{"agent_type" => "tools", "tool_grant_ref" => grant_ref} when is_binary(grant_ref) ->
+          if MapSet.member?(grant_ids, grant_ref) do
+            []
+          else
+            [
+              ToolGrant.issue("unknown_tool_grant_ref", "#/nodes/#{index}/tool_grant_ref",
+                tool_grant_ref: grant_ref
+              )
+            ]
+          end
+
+        %{"agent_type" => "tools"} ->
+          [ToolGrant.issue("missing_tool_grant_ref", "#/nodes/#{index}/tool_grant_ref")]
+
+        %{"operation_type" => "execute_tools", "tool_grant_ref" => grant_ref}
+        when is_binary(grant_ref) ->
+          if MapSet.member?(grant_ids, grant_ref) do
+            []
+          else
+            [
+              ToolGrant.issue("unknown_tool_grant_ref", "#/nodes/#{index}/tool_grant_ref",
+                tool_grant_ref: grant_ref
+              )
+            ]
+          end
+
+        %{"operation_type" => "execute_tools"} ->
+          [ToolGrant.issue("missing_tool_grant_ref", "#/nodes/#{index}/tool_grant_ref")]
+
+        _node ->
+          []
+      end
+    end)
+  end
+
+  defp compiled_tool_grant_ref_issues(_compiled_json, _grant_ids), do: []
+
   defp edge_predicate_issues(%{compiled_workflow_json: compiled}, schema_definitions) do
     case EdgePredicate.validate_edges(compiled, Enum.reject(schema_definitions, &is_nil/1)) do
       :ok -> []
@@ -291,6 +412,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
         |> Enum.map(&SchemaDefinition.to_ref/1)
     }
   end
+
+  defp tool_grant_refs(tool_grants) do
+    %{"items" => Enum.map(tool_grants, &ToolGrant.to_ref/1)}
+  end
+
+  defp approval_policy(tool_grants), do: ToolGrant.approval_summary(tool_grants)
 
   defp source_bundle_metadata(bundle) do
     %{
