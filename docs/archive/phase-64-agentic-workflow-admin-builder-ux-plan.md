@@ -3,7 +3,7 @@
 **Generated**: 2026-07-02
 **Estimated Complexity**: High / Security-Sensitive Admin LiveView UX,
 Workflow Activation Controls, Browser QA Required
-**Status**: Planned
+**Status**: Complete
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
 
