@@ -592,6 +592,135 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     """
   end
 
+  attr :selected_version, :any, default: nil
+  attr :active_assignment, :any, default: nil
+  attr :surface, :string, required: true
+  attr :environment, :string, required: true
+  attr :rollout_scope, :string, required: true
+  attr :pending_action, :string, default: nil
+
+  def assignment_action_panel(assigns) do
+    assigns =
+      assigns
+      |> assign(:can_activate?, can_activate?(assigns.selected_version))
+      |> assign(
+        :can_rollback?,
+        can_rollback?(assigns.selected_version, assigns.active_assignment)
+      )
+
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-assignment-actions>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Assignment controls
+          </p>
+          <h2 class="mt-1 font-semibold">Activate or roll back assignments</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            These actions update workflow assignments only. Live chat runtime migration remains
+            deferred.
+          </p>
+        </div>
+        <.status
+          value={if(@active_assignment, do: "active assignment", else: "no assignment")}
+          compact
+        />
+      </div>
+
+      <div :if={!@selected_version} class="mt-4 text-sm leading-6 text-base-content/70">
+        Select a workflow version before changing assignments.
+      </div>
+
+      <div :if={@selected_version} class="mt-4 grid gap-3 md:grid-cols-4">
+        <.summary_item label="Target version" value={"v#{@selected_version.version_number}"} />
+        <.summary_item label="Target status" value={@selected_version.validation_status} />
+        <.summary_item label="Surface" value={@surface} />
+        <.summary_item label="Environment" value={"#{@environment} · #{@rollout_scope}"} />
+      </div>
+
+      <p
+        :if={@selected_version && @selected_version.validation_status != "valid"}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+      >
+        Only valid workflow versions can be activated or used as rollback targets.
+      </p>
+
+      <div :if={@selected_version} class="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="btn btn-primary"
+          phx-click="confirm_assignment_action"
+          phx-value-action="activate"
+          disabled={!@can_activate?}
+          data-confirm-activation
+        >
+          Review activation
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline"
+          phx-click="confirm_assignment_action"
+          phx-value-action="rollback"
+          disabled={!@can_rollback?}
+          data-confirm-rollback
+        >
+          Review rollback
+        </button>
+      </div>
+
+      <p
+        :if={@selected_version && @selected_version.validation_status == "valid" && !@can_rollback?}
+        class="mt-3 text-xs leading-5 text-base-content/60"
+      >
+        Rollback is available when another active assignment exists for this owner and surface.
+      </p>
+
+      <div
+        :if={@pending_action in ["activate", "rollback"] && @selected_version}
+        class="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"
+        data-assignment-confirmation
+      >
+        <h3 class="font-semibold">
+          Confirm {if(@pending_action == "activate", do: "activation", else: "rollback")}
+        </h3>
+        <p class="mt-2 text-sm leading-6 text-base-content/75">
+          Current active version: <span class="font-semibold">{active_assignment_label(@active_assignment)}</span>.
+          Target version: <span class="font-semibold">v{@selected_version.version_number}</span>.
+          Assignment surface: <span class="font-semibold">{@surface}</span>.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button
+            :if={@pending_action == "activate"}
+            type="button"
+            class="btn btn-primary"
+            phx-click="activate_version"
+            data-activate-version
+          >
+            Confirm activation
+          </button>
+          <button
+            :if={@pending_action == "rollback"}
+            type="button"
+            class="btn btn-primary"
+            phx-click="rollback_version"
+            data-rollback-version
+          >
+            Confirm rollback
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            phx-click="cancel_assignment_action"
+            data-cancel-assignment-action
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   attr :title, :string, required: true
   attr :items, :list, required: true
   attr :tone, :string, default: "neutral"
@@ -779,7 +908,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
                     class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
                   >
                     <div class="break-all font-semibold">{schema.name}</div>
-                    <p class="mt-1 break-words text-xs text-base-content/65">
+                    <p class="mt-1 break-all text-xs text-base-content/65">
                       {compact_join([schema.version, schema.source, schema.dialect])}
                     </p>
                     <p class="mt-1 break-all text-xs text-base-content/55">
@@ -801,7 +930,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
                     class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
                   >
                     <div class="break-all font-semibold">{prompt.name}</div>
-                    <p class="mt-1 break-words text-xs text-base-content/65">
+                    <p class="mt-1 break-all text-xs text-base-content/65">
                       Agent {prompt.agent} · {compact_join([prompt.version, prompt.source])}
                     </p>
                     <p class="mt-1 break-all text-xs text-base-content/55">{prompt.hash}</p>
@@ -914,6 +1043,21 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
 
   defp selected_version?(nil, _version), do: false
   defp selected_version?(selected, version), do: selected.id == version.id
+
+  defp can_activate?(%{validation_status: "valid"}), do: true
+  defp can_activate?(_version), do: false
+
+  defp can_rollback?(%{validation_status: "valid", id: version_id}, %{workflow_version: active})
+       when not is_nil(active),
+       do: active.id != version_id
+
+  defp can_rollback?(_version, _active_assignment), do: false
+
+  defp active_assignment_label(%{workflow_version: version}) when not is_nil(version) do
+    "v#{version.version_number}"
+  end
+
+  defp active_assignment_label(_assignment), do: "none"
 
   defp version_option_label(version) do
     label =

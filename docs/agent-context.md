@@ -44,6 +44,9 @@ project-specific product, security, integration, and deployment context.
   side-effect classes:
   `docs/archive/phase-62-agentic-workflow-tool-registry-approvals-plan.md`
   and `docs/agentic-workflow-tool-registry-approvals-contract.md`.
+- Agentic Workflow Builder Phase 64 admin builder UX, validation, preview,
+  diff, activation, and rollback:
+  `docs/archive/phase-64-agentic-workflow-admin-builder-ux-plan.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,

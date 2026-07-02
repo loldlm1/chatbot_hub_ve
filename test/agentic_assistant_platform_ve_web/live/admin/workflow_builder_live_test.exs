@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
   import AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Audit
   alias AgenticAssistantPlatformVe.Tenants
 
@@ -214,6 +215,188 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
 
     assert html =~ "Selected base version is unavailable for this workflow."
     refute html =~ "Workflow version comparison is unavailable."
+  end
+
+  test "tenant builder activates a valid workflow version and records safe audit", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Activation Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "activate_workflow", name: "Activate Workflow")
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, version_label: "Activation target")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert render_click(element(view, "[data-confirm-activation]")) =~ "Confirm activation"
+
+    html = render_click(element(view, "[data-activate-version]"))
+
+    assert html =~ "Active assignment"
+
+    assert {:ok, summary} =
+             AgenticWorkflows.active_assignment_summary(
+               Tenants.scope_for_tenant(tenant),
+               "storefront",
+               "development"
+             )
+
+    assert summary.workflow_version.id == version.id
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.activate")
+    assert event.tenant_id == tenant.id
+    assert event.target_type == "agentic_workflow_assignment"
+    assert event.metadata["workflow_ref"] == workflow.key
+    assert event.metadata["version_public_id"] == version.public_id
+    assert event.metadata["assignment_surface"] == "storefront"
+    refute inspect(event.metadata) =~ "mermaid"
+    refute inspect(event.metadata) =~ "aapv_"
+  end
+
+  test "organization builder activates a valid catalog workflow version", %{conn: conn} do
+    operator = operator_fixture()
+    organization = organization_fixture(name: "Activation Mall")
+    runtime_scope = organization_runtime_scope_fixture(organization)
+
+    workflow =
+      organization_workflow_fixture(organization,
+        key: "organization_activation",
+        name: "Organization Activation"
+      )
+
+    version = workflow_version_fixture(organization, workflow, version_label: "Org activation")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/organizations/#{organization.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert render_click(element(view, "[data-confirm-activation]")) =~ "Confirm activation"
+    html = render_click(element(view, "[data-activate-version]"))
+
+    assert html =~ "Active assignment"
+
+    assert {:ok, summary} =
+             AgenticWorkflows.active_assignment_summary(
+               organization,
+               "organization_catalog",
+               "development"
+             )
+
+    assert summary.workflow_version.id == version.id
+    assert summary.assistant.id == runtime_scope.assistant_id
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.activate")
+    assert event.tenant_id == nil
+    assert event.metadata["owner_scope_type"] == "organization"
+    assert event.metadata["organization_id"] == organization.id
+    assert event.metadata["assignment_surface"] == "organization_catalog"
+  end
+
+  test "tenant builder rolls back to a prior valid version and records safe audit", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Rollback Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "rollback_workflow", name: "Rollback Workflow")
+
+    version_1 = workflow_version_fixture(runtime_scope, workflow, version_label: "v1")
+    version_2 = workflow_version_fixture(runtime_scope, workflow, version_label: "v2")
+
+    assignment_fixture(runtime_scope, version_1, "storefront")
+    assignment_fixture(runtime_scope, version_2, "storefront")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version_1.public_id}"
+      )
+
+    assert render_click(element(view, "[data-confirm-rollback]")) =~ "Confirm rollback"
+    html = render_click(element(view, "[data-rollback-version]"))
+
+    assert html =~ "Workflow version assignment rolled back."
+
+    assert {:ok, summary} =
+             AgenticWorkflows.active_assignment_summary(
+               Tenants.scope_for_tenant(tenant),
+               "storefront",
+               "development"
+             )
+
+    assert summary.workflow_version.id == version_1.id
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.rollback")
+    assert event.tenant_id == tenant.id
+    assert event.metadata["version_public_id"] == version_1.public_id
+    assert event.metadata["assignment_surface"] == "storefront"
+  end
+
+  test "invalid workflow versions are blocked from assignment actions", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Invalid Assignment Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "invalid_assignment", name: "Invalid Assignment")
+
+    invalid = workflow_version_fixture(runtime_scope, workflow, validation_status: "invalid")
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{invalid.public_id}"
+      )
+
+    assert html =~ "Only valid workflow versions can be activated or used as rollback targets."
+    assert has_element?(view, "[data-confirm-activation][disabled]")
+    assert has_element?(view, "[data-confirm-rollback][disabled]")
+  end
+
+  test "inactive assistant fails closed during admin activation", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Inactive Assistant Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "inactive_assistant", name: "Inactive Assistant")
+
+    version = workflow_version_fixture(runtime_scope, workflow)
+
+    runtime_scope.assistant_id
+    |> Assistants.get_assistant!()
+    |> Assistants.disable_assistant()
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert render_click(element(view, "[data-confirm-activation]")) =~ "Confirm activation"
+    html = render_click(element(view, "[data-activate-version]"))
+
+    assert html =~ "Inactive assistants cannot be assigned."
+
+    assert {:error, :assistant_not_found} =
+             AgenticWorkflows.active_assignment_summary(
+               Tenants.scope_for_tenant(tenant),
+               "storefront",
+               "development"
+             )
   end
 
   test "tenant builder validates pasted source bundle and records safe audit event", %{conn: conn} do

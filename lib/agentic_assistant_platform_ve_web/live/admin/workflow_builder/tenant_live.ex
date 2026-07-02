@@ -7,6 +7,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowProjection
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.SourceBundleForm
   alias AgenticAssistantPlatformVeWeb.AdminAudit
@@ -35,6 +36,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
      |> assign(:source_bundle_form, SourceBundleForm.form(SourceBundleForm.initial_attrs(nil)))
      |> assign(:source_bundle_form_error, nil)
      |> assign(:validation_preview, nil)
+     |> assign(:pending_assignment_action, nil)
      |> allow_source_uploads()}
   end
 
@@ -90,6 +92,27 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     {:noreply, push_patch(socket, to: path)}
   end
 
+  def handle_event("confirm_assignment_action", %{"action" => action}, socket)
+      when action in ["activate", "rollback"] do
+    if assignment_action_available?(socket, action) do
+      {:noreply, assign(socket, :pending_assignment_action, action)}
+    else
+      {:noreply, put_flash(socket, :error, assignment_action_blocked_message(action))}
+    end
+  end
+
+  def handle_event("cancel_assignment_action", _params, socket) do
+    {:noreply, assign(socket, :pending_assignment_action, nil)}
+  end
+
+  def handle_event("activate_version", _params, socket) do
+    {:noreply, run_assignment_action(socket, "activate")}
+  end
+
+  def handle_event("rollback_version", _params, socket) do
+    {:noreply, run_assignment_action(socket, "rollback")}
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -141,7 +164,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
           <.validation_preview preview={@validation_preview} />
         </div>
 
-        <div class="grid gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(22rem,1fr)_minmax(22rem,1fr)]">
+        <div class="grid gap-6 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <.workflow_list
             workflows={@workflows}
             selected_workflow={@selected_workflow}
@@ -164,6 +187,15 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
           compare_version={@diff_compare_version}
           diff={@version_diff}
           diff_error={@version_diff_error}
+        />
+
+        <.assignment_action_panel
+          selected_version={@selected_version}
+          active_assignment={@active_assignment}
+          surface={@surface}
+          environment={@environment}
+          rollout_scope={@rollout_scope}
+          pending_action={@pending_assignment_action}
         />
 
         <.workflow_projection_preview projection={@workflow_projection} />
@@ -355,6 +387,126 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   end
 
   defp present?(value), do: is_binary(value) and value != ""
+
+  defp assignment_action_available?(%{assigns: %{selected_version: nil}}, _action), do: false
+
+  defp assignment_action_available?(
+         %{assigns: %{selected_version: %{validation_status: "valid"}}},
+         "activate"
+       ),
+       do: true
+
+  defp assignment_action_available?(
+         %{
+           assigns: %{
+             selected_version: %{validation_status: "valid"} = version,
+             active_assignment: assignment
+           }
+         },
+         "rollback"
+       ) do
+    assignment && assignment.workflow_version.id != version.id
+  end
+
+  defp assignment_action_available?(_socket, _action), do: false
+
+  defp run_assignment_action(socket, action) do
+    with true <- assignment_action_available?(socket, action),
+         {:ok, runtime_scope} <- RuntimeScope.from_tenant(socket.assigns.tenant),
+         {:ok, assignment} <- persist_assignment_action(socket, runtime_scope, action) do
+      record_assignment_action(socket, assignment, action)
+
+      socket
+      |> assign(:pending_assignment_action, nil)
+      |> load_builder(reload_params(socket))
+      |> put_flash(:info, assignment_success_message(action))
+    else
+      false ->
+        socket
+        |> assign(:pending_assignment_action, nil)
+        |> put_flash(:error, assignment_action_blocked_message(action))
+
+      {:error, reason} ->
+        socket
+        |> assign(:pending_assignment_action, nil)
+        |> put_flash(:error, assignment_error_message(reason))
+    end
+  end
+
+  defp persist_assignment_action(socket, runtime_scope, "activate") do
+    AgenticWorkflows.activate_version(runtime_scope, socket.assigns.selected_version, @surface,
+      environment: @environment,
+      rollout_scope: @rollout_scope,
+      activation_reason: "manual",
+      activated_by_id: socket.assigns.current_operator.id,
+      metadata: %{"source" => "phase_64_admin_builder"}
+    )
+  end
+
+  defp persist_assignment_action(socket, runtime_scope, "rollback") do
+    AgenticWorkflows.rollback_to_version(runtime_scope, socket.assigns.selected_version, @surface,
+      environment: @environment,
+      rollout_scope: @rollout_scope,
+      activated_by_id: socket.assigns.current_operator.id,
+      metadata: %{"source" => "phase_64_admin_builder"}
+    )
+  end
+
+  defp reload_params(socket) do
+    %{
+      "workflow" => socket.assigns.selected_workflow.public_id,
+      "version" => socket.assigns.selected_version.public_id
+    }
+  end
+
+  defp record_assignment_action(socket, assignment, action) do
+    version = socket.assigns.selected_version
+    workflow = socket.assigns.selected_workflow
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.#{action}",
+      tenant_id: socket.assigns.tenant.id,
+      target_type: "agentic_workflow_assignment",
+      target_id: assignment.public_id,
+      metadata: %{
+        owner_scope_type: "tenant",
+        workflow_public_id: workflow.public_id,
+        workflow_ref: workflow.key,
+        version_public_id: version.public_id,
+        version_number: version.version_number,
+        validation_status: version.validation_status,
+        assignment_public_id: assignment.public_id,
+        assignment_surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      }
+    )
+  end
+
+  defp assignment_success_message("activate"), do: "Workflow version assignment activated."
+  defp assignment_success_message("rollback"), do: "Workflow version assignment rolled back."
+
+  defp assignment_action_blocked_message("activate"),
+    do: "Only valid workflow versions can be activated."
+
+  defp assignment_action_blocked_message("rollback"),
+    do: "Rollback requires a valid version different from the active assignment."
+
+  defp assignment_error_message(:invalid_version_status),
+    do: "Only valid workflow versions can be assigned."
+
+  defp assignment_error_message(:workflow_inactive), do: "Inactive workflows cannot be assigned."
+
+  defp assignment_error_message(:assistant_inactive),
+    do: "Inactive assistants cannot be assigned."
+
+  defp assignment_error_message(:assistant_not_found), do: "No active assistant is available."
+  defp assignment_error_message(:owner_inactive), do: "Inactive owners cannot assign workflows."
+
+  defp assignment_error_message(:unsupported_surface),
+    do: "This assignment surface is unsupported."
+
+  defp assignment_error_message(:not_found), do: "Workflow assignment target was not found."
+  defp assignment_error_message(_reason), do: "Workflow assignment could not be updated."
 
   defp active_assignment(scope) do
     case AgenticWorkflows.active_assignment_summary(scope, @surface, @environment,

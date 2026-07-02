@@ -256,6 +256,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.OverviewLive do
   defp section_description(:llm_operations),
     do: "Review provider, routing, and workflow evidence."
 
+  defp section_description(:workflows),
+    do: "Build, review, compare, and activate agentic workflow versions."
+
   defp section_description(:knowledge), do: "Inspect catalog products and RAG index health."
   defp section_description(:integrations), do: "Manage read-only commerce connections and syncs."
 

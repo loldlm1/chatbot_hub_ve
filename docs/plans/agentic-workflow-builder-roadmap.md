@@ -636,21 +636,41 @@ Still deferred:
 
 ### Phase 64: Admin Builder UX, Preview, Upload, And Diff
 
-Planned child plan:
+Completed child plan:
 `docs/archive/phase-64-agentic-workflow-admin-builder-ux-plan.md`
 
-Goal:
+Completed output:
 
-- build the admin authoring surface for Mermaid plus sidecar metadata
-- support upload, validation, preview, and compile
-- show agents, prompts, schemas, tools, loop caps, and edge conditions
-- show version diffs without exposing raw prompt or customer data
+- tenant and organization admin builder LiveView routes:
+  `/admin/tenants/:tenant_id/workflows` and
+  `/admin/organizations/:organization_id/workflows`
+- owner-scoped workflow, version, and active-assignment read models with
+  cross-owner workflow/version access failing closed
+- paste and LiveView upload validation for Mermaid, sidecar JSON, and current
+  compiled workflow JSON artifacts
+- reviewable workflow-version snapshot creation with safe validation preview
+  and audit events
+- safe structured workflow projection for persisted versions, including
+  Mermaid source as escaped text, graph nodes, edges, agents, operations,
+  schemas, prompt refs, tool grants, policies, loop caps, and validation issues
+- safe version diff across projection groups, with URL-backed base/comparison
+  selectors and invalid diff params failing closed
+- explicit activation and rollback confirmation UI for valid workflow versions
+  using existing assignment APIs, with safe tenant and organization audit
+  metadata
+- focused context, projection, diff, upload, LiveView, activation, rollback,
+  inactive-assistant, and audit tests
 
-Demoable output:
+Still deferred:
 
-- admin preview of current storefront workflow graph
-- upload validation errors
-- version diff view
+- default live chat migration to persisted workflow assignments
+- simulation, playground, trace replay, graph overlays, and dry-run execution
+- prompt-body editing, eval gates, rollout gates, canary controls, and kill
+  switches
+- production or staging bootstrap seed for `planned_tool_answer`
+- approval decision persistence and reviewer UI
+- cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, and money movement tools
 
 ### Phase 65: Simulation, Playground, Trace Replay, And Audit
 
