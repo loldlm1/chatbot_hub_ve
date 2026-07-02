@@ -144,6 +144,38 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     end
   end
 
+  def get_version(owner_scope, %Workflow{} = workflow, public_id) when is_binary(public_id) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow) do
+      WorkflowVersion
+      |> where([version], version.agentic_workflow_id == ^workflow.id)
+      |> where([version], version.public_id == ^public_id)
+      |> Repo.one()
+    else
+      {:error, _reason} -> nil
+    end
+  end
+
+  def get_version(_owner_scope, %Workflow{}, _public_id), do: nil
+
+  def active_assignment_summary(owner_scope, surface, environment \\ "development", opts \\ []) do
+    surface = normalize_string(surface)
+    environment = normalize_string(environment)
+    rollout_scope = normalize_string(option(opts, :rollout_scope, "default"))
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         %Assignment{} = assignment <-
+           active_assignment_query(owner_attrs, assistant.id, surface, environment, rollout_scope)
+           |> preload([:workflow, :workflow_version, :assistant])
+           |> Repo.one() do
+      {:ok, assignment}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
   def activate_version(
         %RuntimeScope{} = runtime_scope,
         %WorkflowVersion{} = version,
@@ -421,6 +453,43 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
        do: :ok
 
   defp validate_runtime_surface(%RuntimeScope{}, _surface), do: {:error, :unsupported_surface}
+
+  defp active_owner_assistant(
+         %{owner_scope_type: "tenant", tenant_id: tenant_id},
+         @tenant_surface
+       ) do
+    Assistant
+    |> where(
+      [assistant],
+      assistant.scope_type == "tenant" and assistant.tenant_id == ^tenant_id and
+        assistant.role == @tenant_role and assistant.status == "active"
+    )
+    |> Repo.one()
+    |> case do
+      %Assistant{} = assistant -> {:ok, assistant}
+      nil -> {:error, :assistant_not_found}
+    end
+  end
+
+  defp active_owner_assistant(
+         %{owner_scope_type: "organization", organization_id: organization_id},
+         @organization_surface
+       ) do
+    Assistant
+    |> where(
+      [assistant],
+      assistant.scope_type == "organization" and
+        assistant.organization_id == ^organization_id and
+        assistant.role == @organization_role and assistant.status == "active"
+    )
+    |> Repo.one()
+    |> case do
+      %Assistant{} = assistant -> {:ok, assistant}
+      nil -> {:error, :assistant_not_found}
+    end
+  end
+
+  defp active_owner_assistant(_owner_attrs, _surface), do: {:error, :unsupported_surface}
 
   defp ensure_workflow_owner(owner_attrs, %Workflow{} = workflow) do
     if owner_matches?(owner_attrs, workflow), do: :ok, else: {:error, :not_found}

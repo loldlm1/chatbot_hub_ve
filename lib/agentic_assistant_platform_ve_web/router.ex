@@ -124,6 +124,7 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
       live "/tenants", TenantsLive.Index
       live "/organizations", OrganizationsLive.Index
       live "/organizations/:organization_id", OrganizationsLive.Show
+      live "/organizations/:organization_id/workflows", WorkflowBuilder.OrganizationLive
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
       live "/runtime/models", Runtime.ModelsLive
@@ -148,6 +149,10 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
       live "/tenants/:tenant_id/llm-operations",
            TenantWorkspace.LLMOperationsLive,
            :llm_operations
+
+      live "/tenants/:tenant_id/workflows",
+           WorkflowBuilder.TenantLive,
+           :workflows
 
       live "/tenants/:tenant_id/knowledge/catalog",
            TenantWorkspace.Knowledge.CatalogLive.Index,

@@ -251,6 +251,38 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
              )
   end
 
+  test "context fetches workflow versions only inside owner scope" do
+    scope = scope_fixture()
+    other_scope = scope_fixture()
+    workflow = workflow_fixture(scope)
+    version = workflow_version_fixture(scope, workflow)
+
+    assert AgenticWorkflows.get_version(scope, workflow, version.public_id).id == version.id
+    assert AgenticWorkflows.get_version(other_scope, workflow, version.public_id) == nil
+    assert AgenticWorkflows.get_version(scope, workflow, "wfv_missing") == nil
+  end
+
+  test "context returns active assignment summaries without creating assistants" do
+    tenant = tenant_fixture()
+    scope = AgenticAssistantPlatformVe.Tenants.scope_for_tenant(tenant)
+
+    assert {:error, :assistant_not_found} =
+             AgenticWorkflows.active_assignment_summary(scope, "storefront", "development")
+
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope)
+    version = workflow_version_fixture(runtime_scope, workflow)
+    assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert {:ok, summary} =
+             AgenticWorkflows.active_assignment_summary(scope, "storefront", "development")
+
+    assert summary.id == assignment.id
+    assert summary.workflow.id == workflow.id
+    assert summary.workflow_version.id == version.id
+    assert summary.assistant.id == runtime_scope.assistant_id
+  end
+
   test "tenant activation resolves the active workflow version and rejects unsupported states" do
     tenant = tenant_fixture()
     runtime_scope = tenant_runtime_scope_fixture(tenant)
