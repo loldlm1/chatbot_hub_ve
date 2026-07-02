@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.VersionDiff
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
   alias AgenticAssistantPlatformVe.Assistants.Assistant
@@ -167,6 +168,22 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   end
 
   def get_version(_owner_scope, %Workflow{}, _public_id), do: nil
+
+  def diff_versions(owner_scope, %Workflow{} = workflow, base_public_id, compare_public_id)
+      when is_binary(base_public_id) and is_binary(compare_public_id) do
+    with %WorkflowVersion{} = base_version <-
+           get_version(owner_scope, workflow, base_public_id),
+         %WorkflowVersion{} = compare_version <-
+           get_version(owner_scope, workflow, compare_public_id) do
+      VersionDiff.compare_versions(base_version, compare_version)
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def diff_versions(_owner_scope, %Workflow{}, _base_public_id, _compare_public_id),
+    do: {:error, :not_found}
 
   def active_assignment_summary(owner_scope, surface, environment \\ "development", opts \\ []) do
     surface = normalize_string(surface)

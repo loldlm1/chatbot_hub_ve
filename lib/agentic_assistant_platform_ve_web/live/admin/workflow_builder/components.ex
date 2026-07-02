@@ -417,6 +417,211 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     """
   end
 
+  attr :versions, :list, required: true
+  attr :selected_workflow, :any, default: nil
+  attr :selected_version, :any, default: nil
+  attr :base_version, :any, default: nil
+  attr :compare_version, :any, default: nil
+  attr :diff, :map, default: nil
+  attr :diff_error, :string, default: nil
+
+  def version_diff_review(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-version-diff>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Version diff
+          </p>
+          <h2 class="mt-1 font-semibold">Review safe changes before activation</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            Compares structured projections only. Raw JSON, prompt bodies, tool payloads, and
+            provider payloads are not part of this diff.
+          </p>
+        </div>
+        <.status
+          :if={@diff}
+          value={if(@diff.summary.same_version?, do: "same version", else: "comparison")}
+          compact
+        />
+      </div>
+
+      <p :if={!@selected_workflow} class="mt-4 text-sm leading-6 text-base-content/70">
+        Select a workflow to compare versions.
+      </p>
+
+      <p
+        :if={@selected_workflow && @versions == []}
+        class="mt-4 text-sm leading-6 text-base-content/70"
+      >
+        This workflow has no versions available for comparison.
+      </p>
+
+      <form
+        :if={@selected_workflow && @versions != []}
+        id="workflow-version-diff-form"
+        phx-change="select_diff_versions"
+        class="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+      >
+        <input type="hidden" name="workflow" value={@selected_workflow.public_id} />
+        <input
+          :if={@selected_version}
+          type="hidden"
+          name="version"
+          value={@selected_version.public_id}
+        />
+
+        <label class="form-control min-w-0">
+          <span class="label font-semibold">Base version</span>
+          <select name="base_version" class="select select-bordered w-full">
+            <option
+              :for={version <- @versions}
+              value={version.public_id}
+              selected={selected_version?(@base_version, version)}
+            >
+              {version_option_label(version)}
+            </option>
+          </select>
+        </label>
+
+        <label class="form-control min-w-0">
+          <span class="label font-semibold">Comparison version</span>
+          <select name="compare_version" class="select select-bordered w-full">
+            <option
+              :for={version <- @versions}
+              value={version.public_id}
+              selected={selected_version?(@compare_version, version)}
+            >
+              {version_option_label(version)}
+            </option>
+          </select>
+        </label>
+
+        <div class="flex items-end">
+          <p class="rounded-md border border-base-300 bg-base-200/30 p-3 text-xs leading-5 text-base-content/65">
+            Query params preserve this comparison across refresh and browser navigation.
+          </p>
+        </div>
+      </form>
+
+      <div :if={@diff_error} class="mt-4 rounded-md border border-error/30 bg-error/10 p-3 text-sm">
+        {@diff_error}
+      </div>
+
+      <div :if={@diff} class="mt-5 space-y-4">
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <.summary_item label="Added" value={@diff.summary.added_count} />
+          <.summary_item label="Removed" value={@diff.summary.removed_count} />
+          <.summary_item label="Changed" value={@diff.summary.changed_count} />
+          <.summary_item label="Unchanged" value={@diff.summary.unchanged_count} />
+          <.summary_item label="Activation relevant" value={@diff.summary.activation_relevant_count} />
+        </div>
+
+        <div
+          :if={@diff.summary.same_version?}
+          class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm leading-6 text-base-content/70"
+        >
+          The same workflow version is selected on both sides. No review changes are expected.
+        </div>
+
+        <div class="space-y-3">
+          <details
+            :for={group <- @diff.groups}
+            class="rounded-md border border-base-300 bg-base-200/20"
+            open={diff_group_changed?(group)}
+          >
+            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4">
+              <span class="min-w-0">
+                <span class="block break-words font-semibold">{group.label}</span>
+                <span class="mt-1 block text-xs text-base-content/60">
+                  {diff_group_count(group)} changed · {group.unchanged_count} unchanged
+                </span>
+              </span>
+              <span class="flex flex-wrap gap-2">
+                <.status
+                  :if={group.activation_relevant?}
+                  value="activation relevant"
+                  compact
+                />
+                <.status
+                  value={if(diff_group_changed?(group), do: "changed", else: "unchanged")}
+                  compact
+                />
+              </span>
+            </summary>
+
+            <div class="grid gap-3 border-t border-base-300 p-4 xl:grid-cols-3">
+              <.diff_item_list title="Added" items={group.added} tone="success" />
+              <.diff_item_list title="Removed" items={group.removed} tone="warning" />
+
+              <div class="min-w-0">
+                <h4 class="text-sm font-semibold">Changed</h4>
+                <p
+                  :if={group.changed == []}
+                  class="mt-2 rounded-md border border-dashed border-base-300 bg-base-100 p-3 text-sm text-base-content/65"
+                >
+                  No changed entries.
+                </p>
+                <ul :if={group.changed != []} class="mt-2 space-y-2">
+                  <li
+                    :for={change <- group.changed}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <p class="break-all font-semibold">{change.label}</p>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      Fields: {compact_join(change.fields)}
+                    </p>
+                    <dl class="mt-2 space-y-2 text-xs">
+                      <div>
+                        <dt class="font-semibold text-base-content/60">Before</dt>
+                        <dd class="break-words text-base-content/75">{change.before}</dd>
+                      </div>
+                      <div>
+                        <dt class="font-semibold text-base-content/60">After</dt>
+                        <dd class="break-words text-base-content/75">{change.after}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :items, :list, required: true
+  attr :tone, :string, default: "neutral"
+
+  def diff_item_list(assigns) do
+    ~H"""
+    <div class="min-w-0">
+      <h4 class="text-sm font-semibold">{@title}</h4>
+      <p
+        :if={@items == []}
+        class="mt-2 rounded-md border border-dashed border-base-300 bg-base-100 p-3 text-sm text-base-content/65"
+      >
+        No {String.downcase(@title)} entries.
+      </p>
+      <ul :if={@items != []} class="mt-2 space-y-2">
+        <li
+          :for={item <- @items}
+          class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="break-all font-semibold">{item.label}</span>
+            <.status value={@tone} compact />
+          </div>
+          <p class="mt-1 break-words text-xs text-base-content/65">{item.value}</p>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
   attr :projection, :map, default: nil
 
   def workflow_projection_preview(assigns) do
@@ -709,6 +914,25 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
 
   defp selected_version?(nil, _version), do: false
   defp selected_version?(selected, version), do: selected.id == version.id
+
+  defp version_option_label(version) do
+    label =
+      [version.version_label, version.validation_status]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" · ")
+
+    case label do
+      "" -> "Version #{version.version_number}"
+      label -> "Version #{version.version_number} · #{label}"
+    end
+  end
+
+  defp diff_group_changed?(group), do: diff_group_count(group) > 0
+
+  defp diff_group_count(group) do
+    length(group.added) + length(group.removed) + length(group.changed)
+  end
 
   defp compiler_label(version) do
     [version.compiler_name, version.compiler_version]

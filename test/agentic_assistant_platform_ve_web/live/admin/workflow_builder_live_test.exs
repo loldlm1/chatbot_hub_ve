@@ -161,6 +161,61 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert html =~ version.public_id
   end
 
+  test "version diff query params render safe structured comparison", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Diff Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "diff_workflow", name: "Diff Workflow")
+    base = workflow_version_fixture(scope, workflow, version_label: "Base")
+
+    compare =
+      workflow_version_fixture(scope, workflow,
+        version_label: "Compare",
+        context_memory_policy: changed_context_policy()
+      )
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}")
+
+    html =
+      render_patch(
+        view,
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{compare.public_id}&base_version=#{base.public_id}&compare_version=#{compare.public_id}"
+      )
+
+    assert html =~ "Version diff"
+    assert html =~ "Policies and limits"
+    assert html =~ "Activation relevant"
+    assert html =~ "top_k"
+    refute html =~ "raw_prompt"
+    refute html =~ "provider_response"
+    refute html =~ "tool_result"
+  end
+
+  test "invalid version diff params fail closed with safe message", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Invalid Diff Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "invalid_diff", name: "Invalid Diff")
+    version = workflow_version_fixture(scope, workflow)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}")
+
+    html =
+      render_patch(
+        view,
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}&base_version=wfv_missing&compare_version=#{version.public_id}"
+      )
+
+    assert html =~ "Selected base version is unavailable for this workflow."
+    refute html =~ "Workflow version comparison is unavailable."
+  end
+
   test "tenant builder validates pasted source bundle and records safe audit event", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture()
@@ -324,6 +379,15 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
         option(overrides, :compiled_workflow_json_text, Jason.encode!(compiled_json)),
       "persist_invalid" => option(overrides, :persist_invalid, "false")
     }
+  end
+
+  defp changed_context_policy do
+    sidecar = fixture_json!("planned_tool_answer.sidecar.json")
+    compiled = fixture_json!("planned_tool_answer.compiled.example.json")
+
+    sidecar
+    |> context_memory_policy_fixture(compiled)
+    |> put_in(["retrieval", "top_k"], 9)
   end
 
   defp option(opts, key, default) when is_list(opts), do: Keyword.get(opts, key, default)

@@ -67,6 +67,27 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     end
   end
 
+  def handle_event("select_diff_versions", params, socket) do
+    query =
+      %{
+        "workflow" => params["workflow"],
+        "version" => params["version"],
+        "base_version" => params["base_version"],
+        "compare_version" => params["compare_version"]
+      }
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
+      |> URI.encode_query()
+
+    path =
+      case query do
+        "" -> socket.assigns.owner_path
+        query -> "#{socket.assigns.owner_path}?#{query}"
+      end
+
+    {:noreply, push_patch(socket, to: path)}
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -131,6 +152,16 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
           />
           <.version_summary version={@selected_version} />
         </div>
+
+        <.version_diff_review
+          versions={@versions}
+          selected_workflow={@selected_workflow}
+          selected_version={@selected_version}
+          base_version={@diff_base_version}
+          compare_version={@diff_compare_version}
+          diff={@version_diff}
+          diff_error={@version_diff_error}
+        />
 
         <.workflow_projection_preview projection={@workflow_projection} />
       </div>
@@ -208,6 +239,19 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     selected_workflow = selected_workflow(workflows, params["workflow"])
     versions = versions(socket.assigns.organization, selected_workflow)
     selected_version = selected_version(versions, params["version"])
+
+    {diff_base_version, diff_compare_version, selection_error} =
+      diff_selection(versions, selected_version, params)
+
+    {version_diff, version_diff_error} =
+      version_diff(
+        socket.assigns.organization,
+        selected_workflow,
+        diff_base_version,
+        diff_compare_version,
+        selection_error
+      )
+
     {active_assignment, assignment_error} = active_assignment(socket.assigns.organization)
 
     socket
@@ -216,6 +260,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     |> assign(:versions, versions)
     |> assign(:selected_version, selected_version)
     |> assign(:workflow_projection, WorkflowProjection.from_version(selected_version))
+    |> assign(:diff_base_version, diff_base_version)
+    |> assign(:diff_compare_version, diff_compare_version)
+    |> assign(:version_diff, version_diff)
+    |> assign(:version_diff_error, version_diff_error)
     |> assign(:valid_version_count, Enum.count(versions, &(&1.validation_status == "valid")))
     |> assign(:active_assignment, active_assignment)
     |> assign(:assignment_error, assignment_error)
@@ -241,6 +289,71 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
   end
 
   defp selected_version(versions, _public_id), do: List.first(versions)
+
+  defp diff_selection([], _selected_version, _params), do: {nil, nil, nil}
+
+  defp diff_selection(versions, selected_version, params) do
+    base_public_id = params["base_version"]
+    compare_public_id = params["compare_version"]
+
+    base_version =
+      selected_diff_version(
+        versions,
+        base_public_id,
+        default_base_version(versions, selected_version)
+      )
+
+    compare_version =
+      selected_diff_version(versions, compare_public_id, selected_version || List.first(versions))
+
+    error =
+      cond do
+        present?(base_public_id) and is_nil(base_version) ->
+          "Selected base version is unavailable for this workflow."
+
+        present?(compare_public_id) and is_nil(compare_version) ->
+          "Selected comparison version is unavailable for this workflow."
+
+        true ->
+          nil
+      end
+
+    {base_version, compare_version, error}
+  end
+
+  defp selected_diff_version(versions, public_id, default) do
+    if present?(public_id), do: Enum.find(versions, &(&1.public_id == public_id)), else: default
+  end
+
+  defp default_base_version([], _selected_version), do: nil
+
+  defp default_base_version(versions, nil), do: List.first(versions)
+
+  defp default_base_version(versions, selected_version) do
+    Enum.find(versions, &(&1.id != selected_version.id)) || selected_version
+  end
+
+  defp version_diff(_organization, _workflow, _base_version, _compare_version, error)
+       when is_binary(error),
+       do: {nil, error}
+
+  defp version_diff(_organization, nil, _base_version, _compare_version, _error), do: {nil, nil}
+  defp version_diff(_organization, _workflow, nil, _compare_version, _error), do: {nil, nil}
+  defp version_diff(_organization, _workflow, _base_version, nil, _error), do: {nil, nil}
+
+  defp version_diff(organization, workflow, base_version, compare_version, _error) do
+    case AgenticWorkflows.diff_versions(
+           organization,
+           workflow,
+           base_version.public_id,
+           compare_version.public_id
+         ) do
+      {:ok, diff} -> {diff, nil}
+      {:error, _reason} -> {nil, "Workflow version comparison is unavailable."}
+    end
+  end
+
+  defp present?(value), do: is_binary(value) and value != ""
 
   defp active_assignment(organization) do
     case AgenticWorkflows.active_assignment_summary(organization, @surface, @environment,
