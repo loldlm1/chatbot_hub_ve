@@ -22,6 +22,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
              "assistant_turn_plan",
              "assistant_answer"
            ]
+
+    assert [grant] = workflow.tool_grants
+    assert grant.id == "grant.storefront_catalog_read_only"
+    assert grant.side_effect_class == "read_only"
+    assert grant.approval_required == false
+    assert Map.fetch!(workflow.tool_grant_index, grant.id) == grant
+
+    assert Enum.map(grant.tools, & &1["name"]) == [
+             "search_catalog",
+             "search_products",
+             "get_product_context",
+             "get_live_facts"
+           ]
   end
 
   test "rejects the docs compiled fixture while it remains example-only" do
@@ -103,6 +116,43 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
 
     assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
     assert_issue(issues, "schema_ref_not_found")
+  end
+
+  test "rejects missing compiled tool grants before execution" do
+    compiled = Map.delete(runtime_safe_compiled_workflow_fixture(), "tool_grants")
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "invalid_tool_grant")
+    assert_issue(issues, "unknown_tool_grant_ref")
+  end
+
+  test "rejects unknown compiled tool grant refs before execution" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> update_node("tool_orchestrator", &Map.put(&1, "tool_grant_ref", "grant.unknown"))
+      |> update_node("execute_tools", &Map.put(&1, "tool_grant_ref", "grant.unknown"))
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "unknown_tool_grant_ref")
+  end
+
+  test "rejects compiled tool grant schema hash mismatches" do
+    compiled =
+      update_in(runtime_safe_compiled_workflow_fixture(), ["tool_grants"], fn [grant | rest] ->
+        [put_in(grant, ["tools", Access.at(0), "schema_hash"], String.duplicate("0", 64)) | rest]
+      end)
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "tool_schema_hash_mismatch")
+  end
+
+  test "rejects execute_tools side-effect mismatches" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> update_node("execute_tools", &Map.put(&1, "side_effect_class", "write"))
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "tool_side_effect_class_mismatch")
   end
 
   test "rejects unknown predicate paths before execution" do

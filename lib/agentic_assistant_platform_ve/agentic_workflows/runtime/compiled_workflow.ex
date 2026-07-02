@@ -18,6 +18,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow d
     :edges,
     :node_index,
     :schema_definitions,
+    :tool_grants,
+    :tool_grant_index,
     :context_mappings,
     :audit_projection
   ]
@@ -32,6 +34,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow d
     :edges,
     :node_index,
     :schema_definitions,
+    :tool_grants,
+    :tool_grant_index,
     :context_mappings,
     :audit_projection
   ]

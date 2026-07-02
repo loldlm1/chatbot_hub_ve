@@ -12,6 +12,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Condition
@@ -28,6 +29,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   def compile(%{} = compiled_json) do
     {schema_definitions, schema_issues} = schema_definitions(compiled_json)
+    {tool_grants, tool_grant_issues} = tool_grants(compiled_json)
     {nodes, node_issues} = nodes(compiled_json)
     {edges, edge_issues} = edges(compiled_json, nodes)
 
@@ -41,6 +43,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
       |> base_issues()
       |> Kernel.++(source_manifest_issues(compiled_json))
       |> Kernel.++(execution_issues(compiled_json, edges))
+      |> Kernel.++(tool_grant_issues)
+      |> Kernel.++(tool_grant_ref_issues(nodes, tool_grants))
       |> Kernel.++(node_issues)
       |> Kernel.++(edge_issues)
       |> Kernel.++(validation_issues)
@@ -58,6 +62,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
          edges: edges,
          node_index: Map.new(nodes, &{&1.id, &1}),
          schema_definitions: schema_definitions,
+         tool_grants: tool_grants,
+         tool_grant_index: Map.new(tool_grants, &{&1.id, &1}),
          context_mappings: value(compiled_json, "context_mappings", []),
          audit_projection: value(compiled_json, "audit_projection", %{})
        }}
@@ -181,6 +187,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   defp schema_definitions(_compiled_json),
     do: {[], [issue("schema_ref_not_found", "#/schema_definitions")]}
+
+  defp tool_grants(%{"tool_grants" => grants}) when is_list(grants) do
+    ToolGrant.normalize_many(grants)
+  end
+
+  defp tool_grants(_compiled_json),
+    do: {[], [issue("invalid_tool_grant", "#/tool_grants")]}
 
   defp normalize_schema_definition(%{"source" => "app_managed", "name" => name} = attrs) do
     with {:ok, %SchemaDefinition{} = definition} <- SchemaRegistry.fetch_app_managed(name),
@@ -427,6 +440,65 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
     edge_issues ++ mapping_issues
   end
+
+  defp tool_grant_ref_issues(nodes, tool_grants) do
+    grant_index = Map.new(tool_grants, &{&1.id, &1})
+
+    nodes
+    |> Enum.flat_map(&node_grant_ref_issues(&1, grant_index))
+  end
+
+  defp node_grant_ref_issues(%Node{kind: "agent", agent_type: "tools"} = node, grant_index) do
+    grant_ref_issue(node, grant_index)
+  end
+
+  defp node_grant_ref_issues(
+         %Node{kind: "operation", operation_type: "execute_tools"} = node,
+         grant_index
+       ) do
+    node
+    |> grant_ref_issue(grant_index)
+    |> Kernel.++(operation_grant_issues(node, grant_index))
+  end
+
+  defp node_grant_ref_issues(_node, _grant_index), do: []
+
+  defp grant_ref_issue(%Node{tool_grant_ref: nil} = node, _grant_index) do
+    [issue("missing_tool_grant_ref", "#/nodes/#{safe_path_part(node.id)}/tool_grant_ref")]
+  end
+
+  defp grant_ref_issue(%Node{tool_grant_ref: grant_ref} = node, grant_index) do
+    if Map.has_key?(grant_index, grant_ref) do
+      []
+    else
+      [issue("unknown_tool_grant_ref", "#/nodes/#{safe_path_part(node.id)}/tool_grant_ref")]
+    end
+  end
+
+  defp operation_grant_issues(
+         %Node{tool_grant_ref: grant_ref, side_effect_class: side_effect_class} = node,
+         grant_index
+       )
+       when is_binary(grant_ref) do
+    case Map.fetch(grant_index, grant_ref) do
+      {:ok, %ToolGrant{side_effect_class: ^side_effect_class}}
+      when is_binary(side_effect_class) ->
+        []
+
+      {:ok, %ToolGrant{}} ->
+        [
+          issue(
+            "tool_side_effect_class_mismatch",
+            "#/nodes/#{safe_path_part(node.id)}/side_effect_class"
+          )
+        ]
+
+      :error ->
+        []
+    end
+  end
+
+  defp operation_grant_issues(_node, _grant_index), do: []
 
   defp graph_has_cycle?(edges) do
     adjacency =

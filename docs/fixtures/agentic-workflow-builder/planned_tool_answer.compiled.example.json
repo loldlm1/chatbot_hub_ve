@@ -53,6 +53,41 @@
       "audit_projection": "final_answer_public_metadata"
     }
   ],
+  "tool_grants": [
+    {
+      "id": "grant.storefront_catalog_read_only",
+      "side_effect_class": "read_only",
+      "approval_required": false,
+      "tools": [
+        {
+          "name": "search_catalog",
+          "schema_version": "storefront_catalog_search_v1",
+          "schema_hash": "4965e341f93899fcc4fb29f61f838dfb6ba027071538bf1239d854ee14eba40d",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "search_products",
+          "schema_version": "catalog_product_search_v1",
+          "schema_hash": "906474e582924c85e338bfa8a94b02bbde9c7dbb460e94a25c9f100ce0a920cb",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "get_product_context",
+          "schema_version": "catalog_product_context_v1",
+          "schema_hash": "e74d5846feae0024623f4988a5da5c048f35a7ace882c47a84a71832958e218d",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        },
+        {
+          "name": "get_live_facts",
+          "schema_version": "catalog_live_facts_v1",
+          "schema_hash": "056fcfe27eca56b8ff5803f351660e3b3c0c5d89528d3c8b8741b902e34334e4",
+          "source": "AgenticAssistantPlatformVe.LLM.Tools"
+        }
+      ],
+      "argument_policy": "validate_before_execution",
+      "result_projection": "safe_tool_metadata"
+    }
+  ],
   "execution": {
     "start_node_id": "turn_start",
     "terminal_node_ids": [
