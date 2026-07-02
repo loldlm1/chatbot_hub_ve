@@ -57,6 +57,28 @@ Phase 54 architecture references:
 - `docs/db-architecture-v1.md`
 - `docs/diagrams/phase-54/`
 
+## Phase 63 Workflow Context Policy
+
+Phase 63 makes context assembly, AgentMemory participation, recent-message
+windows, compaction, RAG retrieval, organization knowledge scope, manifest
+projection, and workflow state explicit workflow policy. The policy is
+graph-visible metadata for validation, admin preview, simulation, evals, and
+the shadow runtime. It is not prompt prose and it is not runtime authority for
+tenant expansion.
+
+`AgenticWorkflows.ContextPolicy` normalizes the committed sidecar and compiled
+workflow policy shape into safe workflow-version metadata. The shadow runtime
+compiler stores the normalized aggregate on
+`AgenticWorkflows.Runtime.CompiledWorkflow` and exposes safe trace keys such as
+`context_policy_ref`, `memory_write_executable`, `selected_memory_layers`,
+`retrieval_scope_mode`, `retrieval_top_k`, `organization_scope_mode`, and
+`prompt_content_visibility`.
+
+Live chat still uses the current `planned_tool_answer` runtime path. Phase 63
+does not route storefront chat through persisted workflow assignments, does not
+call RAG or AgentMemory from the generic graph engine, and does not authorize
+durable memory writes from workflow artifacts.
+
 ## Phase 51 Admin Baseline
 
 The pre-redesign route, read, mutation, role, tenant-scope, evidence, and

@@ -190,6 +190,27 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
     assert Enum.any?(report["errors"], &(&1["code"] == "retrieval_scope_expansion_forbidden"))
   end
 
+  test "detects prompt-content visibility expansion" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(
+        ["compiled_workflow_json", "context_policy", "prompt_content_visibility"],
+        "prompt_bodies"
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "invalid_context_policy"))
+  end
+
+  test "detects retrieval top-k above the contract cap" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["compiled_workflow_json", "context_policy", "retrieval", "top_k"], 20)
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "invalid_retrieval_policy"))
+  end
+
   test "detects executable memory writes" do
     bundle =
       canonical_source_bundle()

@@ -70,6 +70,14 @@ Rules:
   organization.
 - Disabled organizations, assistants, scopes, or memberships cannot authorize
   retrieval.
+- Agentic Workflow Builder artifacts may declare the
+  `explicit_knowledge_scope_only` policy, but they cannot include tenant IDs,
+  tenant public IDs, tenant allowlists, or global tenant search flags as
+  authority.
+- Runtime allowed tenant IDs are derived from the trusted organization
+  assistant `RuntimeScope` and active knowledge-scope memberships, not from
+  model output, workflow sidecars, compiled artifacts, tool-call arguments, or
+  browser payloads.
 
 ### Organization Widget
 

@@ -5,6 +5,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace
+  alias AgenticAssistantPlatformVe.Assistants
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
 
   test "loads and compiles an active tenant workflow version" do
     runtime_scope = tenant_runtime_scope_fixture()
@@ -62,6 +64,36 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
 
     assert loaded.assignment.id == assignment.id
     assert loaded.workflow_version.public_id == version.public_id
+  end
+
+  test "organization loader keeps knowledge-scope tenants in runtime scope only" do
+    organization = organization_fixture()
+    member_tenant = tenant_fixture()
+    outside_tenant = tenant_fixture()
+    organization_tenant_fixture(organization, member_tenant)
+    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, member_tenant.id)
+
+    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
+    assert runtime_scope.allowed_tenant_ids == [member_tenant.id]
+
+    workflow = organization_workflow_fixture(organization)
+
+    version =
+      workflow_version_fixture(organization, workflow, runtime_safe_version_attrs(workflow))
+
+    _assignment = assignment_fixture(runtime_scope, version, "organization_catalog")
+
+    assert {:ok, loaded} =
+             Loader.load_active(runtime_scope, "organization_catalog", "development")
+
+    context_policy = loaded.compiled_workflow.context_policy
+    assert context_policy["organization_scope"]["mode"] == "explicit_knowledge_scope_only"
+    assert context_policy["organization_scope"]["scope_source"] == "trusted_runtime_scope"
+    refute deep_has_key?(context_policy, "allowed_tenant_ids")
+    refute inspect(context_policy) =~ member_tenant.public_id
+    refute inspect(context_policy) =~ outside_tenant.public_id
   end
 
   test "missing and cross-owner assignments return generic not found" do
@@ -238,4 +270,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
     assert is_map(runtime_metadata["loop_counts"])
     refute inspect(metadata) =~ "private"
   end
+
+  defp deep_has_key?(%{} = map, key) do
+    Enum.any?(map, fn
+      {^key, _value} -> true
+      {_key, value} -> deep_has_key?(value, key)
+    end)
+  end
+
+  defp deep_has_key?(values, key) when is_list(values),
+    do: Enum.any?(values, &deep_has_key?(&1, key))
+
+  defp deep_has_key?(_value, _key), do: false
 end

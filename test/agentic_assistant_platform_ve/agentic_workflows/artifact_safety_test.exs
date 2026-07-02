@@ -40,4 +40,29 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafetyTest do
 
     assert ArtifactSafety.unsafe_path(payload) == ["metadata", "note", "value"]
   end
+
+  test "rejects unsafe Phase 63 context artifact keys" do
+    unsafe_keys = ~w(
+      authorization
+      credential
+      hidden_reasoning
+      provider_request
+      provider_response
+      raw_message
+      raw_prompt
+      reasoning_content
+      reasoning_trace
+      secret
+      token
+      token_digest
+      tool_args
+      tool_result
+      transcript
+    )
+
+    for key <- unsafe_keys do
+      payload = %{"context_policy" => %{key => "private"}}
+      assert ["context_policy", ^key] = ArtifactSafety.unsafe_path(payload)
+    end
+  end
 end

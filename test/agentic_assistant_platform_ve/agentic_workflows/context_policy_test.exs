@@ -17,6 +17,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicyTest do
     assert ArtifactSafety.safe?(summary)
   end
 
+  test "tenant storefront policy is owner-derived and carries no tenant allowlist" do
+    assert {summary, []} = ContextPolicy.normalize_bundle(sidecar(), compiled())
+
+    assert summary["retrieval"]["scope"] == "owner_derived"
+    assert summary["retrieval"]["scope_source"] == "trusted_runtime_scope"
+    assert summary["organization_scope"]["allow_artifact_tenant_ids"] == false
+    assert summary["organization_scope"]["allow_global_tenant_search"] == false
+    refute deep_has_key?(summary, "allowed_tenant_ids")
+    refute deep_has_key?(summary, "tenant_ids")
+    refute deep_has_key?(summary, "tenant_public_ids")
+  end
+
   test "rejects non metadata-only prompt visibility" do
     compiled =
       compiled()
@@ -60,6 +72,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicyTest do
     assert Enum.any?(issues, &(&1.code == code and &1.path == path)),
            "expected #{code} at #{path}, got: #{inspect(issues)}"
   end
+
+  defp deep_has_key?(%{} = map, key) do
+    Enum.any?(map, fn
+      {^key, _value} -> true
+      {_key, value} -> deep_has_key?(value, key)
+    end)
+  end
+
+  defp deep_has_key?(values, key) when is_list(values),
+    do: Enum.any?(values, &deep_has_key?(&1, key))
+
+  defp deep_has_key?(_value, _key), do: false
 
   defp sidecar, do: fixture_json!("planned_tool_answer.sidecar.json")
   defp compiled, do: fixture_json!("planned_tool_answer.compiled.example.json")

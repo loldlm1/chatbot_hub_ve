@@ -19,6 +19,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.RetrievalPolicyTest do
     assert ArtifactSafety.safe?(summary)
   end
 
+  test "organization policy declares explicit knowledge scope without artifact tenants" do
+    policy = context_policy()
+
+    assert {:ok, summary} =
+             RetrievalPolicy.normalize(policy["retrieval"], policy["organization_scope"])
+
+    assert summary["organization_scope"]["mode"] == "explicit_knowledge_scope_only"
+    assert summary["organization_scope"]["scope_source"] == "trusted_runtime_scope"
+    refute Map.has_key?(summary["organization_scope"], "allowed_tenant_ids")
+    refute Map.has_key?(summary["organization_scope"], "tenant_public_ids")
+  end
+
   test "rejects top-k above the Phase 63 contract cap" do
     policy =
       context_policy()
@@ -57,6 +69,21 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.RetrievalPolicyTest do
       issues,
       "retrieval_scope_expansion_forbidden",
       "#/context_policy/organization_scope/allow_global_tenant_search"
+    )
+  end
+
+  test "rejects artifact-provided tenant public ids in organization policy" do
+    policy =
+      context_policy()
+      |> put_in(["organization_scope", "tenant_public_ids"], ["tn_public"])
+
+    assert {:error, issues} =
+             RetrievalPolicy.normalize(policy["retrieval"], policy["organization_scope"])
+
+    assert_issue(
+      issues,
+      "retrieval_scope_expansion_forbidden",
+      "#/context_policy/organization_scope/tenant_public_ids"
     )
   end
 

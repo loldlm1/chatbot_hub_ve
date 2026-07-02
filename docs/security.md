@@ -181,6 +181,27 @@ integration APIs, admin APIs, or e-commerce source APIs.
   and sanitized rejected-candidate reasons; they must not become raw transcript
   or prompt viewers.
 
+## Agentic Workflow Policy Boundary
+
+- Workflow artifacts may declare context, memory, retrieval, organization
+  scope, manifest projection, and workflow-state policy only as safe metadata.
+  They must not contain raw prompts, raw messages, raw transcripts, provider
+  payloads, tool payloads, credentials, tokens, authorization headers, token
+  digests, hidden reasoning, or unrestricted customer content.
+- Workflow artifacts must not authorize retrieval scope expansion. Tenant IDs,
+  tenant public IDs, allowed-tenant lists, and global tenant search are derived
+  only from trusted runtime scope and active organization knowledge scopes.
+- Durable AgentMemory writes remain on the completed-safe-turn AgentMemory
+  ingestion, reasoning, validation, and acceptance path. Phase 63 workflow
+  policy keeps `memory_write_executable` false in compiled and trace metadata.
+- Tool grants remain subordinate to retrieval policy. A read-only catalog tool
+  grant is executable in the shadow runtime only when the compiled retrieval
+  policy still derives scope from trusted runtime state.
+- Safe workflow traces may expose bounded refs, enum decisions, counts, hashes,
+  status labels, selected node/edge IDs, and policy refs. They must not expose
+  prompt bodies, raw context, raw queries, tenant database IDs, tool arguments,
+  tool results, provider bodies, credentials, tokens, or hidden reasoning.
+
 ## LLM Boundary
 
 - Controllers, `Chat`, jobs, and future RAG modules must call platform-owned `AgenticAssistantPlatformVe.LLM` contracts, not provider SDKs directly.

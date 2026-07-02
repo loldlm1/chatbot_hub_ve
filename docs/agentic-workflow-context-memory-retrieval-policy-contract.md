@@ -258,9 +258,9 @@ routing state, validation status, and terminal state remain authoritative.
 
 ## Runtime And Trace Policy
 
-Phase 63 runtime integration is shadow-only. It should compile normalized
-context policy into `AgenticWorkflows.Runtime.CompiledWorkflow` and expose safe
-policy decisions through `AgenticWorkflows.Runtime.Trace`.
+Phase 63 runtime integration is shadow-only. It compiles normalized context
+policy into `AgenticWorkflows.Runtime.CompiledWorkflow` and exposes safe policy
+decisions through `AgenticWorkflows.Runtime.Trace`.
 
 Trace metadata may include:
 
@@ -291,8 +291,9 @@ usable only inside the trusted tenant or organization runtime scope and active
 knowledge-scope rules. Model tool calls and tool arguments must not expand
 retrieval scope.
 
-Phase 63 may attach context and retrieval policy refs to tool authorization
-metadata. It must not add new side-effecting tools or approval decisions.
+Phase 63 attaches context and retrieval policy refs to shadow tool
+authorization metadata. It does not add new side-effecting tools or approval
+decisions.
 
 ## Phase 63 Boundary
 

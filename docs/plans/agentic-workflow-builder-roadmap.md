@@ -600,22 +600,39 @@ Still deferred:
 
 ### Phase 63: Context, Memory, And Retrieval Policy Integration
 
-Planned child plan:
+Completed child plan:
 `docs/archive/phase-63-agentic-workflow-context-memory-policy-plan.md`
 
-Goal:
+Completed output:
 
-- make AgentMemory, compaction, retrieval, recent messages, and workflow state
-  explicit graph-visible policies
-- keep memory writes out of arbitrary planner outputs
-- enforce tenant and organization knowledge scopes
-- keep prompt manifests safe and hash-based
+- context, memory, retrieval, organization-scope, manifest-projection, and
+  workflow-state policy contract documented and added to source-bundle and
+  compiled-workflow schemas
+- canonical `planned_tool_answer` sidecar, compiled example, validation report,
+  and Mermaid audit label updated with safe Phase 63 policy metadata
+- policy normalization modules added for context, memory, retrieval, and
+  manifest projection, with source-bundle validation issue codes for unsafe or
+  expanding policy
+- valid workflow-version creation now stores normalized safe
+  `context_memory_policy` metadata
+- shadow runtime compiler now carries normalized policy metadata on
+  `CompiledWorkflow`
+- shadow `assemble_context`, runtime traces, loader checks, and tool
+  authorization metadata now expose bounded policy decisions without raw
+  context or tenant-scope authority
+- focused tests cover tenant storefront policy, organization knowledge-scope
+  boundaries, unsafe artifact regressions, compiler behavior, loader behavior,
+  authorizer intersection, trace projection, and unchanged live chat runtime
 
-Demoable output:
+Still deferred:
 
-- context-policy node for tenant storefront workflow
-- organization knowledge-scope policy example
-- memory read/write policy examples
+- default live chat migration to persisted workflow assignments
+- admin builder upload, preview, diff, activation, rollback, and simulation UI
+- prompt-body editing, eval gates, rollout gates, canary controls, and kill
+  switches
+- production or staging bootstrap seed for `planned_tool_answer`
+- cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, and money movement tools
 
 ### Phase 64: Admin Builder UX, Preview, Upload, And Diff
 
