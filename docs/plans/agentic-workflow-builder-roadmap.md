@@ -562,6 +562,11 @@ Demoable output:
 - rejected unauthorized tool-call example
 - approval-gated future admin tool example
 
+Approval-gated examples are Phase 62 metadata only. They must remain
+non-executable until a later child plan defines approval persistence, reviewer
+authorization, audit events, idempotency, expiry, revocation, replay
+protection, rollout gates, and operator UI.
+
 ### Phase 63: Context, Memory, And Retrieval Policy Integration
 
 Planned child plan:
@@ -712,8 +717,10 @@ implementation:
 - which Mermaid subset is allowed and how strict the parser should be
 - how much topology freedom the first MVP allows beyond the current
   `planned_tool_answer` template
-- when future admin CRUD tools enter scope, and which approval model is
-  required before any side-effecting action
+- when future admin CRUD tools enter scope, which approval request data model
+  and reviewer authorization rules are required, and how expiry, revocation,
+  replay protection, idempotency, audit events, rollout gates, and operator UI
+  work before any side-effecting action
 - whether workflow assignments need separate `staging`, `production`, and
   `canary` environment concepts from the first persistence phase
 

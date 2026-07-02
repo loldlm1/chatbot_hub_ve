@@ -142,6 +142,26 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     |> deep_merge(overrides)
   end
 
+  def future_approval_required_tool_grant_fixture do
+    %{
+      "id" => "grant.admin_customer_note_write_approval_required",
+      "side_effect_class" => "admin",
+      "approval_required" => true,
+      "phase_62_executable" => false,
+      "tools" => [
+        %{
+          "name" => "future_admin_customer_note_write",
+          "schema_version" => "future_admin_customer_note_write_v1",
+          "schema_hash" => String.duplicate("f", 64),
+          "source" => "test_future_registry_stub"
+        }
+      ],
+      "argument_policy" => "future_server_validated_before_execution",
+      "result_projection" => "future_safe_approval_request_metadata",
+      "handoff" => "future_operator_approval_workflow"
+    }
+  end
+
   def fixture_json!(filename) do
     filename
     |> fixture_path()

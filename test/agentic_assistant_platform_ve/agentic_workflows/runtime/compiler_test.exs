@@ -155,6 +155,49 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
     assert_issue(issues, "tool_side_effect_class_mismatch")
   end
 
+  test "rejects approval-required executable grants at compile time" do
+    compiled =
+      put_in(
+        runtime_safe_compiled_workflow_fixture(),
+        ["tool_grants", Access.at(0), "approval_required"],
+        true
+      )
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "tool_approval_missing")
+  end
+
+  test "rejects high-impact compiled grants as non-executable" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> put_in(["tool_grants", Access.at(0), "side_effect_class"], "admin")
+      |> put_in(["tool_grants", Access.at(0), "approval_required"], true)
+      |> update_node("execute_tools", &Map.put(&1, "side_effect_class", "admin"))
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "tool_side_effect_class_mismatch")
+    refute inspect(issues) =~ "future_admin_customer_note_write"
+  end
+
+  test "rejects future approval examples when promoted to active compiled grants" do
+    future_grant = future_approval_required_tool_grant_fixture()
+
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> Map.put("tool_grants", [future_grant])
+      |> update_node("tool_orchestrator", &Map.put(&1, "tool_grant_ref", future_grant["id"]))
+      |> update_node("execute_tools", fn node ->
+        node
+        |> Map.put("tool_grant_ref", future_grant["id"])
+        |> Map.put("side_effect_class", future_grant["side_effect_class"])
+      end)
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "unknown_tool_ref")
+    assert_issue(issues, "unknown_tool_grant_ref")
+    refute inspect(issues) =~ "private"
+  end
+
   test "rejects unknown predicate paths before execution" do
     compiled =
       update_edge("edge.planner_initial.fast_response", fn edge ->

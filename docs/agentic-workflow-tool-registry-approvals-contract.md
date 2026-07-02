@@ -149,6 +149,12 @@ Future approval work must define decision persistence, reviewer identity,
 expiry, revocation, replay protection, audit events, and UI before any
 side-effecting tool can execute.
 
+Any Phase 62 future approval example is non-executable metadata. It must stay
+outside the app-managed executable registry and outside active compiled
+workflow contracts until a later phase defines the approval request data model,
+reviewer authorization rules, idempotency contract, audit events, expiry,
+revocation, replay protection, rollout gate, and operator UI.
+
 ## Runtime Authorization
 
 Runtime authorization must fail closed before execution.
@@ -238,8 +244,11 @@ Later phases should build on this contract:
 - Phase 63 can attach graph-visible context, memory, and retrieval policy to
   tool authorization decisions.
 - Phase 64 can display grant metadata, validation errors, and approval
-  requirements in the admin builder UX without exposing payloads.
+  requirements in the admin builder UX without exposing payloads. It should
+  not add approval decisions unless a dedicated approval persistence contract
+  exists.
 - Phase 65 can replay safe tool authorization traces.
-- Phase 66 can require eval and rollout gates before activation.
+- Phase 66 can require eval and rollout gates before activation, including
+  blocked approval-required examples.
 - Phase 67 can migrate the current live runtime to persisted assignments after
   parity and rollout criteria are proven.

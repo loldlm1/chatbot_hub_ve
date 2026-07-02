@@ -88,6 +88,26 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.AuthorizerTest do
     refute inspect(metadata) =~ "approval_present"
   end
 
+  test "allows approval-required read-only calls only with server-owned approval state", %{
+    workflow: workflow,
+    node: node
+  } do
+    grant = workflow.tool_grant_index[node.tool_grant_ref]
+    grant = %{grant | approval_required: true}
+    workflow = %{workflow | tool_grants: [grant], tool_grant_index: %{grant.id => grant}}
+
+    assert {:ok, [_call], metadata} =
+             Authorizer.authorize(
+               workflow,
+               node,
+               [%{"tool" => "search_catalog", "arguments" => %{"query" => "camisa"}}],
+               approval_present?: true
+             )
+
+    assert metadata["tool_authorization_status"] == "authorized"
+    assert metadata["approval_required"] == true
+  end
+
   test "rejects non-executable side-effect classes in phase 62", %{workflow: workflow, node: node} do
     grant = workflow.tool_grant_index[node.tool_grant_ref]
     grant = %{grant | side_effect_class: "admin", approval_required: true}

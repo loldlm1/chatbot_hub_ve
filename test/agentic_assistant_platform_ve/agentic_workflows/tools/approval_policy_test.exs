@@ -1,6 +1,9 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ApprovalPolicyTest do
   use ExUnit.Case, async: true
 
+  import AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
+
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ApprovalPolicy
 
   test "defines the current side-effect taxonomy" do
@@ -49,5 +52,20 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ApprovalPolicyTest d
   test "blocks approval-required read-only calls without server-owned approval state" do
     assert ApprovalPolicy.runtime_decision("read_only", true) == {:error, :tool_approval_missing}
     assert ApprovalPolicy.runtime_decision("read_only", true, approval_present?: true) == :ok
+  end
+
+  test "keeps future approval-gated examples safe and non-executable" do
+    grant = future_approval_required_tool_grant_fixture()
+
+    assert ArtifactSafety.safe?(grant)
+    assert grant["phase_62_executable"] == false
+    assert ApprovalPolicy.validate_grant_policy(grant["side_effect_class"], true) == :ok
+    refute ApprovalPolicy.executable_in_phase62?(grant["side_effect_class"])
+
+    assert ApprovalPolicy.runtime_decision(
+             grant["side_effect_class"],
+             grant["approval_required"],
+             approval_present?: true
+           ) == {:error, :side_effect_class_not_executable}
   end
 end

@@ -12,6 +12,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaValidator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ApprovalPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow
@@ -44,6 +45,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
       |> Kernel.++(source_manifest_issues(compiled_json))
       |> Kernel.++(execution_issues(compiled_json, edges))
       |> Kernel.++(tool_grant_issues)
+      |> Kernel.++(executable_tool_grant_issues(tool_grants))
       |> Kernel.++(tool_grant_ref_issues(nodes, tool_grants))
       |> Kernel.++(node_issues)
       |> Kernel.++(edge_issues)
@@ -194,6 +196,20 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   defp tool_grants(_compiled_json),
     do: {[], [issue("invalid_tool_grant", "#/tool_grants")]}
+
+  defp executable_tool_grant_issues(tool_grants) do
+    Enum.flat_map(tool_grants, fn
+      %ToolGrant{approval_required: true} = grant ->
+        [issue("tool_approval_missing", "#/tool_grants/#{safe_path_part(grant.id)}")]
+
+      %ToolGrant{} = grant ->
+        if ApprovalPolicy.executable_in_phase62?(grant.side_effect_class) do
+          []
+        else
+          [issue("unauthorized_tool_call", "#/tool_grants/#{safe_path_part(grant.id)}")]
+        end
+    end)
+  end
 
   defp normalize_schema_definition(%{"source" => "app_managed", "name" => name} = attrs) do
     with {:ok, %SchemaDefinition{} = definition} <- SchemaRegistry.fetch_app_managed(name),
