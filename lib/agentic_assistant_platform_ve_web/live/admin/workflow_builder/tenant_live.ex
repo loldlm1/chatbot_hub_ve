@@ -5,6 +5,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   import AgenticAssistantPlatformVeWeb.AdminComponents
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowProjection
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
@@ -77,7 +78,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
         "workflow" => params["workflow"],
         "version" => params["version"],
         "base_version" => params["base_version"],
-        "compare_version" => params["compare_version"]
+        "compare_version" => params["compare_version"],
+        "scenario" => params["scenario"] || socket.assigns.selected_simulation_scenario_id
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
@@ -90,6 +92,15 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
       end
 
     {:noreply, push_patch(socket, to: path)}
+  end
+
+  def handle_event("select_simulation_scenario", %{"scenario_id" => scenario_id}, socket) do
+    {:noreply, push_patch(socket, to: builder_path(socket, %{"scenario" => scenario_id}))}
+  end
+
+  def handle_event("run_simulation", params, socket) do
+    scenario_id = params["scenario_id"] || socket.assigns.selected_simulation_scenario_id
+    {:noreply, run_simulation(socket, scenario_id)}
   end
 
   def handle_event("confirm_assignment_action", %{"action" => action}, socket)
@@ -185,8 +196,17 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
           selected_version={@selected_version}
           base_version={@diff_base_version}
           compare_version={@diff_compare_version}
+          selected_scenario_id={@selected_simulation_scenario_id}
           diff={@version_diff}
           diff_error={@version_diff_error}
+        />
+
+        <.simulation_playground
+          selected_workflow={@selected_workflow}
+          selected_version={@selected_version}
+          scenarios={@simulation_scenarios}
+          selected_scenario_id={@selected_simulation_scenario_id}
+          simulation_result={@simulation_result}
         />
 
         <.assignment_action_panel
@@ -288,6 +308,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
       )
 
     {active_assignment, assignment_error} = active_assignment(socket.assigns.scope)
+    simulation_scenarios = simulation_scenarios(socket.assigns.scope, selected_workflow)
+
+    selected_simulation_scenario_id =
+      selected_simulation_scenario_id(simulation_scenarios, params["scenario"])
 
     socket
     |> assign(:workflows, workflows)
@@ -302,6 +326,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     |> assign(:valid_version_count, Enum.count(versions, &(&1.validation_status == "valid")))
     |> assign(:active_assignment, active_assignment)
     |> assign(:assignment_error, assignment_error)
+    |> assign(:simulation_scenarios, simulation_scenarios)
+    |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
+    |> assign(:simulation_result, nil)
   end
 
   defp selected_workflow([], _public_id), do: nil
@@ -387,6 +414,105 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   end
 
   defp present?(value), do: is_binary(value) and value != ""
+
+  defp simulation_scenarios(_scope, nil), do: []
+
+  defp simulation_scenarios(scope, %Workflow{} = workflow) do
+    AgenticWorkflows.list_simulation_scenarios(scope, workflow)
+  end
+
+  defp selected_simulation_scenario_id([], _scenario_id), do: nil
+
+  defp selected_simulation_scenario_id(scenarios, scenario_id)
+       when is_binary(scenario_id) and scenario_id != "" do
+    if Enum.any?(scenarios, &(&1.id == scenario_id)) do
+      scenario_id
+    else
+      List.first(scenarios).id
+    end
+  end
+
+  defp selected_simulation_scenario_id([scenario | _scenarios], _scenario_id), do: scenario.id
+
+  defp run_simulation(
+         %{assigns: %{selected_workflow: %Workflow{} = workflow, selected_version: version}} =
+           socket,
+         scenario_id
+       )
+       when is_binary(scenario_id) do
+    result =
+      case AgenticWorkflows.simulate_version(
+             socket.assigns.scope,
+             workflow,
+             version,
+             scenario_id
+           ) do
+        {:ok, projection} -> projection
+        {:error, projection} -> projection
+      end
+
+    record_simulation(socket, result)
+    assign(socket, :simulation_result, result)
+  end
+
+  defp run_simulation(socket, _scenario_id) do
+    result = Simulation.safe_error(:not_found)
+    record_simulation(socket, result)
+    assign(socket, :simulation_result, result)
+  end
+
+  defp builder_path(socket, overrides) do
+    query_values =
+      %{
+        "workflow" => public_id(socket.assigns.selected_workflow),
+        "version" => public_id(socket.assigns.selected_version),
+        "base_version" => public_id(socket.assigns.diff_base_version),
+        "compare_version" => public_id(socket.assigns.diff_compare_version),
+        "scenario" => socket.assigns.selected_simulation_scenario_id
+      }
+      |> Map.merge(overrides)
+
+    query =
+      ["workflow", "version", "base_version", "compare_version", "scenario"]
+      |> Enum.map(&{&1, Map.get(query_values, &1)})
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> URI.encode_query()
+
+    case query do
+      "" -> socket.assigns.owner_path
+      query -> "#{socket.assigns.owner_path}?#{query}"
+    end
+  end
+
+  defp public_id(%{public_id: public_id}), do: public_id
+  defp public_id(_record), do: nil
+
+  defp record_simulation(socket, result) do
+    workflow = socket.assigns.selected_workflow
+    version = socket.assigns.selected_version
+
+    metadata =
+      result
+      |> Simulation.audit_metadata()
+      |> Map.merge(%{
+        owner_scope_type: "tenant",
+        workflow_ref: workflow && workflow.key,
+        workflow_public_id: workflow && workflow.public_id,
+        version_public_id: version && version.public_id,
+        version_number: version && version.version_number,
+        validation_status: version && version.validation_status,
+        surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      })
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.simulate",
+      tenant_id: socket.assigns.tenant.id,
+      target_type: "agentic_workflow_version",
+      target_id: (version && version.public_id) || (workflow && workflow.public_id),
+      metadata: metadata
+    )
+  end
 
   defp assignment_action_available?(%{assigns: %{selected_version: nil}}, _action), do: false
 

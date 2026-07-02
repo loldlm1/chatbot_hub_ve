@@ -217,6 +217,200 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     refute html =~ "Workflow version comparison is unavailable."
   end
 
+  test "tenant builder runs deterministic workflow simulation and records safe audit", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Simulation Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Simulation Workflow")
+    version = runtime_safe_workflow_version_fixture(scope, workflow, version_label: "Runtime v1")
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert html =~ "Simulation playground"
+    assert html =~ "Fast answer"
+    assert has_element?(view, "[data-workflow-simulation]")
+
+    html =
+      render_submit(view, "run_simulation", %{
+        "scenario_id" => "fast_answer"
+      })
+
+    assert html =~ "Graph overlay"
+    assert html =~ "edge.planner_initial.fast_response"
+    assert html =~ "Trace events"
+    assert has_element?(view, "[data-simulation-graph-overlay]")
+    assert has_element?(view, "[data-simulation-compact-loop]")
+    assert has_element?(view, "[data-simulation-trace]")
+    refute html =~ "raw_prompt"
+    refute html =~ "provider_response"
+    refute html =~ "simulation_catalog_lookup"
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.simulate")
+    assert event.tenant_id == tenant.id
+    assert event.target_id == version.public_id
+    assert event.metadata["owner_scope_type"] == "tenant"
+    assert event.metadata["workflow_ref"] == workflow.key
+    assert event.metadata["scenario_id"] == "fast_answer"
+    assert event.metadata["terminal_node_id"] == "respond"
+    assert event.metadata["selected_edge_count"] > 0
+    refute inspect(event.metadata) =~ "events"
+    refute inspect(event.metadata) =~ "raw_prompt"
+    refute inspect(event.metadata) =~ "aapv_"
+  end
+
+  test "tenant builder preserves scenario query param and clears stale simulation on version change",
+       %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Scenario URL Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Scenario URL Workflow")
+
+    version_1 =
+      runtime_safe_workflow_version_fixture(scope, workflow, version_label: "Runtime v1")
+
+    version_2 =
+      runtime_safe_workflow_version_fixture(scope, workflow, version_label: "Runtime v2")
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version_1.public_id}&scenario=tool_assessment_success"
+      )
+
+    assert html =~ "Tool assessment success"
+
+    render_change(view, "select_simulation_scenario", %{
+      "scenario_id" => "schema_failure"
+    })
+
+    assert_patch(
+      view,
+      ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version_1.public_id}&base_version=#{version_2.public_id}&compare_version=#{version_1.public_id}&scenario=schema_failure"
+    )
+
+    html =
+      render_submit(view, "run_simulation", %{
+        "scenario_id" => "schema_failure"
+      })
+
+    assert html =~ "schema_failure"
+    assert html =~ "failed_public_safe"
+
+    html =
+      render_patch(
+        view,
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version_2.public_id}&scenario=schema_failure"
+      )
+
+    refute has_element?(view, "[data-simulation-result]")
+    assert html =~ "Simulation playground"
+  end
+
+  test "invalid scenario query params fall back to a safe default", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Invalid Scenario Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Invalid Scenario")
+    version = runtime_safe_workflow_version_fixture(scope, workflow)
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}&scenario=raw_prompt"
+      )
+
+    assert html =~ "Fast answer"
+    refute html =~ "raw_prompt"
+  end
+
+  test "organization builder runs simulation with bounded allowed tenant metadata", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    organization = organization_fixture(name: "Simulation Mall")
+    member_tenant = tenant_fixture(name: "Simulation Member")
+    organization_tenant_fixture(organization, member_tenant)
+    runtime_scope = organization_runtime_scope_fixture(organization)
+    assistant = Assistants.get_assistant!(runtime_scope.assistant_id)
+    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
+    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, member_tenant)
+
+    workflow =
+      organization_workflow_fixture(organization,
+        key: "planned_tool_answer",
+        name: "Organization Simulation"
+      )
+
+    version = runtime_safe_workflow_version_fixture(organization, workflow)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/organizations/#{organization.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    html =
+      render_submit(view, "run_simulation", %{
+        "scenario_id" => "fast_answer"
+      })
+
+    assert html =~ "Graph overlay"
+    assert html =~ "respond"
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.simulate")
+    assert event.tenant_id == nil
+    assert event.metadata["owner_scope_type"] == "organization"
+    assert event.metadata["organization_id"] == organization.id
+    assert event.metadata["allowed_tenant_count"] == 1
+    assert event.metadata["scenario_id"] == "fast_answer"
+    refute inspect(event.metadata) =~ "tenant_ids"
+  end
+
+  test "organization builder shows unsupported simulation state without tenant workflow leakage",
+       %{
+         conn: conn
+       } do
+    operator = operator_fixture()
+    organization = organization_fixture(name: "Unsupported Simulation Mall")
+
+    workflow =
+      organization_workflow_fixture(organization,
+        key: "organization_catalog_router",
+        name: "Organization Catalog Router"
+      )
+
+    version = workflow_version_fixture(organization, workflow, version_label: "Org catalog v1")
+
+    tenant_scope = scope_fixture(name: "Simulation Tenant Not In Org")
+
+    tenant_workflow =
+      workflow_fixture(tenant_scope,
+        key: "planned_tool_answer",
+        name: "Tenant Simulation Workflow"
+      )
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/organizations/#{organization.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert has_element?(view, "[data-workflow-simulation]")
+    assert html =~ "No deterministic simulation handler is available"
+    refute html =~ tenant_workflow.name
+  end
+
   test "tenant builder activates a valid workflow version and records safe audit", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Activation Store")
@@ -575,4 +769,15 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
 
   defp option(opts, key, default) when is_list(opts), do: Keyword.get(opts, key, default)
   defp option(%{} = opts, key, default), do: Map.get(opts, key, default)
+
+  defp runtime_safe_workflow_version_fixture(owner_scope, workflow, attrs \\ []) do
+    {:ok, version} =
+      AgenticWorkflows.create_version(
+        owner_scope,
+        workflow,
+        runtime_safe_version_attrs(workflow, Map.new(attrs))
+      )
+
+    version
+  end
 end

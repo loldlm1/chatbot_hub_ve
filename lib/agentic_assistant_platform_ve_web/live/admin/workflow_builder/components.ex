@@ -422,6 +422,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   attr :selected_version, :any, default: nil
   attr :base_version, :any, default: nil
   attr :compare_version, :any, default: nil
+  attr :selected_scenario_id, :string, default: nil
   attr :diff, :map, default: nil
   attr :diff_error, :string, default: nil
 
@@ -469,6 +470,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
           type="hidden"
           name="version"
           value={@selected_version.public_id}
+        />
+        <input
+          :if={@selected_scenario_id}
+          type="hidden"
+          name="scenario"
+          value={@selected_scenario_id}
         />
 
         <label class="form-control min-w-0">
@@ -586,6 +593,340 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
               </div>
             </div>
           </details>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr :selected_workflow, :any, default: nil
+  attr :selected_version, :any, default: nil
+  attr :scenarios, :list, default: []
+  attr :selected_scenario_id, :string, default: nil
+  attr :simulation_result, :map, default: nil
+
+  def simulation_playground(assigns) do
+    assigns =
+      assigns
+      |> assign(
+        :selected_scenario,
+        selected_scenario(assigns.scenarios, assigns.selected_scenario_id)
+      )
+      |> assign(:can_run?, can_run_simulation?(assigns.selected_version, assigns.scenarios))
+
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-workflow-simulation>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Simulation playground
+          </p>
+          <h2 class="mt-1 font-semibold">Run deterministic workflow scenarios</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            Uses safe curated inputs and the shadow runtime only. Detailed traces stay ephemeral.
+          </p>
+        </div>
+        <.status
+          value={simulation_panel_status(@selected_version, @scenarios)}
+          compact
+        />
+      </div>
+
+      <p :if={!@selected_workflow} class="mt-4 text-sm leading-6 text-base-content/70">
+        Select a workflow before running simulation scenarios.
+      </p>
+
+      <p
+        :if={@selected_workflow && !@selected_version}
+        class="mt-4 text-sm leading-6 text-base-content/70"
+      >
+        Select an immutable workflow version before running a simulation.
+      </p>
+
+      <p
+        :if={@selected_version && @scenarios == []}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+      >
+        No deterministic simulation handler is available for this workflow shape.
+      </p>
+
+      <p
+        :if={@selected_version && @selected_version.validation_status != "valid"}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+      >
+        Simulation requires a valid workflow version. Invalid snapshots remain review-only.
+      </p>
+
+      <form
+        :if={@selected_version && @scenarios != []}
+        id="workflow-simulation-form"
+        phx-change="select_simulation_scenario"
+        phx-submit="run_simulation"
+        class="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]"
+        data-simulation-form
+      >
+        <label class="form-control min-w-0">
+          <span class="label font-semibold">Scenario</span>
+          <select name="scenario_id" class="select select-bordered w-full">
+            <option
+              :for={scenario <- @scenarios}
+              value={scenario.id}
+              selected={scenario.id == @selected_scenario_id}
+            >
+              {scenario.label} · {scenario.category}
+            </option>
+          </select>
+          <span :if={@selected_scenario} class="mt-2 text-xs leading-5 text-base-content/65">
+            {@selected_scenario.description}
+          </span>
+        </label>
+
+        <div class="flex items-end">
+          <button
+            type="submit"
+            class="btn btn-primary w-full lg:w-auto"
+            disabled={!@can_run?}
+            data-run-simulation
+          >
+            Run simulation
+          </button>
+        </div>
+      </form>
+
+      <div :if={@simulation_result} class="mt-5 space-y-4" data-simulation-result>
+        <div class="grid gap-3 md:grid-cols-4">
+          <.summary_item label="Result" value={@simulation_result.result_status} />
+          <.summary_item label="Terminal" value={simulation_terminal(@simulation_result)} />
+          <.summary_item label="Scenario" value={get_in(@simulation_result, [:scenario, :id])} />
+          <.summary_item
+            label="Trace events"
+            value={get_in(@simulation_result, [:trace, :event_count]) || 0}
+          />
+        </div>
+
+        <div
+          :if={@simulation_result[:reason_code]}
+          class="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm"
+        >
+          Safe reason: <span class="break-all font-semibold">{@simulation_result.reason_code}</span>
+        </div>
+
+        <div class="grid gap-4 xl:grid-cols-2">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Approximate budget</h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Diagnostic estimate only. It is not an activation or rollout gate.
+            </p>
+            <dl class="mt-3 grid gap-2 sm:grid-cols-2">
+              <.summary_item
+                label="LLM attempts"
+                value={
+                  budget_usage(@simulation_result, :llm_attempts_used, :max_llm_attempts_per_turn)
+                }
+              />
+              <.summary_item
+                label="Tool rounds"
+                value={budget_usage(@simulation_result, :tool_rounds_used, :max_tool_rounds)}
+              />
+              <.summary_item
+                label="Planner attempts"
+                value={
+                  budget_usage(@simulation_result, :planner_attempts_used, :max_planner_attempts)
+                }
+              />
+              <.summary_item
+                label="Pricing"
+                value={get_in(@simulation_result, [:budget_estimate, :pricing_lookup])}
+              />
+            </dl>
+          </article>
+
+          <article
+            class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4"
+            data-simulation-compact-loop
+          >
+            <h3 class="font-semibold">Loop counters</h3>
+            <ul class="mt-3 space-y-2">
+              <li
+                :for={row <- simulation_items(@simulation_result, :compact_loop)}
+                class="rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+              >
+                <div class="flex items-center justify-between gap-3">
+                  <span class="font-semibold">{row.label}</span>
+                  <span>{row.used} / {row.max}</span>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+
+        <article
+          class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4"
+          data-simulation-graph-overlay
+        >
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 class="font-semibold">Graph overlay</h3>
+              <p class="mt-1 text-xs leading-5 text-base-content/65">
+                Selected nodes and edges are marked with text and border emphasis.
+              </p>
+            </div>
+            <.status
+              value={"#{length(simulation_items(@simulation_result, :selected_edge_ids))} selected edges"}
+              compact
+            />
+          </div>
+
+          <div class="mt-4 grid gap-4 xl:grid-cols-2">
+            <div>
+              <h4 class="text-sm font-semibold">Nodes</h4>
+              <ul class="mt-2 space-y-2">
+                <li
+                  :for={node <- get_in(@simulation_result, [:overlay, :nodes]) || []}
+                  class={[
+                    "min-w-0 rounded-md border bg-base-100 p-3 text-sm",
+                    node[:selected?] && "border-primary",
+                    !node[:selected?] && "border-base-300"
+                  ]}
+                >
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="break-all font-semibold">{node[:id]}</span>
+                    <.status value={node[:kind] || "node"} compact />
+                    <span :if={node[:selected?]} class="text-xs font-semibold">selected</span>
+                  </div>
+                  <p class="mt-1 break-words text-xs text-base-content/65">
+                    {compact_join([
+                      node[:label],
+                      node[:agent_ref],
+                      node[:operation_type],
+                      node[:terminal_type]
+                    ])}
+                  </p>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 class="text-sm font-semibold">Edges</h4>
+              <ul class="mt-2 space-y-2">
+                <li
+                  :for={edge <- get_in(@simulation_result, [:overlay, :edges]) || []}
+                  class={[
+                    "min-w-0 rounded-md border bg-base-100 p-3 text-sm",
+                    edge[:selected?] && "border-primary",
+                    !edge[:selected?] && "border-base-300"
+                  ]}
+                >
+                  <div class="break-all font-semibold">{edge[:from]} -> {edge[:to]}</div>
+                  <p class="mt-1 break-words text-xs text-base-content/65">
+                    {edge[:condition]}
+                  </p>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <.status
+                      :if={edge[:evaluated?]}
+                      value={"condition #{edge[:condition_result]}"}
+                      compact
+                    />
+                    <span :if={edge[:selected?]} class="text-xs font-semibold">selected</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <div class="grid gap-4 xl:grid-cols-2">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Policy and tool decisions</h3>
+            <div class="mt-3 grid gap-3 lg:grid-cols-2">
+              <div>
+                <h4 class="text-sm font-semibold">Context policy</h4>
+                <.empty_projection_list
+                  :if={simulation_items(@simulation_result, :policy_decisions) == []}
+                  message="No policy decisions recorded."
+                />
+                <ul
+                  :if={simulation_items(@simulation_result, :policy_decisions) != []}
+                  class="mt-2 space-y-2"
+                >
+                  <li
+                    :for={policy <- simulation_items(@simulation_result, :policy_decisions)}
+                    class="rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <p class="break-all font-semibold">
+                      {policy["context_policy_ref"] || policy["retrieval_policy_ref"]}
+                    </p>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {compact_join([
+                        policy["retrieval_policy_status"],
+                        policy["retrieval_scope_mode"],
+                        policy["organization_scope_mode"]
+                      ])}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 class="text-sm font-semibold">Tool authorization</h4>
+                <.empty_projection_list
+                  :if={simulation_items(@simulation_result, :tool_authorization) == []}
+                  message="No tool authorization event recorded."
+                />
+                <ul
+                  :if={simulation_items(@simulation_result, :tool_authorization) != []}
+                  class="mt-2 space-y-2"
+                >
+                  <li
+                    :for={tool <- simulation_items(@simulation_result, :tool_authorization)}
+                    class="rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="break-all font-semibold">{tool["tool_grant_ref"]}</span>
+                      <.status value={tool["tool_authorization_status"] || "unknown"} compact />
+                    </div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {compact_join([
+                        tool_names(tool["tool_names"]),
+                        tool["blocked_reason"],
+                        tool["side_effect_class"]
+                      ])}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </article>
+
+          <article
+            class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4"
+            data-simulation-trace
+          >
+            <h3 class="font-semibold">Trace events</h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Bounded safe metadata only. Raw prompts, messages, provider payloads, and tool payloads are excluded.
+            </p>
+            <ol class="mt-3 space-y-2">
+              <li
+                :for={step <- simulation_items(@simulation_result, :expanded_steps)}
+                class="rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold">#{step["step_index"]}</span>
+                  <.status value={step["event"] || "event"} compact />
+                  <span :if={step["safe_status"]} class="text-xs">{step["safe_status"]}</span>
+                </div>
+                <p class="mt-1 break-all text-xs text-base-content/65">
+                  {compact_join([
+                    step["node_id"],
+                    step["edge_id"],
+                    step["error_code"],
+                    step["terminal_status"]
+                  ])}
+                </p>
+              </li>
+            </ol>
+          </article>
         </div>
       </div>
     </section>
@@ -1044,6 +1385,41 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   defp selected_version?(nil, _version), do: false
   defp selected_version?(selected, version), do: selected.id == version.id
 
+  defp selected_scenario([], _scenario_id), do: nil
+
+  defp selected_scenario(scenarios, scenario_id) do
+    Enum.find(scenarios, &(&1.id == scenario_id)) || List.first(scenarios)
+  end
+
+  defp can_run_simulation?(%{validation_status: "valid"}, scenarios), do: scenarios != []
+  defp can_run_simulation?(_version, _scenarios), do: false
+
+  defp simulation_panel_status(nil, _scenarios), do: "no version"
+  defp simulation_panel_status(_version, []), do: "unsupported"
+  defp simulation_panel_status(%{validation_status: "valid"}, _scenarios), do: "ready"
+  defp simulation_panel_status(_version, _scenarios), do: "review only"
+
+  defp simulation_terminal(result) do
+    status = get_in(result, [:terminal, :status])
+    node_id = get_in(result, [:terminal, :node_id])
+    compact_join([status, node_id])
+  end
+
+  defp budget_usage(result, used_key, max_key) do
+    used = get_in(result, [:budget_estimate, :selected_path, used_key]) || 0
+    max = get_in(result, [:budget_estimate, :hard_limits, max_key]) || "unknown"
+    "#{used} / #{max}"
+  end
+
+  defp simulation_items(result, key) when is_map(result) do
+    case Map.get(result, key) do
+      values when is_list(values) -> values
+      _value -> []
+    end
+  end
+
+  defp simulation_items(_result, _key), do: []
+
   defp can_activate?(%{validation_status: "valid"}), do: true
   defp can_activate?(_version), do: false
 
@@ -1107,13 +1483,18 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     end
   end
 
-  defp tool_names(tools) when is_list(tools) do
-    tools
-    |> Enum.map(& &1.name)
+  defp tool_names(items) when is_list(items) do
+    items
+    |> Enum.map(fn
+      %{name: name} -> name
+      %{"name" => name} -> name
+      name when is_binary(name) -> name
+      _item -> nil
+    end)
     |> compact_join()
   end
 
-  defp tool_names(_tools), do: "Unavailable"
+  defp tool_names(_items), do: "Unavailable"
 
   defp policy_rows(policy) when is_map(policy) do
     [
