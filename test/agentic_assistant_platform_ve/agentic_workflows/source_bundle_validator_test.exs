@@ -71,6 +71,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
              "get_product_context",
              "get_live_facts"
            ]
+
+    assert %{context_memory_policy: context_memory_policy} =
+             SourceBundleValidator.validate_result(canonical_source_bundle())
+
+    assert context_memory_policy["context_policy_ref"] == "policy.context.storefront_context_v1"
+    assert context_memory_policy["prompt_content_visibility"] == "metadata_only"
+    assert context_memory_policy["agent_memory"]["write_executable"] == false
+    assert context_memory_policy["retrieval"]["top_k"] == 5
+    assert context_memory_policy["organization_scope"]["allow_artifact_tenant_ids"] == false
   end
 
   test "detects unknown tool grant refs" do
@@ -157,6 +166,52 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
     assert {:error, report} = SourceBundleValidator.validate(bundle)
     assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_schema_metadata"))
     refute inspect(report) =~ "private"
+  end
+
+  test "detects unsafe context policy metadata without echoing unsafe values" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["sidecar_json", "policies", "context", "raw_prompt"], "private")
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_context_policy"))
+    refute inspect(report) =~ "private"
+  end
+
+  test "detects artifact-provided retrieval scope expansion" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(["compiled_workflow_json", "context_policy", "retrieval", "allowed_tenant_ids"], [
+        1,
+        2
+      ])
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "retrieval_scope_expansion_forbidden"))
+  end
+
+  test "detects executable memory writes" do
+    bundle =
+      canonical_source_bundle()
+      |> put_in(
+        ["compiled_workflow_json", "context_policy", "agent_memory", "write_executable"],
+        true
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "memory_write_not_executable"))
+  end
+
+  test "detects unsafe manifest projection fields" do
+    bundle =
+      canonical_source_bundle()
+      |> update_in(
+        ["compiled_workflow_json", "context_policy", "manifest_projection", "include"],
+        &["prompt_bodies" | &1]
+      )
+
+    assert {:error, report} = SourceBundleValidator.validate(bundle)
+    assert Enum.any?(report["errors"], &(&1["code"] == "unsafe_manifest_projection"))
   end
 
   defp update_compiled_node(bundle, node_id, fun) do

@@ -158,6 +158,17 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_phase("tool_approval_missing"), do: "approval"
   defp default_phase("unauthorized_tool_call"), do: "authorization"
   defp default_phase("unsafe_tool_grant_metadata"), do: "security"
+  defp default_phase("invalid_context_policy"), do: "context_policy"
+  defp default_phase("unsafe_context_policy"), do: "security"
+  defp default_phase("invalid_memory_read_policy"), do: "context_policy"
+  defp default_phase("memory_write_not_executable"), do: "context_policy"
+  defp default_phase("invalid_recent_messages_policy"), do: "context_policy"
+  defp default_phase("invalid_compaction_policy"), do: "context_policy"
+  defp default_phase("invalid_retrieval_policy"), do: "retrieval"
+  defp default_phase("retrieval_scope_expansion_forbidden"), do: "security"
+  defp default_phase("invalid_organization_scope_policy"), do: "retrieval"
+  defp default_phase("unsafe_manifest_projection"), do: "security"
+  defp default_phase("context_policy_ref_not_found"), do: "context_policy"
   defp default_phase("placeholder_hash_accepted"), do: "compiler"
   defp default_phase("source_bundle_valid"), do: "source_bundle"
   defp default_phase(_code), do: "source_bundle"
@@ -183,6 +194,17 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_source("tool_approval_missing"), do: "workflow"
   defp default_source("unauthorized_tool_call"), do: "workflow"
   defp default_source("unsafe_tool_grant_metadata"), do: "workflow"
+  defp default_source("invalid_context_policy"), do: "workflow"
+  defp default_source("unsafe_context_policy"), do: "workflow"
+  defp default_source("invalid_memory_read_policy"), do: "workflow"
+  defp default_source("memory_write_not_executable"), do: "workflow"
+  defp default_source("invalid_recent_messages_policy"), do: "workflow"
+  defp default_source("invalid_compaction_policy"), do: "workflow"
+  defp default_source("invalid_retrieval_policy"), do: "workflow"
+  defp default_source("retrieval_scope_expansion_forbidden"), do: "workflow"
+  defp default_source("invalid_organization_scope_policy"), do: "workflow"
+  defp default_source("unsafe_manifest_projection"), do: "workflow"
+  defp default_source("context_policy_ref_not_found"), do: "workflow"
   defp default_source("placeholder_hash_accepted"), do: "compiled"
   defp default_source("source_bundle_valid"), do: "workflow"
   defp default_source(_code), do: "workflow"
@@ -211,6 +233,26 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_message("tool_approval_missing"), do: "Required tool approval is missing"
   defp default_message("unauthorized_tool_call"), do: "Tool call is not authorized"
   defp default_message("unsafe_tool_grant_metadata"), do: "Tool grant contains unsafe metadata"
+  defp default_message("invalid_context_policy"), do: "Context policy is invalid"
+  defp default_message("unsafe_context_policy"), do: "Context policy contains unsafe metadata"
+  defp default_message("invalid_memory_read_policy"), do: "Memory read policy is invalid"
+  defp default_message("memory_write_not_executable"), do: "Memory write policy is not executable"
+  defp default_message("invalid_recent_messages_policy"), do: "Recent messages policy is invalid"
+  defp default_message("invalid_compaction_policy"), do: "Compaction policy is invalid"
+  defp default_message("invalid_retrieval_policy"), do: "Retrieval policy is invalid"
+
+  defp default_message("retrieval_scope_expansion_forbidden"),
+    do: "Retrieval scope expansion is forbidden"
+
+  defp default_message("invalid_organization_scope_policy"),
+    do: "Organization scope policy is invalid"
+
+  defp default_message("unsafe_manifest_projection"),
+    do: "Manifest projection policy contains unsafe fields"
+
+  defp default_message("context_policy_ref_not_found"),
+    do: "Context policy ref cannot be resolved"
+
   defp default_message("placeholder_hash_accepted"), do: "Placeholder hash was accepted"
   defp default_message("source_bundle_valid"), do: "Source bundle is schema-routable"
   defp default_message(_code), do: "Workflow validation failed"
@@ -238,6 +280,25 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
 
   defp default_hint("unsafe_tool_grant_metadata"),
     do: "Remove raw tool args, raw tool results, credentials, tokens, or authorization data."
+
+  defp default_hint("invalid_context_policy"),
+    do: "Use the Phase 63 context policy contract and keep prompt visibility metadata-only."
+
+  defp default_hint("unsafe_context_policy"),
+    do:
+      "Remove raw prompts, messages, transcripts, provider payloads, tool payloads, credentials, tokens, authorization data, or hidden reasoning."
+
+  defp default_hint("memory_write_not_executable"),
+    do: "Keep durable memory writes on the completed-safe-turn AgentMemory path."
+
+  defp default_hint("retrieval_scope_expansion_forbidden"),
+    do: "Derive retrieval tenants from trusted runtime scope and active knowledge scopes only."
+
+  defp default_hint("unsafe_manifest_projection"),
+    do: "Project safe refs, hashes, counts, status labels, and trace ids only."
+
+  defp default_hint("context_policy_ref_not_found"),
+    do: "Use a policy_ref that matches the declared context policy id."
 
   defp default_hint("source_bundle_valid"),
     do: "The bundle is ready for later compiler/runtime validation phases."

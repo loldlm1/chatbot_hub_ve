@@ -1,5 +1,6 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
@@ -87,7 +88,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
       prompt_refs: %{"items" => []},
       tool_grant_refs: storefront_tool_grant_refs(),
       model_route_policy: %{},
-      context_memory_policy: %{},
+      context_memory_policy: context_memory_policy_fixture(sidecar, compiled),
       retry_timeout_budget_policy: %{},
       approval_policy: storefront_approval_policy(),
       compiler_name: "phase_59_test",
@@ -160,6 +161,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
       "result_projection" => "future_safe_approval_request_metadata",
       "handoff" => "future_operator_approval_workflow"
     }
+  end
+
+  def context_memory_policy_fixture(sidecar, compiled) do
+    {policy, []} = ContextPolicy.normalize_bundle(sidecar, compiled)
+    policy
   end
 
   def fixture_json!(filename) do

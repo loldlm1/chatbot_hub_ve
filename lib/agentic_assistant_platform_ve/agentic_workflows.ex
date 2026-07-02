@@ -120,6 +120,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       |> Map.put(:validation_report_json, validation_result.report)
       |> Map.put(:schema_refs, validation_result.schema_refs)
       |> Map.put(:tool_grant_refs, validation_result.tool_grant_refs)
+      |> Map.put(:context_memory_policy, validation_result.context_memory_policy)
       |> Map.put(:approval_policy, validation_result.approval_policy)
 
     if validation_result.valid? or persist_invalid? do

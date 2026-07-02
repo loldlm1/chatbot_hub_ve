@@ -76,6 +76,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert version.public_id =~ ~r/^wfv_/
     assert version.validation_status == "valid"
 
+    assert version.context_memory_policy["context_policy_ref"] ==
+             "policy.context.storefront_context_v1"
+
     assert {:ok, %WorkflowVersion{} = invalid_version} =
              %WorkflowVersion{}
              |> WorkflowVersion.create_changeset(
@@ -100,6 +103,18 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
              |> Repo.insert()
 
     assert %{metadata: [_message]} = errors_on(changeset)
+
+    assert {:error, changeset} =
+             %WorkflowVersion{}
+             |> WorkflowVersion.create_changeset(
+               valid_version_attrs(workflow,
+                 version_number: 4,
+                 context_memory_policy: %{"token" => "aapv_int_private_token"}
+               )
+             )
+             |> Repo.insert()
+
+    assert %{context_memory_policy: [_message]} = errors_on(changeset)
   end
 
   test "workflow version numbers are unique per workflow" do

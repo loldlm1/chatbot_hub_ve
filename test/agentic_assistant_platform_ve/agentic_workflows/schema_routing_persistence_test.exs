@@ -106,6 +106,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTe
     assert %{"items" => [planner_ref, answer_ref]} = version.schema_refs
     assert %{"items" => [grant_ref]} = version.tool_grant_refs
     assert %{"items" => [approval_item]} = version.approval_policy
+
+    assert version.context_memory_policy["context_policy_ref"] ==
+             "policy.context.storefront_context_v1"
+
+    assert version.context_memory_policy["prompt_content_visibility"] == "metadata_only"
+    assert version.context_memory_policy["retrieval"]["scope_source"] == "trusted_runtime_scope"
+    assert version.context_memory_policy["retrieval"]["top_k"] == 5
     assert planner_ref["name"] == "assistant_turn_plan"
     assert answer_ref["name"] == "assistant_answer"
     assert grant_ref["id"] == "grant.storefront_catalog_read_only"
@@ -141,6 +148,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRoutingPersistenceTe
              version.validation_report_json["errors"],
              &(&1["code"] == "schema_ref_not_found")
            )
+
+    assert version.context_memory_policy["context_policy_ref"] ==
+             "policy.context.storefront_context_v1"
   end
 
   test "validate_and_create_version preserves organization owner checks" do

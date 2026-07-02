@@ -9,6 +9,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextMapping
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.EdgePredicate
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
@@ -30,12 +31,14 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
     bundle = normalize_source_bundle(source_bundle)
     {schema_definitions, schema_issues} = schema_definitions(bundle)
     {tool_grants, tool_grant_issues} = tool_grants(bundle)
+    {context_memory_policy, context_policy_issues} = context_memory_policy(bundle)
 
     issues =
       artifact_safety_issues(bundle) ++
         source_metadata_issues(bundle) ++
         schema_issues ++
         tool_grant_issues ++
+        context_policy_issues ++
         schema_ref_issues(bundle, schema_definitions) ++
         tool_grant_ref_issues(bundle, tool_grants) ++
         edge_predicate_issues(bundle, schema_definitions) ++
@@ -54,6 +57,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
       report: report,
       schema_refs: schema_refs(schema_definitions),
       tool_grant_refs: tool_grant_refs(tool_grants),
+      context_memory_policy: context_memory_policy,
       approval_policy: approval_policy(tool_grants)
     }
   end
@@ -272,6 +276,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator do
     do: ToolGrant.normalize_many(grants)
 
   defp tool_grants(_bundle), do: {[], [ToolGrant.issue("invalid_tool_grant", "#/tool_grants")]}
+
+  defp context_memory_policy(%{sidecar_json: sidecar, compiled_workflow_json: compiled}) do
+    ContextPolicy.normalize_bundle(sidecar, compiled)
+  end
 
   defp tool_grant_ref_issues(bundle, tool_grants) do
     grant_ids = tool_grants |> Enum.map(& &1.id) |> MapSet.new()
