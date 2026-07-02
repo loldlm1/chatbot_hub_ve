@@ -65,6 +65,53 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert html =~ version.public_id
   end
 
+  test "renders selected version structured projection without raw payloads", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Preview Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Preview Workflow")
+    version = workflow_version_fixture(scope, workflow, version_label: "Preview v1")
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert html =~ "Structured preview"
+    assert html =~ "Graph topology"
+    assert html =~ "planner_contract"
+    assert html =~ "grant.storefront_catalog_read_only"
+    assert html =~ "owner_derived"
+    assert html =~ "Prompt refs"
+    refute html =~ "raw provider body"
+    refute html =~ "tool_result"
+    refute html =~ "aapv_int_"
+  end
+
+  test "renders persisted mermaid source as escaped text", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Escaped Preview Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "escaped_preview", name: "Escaped Preview")
+
+    version =
+      workflow_version_fixture(scope, workflow,
+        mermaid_source: "flowchart TD\n  x[\"<script>alert(1)</script>\"]"
+      )
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert html =~ "&lt;script&gt;alert(1)&lt;/script&gt;"
+    refute html =~ "<script>alert(1)</script>"
+  end
+
   test "renders organization workflow list and active catalog assignment without tenant workflows",
        %{
          conn: conn

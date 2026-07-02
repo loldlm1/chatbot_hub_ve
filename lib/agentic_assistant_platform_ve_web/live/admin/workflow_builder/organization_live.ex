@@ -6,6 +6,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowProjection
   alias AgenticAssistantPlatformVe.Organizations
   alias AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.SourceBundleForm
   alias AgenticAssistantPlatformVeWeb.AdminAudit
@@ -130,6 +131,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
           />
           <.version_summary version={@selected_version} />
         </div>
+
+        <.workflow_projection_preview projection={@workflow_projection} />
       </div>
     </Layouts.app>
     """
@@ -212,6 +215,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     |> assign(:selected_workflow, selected_workflow)
     |> assign(:versions, versions)
     |> assign(:selected_version, selected_version)
+    |> assign(:workflow_projection, WorkflowProjection.from_version(selected_version))
     |> assign(:valid_version_count, Enum.count(versions, &(&1.validation_status == "valid")))
     |> assign(:active_assignment, active_assignment)
     |> assign(:assignment_error, assignment_error)

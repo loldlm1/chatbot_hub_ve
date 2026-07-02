@@ -417,6 +417,279 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     """
   end
 
+  attr :projection, :map, default: nil
+
+  def workflow_projection_preview(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-workflow-projection>
+      <div :if={!@projection} class="text-sm leading-6 text-base-content/70">
+        Select a workflow version to inspect graph topology, safe source, contracts, and policy metadata.
+      </div>
+
+      <div :if={@projection} class="space-y-5">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+              Structured preview
+            </p>
+            <h2 class="mt-1 break-words font-semibold">
+              {@projection.workflow_key || "Workflow"} · version {@projection.version_number}
+            </h2>
+            <p class="mt-1 text-sm leading-6 text-base-content/70">
+              Safe projection from persisted workflow artifacts. Prompt bodies and operational payloads
+              are intentionally excluded.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <.status value={@projection.validation_status} compact />
+            <.status value={@projection.hash_status} compact />
+          </div>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <.summary_item label="Nodes" value={@projection.summary.node_count} />
+          <.summary_item label="Edges" value={@projection.summary.edge_count} />
+          <.summary_item label="Agents" value={@projection.summary.agent_count} />
+          <.summary_item label="Tool grants" value={@projection.summary.tool_grant_count} />
+        </div>
+
+        <div class="grid gap-4 2xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 class="font-semibold">Mermaid source</h3>
+                <p class="mt-1 text-xs leading-5 text-base-content/65">
+                  Rendered as escaped text from the persisted, artifact-safe version.
+                </p>
+              </div>
+              <span class="rounded-full border border-base-300 px-2 py-1 text-xs font-semibold">
+                Text only
+              </span>
+            </div>
+            <pre class="mt-3 max-h-96 overflow-auto rounded-md border border-base-300 bg-base-100 p-3 text-xs leading-5"><code class="whitespace-pre-wrap break-words">{@projection.mermaid_source || "Unavailable"}</code></pre>
+          </article>
+
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Graph topology</h3>
+            <p class="mt-1 text-xs leading-5 text-base-content/65">
+              Node and edge metadata only; predicates are summarized from safe compiled artifacts.
+            </p>
+
+            <div class="mt-4 grid gap-4 xl:grid-cols-2">
+              <div>
+                <h4 class="text-sm font-semibold">Nodes</h4>
+                <.empty_projection_list :if={@projection.nodes == []} message="No nodes found." />
+                <ul :if={@projection.nodes != []} class="mt-2 space-y-2">
+                  <li
+                    :for={node <- @projection.nodes}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <span class="break-all font-semibold">{node.id}</span>
+                      <.status value={node.kind || "node"} compact />
+                    </div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {compact_join([node.label, node.agent_type, node.operation_type, node.stage])}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 class="text-sm font-semibold">Edges</h4>
+                <.empty_projection_list :if={@projection.edges == []} message="No edges found." />
+                <ul :if={@projection.edges != []} class="mt-2 space-y-2">
+                  <li
+                    :for={edge <- @projection.edges}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="break-all font-semibold">{edge.from} -> {edge.to}</div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {edge.condition}
+                    </p>
+                    <.status :if={edge.fallback?} value="fallback" compact />
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid gap-4 xl:grid-cols-2">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Agents and operations</h3>
+            <div class="mt-4 grid gap-4 2xl:grid-cols-2">
+              <div>
+                <h4 class="text-sm font-semibold">Agents</h4>
+                <.empty_projection_list :if={@projection.agents == []} message="No agents found." />
+                <ul :if={@projection.agents != []} class="mt-2 space-y-2">
+                  <li
+                    :for={agent <- @projection.agents}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="break-all font-semibold">{agent.name || agent.id}</span>
+                      <.status value={agent.type || "agent"} compact />
+                    </div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      Schema {display_value(agent.schema_ref)} · prompts {agent.prompt_count}
+                    </p>
+                    <p :if={agent.tool_grant_ref} class="mt-1 break-all text-xs text-base-content/65">
+                      Grant {agent.tool_grant_ref}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 class="text-sm font-semibold">Operations</h4>
+                <.empty_projection_list
+                  :if={@projection.operations == []}
+                  message="No operations found."
+                />
+                <ul :if={@projection.operations != []} class="mt-2 space-y-2">
+                  <li
+                    :for={operation <- @projection.operations}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="break-all font-semibold">{operation.id}</div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {compact_join([operation.type, operation.policy_ref, operation.tool_grant_ref])}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </article>
+
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Schemas and prompt refs</h3>
+            <div class="mt-4 grid gap-4 2xl:grid-cols-2">
+              <div>
+                <h4 class="text-sm font-semibold">Schemas</h4>
+                <.empty_projection_list :if={@projection.schemas == []} message="No schemas found." />
+                <ul :if={@projection.schemas != []} class="mt-2 space-y-2">
+                  <li
+                    :for={schema <- @projection.schemas}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="break-all font-semibold">{schema.name}</div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      {compact_join([schema.version, schema.source, schema.dialect])}
+                    </p>
+                    <p class="mt-1 break-all text-xs text-base-content/55">
+                      {schema.hash}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 class="text-sm font-semibold">Prompt refs</h4>
+                <.empty_projection_list
+                  :if={@projection.prompts == []}
+                  message="No prompt refs found."
+                />
+                <ul :if={@projection.prompts != []} class="mt-2 space-y-2">
+                  <li
+                    :for={prompt <- @projection.prompts}
+                    class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+                  >
+                    <div class="break-all font-semibold">{prompt.name}</div>
+                    <p class="mt-1 break-words text-xs text-base-content/65">
+                      Agent {prompt.agent} · {compact_join([prompt.version, prompt.source])}
+                    </p>
+                    <p class="mt-1 break-all text-xs text-base-content/55">{prompt.hash}</p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid gap-4 xl:grid-cols-2">
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Tool grants</h3>
+            <.empty_projection_list :if={@projection.tool_grants == []} message="No grants found." />
+            <ul :if={@projection.tool_grants != []} class="mt-3 space-y-2">
+              <li
+                :for={grant <- @projection.tool_grants}
+                class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="break-all font-semibold">{grant.id}</span>
+                  <.status value={grant.side_effect_class || "tool grant"} compact />
+                  <.status
+                    value={if(grant.approval_required, do: "approval required", else: "no approval")}
+                    compact
+                  />
+                </div>
+                <p class="mt-1 break-words text-xs text-base-content/65">
+                  {compact_join([grant.argument_policy, grant.result_projection])}
+                </p>
+                <p class="mt-1 break-words text-xs text-base-content/65">
+                  Tools: {tool_names(grant.tools)}
+                </p>
+              </li>
+            </ul>
+          </article>
+
+          <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+            <h3 class="font-semibold">Policy summary</h3>
+            <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <div
+                :for={{label, value} <- policy_rows(@projection.policies)}
+                class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3"
+              >
+                <dt class="text-xs font-semibold uppercase tracking-[0.08em] text-base-content/55">
+                  {label}
+                </dt>
+                <dd class="mt-1 break-words">{display_value(value)}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <article class="min-w-0 rounded-md border border-base-300 bg-base-200/20 p-4">
+          <h3 class="font-semibold">Validation issues</h3>
+          <p class="mt-1 text-xs leading-5 text-base-content/65">
+            Issue locations are safe source/path references when the validator provides them.
+          </p>
+          <.empty_projection_list
+            :if={@projection.validation_issues == []}
+            message="No validation issues recorded for this version."
+          />
+          <ul :if={@projection.validation_issues != []} class="mt-3 space-y-2">
+            <li
+              :for={issue <- @projection.validation_issues}
+              class="min-w-0 rounded-md border border-base-300 bg-base-100 p-3 text-sm"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <.status value={issue.severity || "info"} compact />
+                <span class="break-all font-semibold">{issue.code}</span>
+                <span class="break-all text-xs text-base-content/60">
+                  {compact_join([issue.source, issue.path])}
+                </span>
+              </div>
+              <p class="mt-2 break-words text-base-content/75">{issue.message}</p>
+            </li>
+          </ul>
+        </article>
+      </div>
+    </section>
+    """
+  end
+
+  attr :message, :string, required: true
+
+  def empty_projection_list(assigns) do
+    ~H"""
+    <p class="mt-2 rounded-md border border-dashed border-base-300 bg-base-100 p-3 text-sm text-base-content/65">
+      {@message}
+    </p>
+    """
+  end
+
   attr :label, :string, required: true
   attr :value, :any, required: true
 
@@ -450,7 +723,52 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
 
   defp display_value(nil), do: "Unavailable"
   defp display_value(""), do: "Unavailable"
+  defp display_value(true), do: "Yes"
+  defp display_value(false), do: "No"
   defp display_value(value), do: value
+
+  defp compact_join(values) do
+    values
+    |> List.wrap()
+    |> Enum.reject(&is_nil/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join(" · ")
+    |> case do
+      "" -> "Unavailable"
+      value -> value
+    end
+  end
+
+  defp tool_names(tools) when is_list(tools) do
+    tools
+    |> Enum.map(& &1.name)
+    |> compact_join()
+  end
+
+  defp tool_names(_tools), do: "Unavailable"
+
+  defp policy_rows(policy) when is_map(policy) do
+    [
+      {"Context", policy.context_id},
+      {"Retrieval", compact_join([policy.retrieval_mode, policy.retrieval_scope])},
+      {"Retrieval top k", policy.top_k},
+      {"Memory", compact_join([policy.memory_mode, policy.memory_write_mode])},
+      {"Memory layers", policy.memory_read_layers},
+      {"Prompt visibility", policy.prompt_content_visibility},
+      {"Manifest projection", policy.manifest_projection_id},
+      {"Workflow state projection", policy.workflow_state_projection_id},
+      {"Organization scope", policy.organization_scope_mode},
+      {"Artifact tenant IDs", policy.allow_artifact_tenant_ids},
+      {"LLM attempts", policy.max_llm_attempts},
+      {"Tool rounds", policy.max_tool_rounds},
+      {"Planner attempts", policy.max_planner_attempts},
+      {"Retry budget", policy.retry_strict_schema_budget},
+      {"Approval required", policy.approval_required_count},
+      {"Phase 62 blocked", policy.approval_blocked_count}
+    ]
+  end
+
+  defp policy_rows(_policy), do: []
 
   defp preview_report(%{report: report}), do: report
   defp preview_report(_preview), do: nil
