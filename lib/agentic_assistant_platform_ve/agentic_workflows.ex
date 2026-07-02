@@ -3,6 +3,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.VersionDiff
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
@@ -184,6 +185,43 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   def diff_versions(_owner_scope, %Workflow{}, _base_public_id, _compare_public_id),
     do: {:error, :not_found}
+
+  def list_simulation_scenarios(owner_scope, workflow, opts \\ [])
+
+  def list_simulation_scenarios(owner_scope, %Workflow{} = workflow, opts) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow) do
+      Simulation.list_scenarios(workflow, opts)
+    else
+      {:error, _reason} -> []
+    end
+  end
+
+  def list_simulation_scenarios(_owner_scope, _workflow, _opts), do: []
+
+  def simulate_version(owner_scope, workflow, version, scenario_id, opts \\ [])
+
+  def simulate_version(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        scenario_id,
+        opts
+      )
+      when is_binary(scenario_id) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version) do
+      Simulation.simulate(workflow, version, scenario_id, opts)
+    else
+      {:error, reason} -> {:error, Simulation.safe_error(reason)}
+    end
+  end
+
+  def simulate_version(_owner_scope, _workflow, _version, _scenario_id, _opts),
+    do: {:error, Simulation.safe_error(:not_found)}
 
   def active_assignment_summary(owner_scope, surface, environment \\ "development", opts \\ []) do
     surface = normalize_string(surface)
@@ -529,6 +567,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   defp ensure_version_valid(%WorkflowVersion{validation_status: "valid"}), do: :ok
   defp ensure_version_valid(%WorkflowVersion{}), do: {:error, :invalid_version_status}
   defp ensure_version_valid(_version), do: {:error, :not_found}
+
+  defp ensure_version_matches_workflow(
+         %Workflow{id: workflow_id},
+         %WorkflowVersion{agentic_workflow_id: workflow_id}
+       )
+       when is_integer(workflow_id),
+       do: :ok
+
+  defp ensure_version_matches_workflow(_workflow, _version), do: {:error, :not_found}
 
   defp ensure_assistant_active(%Assistant{status: "active"}), do: :ok
   defp ensure_assistant_active(%Assistant{}), do: {:error, :assistant_inactive}
