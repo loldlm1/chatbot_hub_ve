@@ -712,12 +712,16 @@ Goal:
 - track pass/fail trends across graph, schema, prompt, model, retrieval, and
   tool changes
 - add scoped rollout, rollback criteria, and kill switches
+- use rollout metadata only in Phase 66; percentage routing, cohort routing,
+  and live traffic canaries require a later runtime-routing plan with
+  observation windows, rollback triggers, and production feedback comparisons
 
 Demoable output:
 
 - workflow-version eval report
 - activation blocked by failed required eval
 - rollback to prior active version
+- activation kill switch for a scoped owner/surface/environment/rollout target
 
 ### Phase 67: Current Workflow Migration Template
 

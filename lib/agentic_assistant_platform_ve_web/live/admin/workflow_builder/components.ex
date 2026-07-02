@@ -1134,6 +1134,104 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     """
   end
 
+  attr :kill_switch_status, :map, required: true
+  attr :pending_action, :string, default: nil
+
+  def kill_switch_panel(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-kill-switch-panel>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Rollout gate
+          </p>
+          <h2 class="mt-1 font-semibold">Activation kill switch</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            Blocks builder activation gates for this owner, surface, environment, and rollout scope.
+          </p>
+        </div>
+        <.status
+          value={
+            if(@kill_switch_status["active"], do: "disabled_by_kill_switch", else: "default_scope")
+          }
+          compact
+        />
+      </div>
+
+      <div class="mt-4 grid gap-3 md:grid-cols-4">
+        <.summary_item label="Mode" value={@kill_switch_status["gate_mode"]} />
+        <.summary_item label="Surface" value={@kill_switch_status["assistant_surface"]} />
+        <.summary_item label="Environment" value={@kill_switch_status["environment"]} />
+        <.summary_item label="Reason" value={@kill_switch_status["reason_code"] || "none"} />
+      </div>
+
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button
+          :if={!@kill_switch_status["active"]}
+          type="button"
+          class="btn btn-outline"
+          phx-click="confirm_kill_switch_action"
+          phx-value-action="set"
+          data-confirm-set-kill-switch
+        >
+          Set kill switch
+        </button>
+        <button
+          :if={@kill_switch_status["active"]}
+          type="button"
+          class="btn btn-outline"
+          phx-click="confirm_kill_switch_action"
+          phx-value-action="clear"
+          data-confirm-clear-kill-switch
+        >
+          Clear kill switch
+        </button>
+      </div>
+
+      <div
+        :if={@pending_action in ["set", "clear"]}
+        class="mt-4 rounded-md border border-primary/30 bg-primary/10 p-4"
+        data-kill-switch-confirmation
+      >
+        <h3 class="font-semibold">
+          Confirm {if(@pending_action == "set", do: "kill switch", else: "clear kill switch")}
+        </h3>
+        <p class="mt-2 text-sm leading-6 text-base-content/75">
+          This changes builder activation gates only. Live chat traffic routing remains unchanged.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button
+            :if={@pending_action == "set"}
+            type="button"
+            class="btn btn-primary"
+            phx-click="set_activation_kill_switch"
+            data-set-kill-switch
+          >
+            Confirm kill switch
+          </button>
+          <button
+            :if={@pending_action == "clear"}
+            type="button"
+            class="btn btn-primary"
+            phx-click="clear_activation_kill_switch"
+            data-clear-kill-switch
+          >
+            Confirm clear
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            phx-click="cancel_kill_switch_action"
+            data-cancel-kill-switch-action
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   attr :selected_version, :any, default: nil
   attr :active_assignment, :any, default: nil
   attr :gate_summary, :map, required: true

@@ -237,6 +237,11 @@ Unsupported modes such as percentage rollout, cohort rollout, canary routing,
 and live traffic shadowing must fail closed until a later phase defines runtime
 routing and production feedback behavior.
 
+Future traffic canary work must add runtime routing that chooses assignments for
+live requests, bounded observation windows, rollback triggers tied to production
+health or feedback, and production feedback comparisons against the prior active
+version. Rollout metadata alone must not route live traffic in Phase 66.
+
 The Phase 66 kill switch blocks builder activation gates for a specific owner,
 assistant surface, environment, and rollout scope. It does not stop live chat
 traffic until Phase 67 or later makes persisted assignments the live execution

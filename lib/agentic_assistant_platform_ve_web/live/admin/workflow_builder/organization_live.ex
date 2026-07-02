@@ -36,6 +36,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
      |> assign(:source_bundle_form_error, nil)
      |> assign(:validation_preview, nil)
      |> assign(:pending_assignment_action, nil)
+     |> assign(:pending_kill_switch_action, nil)
      |> allow_source_uploads()}
   end
 
@@ -124,6 +125,23 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
 
   def handle_event("cancel_assignment_action", _params, socket) do
     {:noreply, assign(socket, :pending_assignment_action, nil)}
+  end
+
+  def handle_event("confirm_kill_switch_action", %{"action" => action}, socket)
+      when action in ["set", "clear"] do
+    {:noreply, assign(socket, :pending_kill_switch_action, action)}
+  end
+
+  def handle_event("cancel_kill_switch_action", _params, socket) do
+    {:noreply, assign(socket, :pending_kill_switch_action, nil)}
+  end
+
+  def handle_event("set_activation_kill_switch", _params, socket) do
+    {:noreply, set_activation_kill_switch(socket)}
+  end
+
+  def handle_event("clear_activation_kill_switch", _params, socket) do
+    {:noreply, clear_activation_kill_switch(socket)}
   end
 
   def handle_event("activate_version", _params, socket) do
@@ -220,6 +238,11 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
         />
 
         <.eval_gate_panel selected_version={@selected_version} gate_summary={@gate_summary} />
+
+        <.kill_switch_panel
+          kill_switch_status={@kill_switch_status}
+          pending_action={@pending_kill_switch_action}
+        />
 
         <.assignment_action_panel
           selected_version={@selected_version}
@@ -323,6 +346,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     {active_assignment, assignment_error} = active_assignment(socket.assigns.organization)
     simulation_scenarios = simulation_scenarios(socket.assigns.organization, selected_workflow)
     gate_summary = gate_summary(socket.assigns.organization, selected_workflow, selected_version)
+    kill_switch_status = kill_switch_status(socket.assigns.organization)
 
     selected_simulation_scenario_id =
       selected_simulation_scenario_id(simulation_scenarios, params["scenario"])
@@ -341,6 +365,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     |> assign(:active_assignment, active_assignment)
     |> assign(:assignment_error, assignment_error)
     |> assign(:gate_summary, gate_summary)
+    |> assign(:kill_switch_status, kill_switch_status)
     |> assign(:simulation_scenarios, simulation_scenarios)
     |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
     |> assign(:simulation_result, nil)
@@ -598,6 +623,54 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     put_flash(socket, :error, "Select a valid workflow version before running evals.")
   end
 
+  defp set_activation_kill_switch(socket) do
+    case AgenticWorkflows.set_activation_kill_switch(
+           socket.assigns.organization,
+           @surface,
+           @environment,
+           rollout_scope: @rollout_scope,
+           reason_code: "operator_requested",
+           set_by_id: socket.assigns.current_operator.id,
+           metadata: %{"source" => "admin_builder"}
+         ) do
+      {:ok, kill_switch} ->
+        record_kill_switch(socket, kill_switch, "set")
+
+        socket
+        |> assign(:pending_kill_switch_action, nil)
+        |> load_builder(reload_params(socket))
+        |> put_flash(:info, "Activation kill switch set.")
+
+      {:error, _reason} ->
+        socket
+        |> assign(:pending_kill_switch_action, nil)
+        |> put_flash(:error, "Activation kill switch could not be set.")
+    end
+  end
+
+  defp clear_activation_kill_switch(socket) do
+    case AgenticWorkflows.clear_activation_kill_switch(
+           socket.assigns.organization,
+           @surface,
+           @environment,
+           rollout_scope: @rollout_scope,
+           cleared_by_id: socket.assigns.current_operator.id
+         ) do
+      {:ok, kill_switch} ->
+        record_kill_switch(socket, kill_switch, "clear")
+
+        socket
+        |> assign(:pending_kill_switch_action, nil)
+        |> load_builder(reload_params(socket))
+        |> put_flash(:info, "Activation kill switch cleared.")
+
+      {:error, _reason} ->
+        socket
+        |> assign(:pending_kill_switch_action, nil)
+        |> put_flash(:error, "Activation kill switch could not be cleared.")
+    end
+  end
+
   defp simulation_opts(socket) do
     case RuntimeScope.from_organization(socket.assigns.organization) do
       {:ok, runtime_scope} ->
@@ -743,6 +816,24 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     )
   end
 
+  defp record_kill_switch(socket, kill_switch, action) do
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.kill_switch",
+      target_type: "agentic_workflow_activation_kill_switch",
+      target_id: kill_switch && kill_switch.public_id,
+      metadata: %{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        action: action,
+        kill_switch_public_id: kill_switch && kill_switch.public_id,
+        status: kill_switch && kill_switch.status,
+        reason_code: kill_switch && kill_switch.reason_code,
+        surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      }
+    )
+  end
+
   defp assignment_action_available?(%{assigns: %{selected_version: nil}}, _action), do: false
 
   defp assignment_action_available?(
@@ -817,9 +908,11 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
 
   defp reload_params(socket) do
     %{
-      "workflow" => socket.assigns.selected_workflow.public_id,
-      "version" => socket.assigns.selected_version.public_id
+      "workflow" => public_id(socket.assigns.selected_workflow),
+      "version" => public_id(socket.assigns.selected_version)
     }
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.new()
   end
 
   defp record_assignment_action(socket, assignment, action) do
@@ -947,6 +1040,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     AgenticWorkflows.gate_summary(organization, workflow, version,
       assistant_surface: @surface,
       environment: @environment,
+      rollout_scope: @rollout_scope
+    )
+  end
+
+  defp kill_switch_status(organization) do
+    AgenticWorkflows.activation_kill_switch_status(organization, @surface, @environment,
       rollout_scope: @rollout_scope
     )
   end

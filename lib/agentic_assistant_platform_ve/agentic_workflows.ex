@@ -8,8 +8,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GatePolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.KillSwitch
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Projection, as: EvalProjection
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.RollbackPolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.RolloutGate
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
@@ -569,6 +571,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
            )
            |> preload(:workflow_version)
            |> Repo.one(),
+         kill_switch <-
+           active_kill_switch(
+             Repo,
+             owner_attrs,
+             runtime_scope.assistant_id,
+             surface,
+             environment,
+             rollout_scope
+           ),
          eval_run <-
            latest_eval_run(runtime_scope, workflow, version,
              assistant_surface: surface,
@@ -581,7 +592,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
          {:ok, comparison} <-
            Comparison.build(version, current_assignment, candidate_eval_run: eval_run),
          {:ok, gate_attrs} <-
-           GateEvaluator.evaluate(policy, version, eval_run, comparison,
+           activation_gate_attrs(policy, version, eval_run, comparison, kill_switch,
              assistant_surface: surface,
              environment: environment,
              rollout_scope: rollout_scope
@@ -614,12 +625,113 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
         opts
       ) do
     eval_run = latest_eval_run(owner_scope, workflow, version, opts)
-    gate_decision = latest_gate_decision(owner_scope, workflow, version, opts)
+
+    gate_decision =
+      kill_switch_gate_decision_for_summary(owner_scope, version, opts) ||
+        latest_gate_decision(owner_scope, workflow, version, opts)
+
     EvalProjection.gate_summary(eval_run, gate_decision, opts)
   end
 
   def gate_summary(_owner_scope, _workflow, _version, _opts) do
     EvalProjection.gate_summary(nil, nil)
+  end
+
+  def set_activation_kill_switch(owner_scope, surface, environment, opts \\ []) do
+    attrs = attrs_map(opts)
+    surface = normalize_string(surface)
+    environment = normalize_string(environment)
+    rollout_scope = normalize_string(option(attrs, :rollout_scope, "default"))
+    reason_code = normalize_string(option(attrs, :reason_code, "operator_requested"))
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         {:ok, _rollout_gate} <-
+           RolloutGate.normalize(%{
+             "mode" => "disabled_by_kill_switch",
+             "metadata" => safe_kill_switch_metadata(attrs)
+           }) do
+      case active_kill_switch(
+             Repo,
+             owner_attrs,
+             assistant.id,
+             surface,
+             environment,
+             rollout_scope
+           ) do
+        %KillSwitch{} = kill_switch ->
+          {:ok, kill_switch}
+
+        nil ->
+          kill_switch_attrs =
+            owner_attrs
+            |> Map.merge(%{
+              assistant_id: assistant.id,
+              assistant_surface: surface,
+              environment: environment,
+              rollout_scope: rollout_scope,
+              status: "active",
+              reason_code: reason_code,
+              set_by_id: option(attrs, :set_by_id, nil),
+              set_at: option(attrs, :set_at, nil),
+              metadata: safe_kill_switch_metadata(attrs)
+            })
+
+          %KillSwitch{}
+          |> KillSwitch.create_changeset(kill_switch_attrs)
+          |> Repo.insert()
+      end
+    end
+  end
+
+  def clear_activation_kill_switch(owner_scope, surface, environment, opts \\ []) do
+    attrs = attrs_map(opts)
+    surface = normalize_string(surface)
+    environment = normalize_string(environment)
+    rollout_scope = normalize_string(option(attrs, :rollout_scope, "default"))
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface) do
+      case active_kill_switch(
+             Repo,
+             owner_attrs,
+             assistant.id,
+             surface,
+             environment,
+             rollout_scope
+           ) do
+        %KillSwitch{} = kill_switch ->
+          kill_switch
+          |> KillSwitch.clear_changeset(%{
+            cleared_by_id: option(attrs, :cleared_by_id, nil),
+            cleared_at: option(attrs, :cleared_at, nil),
+            metadata:
+              (kill_switch.metadata || %{})
+              |> Map.merge(%{"cleared_source" => "phase_66_kill_switch"})
+          })
+          |> Repo.update()
+
+        nil ->
+          {:ok, nil}
+      end
+    end
+  end
+
+  def activation_kill_switch_status(owner_scope, surface, environment, opts \\ []) do
+    attrs = attrs_map(opts)
+    surface = normalize_string(surface)
+    environment = normalize_string(environment)
+    rollout_scope = normalize_string(option(attrs, :rollout_scope, "default"))
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface) do
+      owner_attrs
+      |> active_kill_switch(assistant.id, surface, environment, rollout_scope)
+      |> kill_switch_status_projection(surface, environment, rollout_scope)
+    else
+      {:error, _reason} ->
+        kill_switch_status_projection(nil, surface, environment, rollout_scope)
+    end
   end
 
   def latest_gate_decision(owner_scope, workflow, version, opts \\ [])
@@ -861,36 +973,49 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
     with %Workflow{} <- workflow,
          {:ok, policy} <- GatePolicy.normalize(version) do
-      if reason == "rollback" do
-        evaluate_rollback_activation_gate(
-          repo,
-          runtime_scope,
-          owner_attrs,
-          assistant,
-          workflow,
-          version,
-          current_assignment,
-          policy,
-          surface,
-          environment,
-          rollout_scope,
-          decided_by_id
-        )
-      else
-        evaluate_required_activation_gate(
-          repo,
-          runtime_scope,
-          owner_attrs,
-          assistant,
-          workflow,
-          version,
-          current_assignment,
-          policy,
-          surface,
-          environment,
-          rollout_scope,
-          decided_by_id
-        )
+      case active_kill_switch(
+             repo,
+             owner_attrs,
+             assistant.id,
+             surface,
+             environment,
+             rollout_scope
+           ) do
+        %KillSwitch{} = kill_switch ->
+          {:error, {:activation_gate_failed, kill_switch_gate_projection(policy, kill_switch)}}
+
+        nil ->
+          if reason == "rollback" do
+            evaluate_rollback_activation_gate(
+              repo,
+              runtime_scope,
+              owner_attrs,
+              assistant,
+              workflow,
+              version,
+              current_assignment,
+              policy,
+              surface,
+              environment,
+              rollout_scope,
+              decided_by_id
+            )
+          else
+            evaluate_required_activation_gate(
+              repo,
+              runtime_scope,
+              owner_attrs,
+              assistant,
+              workflow,
+              version,
+              current_assignment,
+              policy,
+              surface,
+              environment,
+              rollout_scope,
+              decided_by_id
+            )
+          end
       end
     else
       {:error, reason} ->
@@ -1020,6 +1145,80 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     end
   end
 
+  defp activation_gate_attrs(
+         %GatePolicy{} = policy,
+         _version,
+         _eval_run,
+         comparison,
+         %KillSwitch{} = kill_switch,
+         _opts
+       ) do
+    {:ok, kill_switch_gate_attrs(policy, kill_switch, comparison)}
+  end
+
+  defp activation_gate_attrs(policy, version, eval_run, comparison, nil, opts) do
+    GateEvaluator.evaluate(policy, version, eval_run, comparison, opts)
+  end
+
+  defp kill_switch_gate_attrs(%GatePolicy{} = policy, %KillSwitch{} = kill_switch, comparison) do
+    metadata =
+      kill_switch
+      |> RolloutGate.kill_switch_metadata(policy)
+      |> Map.put("comparison", comparison)
+      |> reject_empty()
+
+    %{
+      gate_policy_ref: policy.ref,
+      gate_mode: "disabled_by_kill_switch",
+      status: "blocked",
+      decision: "blocked_by_kill_switch",
+      stale: false,
+      reason_codes: [kill_switch.reason_code],
+      metadata: metadata
+    }
+  end
+
+  defp kill_switch_gate_projection(%GatePolicy{} = policy, %KillSwitch{} = kill_switch) do
+    policy
+    |> kill_switch_gate_attrs(kill_switch, nil)
+    |> GateEvaluator.projection()
+  end
+
+  defp kill_switch_gate_decision_for_summary(owner_scope, %WorkflowVersion{} = version, opts) do
+    opts = attrs_map(opts)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         surface = eval_surface(owner_attrs, opts),
+         environment = eval_environment(opts),
+         rollout_scope = eval_rollout_scope(opts),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         %KillSwitch{} = kill_switch <-
+           active_kill_switch(
+             Repo,
+             owner_attrs,
+             assistant.id,
+             surface,
+             environment,
+             rollout_scope
+           ),
+         {:ok, policy} <- GatePolicy.normalize(version) do
+      attrs = kill_switch_gate_attrs(policy, kill_switch, nil)
+
+      %GateDecision{
+        public_id: nil,
+        gate_policy_ref: attrs.gate_policy_ref,
+        gate_mode: attrs.gate_mode,
+        status: attrs.status,
+        decision: attrs.decision,
+        reason_codes: attrs.reason_codes,
+        stale: attrs.stale,
+        metadata: attrs.metadata
+      }
+    else
+      _reason -> nil
+    end
+  end
+
   defp insert_activation_gate_decision(
          attrs,
          repo,
@@ -1082,6 +1281,59 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     |> order_by([run], desc: run.inserted_at, desc: run.id)
     |> limit(1)
     |> repo.one()
+  end
+
+  defp active_kill_switch(repo, owner_attrs, assistant_id, surface, environment, rollout_scope) do
+    KillSwitch
+    |> scope_query(owner_attrs)
+    |> where([kill_switch], kill_switch.assistant_id == ^assistant_id)
+    |> where([kill_switch], kill_switch.assistant_surface == ^surface)
+    |> where([kill_switch], kill_switch.environment == ^environment)
+    |> where([kill_switch], kill_switch.rollout_scope == ^rollout_scope)
+    |> where([kill_switch], kill_switch.status == "active")
+    |> order_by([kill_switch], desc: kill_switch.set_at, desc: kill_switch.id)
+    |> limit(1)
+    |> repo.one()
+  end
+
+  defp active_kill_switch(owner_attrs, assistant_id, surface, environment, rollout_scope) do
+    active_kill_switch(Repo, owner_attrs, assistant_id, surface, environment, rollout_scope)
+  end
+
+  defp kill_switch_status_projection(kill_switch, surface, environment, rollout_scope) do
+    base = %{
+      "active" => false,
+      "gate_mode" => "default_scope",
+      "assistant_surface" => surface,
+      "environment" => environment,
+      "rollout_scope" => rollout_scope
+    }
+
+    case kill_switch do
+      %KillSwitch{} ->
+        base
+        |> Map.merge(%{
+          "active" => true,
+          "gate_mode" => "disabled_by_kill_switch",
+          "public_id" => kill_switch.public_id,
+          "reason_code" => kill_switch.reason_code,
+          "set_at" => kill_switch.set_at && DateTime.to_iso8601(kill_switch.set_at)
+        })
+
+      nil ->
+        base
+    end
+  end
+
+  defp safe_kill_switch_metadata(attrs) do
+    attrs
+    |> option(:metadata, %{})
+    |> case do
+      %{} = metadata -> Map.take(metadata, ~w(source note_hash))
+      _metadata -> %{}
+    end
+    |> Map.put_new("source", "phase_66_kill_switch")
+    |> reject_empty()
   end
 
   defp prior_known_good_assignment(

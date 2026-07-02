@@ -729,6 +729,54 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert has_element?(view, "[data-confirm-activation][disabled]")
   end
 
+  test "tenant builder sets and clears activation kill switch", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Kill Switch Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer", name: "Kill Switch")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront")
+
+    assert {:ok, _gate_decision} =
+             AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, "storefront")
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert html =~ "Activation kill switch"
+    refute has_element?(view, "[data-confirm-activation][disabled]")
+
+    assert render_click(element(view, "[data-confirm-set-kill-switch]")) =~
+             "Confirm kill switch"
+
+    html = render_click(element(view, "[data-set-kill-switch]"))
+
+    assert html =~ "Activation kill switch set."
+    assert html =~ "disabled_by_kill_switch"
+    assert html =~ "operator_requested"
+    assert has_element?(view, "[data-confirm-activation][disabled]")
+
+    assert render_click(element(view, "[data-confirm-clear-kill-switch]")) =~
+             "Confirm clear"
+
+    html = render_click(element(view, "[data-clear-kill-switch]"))
+
+    assert html =~ "Activation kill switch cleared."
+    assert html =~ "default_scope"
+
+    events = Audit.list_events(action: "admin.agentic_workflow.kill_switch")
+    assert events |> Enum.map(& &1.metadata["action"]) |> Enum.sort() == ["clear", "set"]
+
+    assert Enum.all?(events, fn event ->
+             not String.contains?(inspect(event.metadata), "raw_prompt")
+           end)
+  end
+
   test "inactive assistant fails closed during admin activation", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Inactive Assistant Store")
