@@ -3,6 +3,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
 
   import AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.Audit
   alias AgenticAssistantPlatformVe.Tenants
 
   test "redirects unauthenticated tenant builder access", %{conn: conn} do
@@ -111,4 +113,172 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert html =~ "Fallback Workflow"
     assert html =~ version.public_id
   end
+
+  test "tenant builder validates pasted source bundle and records safe audit event", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    workflow = workflow_fixture(scope, key: "planned_tool_answer", name: "Planned Tool Answer")
+
+    {:ok, _view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows")
+
+    assert html =~ "Upload or paste Mermaid plus metadata"
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}")
+
+    html =
+      render_submit(view, "validate_source_bundle", %{
+        "intent" => "validate",
+        "source_bundle" => source_bundle_params(workflow)
+      })
+
+    assert html =~ "Source bundle report"
+    assert html =~ "source_bundle_valid"
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.validate")
+    assert event.tenant_id == tenant.id
+    assert event.target_type == "agentic_workflow"
+    assert event.metadata["workflow_ref"] == workflow.key
+    refute inspect(event.metadata) =~ "planned_tool_answer.mmd"
+  end
+
+  test "tenant builder creates workflow and valid version snapshot from pasted source bundle", %{
+    conn: conn
+  } do
+    operator = operator_fixture()
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows")
+
+    html =
+      render_submit(view, "validate_source_bundle", %{
+        "intent" => "create_version",
+        "source_bundle" =>
+          source_bundle_params(%{key: "planned_tool_answer", name: "Planned Tool Answer"})
+      })
+
+    assert html =~ "Workflow version snapshot created."
+    assert [workflow] = AgenticWorkflows.list_workflows(scope, key: "planned_tool_answer")
+    assert [version] = AgenticWorkflows.list_versions(scope, workflow)
+    assert version.validation_status == "valid"
+    assert version.created_by_id == operator.id
+
+    [event] = Audit.list_events(action: "admin.agentic_workflow.version.create")
+    assert event.target_id == version.public_id
+    assert event.metadata["version_number"] == version.version_number
+    refute inspect(event.metadata) =~ "aapv_"
+  end
+
+  test "unsafe source bundle validation clears browser-visible source text", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture()
+
+    unsafe_sidecar =
+      "planned_tool_answer.sidecar.json"
+      |> fixture_json!()
+      |> Map.put("token", "aapv_int_DO_NOT_RENDER")
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows")
+
+    html =
+      render_submit(view, "validate_source_bundle", %{
+        "intent" => "validate",
+        "source_bundle" =>
+          source_bundle_params(%{key: "unsafe_bundle", name: "Unsafe Bundle"},
+            sidecar_json: unsafe_sidecar
+          )
+      })
+
+    assert html =~ "Unsafe workflow artifact content was rejected and cleared."
+    assert html =~ "unsafe_schema_metadata"
+    refute html =~ "aapv_int_DO_NOT_RENDER"
+  end
+
+  test "tenant builder validates uploaded source bundle files", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture()
+
+    {:ok, view, _html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(~p"/admin/tenants/#{tenant.id}/workflows")
+
+    mermaid_upload =
+      file_input(view, "#workflow-source-bundle-form", :mermaid_source, [
+        %{name: "planned_tool_answer.mmd", content: fixture_text!("planned_tool_answer.mmd")}
+      ])
+
+    sidecar_upload =
+      file_input(view, "#workflow-source-bundle-form", :sidecar_json, [
+        %{
+          name: "planned_tool_answer.sidecar.json",
+          content: Jason.encode!(fixture_json!("planned_tool_answer.sidecar.json"))
+        }
+      ])
+
+    compiled_upload =
+      file_input(view, "#workflow-source-bundle-form", :compiled_workflow_json, [
+        %{
+          name: "planned_tool_answer.compiled.example.json",
+          content: Jason.encode!(fixture_json!("planned_tool_answer.compiled.example.json"))
+        }
+      ])
+
+    assert render_upload(mermaid_upload, "planned_tool_answer.mmd") =~ "Agentic workflows"
+
+    assert render_upload(sidecar_upload, "planned_tool_answer.sidecar.json") =~
+             "Agentic workflows"
+
+    assert render_upload(compiled_upload, "planned_tool_answer.compiled.example.json") =~
+             "Agentic workflows"
+
+    html =
+      render_submit(view, "validate_source_bundle", %{
+        "intent" => "validate",
+        "source_bundle" =>
+          source_bundle_params(%{key: "planned_tool_answer", name: "Planned Tool Answer"},
+            mermaid_source: "",
+            sidecar_json_text: "",
+            compiled_workflow_json_text: ""
+          )
+      })
+
+    assert html =~ "Source bundle report"
+    assert html =~ "source_bundle_valid"
+  end
+
+  defp source_bundle_params(workflow, overrides \\ %{}) do
+    sidecar_json =
+      option(overrides, :sidecar_json, fixture_json!("planned_tool_answer.sidecar.json"))
+
+    compiled_json = fixture_json!("planned_tool_answer.compiled.example.json")
+
+    %{
+      "workflow_key" => workflow.key,
+      "workflow_name" => workflow.name,
+      "version_label" => "Admin fixture version",
+      "mermaid_source" =>
+        option(overrides, :mermaid_source, fixture_text!("planned_tool_answer.mmd")),
+      "sidecar_json_text" => option(overrides, :sidecar_json_text, Jason.encode!(sidecar_json)),
+      "compiled_workflow_json_text" =>
+        option(overrides, :compiled_workflow_json_text, Jason.encode!(compiled_json)),
+      "persist_invalid" => option(overrides, :persist_invalid, "false")
+    }
+  end
+
+  defp option(opts, key, default) when is_list(opts), do: Keyword.get(opts, key, default)
+  defp option(%{} = opts, key, default), do: Map.get(opts, key, default)
 end

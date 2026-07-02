@@ -116,6 +116,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     version_attrs =
       attrs
       |> Map.drop([:persist_invalid, "persist_invalid"])
+      |> put_default_version_attrs(workflow, validation_result)
       |> Map.put(:validation_status, if(validation_result.valid?, do: "valid", else: "invalid"))
       |> Map.put(:validation_report_json, validation_result.report)
       |> Map.put(:schema_refs, validation_result.schema_refs)
@@ -128,6 +129,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     else
       {:error, validation_result.report}
     end
+  end
+
+  def validate_source_bundle_preview(%Workflow{} = workflow, attrs, opts \\ []) do
+    attrs = attrs_map(attrs)
+
+    workflow
+    |> source_bundle_attrs(attrs)
+    |> SourceBundleValidator.validate_result(opts)
+    |> safe_validation_preview()
   end
 
   def list_versions(owner_scope, %Workflow{} = workflow, opts \\ []) do
@@ -643,6 +653,96 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       compiled_workflow_json: option(attrs, :compiled_workflow_json, %{})
     }
   end
+
+  defp put_default_version_attrs(attrs, %Workflow{} = workflow, validation_result) do
+    mermaid_source = option(attrs, :mermaid_source, "")
+    sidecar_json = option(attrs, :sidecar_json, %{})
+    compiled_workflow_json = option(attrs, :compiled_workflow_json, %{})
+    compiler = safe_map(Map.get(compiled_workflow_json, "compiler", %{}))
+
+    attrs
+    |> put_default_attr(:source_manifest, source_manifest(workflow, validation_result.report))
+    |> put_default_attr(:graph_hash, hash_value(mermaid_source))
+    |> put_default_attr(:sidecar_hash, hash_value(sidecar_json))
+    |> put_default_attr(:compiled_hash, hash_value(compiled_workflow_json))
+    |> put_default_attr(:hash_status, "computed")
+    |> put_default_attr(:prompt_refs, prompt_refs(sidecar_json, compiled_workflow_json))
+    |> put_default_attr(
+      :model_route_policy,
+      safe_map(Map.get(compiled_workflow_json, "model_route_policy"))
+    )
+    |> put_default_attr(
+      :retry_timeout_budget_policy,
+      safe_map(Map.get(compiled_workflow_json, "execution"))
+    )
+    |> put_default_attr(:compiler_name, Map.get(compiler, "name", "phase_64_admin_builder"))
+    |> put_default_attr(:compiler_version, Map.get(compiler, "version", "phase_64"))
+    |> put_default_attr(
+      :compiler_contract_version,
+      Map.get(compiler, "contract_version", "phase_64")
+    )
+    |> put_default_attr(:metadata, %{})
+  end
+
+  defp put_default_attr(attrs, key, value) do
+    if has_option?(attrs, key), do: attrs, else: Map.put(attrs, key, value)
+  end
+
+  defp has_option?(attrs, key) do
+    Map.has_key?(attrs, key) or Map.has_key?(attrs, to_string(key))
+  end
+
+  defp source_manifest(%Workflow{} = workflow, %{"source_bundle" => source_bundle}) do
+    source_bundle
+    |> safe_map()
+    |> Map.put_new("workflow_key", workflow.key)
+  end
+
+  defp source_manifest(%Workflow{} = workflow, _report), do: %{"workflow_key" => workflow.key}
+
+  defp prompt_refs(%{"agents" => agents}, _compiled) when is_list(agents) do
+    items =
+      agents
+      |> Enum.flat_map(fn
+        %{"prompt_ref" => %{} = ref} -> [safe_map(ref)]
+        %{"prompt_refs" => refs} when is_list(refs) -> Enum.map(refs, &safe_map/1)
+        _agent -> []
+      end)
+
+    %{"items" => items}
+  end
+
+  defp prompt_refs(_sidecar, %{"prompt_refs" => %{"items" => items}}) when is_list(items),
+    do: %{"items" => Enum.map(items, &safe_map/1)}
+
+  defp prompt_refs(_sidecar, _compiled), do: %{"items" => []}
+
+  defp safe_validation_preview(validation_result) do
+    %{
+      valid?: validation_result.valid?,
+      report: validation_result.report,
+      schema_refs: validation_result.schema_refs,
+      tool_grant_refs: validation_result.tool_grant_refs,
+      context_memory_policy: validation_result.context_memory_policy,
+      approval_policy: validation_result.approval_policy
+    }
+  end
+
+  defp hash_value(value) when is_binary(value), do: do_hash(value)
+
+  defp hash_value(value) do
+    value
+    |> Jason.encode!()
+    |> do_hash()
+  end
+
+  defp do_hash(value) do
+    :crypto.hash(:sha256, value)
+    |> Base.encode16(case: :lower)
+  end
+
+  defp safe_map(%{} = value), do: value
+  defp safe_map(_value), do: %{}
 
   defp normalize_string(value) when is_atom(value), do: Atom.to_string(value)
   defp normalize_string(value) when is_binary(value), do: String.trim(value)

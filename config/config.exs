@@ -11,6 +11,10 @@ config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+config :mime, :types, %{
+  "text/vnd.mermaid" => ["mmd", "mermaid"]
+}
+
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
   types: AgenticAssistantPlatformVe.PostgrexTypes
 

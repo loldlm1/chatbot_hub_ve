@@ -199,6 +199,224 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     """
   end
 
+  attr :form, :any, required: true
+  attr :uploads, :map, required: true
+  attr :selected_workflow, :any, default: nil
+  attr :validation_preview, :any, default: nil
+  attr :form_error, :string, default: nil
+
+  def source_bundle_form(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100" data-source-bundle-form>
+      <div class="border-b border-base-300 p-4">
+        <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+          Source bundle
+        </p>
+        <h2 class="mt-1 font-semibold">Upload or paste Mermaid plus metadata</h2>
+        <p class="mt-1 text-sm leading-6 text-base-content/70">
+          The editable source is Mermaid plus sidecar JSON. The compiled artifact is required
+          until the backend source compiler is implemented.
+        </p>
+      </div>
+
+      <.form
+        for={@form}
+        id="workflow-source-bundle-form"
+        phx-change="validate_source_bundle_form"
+        phx-submit="validate_source_bundle"
+        class="space-y-5 p-4"
+      >
+        <div :if={@form_error} class="rounded-md border border-error/30 bg-error/10 p-3 text-sm">
+          {@form_error}
+        </div>
+
+        <div class="grid gap-4 md:grid-cols-3">
+          <label class="form-control">
+            <span class="label font-semibold">Workflow key</span>
+            <input
+              class="input input-bordered"
+              name={@form[:workflow_key].name}
+              value={@form[:workflow_key].value}
+              placeholder="planned_tool_answer"
+              required={!@selected_workflow}
+            />
+          </label>
+          <label class="form-control md:col-span-2">
+            <span class="label font-semibold">Workflow name</span>
+            <input
+              class="input input-bordered"
+              name={@form[:workflow_name].name}
+              value={@form[:workflow_name].value}
+              placeholder="Planned Tool Answer"
+              required={!@selected_workflow}
+            />
+          </label>
+        </div>
+
+        <label class="form-control">
+          <span class="label font-semibold">Version label</span>
+          <input
+            class="input input-bordered"
+            name={@form[:version_label].name}
+            value={@form[:version_label].value}
+            placeholder="Initial admin review"
+          />
+        </label>
+
+        <div class="grid gap-4 xl:grid-cols-3">
+          <.source_textarea
+            id="source-bundle-mermaid"
+            label="Mermaid source"
+            field={@form[:mermaid_source]}
+            upload={@uploads.mermaid_source}
+            rows="14"
+          />
+          <.source_textarea
+            id="source-bundle-sidecar"
+            label="Sidecar JSON"
+            field={@form[:sidecar_json_text]}
+            upload={@uploads.sidecar_json}
+            rows="14"
+          />
+          <.source_textarea
+            id="source-bundle-compiled"
+            label="Compiled workflow JSON"
+            field={@form[:compiled_workflow_json_text]}
+            upload={@uploads.compiled_workflow_json}
+            rows="14"
+          />
+        </div>
+
+        <label class="flex items-start gap-3 rounded-md border border-base-300 bg-base-200/30 p-3 text-sm">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-sm mt-0.5"
+            name={@form[:persist_invalid].name}
+            value="true"
+            checked={@form[:persist_invalid].value in [true, "true", "on"]}
+          />
+          <span>
+            <span class="block font-semibold">Persist invalid review snapshots</span>
+            <span class="mt-1 block text-base-content/65">
+              Unsafe artifacts are still rejected. Invalid snapshots remain blocked from activation.
+            </span>
+          </span>
+        </label>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" name="intent" value="validate" class="btn btn-primary">
+            Validate source bundle
+          </button>
+          <button
+            type="submit"
+            name="intent"
+            value="create_version"
+            class="btn btn-outline"
+            data-create-version-snapshot
+          >
+            Create version snapshot
+          </button>
+        </div>
+      </.form>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :field, :any, required: true
+  attr :upload, :any, required: true
+  attr :rows, :string, default: "12"
+
+  def source_textarea(assigns) do
+    ~H"""
+    <div class="min-w-0">
+      <label class="form-control" for={@id}>
+        <span class="label font-semibold">{@label}</span>
+        <textarea
+          id={@id}
+          class="textarea textarea-bordered min-h-64 font-mono text-xs leading-5"
+          name={@field.name}
+          rows={@rows}
+          spellcheck="false"
+        >{Phoenix.HTML.Form.normalize_value("textarea", @field.value)}</textarea>
+      </label>
+      <div class="mt-2 rounded-md border border-dashed border-base-300 bg-base-200/20 p-3">
+        <.live_file_input
+          upload={@upload}
+          class="file-input file-input-bordered file-input-sm w-full"
+        />
+        <div
+          :for={entry <- @upload.entries}
+          class="mt-2 flex items-center justify-between gap-2 text-xs"
+        >
+          <span class="min-w-0 truncate">{entry.client_name}</span>
+          <button
+            type="button"
+            phx-click="cancel-upload"
+            phx-value-upload={@upload.name}
+            phx-value-ref={entry.ref}
+            class="btn btn-ghost btn-xs"
+          >
+            Cancel
+          </button>
+        </div>
+        <p :for={error <- upload_errors(@upload)} class="mt-2 text-xs text-error">
+          {upload_error(error)}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr :preview, :any, default: nil
+
+  def validation_preview(assigns) do
+    assigns = assign(assigns, :report, preview_report(assigns.preview))
+
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-validation-preview>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Validation preview
+          </p>
+          <h2 class="mt-1 font-semibold">
+            {if @report, do: "Source bundle report", else: "No validation run yet"}
+          </h2>
+        </div>
+        <.status :if={@report} value={if(@report["valid"], do: "valid", else: "invalid")} compact />
+      </div>
+
+      <p :if={!@report} class="mt-3 text-sm leading-6 text-base-content/70">
+        Validate a source bundle to see schema, routing, tool grant, and policy issues.
+      </p>
+
+      <div :if={@report} class="mt-4 grid gap-3 text-sm md:grid-cols-3">
+        <.summary_item label="Errors" value={get_in(@report, ["summary", "error_count"]) || 0} />
+        <.summary_item label="Warnings" value={get_in(@report, ["summary", "warning_count"]) || 0} />
+        <.summary_item label="Infos" value={get_in(@report, ["summary", "info_count"]) || 0} />
+      </div>
+
+      <ul :if={@report} class="mt-4 space-y-2">
+        <li
+          :for={issue <- Enum.take(validation_issues(@report), 8)}
+          class="rounded-md border border-base-300 bg-base-200/30 p-3 text-sm"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <.status value={issue["severity"] || "info"} compact />
+            <span class="break-all font-semibold">{issue["code"]}</span>
+            <span class="break-all text-xs text-base-content/60">
+              {get_in(issue, ["location", "source"])} {get_in(issue, ["location", "path"])}
+            </span>
+          </div>
+          <p class="mt-2 text-base-content/75">{issue["message"]}</p>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
   attr :label, :string, required: true
   attr :value, :any, required: true
 
@@ -233,4 +451,18 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   defp display_value(nil), do: "Unavailable"
   defp display_value(""), do: "Unavailable"
   defp display_value(value), do: value
+
+  defp preview_report(%{report: report}), do: report
+  defp preview_report(_preview), do: nil
+
+  defp validation_issues(%{"errors" => errors, "warnings" => warnings, "infos" => infos}) do
+    List.wrap(errors) ++ List.wrap(warnings) ++ List.wrap(infos)
+  end
+
+  defp validation_issues(_report), do: []
+
+  defp upload_error(:too_large), do: "File is too large."
+  defp upload_error(:too_many_files), do: "Only one file can be selected."
+  defp upload_error(:not_accepted), do: "File type is not accepted."
+  defp upload_error(error), do: inspect(error)
 end

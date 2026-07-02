@@ -5,11 +5,16 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
   import AgenticAssistantPlatformVeWeb.AdminComponents
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.Organizations
+  alias AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.SourceBundleForm
+  alias AgenticAssistantPlatformVeWeb.AdminAudit
 
   @surface "organization_catalog"
   @environment "development"
   @rollout_scope "default"
+  @mermaid_upload_size 200_000
+  @json_upload_size 1_000_000
 
   @impl true
   def mount(%{"organization_id" => organization_id}, _session, socket) do
@@ -23,12 +28,42 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
      |> assign(:owner_path, ~p"/admin/organizations/#{organization.id}/workflows")
      |> assign(:surface, @surface)
      |> assign(:environment, @environment)
-     |> assign(:rollout_scope, @rollout_scope)}
+     |> assign(:rollout_scope, @rollout_scope)
+     |> assign(:source_bundle_form, SourceBundleForm.form(SourceBundleForm.initial_attrs(nil)))
+     |> assign(:source_bundle_form_error, nil)
+     |> assign(:validation_preview, nil)
+     |> allow_source_uploads()}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
     {:noreply, load_builder(socket, params)}
+  end
+
+  @impl true
+  def handle_event("validate_source_bundle_form", %{"source_bundle" => params}, socket) do
+    {:noreply,
+     socket
+     |> assign(:source_bundle_form, SourceBundleForm.form(params))
+     |> assign(:source_bundle_form_error, nil)}
+  end
+
+  def handle_event("validate_source_bundle", %{"intent" => "create_version"} = params, socket) do
+    {:noreply, create_version_snapshot(socket, params["source_bundle"] || %{})}
+  end
+
+  def handle_event("validate_source_bundle", %{"source_bundle" => params}, socket) do
+    {:noreply, validate_source_bundle(socket, params)}
+  end
+
+  def handle_event("cancel-upload", %{"upload" => upload, "ref" => ref}, socket) do
+    upload_name = upload_name(upload)
+
+    if upload_name do
+      {:noreply, cancel_upload(socket, upload_name, ref)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -70,6 +105,17 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
           active_assignment?={not is_nil(@active_assignment)}
         />
 
+        <div class="grid gap-6 2xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.75fr)]">
+          <.source_bundle_form
+            form={@source_bundle_form}
+            uploads={@uploads}
+            selected_workflow={@selected_workflow}
+            validation_preview={@validation_preview}
+            form_error={@source_bundle_form_error}
+          />
+          <.validation_preview preview={@validation_preview} />
+        </div>
+
         <div class="grid gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(22rem,1fr)_minmax(22rem,1fr)]">
           <.workflow_list
             workflows={@workflows}
@@ -87,6 +133,71 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
       </div>
     </Layouts.app>
     """
+  end
+
+  defp validate_source_bundle(socket, params) do
+    with {:ok, workflow_attrs, version_attrs, form_attrs} <- source_bundle_attrs(socket, params) do
+      workflow = socket.assigns.selected_workflow || preview_workflow(workflow_attrs)
+      preview = AgenticWorkflows.validate_source_bundle_preview(workflow, version_attrs)
+      form_attrs = maybe_clear_source_text(form_attrs, preview)
+
+      record_validation(socket, workflow, preview)
+
+      socket
+      |> assign(:source_bundle_form, SourceBundleForm.form(form_attrs))
+      |> assign(:source_bundle_form_error, nil)
+      |> assign(:validation_preview, preview)
+      |> maybe_put_unsafe_flash(preview)
+    else
+      {:error, message, form_attrs} ->
+        socket
+        |> assign(:source_bundle_form, SourceBundleForm.form(form_attrs))
+        |> assign(:source_bundle_form_error, message)
+    end
+  end
+
+  defp create_version_snapshot(socket, params) do
+    with {:ok, workflow_attrs, version_attrs, form_attrs} <- source_bundle_attrs(socket, params),
+         {:ok, workflow} <- selected_or_created_workflow(socket, workflow_attrs),
+         version_attrs <-
+           Map.put(version_attrs, :created_by_id, socket.assigns.current_operator.id),
+         {:ok, version} <-
+           AgenticWorkflows.validate_and_create_version(
+             socket.assigns.organization,
+             workflow,
+             version_attrs
+           ) do
+      preview = AgenticWorkflows.validate_source_bundle_preview(workflow, version_attrs)
+      record_version_created(socket, workflow, version, preview)
+
+      socket
+      |> assign(:source_bundle_form, SourceBundleForm.form(form_attrs))
+      |> assign(:source_bundle_form_error, nil)
+      |> assign(:validation_preview, preview)
+      |> put_flash(:info, "Workflow version snapshot created.")
+      |> push_patch(
+        to:
+          "#{socket.assigns.owner_path}?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+    else
+      {:error, %Ecto.Changeset{} = changeset} ->
+        socket
+        |> assign(:source_bundle_form_error, changeset_error(changeset))
+        |> put_flash(:error, "Workflow version snapshot could not be created.")
+
+      {:error, %{} = report} ->
+        preview = %{valid?: false, report: report}
+
+        socket
+        |> assign(:validation_preview, preview)
+        |> assign(:source_bundle_form_error, "Source bundle validation failed.")
+        |> maybe_put_unsafe_flash(preview)
+
+      {:error, message, form_attrs} ->
+        socket
+        |> assign(:source_bundle_form, SourceBundleForm.form(form_attrs))
+        |> assign(:source_bundle_form_error, message)
+    end
   end
 
   defp load_builder(socket, params) do
@@ -133,6 +244,129 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
          ) do
       {:ok, assignment} -> {assignment, nil}
       {:error, reason} -> {nil, reason}
+    end
+  end
+
+  defp allow_source_uploads(socket) do
+    socket
+    |> allow_upload(:mermaid_source,
+      accept: ~w(.mmd .mermaid),
+      max_entries: 1,
+      max_file_size: @mermaid_upload_size
+    )
+    |> allow_upload(:sidecar_json,
+      accept: ~w(.json),
+      max_entries: 1,
+      max_file_size: @json_upload_size
+    )
+    |> allow_upload(:compiled_workflow_json,
+      accept: ~w(.json),
+      max_entries: 1,
+      max_file_size: @json_upload_size
+    )
+  end
+
+  defp source_bundle_attrs(socket, params) do
+    SourceBundleForm.decode(params, uploaded_texts(socket))
+  end
+
+  defp uploaded_texts(socket) do
+    %{
+      "mermaid_source" => uploaded_text(socket, :mermaid_source),
+      "sidecar_json_text" => uploaded_text(socket, :sidecar_json),
+      "compiled_workflow_json_text" => uploaded_text(socket, :compiled_workflow_json)
+    }
+  end
+
+  defp uploaded_text(socket, upload_name) do
+    socket
+    |> consume_uploaded_entries(upload_name, fn %{path: path}, _entry ->
+      {:ok, File.read!(path)}
+    end)
+    |> List.first()
+  end
+
+  defp preview_workflow(%{key: key, name: name}) do
+    %Workflow{key: key, name: name || key}
+  end
+
+  defp selected_or_created_workflow(
+         %{assigns: %{selected_workflow: %Workflow{} = workflow}},
+         _attrs
+       ),
+       do: {:ok, workflow}
+
+  defp selected_or_created_workflow(socket, attrs) do
+    AgenticWorkflows.create_workflow(socket.assigns.organization, attrs)
+  end
+
+  defp maybe_clear_source_text(form_attrs, preview) do
+    if SourceBundleForm.unsafe_preview?(preview) do
+      SourceBundleForm.clear_source_text(form_attrs)
+    else
+      form_attrs
+    end
+  end
+
+  defp maybe_put_unsafe_flash(socket, preview) do
+    if SourceBundleForm.unsafe_preview?(preview) do
+      put_flash(socket, :error, "Unsafe workflow artifact content was rejected and cleared.")
+    else
+      socket
+    end
+  end
+
+  defp record_validation(socket, workflow, preview) do
+    counts = SourceBundleForm.issue_counts(preview)
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.validate",
+      target_type: "agentic_workflow",
+      target_id: workflow.public_id || workflow.key,
+      metadata: %{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        workflow_ref: workflow.key,
+        valid: preview.valid?,
+        error_count: counts.errors,
+        warning_count: counts.warnings,
+        info_count: counts.infos
+      }
+    )
+  end
+
+  defp record_version_created(socket, workflow, version, preview) do
+    counts = SourceBundleForm.issue_counts(preview)
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.version.create",
+      target_type: "agentic_workflow_version",
+      target_id: version.public_id,
+      metadata: %{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        workflow_public_id: workflow.public_id,
+        workflow_ref: workflow.key,
+        version_public_id: version.public_id,
+        version_number: version.version_number,
+        validation_status: version.validation_status,
+        error_count: counts.errors,
+        warning_count: counts.warnings,
+        info_count: counts.infos
+      }
+    )
+  end
+
+  defp upload_name("mermaid_source"), do: :mermaid_source
+  defp upload_name("sidecar_json"), do: :sidecar_json
+  defp upload_name("compiled_workflow_json"), do: :compiled_workflow_json
+  defp upload_name(_upload), do: nil
+
+  defp changeset_error(changeset) do
+    changeset.errors
+    |> Enum.map(fn {field, {message, _opts}} -> "#{field} #{message}" end)
+    |> List.first()
+    |> case do
+      nil -> "Invalid workflow version."
+      message -> message
     end
   end
 end

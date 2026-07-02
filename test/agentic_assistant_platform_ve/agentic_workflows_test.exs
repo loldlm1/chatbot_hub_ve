@@ -262,6 +262,34 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert AgenticWorkflows.get_version(scope, workflow, "wfv_missing") == nil
   end
 
+  test "context previews and creates source-bundle versions with default safe metadata" do
+    scope = scope_fixture()
+    workflow = workflow_fixture(scope, key: "planned_tool_answer")
+
+    attrs = %{
+      mermaid_source: fixture_text!("planned_tool_answer.mmd"),
+      sidecar_json: fixture_json!("planned_tool_answer.sidecar.json"),
+      compiled_workflow_json: fixture_json!("planned_tool_answer.compiled.example.json"),
+      version_label: "Admin preview"
+    }
+
+    preview = AgenticWorkflows.validate_source_bundle_preview(workflow, attrs)
+
+    assert preview.valid?
+    assert preview.report["valid"]
+    assert preview.report["summary"]["error_count"] == 0
+
+    assert {:ok, version} = AgenticWorkflows.validate_and_create_version(scope, workflow, attrs)
+
+    assert version.validation_status == "valid"
+    assert version.version_label == "Admin preview"
+    assert version.graph_hash =~ ~r/^[a-f0-9]{64}$/
+    assert version.sidecar_hash =~ ~r/^[a-f0-9]{64}$/
+    assert version.compiled_hash =~ ~r/^[a-f0-9]{64}$/
+    assert version.hash_status == "computed"
+    assert version.source_manifest["workflow_key"] == workflow.key
+  end
+
   test "context returns active assignment summaries without creating assistants" do
     tenant = tenant_fixture()
     scope = AgenticAssistantPlatformVe.Tenants.scope_for_tenant(tenant)
