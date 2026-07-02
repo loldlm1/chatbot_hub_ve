@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GatePolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.RollbackPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
@@ -788,6 +789,21 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
         {:ok, assignment}
       end)
+      |> Multi.run(:activation_gate, fn repo, changes ->
+        evaluate_assignment_activation_gate(
+          repo,
+          runtime_scope,
+          changes.owner,
+          changes.assistant,
+          changes.version,
+          changes.current_assignment,
+          surface,
+          environment,
+          rollout_scope,
+          reason,
+          activated_by_id
+        )
+      end)
       |> Multi.run(:replace_current, fn repo, changes ->
         case changes.current_assignment do
           nil ->
@@ -803,7 +819,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
             |> repo.update()
         end
       end)
-      |> Multi.run(:assignment, fn repo, %{owner: owner_attrs, version: version} ->
+      |> Multi.run(:assignment, fn repo, changes ->
+        owner_attrs = changes.owner
+        version = changes.version
+
         attrs =
           owner_attrs
           |> Map.merge(%{
@@ -817,7 +836,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
             activation_reason: reason,
             activated_by_id: activated_by_id,
             activated_at: activated_at,
-            metadata: metadata
+            metadata: activation_metadata(metadata, changes.activation_gate)
           })
 
         %Assignment{}
@@ -848,6 +867,325 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       {:error, _step, reason, _changes} ->
         {:error, reason}
     end
+  end
+
+  defp evaluate_assignment_activation_gate(
+         repo,
+         runtime_scope,
+         owner_attrs,
+         %Assistant{} = assistant,
+         %WorkflowVersion{} = version,
+         current_assignment,
+         surface,
+         environment,
+         rollout_scope,
+         reason,
+         decided_by_id
+       ) do
+    workflow = version.workflow
+
+    with %Workflow{} <- workflow,
+         {:ok, policy} <- GatePolicy.normalize(version) do
+      if reason == "rollback" do
+        evaluate_rollback_activation_gate(
+          repo,
+          runtime_scope,
+          owner_attrs,
+          assistant,
+          workflow,
+          version,
+          current_assignment,
+          policy,
+          surface,
+          environment,
+          rollout_scope,
+          decided_by_id
+        )
+      else
+        evaluate_required_activation_gate(
+          repo,
+          runtime_scope,
+          owner_attrs,
+          assistant,
+          workflow,
+          version,
+          current_assignment,
+          policy,
+          surface,
+          environment,
+          rollout_scope,
+          decided_by_id
+        )
+      end
+    else
+      {:error, reason} ->
+        {:error, {:activation_gate_failed, gate_policy_error_projection(reason)}}
+
+      _error ->
+        {:error, {:activation_gate_failed, gate_policy_error_projection(:not_found)}}
+    end
+  end
+
+  defp evaluate_rollback_activation_gate(
+         repo,
+         runtime_scope,
+         owner_attrs,
+         assistant,
+         workflow,
+         version,
+         current_assignment,
+         policy,
+         surface,
+         environment,
+         rollout_scope,
+         decided_by_id
+       ) do
+    case prior_known_good_assignment(
+           repo,
+           owner_attrs,
+           runtime_scope.assistant_id,
+           version,
+           policy,
+           surface,
+           environment,
+           rollout_scope
+         ) do
+      %Assignment{} = prior_assignment ->
+        eval_run_id =
+          prior_assignment
+          |> RollbackPolicy.eval_run_public_id()
+          |> eval_run_id_by_public_id(repo, owner_attrs, workflow, version)
+
+        policy
+        |> RollbackPolicy.decision_attrs(prior_assignment,
+          agentic_workflow_eval_run_id: eval_run_id
+        )
+        |> Map.put(:baseline_assignment, current_assignment)
+        |> Map.put(:decided_by_id, decided_by_id)
+        |> insert_activation_gate_decision(
+          repo,
+          owner_attrs,
+          assistant,
+          workflow,
+          version,
+          surface,
+          environment,
+          rollout_scope
+        )
+
+      nil ->
+        evaluate_required_activation_gate(
+          repo,
+          runtime_scope,
+          owner_attrs,
+          assistant,
+          workflow,
+          version,
+          current_assignment,
+          policy,
+          surface,
+          environment,
+          rollout_scope,
+          decided_by_id
+        )
+    end
+  end
+
+  defp evaluate_required_activation_gate(
+         repo,
+         _runtime_scope,
+         owner_attrs,
+         assistant,
+         workflow,
+         version,
+         current_assignment,
+         policy,
+         surface,
+         environment,
+         rollout_scope,
+         decided_by_id
+       ) do
+    eval_run =
+      latest_eval_run_for_gate(
+        repo,
+        owner_attrs,
+        workflow,
+        version,
+        policy,
+        surface,
+        environment,
+        rollout_scope
+      )
+
+    with {:ok, comparison} <-
+           Comparison.build(version, current_assignment, candidate_eval_run: eval_run),
+         {:ok, gate_attrs} <-
+           GateEvaluator.evaluate(policy, version, eval_run, comparison,
+             assistant_surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope
+           ) do
+      if gate_attrs.decision == "passed" do
+        gate_attrs
+        |> Map.put(:baseline_assignment, current_assignment)
+        |> Map.put(:decided_by_id, decided_by_id)
+        |> insert_activation_gate_decision(
+          repo,
+          owner_attrs,
+          assistant,
+          workflow,
+          version,
+          surface,
+          environment,
+          rollout_scope
+        )
+      else
+        {:error, {:activation_gate_failed, GateEvaluator.projection(gate_attrs)}}
+      end
+    end
+  end
+
+  defp insert_activation_gate_decision(
+         attrs,
+         repo,
+         owner_attrs,
+         %Assistant{} = assistant,
+         %Workflow{} = workflow,
+         %WorkflowVersion{} = version,
+         surface,
+         environment,
+         rollout_scope
+       ) do
+    gate_attrs =
+      owner_attrs
+      |> Map.merge(%{
+        assistant_id: assistant.id,
+        agentic_workflow_id: workflow.id,
+        agentic_workflow_version_id: version.id,
+        agentic_workflow_eval_run_id: option(attrs, :agentic_workflow_eval_run_id, nil),
+        baseline_assignment_id: maybe_id(option(attrs, :baseline_assignment, nil)),
+        assistant_surface: surface,
+        environment: environment,
+        rollout_scope: rollout_scope,
+        gate_policy_ref:
+          normalize_string(option(attrs, :gate_policy_ref, @default_gate_policy_ref)),
+        gate_mode: normalize_string(option(attrs, :gate_mode, "default_scope")),
+        status: normalize_string(option(attrs, :status, "evaluated")),
+        decision: normalize_string(option(attrs, :decision, "missing_eval")),
+        reason_codes: option(attrs, :reason_codes, []),
+        stale: option(attrs, :stale, false),
+        decided_at: option(attrs, :decided_at, nil),
+        decided_by_id: option(attrs, :decided_by_id, nil),
+        metadata: option(attrs, :metadata, %{})
+      })
+
+    %GateDecision{}
+    |> GateDecision.create_changeset(gate_attrs)
+    |> repo.insert()
+  end
+
+  defp latest_eval_run_for_gate(
+         repo,
+         owner_attrs,
+         %Workflow{} = workflow,
+         %WorkflowVersion{} = version,
+         %GatePolicy{} = policy,
+         surface,
+         environment,
+         rollout_scope
+       ) do
+    EvalRun
+    |> scope_query(owner_attrs)
+    |> where([run], run.agentic_workflow_id == ^workflow.id)
+    |> where([run], run.agentic_workflow_version_id == ^version.id)
+    |> where([run], run.assistant_surface == ^surface)
+    |> where([run], run.environment == ^environment)
+    |> where([run], run.rollout_scope == ^rollout_scope)
+    |> where([run], run.suite_ref == ^policy.suite_ref)
+    |> where([run], run.runner == ^policy.runner)
+    |> where([run], run.status == "completed")
+    |> order_by([run], desc: run.inserted_at, desc: run.id)
+    |> limit(1)
+    |> repo.one()
+  end
+
+  defp prior_known_good_assignment(
+         repo,
+         owner_attrs,
+         assistant_id,
+         %WorkflowVersion{} = version,
+         %GatePolicy{} = policy,
+         surface,
+         environment,
+         rollout_scope
+       ) do
+    Assignment
+    |> scope_query(owner_attrs)
+    |> where([assignment], assignment.assistant_id == ^assistant_id)
+    |> where([assignment], assignment.agentic_workflow_version_id == ^version.id)
+    |> where([assignment], assignment.assistant_surface == ^surface)
+    |> where([assignment], assignment.environment == ^environment)
+    |> where([assignment], assignment.rollout_scope == ^rollout_scope)
+    |> where([assignment], assignment.status == "replaced")
+    |> order_by([assignment], desc: assignment.activated_at, desc: assignment.id)
+    |> limit(10)
+    |> repo.all()
+    |> Enum.find(&RollbackPolicy.known_good?(&1, version, policy))
+  end
+
+  defp eval_run_id_by_public_id(nil, _repo, _owner_attrs, _workflow, _version), do: nil
+
+  defp eval_run_id_by_public_id(public_id, repo, owner_attrs, workflow, version)
+       when is_binary(public_id) do
+    EvalRun
+    |> scope_query(owner_attrs)
+    |> where([run], run.public_id == ^public_id)
+    |> where([run], run.agentic_workflow_id == ^workflow.id)
+    |> where([run], run.agentic_workflow_version_id == ^version.id)
+    |> select([run], run.id)
+    |> repo.one()
+  end
+
+  defp eval_run_id_by_public_id(_public_id, _repo, _owner_attrs, _workflow, _version), do: nil
+
+  defp activation_metadata(metadata, %GateDecision{} = gate_decision) do
+    metadata = if is_map(metadata), do: metadata, else: %{}
+    gate_metadata = gate_decision.metadata || %{}
+    policy = gate_metadata["policy"] || %{}
+    prior_gate = gate_metadata["eval_gate"] || %{}
+
+    eval_gate =
+      %{
+        "source" => "phase_66_activation_gate",
+        "eval_run_public_id" =>
+          gate_metadata["eval_run_public_id"] || prior_gate["eval_run_public_id"],
+        "gate_decision_public_id" => gate_decision.public_id,
+        "suite_ref" => policy["suite_ref"] || prior_gate["suite_ref"],
+        "gate_status" => gate_decision.status,
+        "gate_decision" => gate_decision.decision,
+        "reason_codes" => gate_decision.reason_codes,
+        "stale" => gate_decision.stale,
+        "gate_mode" => gate_decision.gate_mode
+      }
+      |> reject_empty()
+
+    Map.put(metadata, "eval_gate", eval_gate)
+  end
+
+  defp gate_policy_error_projection(reason) do
+    %{
+      "status" => "blocked",
+      "decision" => "missing_eval",
+      "stale" => false,
+      "reason_codes" => [gate_policy_reason_code(reason)]
+    }
+  end
+
+  defp gate_policy_reason_code(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp gate_policy_reason_code(_reason), do: "invalid_eval_gate_policy"
+
+  defp reject_empty(map) do
+    Map.reject(map, fn {_key, value} -> value in [nil, "", [], %{}] end)
   end
 
   defp active_assignment_query(owner_attrs, assistant_id, surface, environment, rollout_scope) do

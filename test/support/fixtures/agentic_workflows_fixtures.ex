@@ -1,12 +1,16 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Tools.ToolGrant
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.OrganizationsFixtures
+  alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.TenantsFixtures
+
+  @default_eval_suite_ref "workflow_eval.planned_tool_answer.required_v1"
 
   def unique_workflow_key do
     "planned_tool_answer_#{System.unique_integer([:positive])}"
@@ -70,8 +74,64 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
   end
 
   def assignment_fixture(runtime_scope, version, surface, opts \\ []) do
+    version = Repo.preload(version, :workflow)
+    _eval_run = activation_eval_fixture(runtime_scope, version.workflow, version, surface, opts)
+
     {:ok, assignment} = AgenticWorkflows.activate_version(runtime_scope, version, surface, opts)
     assignment
+  end
+
+  def activation_eval_fixture(runtime_scope, %Workflow{} = workflow, version, surface, opts \\ []) do
+    {:ok, eval_run} =
+      AgenticWorkflows.create_eval_run(
+        runtime_scope,
+        workflow,
+        version,
+        valid_eval_run_attrs(
+          assistant_surface: surface,
+          environment: option(opts, :environment, "development"),
+          rollout_scope: option(opts, :rollout_scope, "default"),
+          required_case_count: 6,
+          optional_case_count: 0,
+          passed_case_count: 6,
+          failed_case_count: 0,
+          blocked_case_count: 0,
+          skipped_case_count: 0,
+          report_json: %{
+            "suite_ref" => @default_eval_suite_ref,
+            "runner" => "deterministic_shadow",
+            "conclusion" => "passed",
+            "case_counts" => %{"required" => 6, "passed" => 6}
+          }
+        )
+      )
+
+    eval_run
+  end
+
+  def legacy_assignment_fixture(%RuntimeScope{} = runtime_scope, version, surface, opts \\ []) do
+    version = Repo.preload(version, :workflow)
+    owner_attrs = assignment_owner_attrs(runtime_scope)
+
+    attrs =
+      owner_attrs
+      |> Map.merge(%{
+        assistant_id: runtime_scope.assistant_id,
+        agentic_workflow_id: version.agentic_workflow_id,
+        agentic_workflow_version_id: version.id,
+        assistant_surface: surface,
+        environment: option(opts, :environment, "development"),
+        rollout_scope: option(opts, :rollout_scope, "default"),
+        status: option(opts, :status, "active"),
+        activation_reason: option(opts, :activation_reason, "manual"),
+        activated_by_id: option(opts, :activated_by_id, nil),
+        activated_at: option(opts, :activated_at, DateTime.utc_now(:second)),
+        metadata: option(opts, :metadata, %{"source" => "test_legacy_assignment_fixture"})
+      })
+
+    %Assignment{}
+    |> Assignment.create_changeset(attrs)
+    |> Repo.insert!()
   end
 
   def valid_eval_run_attrs(attrs \\ %{}) do
@@ -323,4 +383,32 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
       if is_map(left) and is_map(right), do: deep_merge(left, right), else: right
     end)
   end
+
+  defp assignment_owner_attrs(%RuntimeScope{scope_type: "tenant"} = runtime_scope) do
+    %{
+      owner_scope_type: "tenant",
+      tenant_id: runtime_scope.tenant_id,
+      organization_id: nil
+    }
+  end
+
+  defp assignment_owner_attrs(%RuntimeScope{scope_type: "organization"} = runtime_scope) do
+    %{
+      owner_scope_type: "organization",
+      tenant_id: nil,
+      organization_id: runtime_scope.organization_id
+    }
+  end
+
+  defp option(opts, key, default) when is_list(opts) do
+    case List.keyfind(opts, key, 0) || List.keyfind(opts, to_string(key), 0) do
+      {_key, value} -> value
+      nil -> default
+    end
+  end
+
+  defp option(%{} = opts, key, default),
+    do: Map.get(opts, key, Map.get(opts, to_string(key), default))
+
+  defp option(_opts, _key, default), do: default
 end

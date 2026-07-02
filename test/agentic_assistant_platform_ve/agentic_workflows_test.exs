@@ -299,7 +299,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
 
     runtime_scope = tenant_runtime_scope_fixture(tenant)
     workflow = workflow_fixture(runtime_scope)
-    version = workflow_version_fixture(runtime_scope, workflow)
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
     assignment = assignment_fixture(runtime_scope, version, "storefront")
 
     assert {:ok, summary} =
@@ -319,7 +319,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     pending_version =
       workflow_version_fixture(runtime_scope, workflow, validation_status: "pending")
 
-    valid_version = workflow_version_fixture(runtime_scope, workflow, validation_status: "valid")
+    valid_version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
 
     assert {:error, :invalid_version_status} =
              AgenticWorkflows.activate_version(runtime_scope, pending_version, "storefront")
@@ -331,6 +331,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
                "organization_catalog"
              )
 
+    assert {:error, {:activation_gate_failed, missing_gate}} =
+             AgenticWorkflows.activate_version(runtime_scope, valid_version, "storefront",
+               environment: "staging",
+               activation_reason: "initial"
+             )
+
+    assert missing_gate["decision"] == "missing_eval"
+    assert missing_gate["reason_codes"] == ["required_eval_missing"]
+
+    activation_eval_fixture(runtime_scope, workflow, valid_version, "storefront",
+      environment: "staging"
+    )
+
     assert {:ok, %Assignment{} = assignment} =
              AgenticWorkflows.activate_version(runtime_scope, valid_version, "storefront",
                environment: "staging",
@@ -339,6 +352,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
 
     assert assignment.activation_reason == "initial"
     assert assignment.workflow_version.id == valid_version.id
+    assert assignment.metadata["eval_gate"]["gate_decision"] == "passed"
+    assert is_binary(assignment.metadata["eval_gate"]["gate_decision_public_id"])
+    assert is_binary(assignment.metadata["eval_gate"]["eval_run_public_id"])
 
     assert {:ok, resolved} =
              AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "staging")
@@ -352,7 +368,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     organization = organization_fixture()
     runtime_scope = organization_runtime_scope_fixture(organization)
     workflow = organization_workflow_fixture(organization)
-    version = workflow_version_fixture(organization, workflow)
+    version = runtime_safe_workflow_version_fixture(organization, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "organization_catalog",
+      environment: "production"
+    )
 
     assert {:ok, assignment} =
              AgenticWorkflows.activate_version(
@@ -376,17 +396,63 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert resolved.workflow_version.id == version.id
   end
 
+  test "activation with failed eval evidence leaves current assignment unchanged" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+    active_version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+    blocked_version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, active_version, "storefront")
+
+    assert {:ok, active_assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, active_version, "storefront",
+               activation_reason: "initial"
+             )
+
+    eval_run_fixture(runtime_scope, workflow, blocked_version,
+      conclusion: "failed",
+      passed_case_count: 5,
+      failed_case_count: 1,
+      report_json: %{
+        "conclusion" => "failed",
+        "suite_ref" => "workflow_eval.planned_tool_answer.required_v1"
+      }
+    )
+
+    assert {:error, {:activation_gate_failed, failed_gate}} =
+             AgenticWorkflows.activate_version(runtime_scope, blocked_version, "storefront",
+               activation_reason: "upgrade"
+             )
+
+    assert failed_gate["decision"] == "failed"
+    assert failed_gate["reason_codes"] == ["required_eval_failed"]
+
+    assert {:ok, resolved} =
+             AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "development")
+
+    assert resolved.id == active_assignment.id
+    assert resolved.workflow_version.id == active_version.id
+  end
+
   test "activation replaces the current assignment and rollback points to a prior version" do
     tenant = tenant_fixture()
     runtime_scope = tenant_runtime_scope_fixture(tenant)
     workflow = workflow_fixture(runtime_scope)
-    version_1 = workflow_version_fixture(runtime_scope, workflow, version_label: "v1")
-    version_2 = workflow_version_fixture(runtime_scope, workflow, version_label: "v2")
+
+    version_1 =
+      runtime_safe_workflow_version_fixture(runtime_scope, workflow, version_label: "v1")
+
+    version_2 =
+      runtime_safe_workflow_version_fixture(runtime_scope, workflow, version_label: "v2")
+
+    activation_eval_fixture(runtime_scope, workflow, version_1, "storefront")
 
     assert {:ok, initial_assignment} =
              AgenticWorkflows.activate_version(runtime_scope, version_1, "storefront",
                activation_reason: "initial"
              )
+
+    activation_eval_fixture(runtime_scope, workflow, version_2, "storefront")
 
     assert {:ok, upgrade_assignment} =
              AgenticWorkflows.activate_version(runtime_scope, version_2, "storefront",
@@ -401,6 +467,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
              AgenticWorkflows.rollback_to_version(runtime_scope, version_1, "storefront")
 
     assert rollback_assignment.activation_reason == "rollback"
+    assert rollback_assignment.metadata["eval_gate"]["gate_decision"] == "rollback_allowed"
 
     reloaded_upgrade = Repo.get!(Assignment, upgrade_assignment.id)
     assert reloaded_upgrade.status == "replaced"
@@ -430,7 +497,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     tenant = tenant_fixture()
     runtime_scope = tenant_runtime_scope_fixture(tenant)
     workflow = workflow_fixture(runtime_scope)
-    version = workflow_version_fixture(runtime_scope, workflow)
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront")
 
     assert {:ok, _assignment} =
              AgenticWorkflows.activate_version(runtime_scope, version, "storefront")

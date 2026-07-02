@@ -166,7 +166,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
     runtime_scope = tenant_runtime_scope_fixture()
     workflow = workflow_fixture(runtime_scope)
     version = workflow_version_fixture(runtime_scope, workflow)
-    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+    _assignment = legacy_assignment_fixture(runtime_scope, version, "storefront")
 
     assert {:error, %CompileError{} = error} =
              Loader.load_active(runtime_scope, "storefront", "development")
@@ -187,7 +187,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
     )
     |> Repo.update!()
 
-    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+    _assignment = legacy_assignment_fixture(runtime_scope, version, "storefront")
 
     assert {:error, %CompileError{} = error} =
              Loader.load_active(runtime_scope, "storefront", "development")
