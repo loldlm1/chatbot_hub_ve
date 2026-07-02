@@ -300,6 +300,35 @@ contract includes policies for:
 Agent-level overrides may exist in future phases only inside workflow-level
 caps.
 
+Phase 66 makes eval gate metadata strict. Source bundles and compiled workflow
+artifacts must describe activation evidence with these safe fields:
+
+- `required_before_activation`
+- `minimum_scope`
+- `suite_ref`
+- `runner`
+- `baseline_strategy`
+- `failure_policy`
+- `rollback_policy`
+- `stale_report_policy`
+- `rollout_gate`
+- `kill_switch`
+
+The MVP runner is `deterministic_shadow`, and the first required suite ref is
+`workflow_eval.planned_tool_answer.required_v1`. This policy describes
+activation evidence only. It must not contain raw prompts, raw customer
+messages, raw provider payloads, raw tool arguments, raw tool results,
+credentials, token digests, authorization headers, hidden reasoning, or
+operator-authored freeform eval text.
+
+Phase 66 validation should use stable issue codes for this policy, including
+`invalid_eval_gate_policy`, `unknown_eval_suite_ref`,
+`unsupported_eval_runner`, `unsupported_eval_baseline_strategy`,
+`unsupported_eval_failure_policy`, `unsupported_eval_rollback_policy`,
+`unsupported_eval_stale_report_policy`, `unsupported_rollout_gate_mode`,
+`unsafe_rollout_gate_metadata`, `unsafe_kill_switch_metadata`, and
+`missing_required_eval_gate`.
+
 ### Visibility And Security Rules
 
 Browser-safe preview fields may include:
@@ -354,6 +383,7 @@ Compiled workflow JSON must include:
 - start node
 - terminal nodes
 - hard workflow limits
+- eval gate policy
 - nodes
 - edges
 - audit projection

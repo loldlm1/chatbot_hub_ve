@@ -221,6 +221,29 @@
       ]
     }
   },
+  "eval_gate_policy": {
+    "required_before_activation": true,
+    "minimum_scope": "golden_tasks_for_owner_surface",
+    "suite_ref": "workflow_eval.planned_tool_answer.required_v1",
+    "runner": "deterministic_shadow",
+    "baseline_strategy": "active_assignment_or_thresholds",
+    "failure_policy": "block_activation",
+    "rollback_policy": "prior_known_good_only",
+    "stale_report_policy": "block_activation",
+    "rollout_gate": {
+      "mode": "metadata_only",
+      "environment_source": "assignment_environment",
+      "rollout_scope_source": "assignment_rollout_scope",
+      "unsupported_modes": ["percentage", "cohort", "live_canary"]
+    },
+    "kill_switch": {
+      "supported": true,
+      "default_state": "inactive",
+      "scope": "owner_surface_environment_rollout_scope",
+      "reason_code_required": true,
+      "store_raw_operator_notes": false
+    }
+  },
   "execution": {
     "start_node_id": "turn_start",
     "terminal_node_ids": [

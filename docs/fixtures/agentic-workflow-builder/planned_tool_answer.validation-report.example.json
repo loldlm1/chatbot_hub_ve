@@ -12,7 +12,7 @@
   "summary": {
     "error_count": 0,
     "warning_count": 0,
-    "info_count": 2,
+    "info_count": 3,
     "validation_scope": "source_bundle"
   },
   "errors": [],
@@ -40,6 +40,18 @@
       },
       "message": "Context policy is metadata-only and scope-derived.",
       "hint": "Runtime retrieval scope must still be derived from trusted tenant or organization assistant scope.",
+      "blocking": false
+    },
+    {
+      "code": "eval_gate_policy_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "sidecar",
+        "path": "#/policies/eval_gate"
+      },
+      "message": "Eval gate policy requires deterministic golden tasks before activation.",
+      "hint": "Phase 66 persists eval reports and gate decisions before activation can succeed.",
       "blocking": false
     }
   ]

@@ -13,6 +13,7 @@
     "schema_definitions",
     "tool_grants",
     "context_policy",
+    "eval_gate_policy",
     "execution",
     "nodes",
     "edges",
@@ -58,6 +59,9 @@
     },
     "context_policy": {
       "$ref": "#/$defs/context_policy"
+    },
+    "eval_gate_policy": {
+      "$ref": "#/$defs/eval_gate_policy"
     },
     "execution": {
       "$ref": "#/$defs/execution"
@@ -644,6 +648,125 @@
             "$ref": "#/$defs/safe_ref"
           },
           "uniqueItems": true
+        }
+      }
+    },
+    "eval_gate_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_before_activation",
+        "minimum_scope",
+        "suite_ref",
+        "runner",
+        "baseline_strategy",
+        "failure_policy",
+        "rollback_policy",
+        "stale_report_policy",
+        "rollout_gate",
+        "kill_switch"
+      ],
+      "properties": {
+        "required_before_activation": {
+          "type": "boolean"
+        },
+        "minimum_scope": {
+          "type": "string",
+          "enum": ["golden_tasks_for_owner_surface"]
+        },
+        "suite_ref": {
+          "type": "string",
+          "pattern": "^workflow_eval\\.[a-z][a-z0-9_.-]*$"
+        },
+        "runner": {
+          "type": "string",
+          "enum": ["deterministic_shadow"]
+        },
+        "baseline_strategy": {
+          "type": "string",
+          "enum": ["active_assignment_or_thresholds"]
+        },
+        "failure_policy": {
+          "type": "string",
+          "enum": ["block_activation"]
+        },
+        "rollback_policy": {
+          "type": "string",
+          "enum": ["prior_known_good_only"]
+        },
+        "stale_report_policy": {
+          "type": "string",
+          "enum": ["block_activation"]
+        },
+        "rollout_gate": {
+          "$ref": "#/$defs/eval_rollout_gate_policy"
+        },
+        "kill_switch": {
+          "$ref": "#/$defs/eval_kill_switch_policy"
+        }
+      }
+    },
+    "eval_rollout_gate_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "environment_source",
+        "rollout_scope_source",
+        "unsupported_modes"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["metadata_only", "default_scope", "disabled_by_kill_switch"]
+        },
+        "environment_source": {
+          "type": "string",
+          "enum": ["assignment_environment"]
+        },
+        "rollout_scope_source": {
+          "type": "string",
+          "enum": ["assignment_rollout_scope"]
+        },
+        "unsupported_modes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["percentage", "cohort", "live_canary"]
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "eval_kill_switch_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supported",
+        "default_state",
+        "scope",
+        "reason_code_required",
+        "store_raw_operator_notes"
+      ],
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "default_state": {
+          "type": "string",
+          "enum": ["inactive"]
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["owner_surface_environment_rollout_scope"]
+        },
+        "reason_code_required": {
+          "type": "boolean"
+        },
+        "store_raw_operator_notes": {
+          "type": "boolean",
+          "const": false
         }
       }
     },

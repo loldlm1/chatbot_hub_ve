@@ -257,6 +257,21 @@ final-answer request for one shopper-visible turn, but Phase 30 should surface
 when the planner appears to add redundant context or cost so Phase 31 can compare
 it with an effective direct-answer or medium-effort answer.
 
+## Workflow-Version Eval Gate Boundary
+
+Phase 66 workflow eval gates reuse the safe report discipline from this
+assistant evaluation subsystem, such as aggregate counts, failure labels,
+attempt/runtime summaries, token and budget summaries, and safe per-case
+metadata. They are a separate activation-evidence boundary for immutable
+workflow versions.
+
+The required Phase 66 gate uses app-managed deterministic golden tasks through
+the shadow workflow runtime. It does not require the live widget-turn runner,
+live providers, raw customer transcripts, raw prompt bodies, or arbitrary
+operator-authored eval messages. Live provider evaluation remains useful for
+staging quality and route review, but it is not the required Phase 66 activation
+gate.
+
 Phase 30 completion baseline, captured from staging on 2026-05-21:
 
 - Tenant/profile: active staging tenant with `Ferreteria y herramientas`.

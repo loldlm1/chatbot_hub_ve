@@ -1,6 +1,6 @@
 flowchart TD
   start([turn.start])
-  context{{"operation: assemble_context<br/>policy: storefront_context_v1<br/>memory: read_only layers<br/>retrieval: owner_derived top_k=5<br/>org: explicit_knowledge_scope_only<br/>prompt visibility: metadata_only"}}
+  context{{"operation: assemble_context<br/>policy: storefront_context_v1<br/>memory: read_only layers<br/>retrieval: owner_derived top_k=5<br/>org: explicit_knowledge_scope_only<br/>prompt visibility: metadata_only<br/>eval gate: required deterministic_shadow"}}
   planner_initial["agent: planner<br/>type: json<br/>stage: initial_plan<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
   fast_response([terminal: respond_fast_path])
   clarify([terminal: needs_clarification])
