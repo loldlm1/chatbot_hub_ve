@@ -84,12 +84,22 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
     |> maybe_put("agent_ref", value(issue, :agent_ref, nil))
     |> maybe_put("schema_ref", value(issue, :schema_ref, nil))
     |> maybe_put("tool_grant_ref", value(issue, :tool_grant_ref, nil))
+    |> maybe_put("tool_name", value(issue, :tool_name, nil))
+    |> maybe_put("side_effect_class", value(issue, :side_effect_class, nil))
+    |> maybe_put("approval_required", value(issue, :approval_required, nil))
+    |> maybe_put(
+      "tool_authorization_status",
+      value(issue, :tool_authorization_status, nil)
+    )
     |> maybe_put("policy_ref", value(issue, :policy_ref, nil))
   end
 
   defp maybe_put(map, _key, nil), do: map
 
   defp maybe_put(map, key, value) when is_binary(value) and value != "",
+    do: Map.put(map, key, value)
+
+  defp maybe_put(map, key, value) when is_boolean(value),
     do: Map.put(map, key, value)
 
   defp maybe_put(map, _key, _value), do: map
@@ -138,6 +148,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_phase("schema_ref_conflict"), do: "schema"
   defp default_phase("schema_ref_not_found"), do: "schema"
   defp default_phase("unsafe_schema_metadata"), do: "security"
+  defp default_phase("unknown_tool_grant_ref"), do: "tools"
+  defp default_phase("invalid_tool_grant"), do: "tools"
+  defp default_phase("unknown_tool_ref"), do: "tools"
+  defp default_phase("tool_schema_hash_mismatch"), do: "tools"
+  defp default_phase("invalid_tool_argument_schema"), do: "tools"
+  defp default_phase("tool_side_effect_class_mismatch"), do: "tools"
+  defp default_phase("tool_approval_policy_required"), do: "approval"
+  defp default_phase("tool_approval_missing"), do: "approval"
+  defp default_phase("unauthorized_tool_call"), do: "authorization"
+  defp default_phase("unsafe_tool_grant_metadata"), do: "security"
   defp default_phase("placeholder_hash_accepted"), do: "compiler"
   defp default_phase("source_bundle_valid"), do: "source_bundle"
   defp default_phase(_code), do: "source_bundle"
@@ -153,6 +173,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_source("schema_ref_conflict"), do: "schema"
   defp default_source("schema_ref_not_found"), do: "schema"
   defp default_source("unsafe_schema_metadata"), do: "workflow"
+  defp default_source("unknown_tool_grant_ref"), do: "workflow"
+  defp default_source("invalid_tool_grant"), do: "workflow"
+  defp default_source("unknown_tool_ref"), do: "workflow"
+  defp default_source("tool_schema_hash_mismatch"), do: "workflow"
+  defp default_source("invalid_tool_argument_schema"), do: "workflow"
+  defp default_source("tool_side_effect_class_mismatch"), do: "workflow"
+  defp default_source("tool_approval_policy_required"), do: "workflow"
+  defp default_source("tool_approval_missing"), do: "workflow"
+  defp default_source("unauthorized_tool_call"), do: "workflow"
+  defp default_source("unsafe_tool_grant_metadata"), do: "workflow"
   defp default_source("placeholder_hash_accepted"), do: "compiled"
   defp default_source("source_bundle_valid"), do: "workflow"
   defp default_source(_code), do: "workflow"
@@ -168,6 +198,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
   defp default_message("schema_ref_conflict"), do: "Schema refs conflict"
   defp default_message("schema_ref_not_found"), do: "Schema ref cannot be resolved"
   defp default_message("unsafe_schema_metadata"), do: "Workflow artifact contains unsafe metadata"
+  defp default_message("unknown_tool_grant_ref"), do: "Tool grant ref cannot be resolved"
+  defp default_message("invalid_tool_grant"), do: "Tool grant is invalid"
+  defp default_message("unknown_tool_ref"), do: "Tool ref cannot be resolved"
+
+  defp default_message("tool_schema_hash_mismatch"),
+    do: "Tool schema hash does not match registry"
+
+  defp default_message("invalid_tool_argument_schema"), do: "Tool argument schema is invalid"
+  defp default_message("tool_side_effect_class_mismatch"), do: "Tool side-effect class is invalid"
+  defp default_message("tool_approval_policy_required"), do: "Tool grant requires approval policy"
+  defp default_message("tool_approval_missing"), do: "Required tool approval is missing"
+  defp default_message("unauthorized_tool_call"), do: "Tool call is not authorized"
+  defp default_message("unsafe_tool_grant_metadata"), do: "Tool grant contains unsafe metadata"
   defp default_message("placeholder_hash_accepted"), do: "Placeholder hash was accepted"
   defp default_message("source_bundle_valid"), do: "Source bundle is schema-routable"
   defp default_message(_code), do: "Workflow validation failed"
@@ -180,6 +223,21 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.ValidationReport do
 
   defp default_hint("unsafe_schema_metadata"),
     do: "Remove raw prompts, messages, provider payloads, tool payloads, credentials, or tokens."
+
+  defp default_hint("unknown_tool_grant_ref"),
+    do: "Add a matching tool grant or update the tools agent and operation refs."
+
+  defp default_hint("unknown_tool_ref"),
+    do: "Use an app-managed registry tool or remove the tool from the grant."
+
+  defp default_hint("tool_approval_missing"),
+    do: "Provide server-owned approval state or block the tool call."
+
+  defp default_hint("unauthorized_tool_call"),
+    do: "Authorize the tool against the compiled workflow grant before execution."
+
+  defp default_hint("unsafe_tool_grant_metadata"),
+    do: "Remove raw tool args, raw tool results, credentials, tokens, or authorization data."
 
   defp default_hint("source_bundle_valid"),
     do: "The bundle is ready for later compiler/runtime validation phases."

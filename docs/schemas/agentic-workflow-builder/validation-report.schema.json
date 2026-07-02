@@ -138,6 +138,9 @@
             "mapping",
             "topology",
             "compiler",
+            "tools",
+            "approval",
+            "authorization",
             "security",
             "visibility"
           ]
@@ -188,6 +191,16 @@
         "schema_ref_conflict",
         "schema_ref_not_found",
         "unsafe_schema_metadata",
+        "unknown_tool_grant_ref",
+        "invalid_tool_grant",
+        "unknown_tool_ref",
+        "tool_schema_hash_mismatch",
+        "invalid_tool_argument_schema",
+        "tool_side_effect_class_mismatch",
+        "tool_approval_policy_required",
+        "tool_approval_missing",
+        "unauthorized_tool_call",
+        "unsafe_tool_grant_metadata",
         "provider_refusal",
         "incomplete_response",
         "invalid_json",
@@ -247,6 +260,32 @@
         "tool_grant_ref": {
           "type": "string",
           "pattern": "^grant\\.[a-z][a-z0-9_.-]*$"
+        },
+        "tool_name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "side_effect_class": {
+          "type": "string",
+          "enum": [
+            "read_only",
+            "write",
+            "external_side_effect",
+            "money",
+            "admin",
+            "destructive"
+          ]
+        },
+        "approval_required": {
+          "type": "boolean"
+        },
+        "tool_authorization_status": {
+          "type": "string",
+          "enum": [
+            "authorized",
+            "blocked",
+            "rejected"
+          ]
         },
         "policy_ref": {
           "type": "string",

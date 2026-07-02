@@ -19,6 +19,32 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidatorTest 
     assert [%{"code" => "invalid_context_mapping", "blocking" => true}] = report["errors"]
   end
 
+  test "builds safe tool authorization issue locations" do
+    report =
+      ValidationReport.build(
+        "planned_tool_answer",
+        source_bundle_metadata(),
+        [
+          %{
+            code: "unauthorized_tool_call",
+            tool_grant_ref: "grant.storefront_catalog_read_only",
+            tool_name: "checkout",
+            side_effect_class: "destructive",
+            approval_required: true,
+            tool_authorization_status: "blocked"
+          }
+        ]
+      )
+
+    assert [%{"location" => location}] = report["errors"]
+    assert location["tool_grant_ref"] == "grant.storefront_catalog_read_only"
+    assert location["tool_name"] == "checkout"
+    assert location["side_effect_class"] == "destructive"
+    assert location["approval_required"] == true
+    assert location["tool_authorization_status"] == "blocked"
+    refute inspect(report) =~ "tool_args"
+  end
+
   test "validates canonical planned_tool_answer source bundle" do
     assert {:ok, report} = SourceBundleValidator.validate(canonical_source_bundle())
 
