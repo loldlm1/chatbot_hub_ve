@@ -3,8 +3,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Comparison
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalCaseResult
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GatePolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
@@ -535,6 +538,113 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   end
 
   def latest_eval_run(_owner_scope, _workflow, _version, _opts), do: nil
+
+  def evaluate_activation_gate(runtime_scope, version, surface, opts \\ [])
+
+  def evaluate_activation_gate(
+        %RuntimeScope{} = runtime_scope,
+        %WorkflowVersion{} = version,
+        surface,
+        opts
+      ) do
+    surface = normalize_string(surface)
+    environment = normalize_string(option(opts, :environment, "development"))
+    rollout_scope = normalize_string(option(opts, :rollout_scope, "default"))
+
+    with :ok <- validate_runtime_surface(runtime_scope, surface),
+         {:ok, _assistant} <- verify_runtime_scope(runtime_scope),
+         {:ok, owner_attrs} <- owner_attrs(runtime_scope),
+         {:ok, version} <- fetch_activatable_version(Repo, owner_attrs, version.id),
+         %Workflow{} = workflow <- version.workflow,
+         {:ok, policy} <- GatePolicy.normalize(version),
+         current_assignment <-
+           active_assignment_query(
+             owner_attrs,
+             runtime_scope.assistant_id,
+             surface,
+             environment,
+             rollout_scope
+           )
+           |> preload(:workflow_version)
+           |> Repo.one(),
+         eval_run <-
+           latest_eval_run(runtime_scope, workflow, version,
+             assistant_surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope,
+             suite_ref: policy.suite_ref,
+             runner: policy.runner,
+             status: "completed"
+           ),
+         {:ok, comparison} <-
+           Comparison.build(version, current_assignment, candidate_eval_run: eval_run),
+         {:ok, gate_attrs} <-
+           GateEvaluator.evaluate(policy, version, eval_run, comparison,
+             assistant_surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope
+           ),
+         {:ok, gate_decision} <-
+           create_gate_decision(
+             runtime_scope,
+             workflow,
+             version,
+             gate_attrs
+             |> Map.put(:baseline_assignment, current_assignment)
+             |> Map.put(:decided_by_id, option(opts, :decided_by_id, nil))
+           ) do
+      {:ok, gate_decision}
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  def evaluate_activation_gate(_runtime_scope, _version, _surface, _opts),
+    do: {:error, :invalid_scope}
+
+  def gate_summary(owner_scope, workflow, version, opts \\ [])
+
+  def gate_summary(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    case latest_gate_decision(owner_scope, workflow, version, opts) do
+      %GateDecision{} = decision ->
+        decision = Repo.preload(decision, :eval_run)
+
+        %{
+          "public_id" => decision.public_id,
+          "status" => decision.status,
+          "decision" => decision.decision,
+          "stale" => decision.stale,
+          "reason_codes" => decision.reason_codes,
+          "gate_policy_ref" => decision.gate_policy_ref,
+          "gate_mode" => decision.gate_mode,
+          "eval_run_public_id" => decision.eval_run && decision.eval_run.public_id,
+          "decided_at" => decision.decided_at && DateTime.to_iso8601(decision.decided_at)
+        }
+
+      nil ->
+        %{
+          "status" => "missing",
+          "decision" => "missing_eval",
+          "stale" => false,
+          "reason_codes" => ["gate_decision_missing"]
+        }
+    end
+  end
+
+  def gate_summary(_owner_scope, _workflow, _version, _opts) do
+    %{
+      "status" => "missing",
+      "decision" => "missing_eval",
+      "stale" => false,
+      "reason_codes" => ["gate_decision_missing"]
+    }
+  end
 
   def latest_gate_decision(owner_scope, workflow, version, opts \\ [])
 
