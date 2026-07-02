@@ -142,6 +142,27 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LoaderTest do
     assert Enum.any?(error.issues, &(&1.code == "example_runtime_artifact"))
   end
 
+  test "assigned artifacts missing context policy are rejected by the runtime compiler" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+
+    version =
+      workflow_version_fixture(runtime_scope, workflow, runtime_safe_version_attrs(workflow))
+
+    version
+    |> Ecto.Changeset.change(
+      compiled_workflow_json: Map.delete(version.compiled_workflow_json, "context_policy")
+    )
+    |> Repo.update!()
+
+    _assignment = assignment_fixture(runtime_scope, version, "storefront")
+
+    assert {:error, %CompileError{} = error} =
+             Loader.load_active(runtime_scope, "storefront", "development")
+
+    assert Enum.any?(error.issues, &(&1.code == "invalid_context_policy"))
+  end
+
   test "compiled workflow key must match resolved immutable workflow" do
     runtime_scope = tenant_runtime_scope_fixture()
     workflow = workflow_fixture(runtime_scope)

@@ -20,6 +20,30 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.AuthorizerTest do
     assert call.name == "search_catalog"
     assert metadata["tool_authorization_status"] == "authorized"
     assert metadata["tool_names"] == ["search_catalog"]
+    assert metadata["retrieval_policy_status"] == "valid"
+    assert metadata["retrieval_policy_ref"] == "policy.context.storefront_context_v1"
+    assert metadata["retrieval_top_k"] == 5
+    refute inspect(metadata) =~ "camisa"
+  end
+
+  test "blocks read-only tools when retrieval policy is invalid", %{
+    workflow: workflow,
+    node: node
+  } do
+    context_policy =
+      update_in(workflow.context_policy, ["retrieval", "top_k"], fn _value -> 20 end)
+
+    workflow = %{workflow | context_policy: context_policy}
+
+    assert {:error, issue, metadata} =
+             Authorizer.authorize(workflow, node, [
+               %{"tool" => "search_catalog", "arguments" => %{"query" => "camisa", "limit" => 1}}
+             ])
+
+    assert issue.code == "unauthorized_tool_call"
+    assert metadata["tool_authorization_status"] == "blocked"
+    assert metadata["blocked_reason"] == "invalid_retrieval_policy"
+    assert metadata["retrieval_policy_status"] == "blocked"
     refute inspect(metadata) =~ "camisa"
   end
 

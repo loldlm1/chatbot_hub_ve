@@ -18,19 +18,37 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
     argument_hashes
     blocked_reason
     compiled_hash
+    compaction_policy
     condition_result
     condition_results
+    context_policy_ref
     edge_id
     error_code
     event
     event_count
     graph_hash
     loop_counts
+    manifest_projection_ref
+    memory_policy_ref
+    memory_read_mode
+    memory_write_executable
+    memory_write_mode
     node_id
     node_kind
+    omitted_memory_layer_reasons
+    organization_scope_mode
+    allowed_tenant_count
+    prompt_content_visibility
+    recent_messages_policy
+    retrieval_mode
+    retrieval_policy_ref
+    retrieval_policy_status
+    retrieval_scope_mode
+    retrieval_top_k
     safe_status
     schema_ref
     selected_edge_ids
+    selected_memory_layers
     selected_node_ids
     side_effect_class
     terminal_status

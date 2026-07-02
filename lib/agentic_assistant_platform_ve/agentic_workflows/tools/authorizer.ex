@@ -22,9 +22,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.Authorizer do
 
     with {:ok, %ToolGrant{} = grant} <- fetch_grant(workflow, node),
          :ok <- authorize_grant_policy(grant, opts),
+         :ok <- authorize_retrieval_policy(workflow, grant),
          {:ok, calls} <- normalize_calls(raw_calls),
          {:ok, authorized_calls} <- authorize_calls(calls, grant, scope_kind) do
-      {:ok, authorized_calls, metadata(grant, authorized_calls, "authorized")}
+      {:ok, authorized_calls, metadata(grant, authorized_calls, "authorized", nil, workflow)}
     else
       {:error, issue, metadata} ->
         {:error, issue, metadata}
@@ -76,6 +77,22 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.Authorizer do
            approval_required: grant.approval_required,
            blocked_reason: reason
          ), metadata(grant, [], "blocked", reason)}
+    end
+  end
+
+  defp authorize_retrieval_policy(%CompiledWorkflow{} = workflow, %ToolGrant{} = grant) do
+    if valid_retrieval_policy?(workflow) do
+      :ok
+    else
+      blocked_reason = "invalid_retrieval_policy"
+
+      {:error,
+       issue("unauthorized_tool_call", "#/context_policy/retrieval",
+         tool_grant_ref: grant.id,
+         side_effect_class: grant.side_effect_class,
+         approval_required: grant.approval_required,
+         blocked_reason: blocked_reason
+       ), metadata(grant, [], "blocked", blocked_reason, workflow)}
     end
   end
 
@@ -177,7 +194,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.Authorizer do
     end
   end
 
-  defp metadata(%ToolGrant{} = grant, calls, status, blocked_reason \\ nil) do
+  defp metadata(%ToolGrant{} = grant, calls, status, blocked_reason),
+    do: metadata(grant, calls, status, blocked_reason, nil)
+
+  defp metadata(%ToolGrant{} = grant, calls, status, blocked_reason, workflow) do
     %{
       "tool_grant_ref" => grant.id,
       "side_effect_class" => grant.side_effect_class,
@@ -188,9 +208,55 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Tools.Authorizer do
       "argument_hashes" => Enum.map(calls, & &1.argument_hash),
       "argument_field_names" => calls |> Enum.flat_map(& &1.argument_field_names) |> Enum.uniq()
     }
+    |> Map.merge(retrieval_metadata(workflow, status))
     |> reject_empty()
     |> safe_metadata()
   end
+
+  defp valid_retrieval_policy?(%CompiledWorkflow{
+         context_policy: %{
+           "retrieval" => %{
+             "scope_source" => "trusted_runtime_scope",
+             "top_k" => top_k,
+             "tool_scope_intersection" => true
+           },
+           "organization_scope" => %{
+             "scope_source" => "trusted_runtime_scope",
+             "allow_artifact_tenant_ids" => false,
+             "allow_global_tenant_search" => false
+           }
+         }
+       })
+       when is_integer(top_k) and top_k >= 1 and top_k <= 5,
+       do: true
+
+  defp valid_retrieval_policy?(_workflow), do: false
+
+  defp retrieval_metadata(
+         %CompiledWorkflow{
+           context_policy: %{
+             "context_policy_ref" => policy_ref,
+             "retrieval" => retrieval,
+             "organization_scope" => organization_scope
+           }
+         },
+         status
+       ) do
+    %{
+      "retrieval_policy_ref" => policy_ref,
+      "retrieval_policy_status" => retrieval_policy_status(status),
+      "retrieval_scope_mode" => Map.get(retrieval, "scope"),
+      "retrieval_mode" => Map.get(retrieval, "mode"),
+      "retrieval_top_k" => Map.get(retrieval, "top_k"),
+      "organization_scope_mode" => Map.get(organization_scope, "mode")
+    }
+  end
+
+  defp retrieval_metadata(_workflow, _status), do: %{}
+
+  defp retrieval_policy_status("authorized"), do: "valid"
+  defp retrieval_policy_status("blocked"), do: "blocked"
+  defp retrieval_policy_status(_status), do: nil
 
   defp blocked_metadata(%Node{} = node, issue) do
     %{

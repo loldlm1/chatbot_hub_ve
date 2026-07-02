@@ -33,6 +33,38 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     assert result.terminal_node_id == "respond"
     assert "edge.planner_initial.fast_response" in edge_ids(result.trace)
     assert "edge.fast_response.respond" in edge_ids(result.trace)
+
+    metadata = Trace.metadata(result.trace)
+    assert inspect(metadata) =~ "context_policy_ref"
+    assert inspect(metadata) =~ "policy.context.storefront_context_v1"
+    assert inspect(metadata) =~ "retrieval_top_k"
+    refute inspect(metadata) =~ "raw_prompt"
+  end
+
+  test "shadow assemble_context fails closed for executable memory writes", %{workflow: workflow} do
+    context_policy =
+      update_in(workflow.context_policy, ["agent_memory", "write_executable"], fn _value ->
+        true
+      end)
+
+    workflow = %{workflow | context_policy: context_policy}
+
+    assert {:error, result} = Runtime.run_planned_tool_answer_shadow(workflow)
+    assert result.reason.code == "memory_write_not_executable"
+  end
+
+  test "shadow assemble_context fails closed for retrieval scope expansion", %{workflow: workflow} do
+    context_policy =
+      update_in(
+        workflow.context_policy,
+        ["organization_scope", "allow_global_tenant_search"],
+        fn _value -> true end
+      )
+
+    workflow = %{workflow | context_policy: context_policy}
+
+    assert {:error, result} = Runtime.run_planned_tool_answer_shadow(workflow)
+    assert result.reason.code == "invalid_retrieval_policy"
   end
 
   test "clarification path reaches respond", %{workflow: workflow} do

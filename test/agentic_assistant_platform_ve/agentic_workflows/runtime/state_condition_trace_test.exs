@@ -128,6 +128,37 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.StateConditionTrac
     refute inspect(Trace.metadata(trace)) =~ "private"
   end
 
+  test "trace keeps safe context policy metadata only" do
+    trace =
+      Trace.new()
+      |> Trace.add("node_result", %{
+        "context_policy_ref" => "policy.context.storefront_context_v1",
+        "memory_policy_ref" => "policy.context.storefront_context_v1",
+        "retrieval_policy_ref" => "policy.context.storefront_context_v1",
+        "manifest_projection_ref" => "projection.context.safe_manifest_v1",
+        "memory_read_mode" => "read_only",
+        "memory_write_mode" => "completed_safe_turn_only",
+        "memory_write_executable" => false,
+        "selected_memory_layers" => ["current_state", "summary"],
+        "recent_messages_policy" => %{"source" => "redacted_recent_messages"},
+        "compaction_policy" => %{"mode" => "session_summaries"},
+        "retrieval_scope_mode" => "owner_derived",
+        "retrieval_mode" => "hybrid",
+        "retrieval_top_k" => 5,
+        "organization_scope_mode" => "explicit_knowledge_scope_only",
+        "allowed_tenant_count" => 2,
+        "prompt_content_visibility" => "metadata_only",
+        "raw_prompt" => "private"
+      })
+
+    [event] = Trace.events(trace)
+    assert event["context_policy_ref"] == "policy.context.storefront_context_v1"
+    assert event["memory_write_executable"] == false
+    assert event["retrieval_top_k"] == 5
+    assert event["allowed_tenant_count"] == 2
+    refute inspect(Trace.metadata(trace)) =~ "private"
+  end
+
   test "workflow metadata projection is bounded and drops unsafe attrs" do
     trace =
       Enum.reduce(1..30, Trace.new(), fn index, trace ->

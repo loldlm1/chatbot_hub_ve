@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextMapping
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.ContextPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.EdgePredicate
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SchemaRegistry
@@ -33,6 +34,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
     {tool_grants, tool_grant_issues} = tool_grants(compiled_json)
     {nodes, node_issues} = nodes(compiled_json)
     {edges, edge_issues} = edges(compiled_json, nodes)
+    {context_policy, context_policy_issues} = context_policy(compiled_json)
 
     validation_issues =
       compiled_json
@@ -47,6 +49,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
       |> Kernel.++(tool_grant_issues)
       |> Kernel.++(executable_tool_grant_issues(tool_grants))
       |> Kernel.++(tool_grant_ref_issues(nodes, tool_grants))
+      |> Kernel.++(context_policy_issues)
+      |> Kernel.++(context_policy_ref_issues(nodes, context_policy))
       |> Kernel.++(node_issues)
       |> Kernel.++(edge_issues)
       |> Kernel.++(validation_issues)
@@ -66,6 +70,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
          schema_definitions: schema_definitions,
          tool_grants: tool_grants,
          tool_grant_index: Map.new(tool_grants, &{&1.id, &1}),
+         context_policy: context_policy,
+         memory_policy: memory_policy(context_policy),
+         retrieval_policy: retrieval_policy(context_policy),
+         manifest_projection_policy: manifest_projection_policy(context_policy),
          context_mappings: value(compiled_json, "context_mappings", []),
          audit_projection: value(compiled_json, "audit_projection", %{})
        }}
@@ -196,6 +204,35 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   defp tool_grants(_compiled_json),
     do: {[], [issue("invalid_tool_grant", "#/tool_grants")]}
+
+  defp context_policy(compiled_json) do
+    case ContextPolicy.normalize(value(compiled_json, "context_policy"), path: "#/context_policy") do
+      {:ok, policy} -> {ContextPolicy.to_summary(policy), []}
+      {:error, issues} -> {%{}, issues}
+    end
+  end
+
+  defp memory_policy(%{} = context_policy) do
+    %{
+      "agent_memory" => value(context_policy, "agent_memory", %{}),
+      "recent_messages" => value(context_policy, "recent_messages", %{}),
+      "compaction" => value(context_policy, "compaction", %{})
+    }
+  end
+
+  defp retrieval_policy(%{} = context_policy) do
+    %{
+      "retrieval" => value(context_policy, "retrieval", %{}),
+      "organization_scope" => value(context_policy, "organization_scope", %{})
+    }
+  end
+
+  defp manifest_projection_policy(%{} = context_policy) do
+    %{
+      "manifest_projection" => value(context_policy, "manifest_projection", %{}),
+      "workflow_state_projection" => value(context_policy, "workflow_state_projection", %{})
+    }
+  end
 
   defp executable_tool_grant_issues(tool_grants) do
     Enum.flat_map(tool_grants, fn
@@ -478,6 +515,44 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
   end
 
   defp node_grant_ref_issues(_node, _grant_index), do: []
+
+  defp context_policy_ref_issues(nodes, %{"context_policy_ref" => policy_ref})
+       when is_binary(policy_ref) do
+    nodes
+    |> Enum.flat_map(fn
+      %Node{kind: "operation", operation_type: "assemble_context", policy_ref: ^policy_ref} ->
+        []
+
+      %Node{kind: "operation", operation_type: "assemble_context"} = node ->
+        [
+          ContextPolicy.issue(
+            "context_policy_ref_not_found",
+            "#/nodes/#{safe_path_part(node.id)}/policy_ref",
+            policy_ref: node.policy_ref
+          )
+        ]
+
+      _node ->
+        []
+    end)
+  end
+
+  defp context_policy_ref_issues(nodes, _context_policy) do
+    nodes
+    |> Enum.flat_map(fn
+      %Node{kind: "operation", operation_type: "assemble_context"} = node ->
+        [
+          ContextPolicy.issue(
+            "context_policy_ref_not_found",
+            "#/nodes/#{safe_path_part(node.id)}/policy_ref",
+            policy_ref: node.policy_ref
+          )
+        ]
+
+      _node ->
+        []
+    end)
+  end
 
   defp grant_ref_issue(%Node{tool_grant_ref: nil} = node, _grant_index) do
     [issue("missing_tool_grant_ref", "#/nodes/#{safe_path_part(node.id)}/tool_grant_ref")]

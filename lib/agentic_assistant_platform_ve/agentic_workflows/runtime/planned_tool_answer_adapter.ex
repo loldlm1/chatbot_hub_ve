@@ -45,12 +45,14 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
   end
 
   defp assemble_context(%Node{} = node, %State{} = state, context) do
-    output =
-      value(context, :assemble_context_output, %{
-        "safe_context_metadata" => %{"status" => "assembled"}
-      })
+    case context_policy_metadata(value(context, :compiled_workflow, nil), node, context) do
+      {:ok, metadata} ->
+        output = %{"safe_context_metadata" => metadata}
+        {:ok, State.put_operation_output(state, node.id, output), metadata}
 
-    {:ok, State.put_operation_output(state, node.id, output)}
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp planner(%Node{} = node, %State{} = state, context) do
@@ -243,6 +245,130 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerA
       {:ok, "authorized"} -> true
       _status -> false
     end
+  end
+
+  defp context_policy_metadata(
+         %CompiledWorkflow{context_policy: %{} = policy},
+         %Node{policy_ref: policy_ref},
+         context
+       ) do
+    with :ok <- ensure_context_policy_ref(policy, policy_ref),
+         :ok <- ensure_memory_policy(policy),
+         :ok <- ensure_retrieval_policy(policy),
+         :ok <- ensure_manifest_projection(policy) do
+      {:ok, policy_trace_metadata(policy, context)}
+    end
+  end
+
+  defp context_policy_metadata(_workflow, _node, _context), do: {:error, :invalid_context_policy}
+
+  defp ensure_context_policy_ref(%{"context_policy_ref" => policy_ref}, policy_ref)
+       when is_binary(policy_ref),
+       do: :ok
+
+  defp ensure_context_policy_ref(_policy, _policy_ref),
+    do: {:error, :context_policy_ref_not_found}
+
+  defp ensure_memory_policy(%{"agent_memory" => %{"write_executable" => false}}), do: :ok
+  defp ensure_memory_policy(_policy), do: {:error, :memory_write_not_executable}
+
+  defp ensure_retrieval_policy(%{
+         "retrieval" => %{
+           "scope_source" => "trusted_runtime_scope",
+           "top_k" => top_k,
+           "tool_scope_intersection" => true
+         },
+         "organization_scope" => %{
+           "scope_source" => "trusted_runtime_scope",
+           "allow_artifact_tenant_ids" => false,
+           "allow_global_tenant_search" => false
+         }
+       })
+       when is_integer(top_k) and top_k >= 1 and top_k <= 5,
+       do: :ok
+
+  defp ensure_retrieval_policy(_policy), do: {:error, :invalid_retrieval_policy}
+
+  defp ensure_manifest_projection(%{
+         "manifest_projection" => %{"id" => "projection.context." <> _, "include" => include},
+         "workflow_state_projection" => %{"id" => "projection.workflow_state." <> _}
+       })
+       when is_list(include) do
+    if Enum.any?(include, &(&1 in unsafe_projection_fields())) do
+      {:error, :unsafe_manifest_projection}
+    else
+      :ok
+    end
+  end
+
+  defp ensure_manifest_projection(_policy), do: {:error, :unsafe_manifest_projection}
+
+  defp policy_trace_metadata(policy, context) do
+    memory = value(policy, "agent_memory", %{})
+    recent_messages = value(policy, "recent_messages", %{})
+    compaction = value(policy, "compaction", %{})
+    retrieval = value(policy, "retrieval", %{})
+    organization_scope = value(policy, "organization_scope", %{})
+    manifest_projection = value(policy, "manifest_projection", %{})
+
+    %{
+      "safe_status" => "context_policy_valid",
+      "context_policy_ref" => value(policy, "context_policy_ref", nil),
+      "memory_policy_ref" => value(policy, "context_policy_ref", nil),
+      "retrieval_policy_ref" => value(policy, "context_policy_ref", nil),
+      "manifest_projection_ref" => value(manifest_projection, "id", nil),
+      "memory_read_mode" => value(memory, "mode", nil),
+      "memory_write_mode" => value(memory, "write_mode", nil),
+      "memory_write_executable" => value(memory, "write_executable", nil),
+      "selected_memory_layers" => selected_memory_layers(memory),
+      "recent_messages_policy" =>
+        Map.take(recent_messages, ~w(source window max_messages store_content)),
+      "compaction_policy" =>
+        Map.take(compaction, ~w(mode summary_types required_when store_content)),
+      "retrieval_scope_mode" => value(retrieval, "scope", nil),
+      "retrieval_mode" => value(retrieval, "mode", nil),
+      "retrieval_top_k" => value(retrieval, "top_k", nil),
+      "organization_scope_mode" => value(organization_scope, "mode", nil),
+      "allowed_tenant_count" => value(context, :allowed_tenant_count, nil),
+      "prompt_content_visibility" => value(policy, "prompt_content_visibility", nil)
+    }
+    |> reject_empty()
+  end
+
+  defp selected_memory_layers(%{"read_layers" => layers}) when is_list(layers) do
+    layers
+    |> Enum.map(&value(&1, "name", nil))
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp selected_memory_layers(_memory), do: []
+
+  defp unsafe_projection_fields do
+    ~w(
+      prompt_bodies
+      message_content
+      transcript_content
+      provider_payloads
+      tool_arguments
+      tool_results
+      credentials
+      tokens
+      token_digests
+      authorization_headers
+      hidden_reasoning
+    )
+  end
+
+  defp reject_empty(map) do
+    map
+    |> Enum.reject(fn
+      {_key, nil} -> true
+      {_key, ""} -> true
+      {_key, []} -> true
+      {_key, value} when is_map(value) -> map_size(value) == 0
+      _entry -> false
+    end)
+    |> Map.new()
   end
 
   defp value(map, key, default) when is_map(map) do

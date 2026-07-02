@@ -35,6 +35,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
              "get_product_context",
              "get_live_facts"
            ]
+
+    assert workflow.context_policy["context_policy_ref"] == "policy.context.storefront_context_v1"
+    assert workflow.context_policy["prompt_content_visibility"] == "metadata_only"
+    assert workflow.memory_policy["agent_memory"]["write_executable"] == false
+    assert workflow.retrieval_policy["retrieval"]["scope_source"] == "trusted_runtime_scope"
+    assert workflow.retrieval_policy["retrieval"]["top_k"] == 5
+
+    assert workflow.manifest_projection_policy["manifest_projection"]["id"] ==
+             "projection.context.safe_manifest_v1"
   end
 
   test "rejects the docs compiled fixture while it remains example-only" do
@@ -97,6 +106,40 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompilerTest do
 
     assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
     assert_issue(issues, "unsupported_operation_type")
+  end
+
+  test "rejects missing compiled context policy" do
+    compiled = Map.delete(runtime_safe_compiled_workflow_fixture(), "context_policy")
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "invalid_context_policy")
+  end
+
+  test "rejects context operation refs that do not match the policy" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> update_node("assemble_context", &Map.put(&1, "policy_ref", "policy.context.unknown"))
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "context_policy_ref_not_found")
+  end
+
+  test "rejects executable memory writes in compiled policy" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> put_in(["context_policy", "agent_memory", "write_executable"], true)
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "memory_write_not_executable")
+  end
+
+  test "rejects compiled retrieval scope expansion" do
+    compiled =
+      runtime_safe_compiled_workflow_fixture()
+      |> put_in(["context_policy", "retrieval", "allowed_tenant_ids"], [1, 2])
+
+    assert {:error, %CompileError{issues: issues}} = Compiler.compile(compiled)
+    assert_issue(issues, "retrieval_scope_expansion_forbidden")
   end
 
   test "rejects unknown edge node refs" do

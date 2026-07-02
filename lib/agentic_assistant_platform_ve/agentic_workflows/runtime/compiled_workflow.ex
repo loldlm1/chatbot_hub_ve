@@ -20,6 +20,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow d
     :schema_definitions,
     :tool_grants,
     :tool_grant_index,
+    :context_policy,
+    :memory_policy,
+    :retrieval_policy,
+    :manifest_projection_policy,
     :context_mappings,
     :audit_projection
   ]
@@ -36,6 +40,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow d
     :schema_definitions,
     :tool_grants,
     :tool_grant_index,
+    :context_policy,
+    :memory_policy,
+    :retrieval_policy,
+    :manifest_projection_policy,
     :context_mappings,
     :audit_projection
   ]
