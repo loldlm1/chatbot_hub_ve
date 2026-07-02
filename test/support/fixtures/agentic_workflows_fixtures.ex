@@ -66,6 +66,97 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     assignment
   end
 
+  def valid_eval_run_attrs(attrs \\ %{}) do
+    Enum.into(attrs, %{
+      suite_ref: "workflow_eval.planned_tool_answer.required_v1",
+      suite_version: "required_v1",
+      runner: "deterministic_shadow",
+      runner_version: "phase_66",
+      status: "completed",
+      conclusion: "passed",
+      required_case_count: 1,
+      optional_case_count: 0,
+      passed_case_count: 1,
+      failed_case_count: 0,
+      blocked_case_count: 0,
+      skipped_case_count: 0,
+      started_at: DateTime.utc_now(:second),
+      completed_at: DateTime.utc_now(:second),
+      report_json: %{
+        "suite_ref" => "workflow_eval.planned_tool_answer.required_v1",
+        "runner" => "deterministic_shadow",
+        "conclusion" => "passed",
+        "case_counts" => %{"required" => 1, "passed" => 1}
+      },
+      metadata: %{"source" => "phase_66_test_fixture"}
+    })
+  end
+
+  def eval_run_fixture(owner_scope, %Workflow{} = workflow, version, attrs \\ %{}) do
+    {:ok, eval_run} =
+      owner_scope
+      |> AgenticWorkflows.create_eval_run(workflow, version, valid_eval_run_attrs(attrs))
+
+    eval_run
+  end
+
+  def valid_eval_case_result_attrs(attrs \\ %{}) do
+    Enum.into(attrs, %{
+      case_id: "fast_answer",
+      case_ref: "workflow_eval.planned_tool_answer.required_v1.fast_answer",
+      case_version: "required_v1",
+      required: true,
+      category: "happy_path",
+      status: "passed",
+      reason_code: "matched_expected_terminal_status",
+      terminal_status: "answered",
+      terminal_node_id: "answer.fast",
+      selected_node_count: 2,
+      selected_edge_count: 1,
+      trace_event_count: 4,
+      failure_labels: [],
+      budget_summary: %{"estimated_total_tokens" => 320},
+      safe_result_json: %{"terminal_status" => "answered", "result_status" => "passed"},
+      metadata: %{"source" => "phase_66_test_fixture"}
+    })
+  end
+
+  def eval_case_result_fixture(owner_scope, eval_run, attrs \\ %{}) do
+    {:ok, case_result} =
+      owner_scope
+      |> AgenticWorkflows.create_eval_case_result(eval_run, valid_eval_case_result_attrs(attrs))
+
+    case_result
+  end
+
+  def valid_gate_decision_attrs(attrs \\ %{}) do
+    Enum.into(attrs, %{
+      gate_policy_ref: "workflow_eval.required_activation_gate.phase_66_v1",
+      gate_mode: "default_scope",
+      status: "evaluated",
+      decision: "passed",
+      reason_codes: ["required_eval_passed"],
+      stale: false,
+      decided_at: DateTime.utc_now(:second),
+      metadata: %{
+        "suite_ref" => "workflow_eval.planned_tool_answer.required_v1",
+        "source" => "phase_66_test_fixture"
+      }
+    })
+  end
+
+  def gate_decision_fixture(owner_scope, %Workflow{} = workflow, version, attrs \\ %{}) do
+    {:ok, gate_decision} =
+      owner_scope
+      |> AgenticWorkflows.create_gate_decision(
+        workflow,
+        version,
+        valid_gate_decision_attrs(attrs)
+      )
+
+    gate_decision
+  end
+
   def valid_version_attrs(%Workflow{} = workflow, overrides \\ %{}) do
     sidecar = fixture_json!("planned_tool_answer.sidecar.json")
     compiled = fixture_json!("planned_tool_answer.compiled.example.json")

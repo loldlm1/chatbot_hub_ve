@@ -3,6 +3,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalCaseResult
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.VersionDiff
@@ -21,6 +24,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   @tenant_role "tenant_ecommerce"
   @organization_surface "organization_catalog"
   @organization_role "organization_catalog"
+  @default_eval_suite_ref "workflow_eval.planned_tool_answer.required_v1"
+  @default_eval_suite_version "required_v1"
+  @default_eval_runner "deterministic_shadow"
+  @default_eval_runner_version "phase_66"
+  @default_gate_policy_ref "workflow_eval.required_activation_gate.phase_66_v1"
 
   def create_workflow(owner_scope, attrs) do
     with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
@@ -265,6 +273,211 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   def latest_trace_replay_metadata(_owner_scope, _workflow, _version, _opts),
     do: {:error, Simulation.safe_error(:not_found)}
+
+  def create_eval_run(owner_scope, workflow, version, attrs \\ [])
+
+  def create_eval_run(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        attrs
+      ) do
+    attrs = attrs_map(attrs)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         surface = eval_surface(owner_attrs, attrs),
+         environment = eval_environment(attrs),
+         rollout_scope = eval_rollout_scope(attrs),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version),
+         :ok <- ensure_version_valid(version),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         {:ok, baseline_assignment} <- fetch_optional_baseline_assignment(owner_attrs, attrs) do
+      eval_attrs =
+        owner_attrs
+        |> Map.merge(%{
+          assistant_id: assistant.id,
+          agentic_workflow_id: workflow.id,
+          agentic_workflow_version_id: version.id,
+          baseline_assignment_id: maybe_id(baseline_assignment),
+          baseline_workflow_version_id: baseline_workflow_version_id(baseline_assignment, attrs),
+          assistant_surface: surface,
+          environment: environment,
+          rollout_scope: rollout_scope,
+          suite_ref: normalize_string(option(attrs, :suite_ref, @default_eval_suite_ref)),
+          suite_version:
+            normalize_string(option(attrs, :suite_version, @default_eval_suite_version)),
+          runner: normalize_string(option(attrs, :runner, @default_eval_runner)),
+          runner_version:
+            normalize_string(option(attrs, :runner_version, @default_eval_runner_version)),
+          status: normalize_string(option(attrs, :status, "completed")),
+          conclusion: normalize_string(option(attrs, :conclusion, "passed")),
+          required_case_count: option(attrs, :required_case_count, 0),
+          optional_case_count: option(attrs, :optional_case_count, 0),
+          passed_case_count: option(attrs, :passed_case_count, 0),
+          failed_case_count: option(attrs, :failed_case_count, 0),
+          blocked_case_count: option(attrs, :blocked_case_count, 0),
+          skipped_case_count: option(attrs, :skipped_case_count, 0),
+          graph_hash: option(attrs, :graph_hash, version.graph_hash),
+          sidecar_hash: option(attrs, :sidecar_hash, version.sidecar_hash),
+          compiled_hash: option(attrs, :compiled_hash, version.compiled_hash),
+          schema_hash: option(attrs, :schema_hash, nil),
+          prompt_hash: option(attrs, :prompt_hash, nil),
+          tool_grant_hash: option(attrs, :tool_grant_hash, nil),
+          context_policy_hash: option(attrs, :context_policy_hash, nil),
+          eval_policy_hash: option(attrs, :eval_policy_hash, nil),
+          started_at: option(attrs, :started_at, nil),
+          completed_at: option(attrs, :completed_at, nil),
+          generated_by_id: option(attrs, :generated_by_id, nil),
+          report_json: option(attrs, :report_json, %{}),
+          report_hash: option(attrs, :report_hash, nil),
+          metadata: option(attrs, :metadata, %{})
+        })
+
+      %EvalRun{}
+      |> EvalRun.create_changeset(eval_attrs)
+      |> Repo.insert()
+    end
+  end
+
+  def create_eval_run(_owner_scope, _workflow, _version, _attrs), do: {:error, :not_found}
+
+  def create_eval_case_result(owner_scope, eval_run, attrs \\ [])
+
+  def create_eval_case_result(owner_scope, %EvalRun{} = eval_run, attrs) do
+    attrs = attrs_map(attrs)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_eval_run_owner(owner_attrs, eval_run) do
+      attrs =
+        attrs
+        |> Map.put(:agentic_workflow_eval_run_id, eval_run.id)
+
+      %EvalCaseResult{}
+      |> EvalCaseResult.create_changeset(attrs)
+      |> Repo.insert()
+    end
+  end
+
+  def create_eval_case_result(_owner_scope, _eval_run, _attrs), do: {:error, :not_found}
+
+  def create_gate_decision(owner_scope, workflow, version, attrs \\ [])
+
+  def create_gate_decision(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        attrs
+      ) do
+    attrs = attrs_map(attrs)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         surface = eval_surface(owner_attrs, attrs),
+         environment = eval_environment(attrs),
+         rollout_scope = eval_rollout_scope(attrs),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version),
+         :ok <- ensure_version_valid(version),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         {:ok, eval_run} <- fetch_optional_eval_run(owner_attrs, workflow, version, attrs),
+         {:ok, baseline_assignment} <- fetch_optional_baseline_assignment(owner_attrs, attrs) do
+      gate_attrs =
+        owner_attrs
+        |> Map.merge(%{
+          assistant_id: assistant.id,
+          agentic_workflow_id: workflow.id,
+          agentic_workflow_version_id: version.id,
+          agentic_workflow_eval_run_id: maybe_id(eval_run),
+          baseline_assignment_id: maybe_id(baseline_assignment),
+          assistant_surface: surface,
+          environment: environment,
+          rollout_scope: rollout_scope,
+          gate_policy_ref:
+            normalize_string(option(attrs, :gate_policy_ref, @default_gate_policy_ref)),
+          gate_mode: normalize_string(option(attrs, :gate_mode, "default_scope")),
+          status: normalize_string(option(attrs, :status, "evaluated")),
+          decision: normalize_string(option(attrs, :decision, "missing_eval")),
+          reason_codes: option(attrs, :reason_codes, []),
+          stale: option(attrs, :stale, false),
+          decided_at: option(attrs, :decided_at, nil),
+          decided_by_id: option(attrs, :decided_by_id, nil),
+          metadata: option(attrs, :metadata, %{})
+        })
+
+      %GateDecision{}
+      |> GateDecision.create_changeset(gate_attrs)
+      |> Repo.insert()
+    end
+  end
+
+  def create_gate_decision(_owner_scope, _workflow, _version, _attrs), do: {:error, :not_found}
+
+  def list_eval_runs(owner_scope, workflow, version, opts \\ [])
+
+  def list_eval_runs(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
+      EvalRun
+      |> scope_query(owner_attrs)
+      |> where([run], run.agentic_workflow_id == ^workflow.id)
+      |> where([run], run.agentic_workflow_version_id == ^version.id)
+      |> filter_eval_runs(opts)
+      |> order_by([run], desc: run.inserted_at, desc: run.id)
+      |> limit(^bounded_limit(opts))
+      |> Repo.all()
+    else
+      {:error, _reason} -> []
+    end
+  end
+
+  def list_eval_runs(_owner_scope, _workflow, _version, _opts), do: []
+
+  def latest_eval_run(owner_scope, workflow, version, opts \\ [])
+
+  def latest_eval_run(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    opts = opts_list(opts) ++ [limit: 1]
+
+    owner_scope
+    |> list_eval_runs(workflow, version, opts)
+    |> List.first()
+  end
+
+  def latest_eval_run(_owner_scope, _workflow, _version, _opts), do: nil
+
+  def latest_gate_decision(owner_scope, workflow, version, opts \\ [])
+
+  def latest_gate_decision(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
+      GateDecision
+      |> scope_query(owner_attrs)
+      |> where([decision], decision.agentic_workflow_id == ^workflow.id)
+      |> where([decision], decision.agentic_workflow_version_id == ^version.id)
+      |> filter_gate_decisions(opts)
+      |> order_by([decision], desc: decision.inserted_at, desc: decision.id)
+      |> limit(1)
+      |> Repo.one()
+    else
+      {:error, _reason} -> nil
+    end
+  end
+
+  def latest_gate_decision(_owner_scope, _workflow, _version, _opts), do: nil
 
   def active_assignment_summary(owner_scope, surface, environment \\ "development", opts \\ []) do
     surface = normalize_string(surface)
@@ -599,6 +812,94 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   defp active_owner_assistant(_owner_attrs, _surface), do: {:error, :unsupported_surface}
 
+  defp fetch_optional_baseline_assignment(owner_attrs, attrs) do
+    case option(attrs, :baseline_assignment, option(attrs, :baseline_assignment_id, nil)) do
+      nil ->
+        {:ok, nil}
+
+      %Assignment{} = assignment ->
+        if assignment_owner_matches?(owner_attrs, assignment) do
+          {:ok, assignment}
+        else
+          {:error, :not_found}
+        end
+
+      assignment_id when is_integer(assignment_id) ->
+        Assignment
+        |> scope_query(owner_attrs)
+        |> where([assignment], assignment.id == ^assignment_id)
+        |> Repo.one()
+        |> case do
+          %Assignment{} = assignment -> {:ok, assignment}
+          nil -> {:error, :not_found}
+        end
+
+      _other ->
+        {:error, :not_found}
+    end
+  end
+
+  defp fetch_optional_eval_run(owner_attrs, workflow, version, attrs) do
+    case option(attrs, :eval_run, option(attrs, :agentic_workflow_eval_run_id, nil)) do
+      nil ->
+        {:ok, nil}
+
+      %EvalRun{} = eval_run ->
+        if eval_run_owner_matches?(owner_attrs, eval_run) and
+             eval_run.agentic_workflow_id == workflow.id and
+             eval_run.agentic_workflow_version_id == version.id do
+          {:ok, eval_run}
+        else
+          {:error, :not_found}
+        end
+
+      eval_run_id when is_integer(eval_run_id) ->
+        EvalRun
+        |> scope_query(owner_attrs)
+        |> where([run], run.id == ^eval_run_id)
+        |> where([run], run.agentic_workflow_id == ^workflow.id)
+        |> where([run], run.agentic_workflow_version_id == ^version.id)
+        |> Repo.one()
+        |> case do
+          %EvalRun{} = eval_run -> {:ok, eval_run}
+          nil -> {:error, :not_found}
+        end
+
+      _other ->
+        {:error, :not_found}
+    end
+  end
+
+  defp baseline_workflow_version_id(%Assignment{} = assignment, _attrs) do
+    assignment.agentic_workflow_version_id
+  end
+
+  defp baseline_workflow_version_id(nil, _attrs), do: nil
+
+  defp maybe_id(%{id: id}) when is_integer(id), do: id
+  defp maybe_id(_record), do: nil
+
+  defp eval_surface(owner_attrs, attrs) do
+    attrs
+    |> option(:assistant_surface, option(attrs, :surface, default_assistant_surface(owner_attrs)))
+    |> normalize_string()
+  end
+
+  defp eval_environment(attrs) do
+    attrs
+    |> option(:environment, "development")
+    |> normalize_string()
+  end
+
+  defp eval_rollout_scope(attrs) do
+    attrs
+    |> option(:rollout_scope, "default")
+    |> normalize_string()
+  end
+
+  defp default_assistant_surface(%{owner_scope_type: "tenant"}), do: @tenant_surface
+  defp default_assistant_surface(%{owner_scope_type: "organization"}), do: @organization_surface
+
   defp ensure_workflow_owner(owner_attrs, %Workflow{} = workflow) do
     if owner_matches?(owner_attrs, workflow), do: :ok, else: {:error, :not_found}
   end
@@ -623,6 +924,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   defp ensure_assistant_active(%Assistant{status: "active"}), do: :ok
   defp ensure_assistant_active(%Assistant{}), do: {:error, :assistant_inactive}
   defp ensure_assistant_active(_assistant), do: {:error, :not_found}
+
+  defp ensure_eval_run_owner(owner_attrs, %EvalRun{} = eval_run) do
+    if eval_run_owner_matches?(owner_attrs, eval_run), do: :ok, else: {:error, :not_found}
+  end
 
   defp owner_attrs(%Scope{} = scope) when is_integer(scope.tenant_id) do
     {:ok, %{owner_scope_type: "tenant", tenant_id: scope.tenant_id, organization_id: nil}}
@@ -658,6 +963,34 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
        do: true
 
   defp owner_matches?(_owner_attrs, _workflow), do: false
+
+  defp eval_run_owner_matches?(
+         %{owner_scope_type: "tenant", tenant_id: tenant_id},
+         %EvalRun{owner_scope_type: "tenant", tenant_id: tenant_id}
+       ),
+       do: true
+
+  defp eval_run_owner_matches?(
+         %{owner_scope_type: "organization", organization_id: organization_id},
+         %EvalRun{owner_scope_type: "organization", organization_id: organization_id}
+       ),
+       do: true
+
+  defp eval_run_owner_matches?(_owner_attrs, _eval_run), do: false
+
+  defp assignment_owner_matches?(
+         %{owner_scope_type: "tenant", tenant_id: tenant_id},
+         %Assignment{owner_scope_type: "tenant", tenant_id: tenant_id}
+       ),
+       do: true
+
+  defp assignment_owner_matches?(
+         %{owner_scope_type: "organization", organization_id: organization_id},
+         %Assignment{owner_scope_type: "organization", organization_id: organization_id}
+       ),
+       do: true
+
+  defp assignment_owner_matches?(_owner_attrs, _assignment), do: false
 
   defp scope_query(query, %{owner_scope_type: "tenant", tenant_id: tenant_id}) do
     where(query, [record], record.owner_scope_type == "tenant" and record.tenant_id == ^tenant_id)
@@ -718,6 +1051,178 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       {_key, _value}, query ->
         query
     end)
+  end
+
+  defp filter_eval_runs(query, opts) do
+    opts = attrs_map(opts)
+
+    query
+    |> maybe_filter_eval_surface(opts)
+    |> maybe_filter_eval_environment(opts)
+    |> maybe_filter_eval_rollout_scope(opts)
+    |> maybe_filter_eval_suite_ref(opts)
+    |> maybe_filter_eval_runner(opts)
+    |> maybe_filter_eval_status(opts)
+    |> maybe_filter_eval_conclusion(opts)
+  end
+
+  defp filter_gate_decisions(query, opts) do
+    opts = attrs_map(opts)
+
+    query
+    |> maybe_filter_gate_surface(opts)
+    |> maybe_filter_gate_environment(opts)
+    |> maybe_filter_gate_rollout_scope(opts)
+    |> maybe_filter_gate_policy_ref(opts)
+    |> maybe_filter_gate_mode(opts)
+    |> maybe_filter_gate_status(opts)
+    |> maybe_filter_gate_decision(opts)
+  end
+
+  defp maybe_filter_eval_surface(query, opts) do
+    case normalized_filter_option(opts, :assistant_surface) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.assistant_surface == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_environment(query, opts) do
+    case normalized_filter_option(opts, :environment) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.environment == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_rollout_scope(query, opts) do
+    case normalized_filter_option(opts, :rollout_scope) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.rollout_scope == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_suite_ref(query, opts) do
+    case normalized_filter_option(opts, :suite_ref) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.suite_ref == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_runner(query, opts) do
+    case normalized_filter_option(opts, :runner) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.runner == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_status(query, opts) do
+    case normalized_filter_option(opts, :status) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.status == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_eval_conclusion(query, opts) do
+    case normalized_filter_option(opts, :conclusion) do
+      value when is_binary(value) and value != "" ->
+        where(query, [run], run.conclusion == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_surface(query, opts) do
+    case normalized_filter_option(opts, :assistant_surface) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.assistant_surface == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_environment(query, opts) do
+    case normalized_filter_option(opts, :environment) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.environment == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_rollout_scope(query, opts) do
+    case normalized_filter_option(opts, :rollout_scope) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.rollout_scope == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_policy_ref(query, opts) do
+    case normalized_filter_option(opts, :gate_policy_ref) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.gate_policy_ref == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_mode(query, opts) do
+    case normalized_filter_option(opts, :gate_mode) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.gate_mode == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_status(query, opts) do
+    case normalized_filter_option(opts, :status) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.status == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp maybe_filter_gate_decision(query, opts) do
+    case normalized_filter_option(opts, :decision) do
+      value when is_binary(value) and value != "" ->
+        where(query, [decision], decision.decision == ^value)
+
+      _other ->
+        query
+    end
+  end
+
+  defp normalized_filter_option(opts, key) do
+    opts
+    |> option(key, nil)
+    |> normalize_string()
   end
 
   defp bounded_limit(opts) do
@@ -851,6 +1356,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   defp safe_map(%{} = value), do: value
   defp safe_map(_value), do: %{}
 
+  defp normalize_string(nil), do: nil
   defp normalize_string(value) when is_atom(value), do: Atom.to_string(value)
   defp normalize_string(value) when is_binary(value), do: String.trim(value)
   defp normalize_string(value), do: value

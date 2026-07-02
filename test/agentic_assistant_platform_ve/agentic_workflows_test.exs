@@ -445,4 +445,103 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert {:error, :assistant_inactive} =
              AgenticWorkflows.resolve_active_version(runtime_scope, "storefront", "development")
   end
+
+  test "context persists tenant eval runs, case results, and gate decisions under owner scope" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    other_runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+    version = workflow_version_fixture(runtime_scope, workflow)
+
+    assert {:ok, eval_run} =
+             AgenticWorkflows.create_eval_run(
+               runtime_scope,
+               workflow,
+               version,
+               valid_eval_run_attrs(rollout_scope: "default")
+             )
+
+    assert eval_run.owner_scope_type == "tenant"
+    assert eval_run.tenant_id == runtime_scope.tenant_id
+    assert eval_run.organization_id == nil
+    assert eval_run.assistant_id == runtime_scope.assistant_id
+    assert eval_run.public_id =~ ~r/^wfe_/
+
+    assert [listed_eval_run] = AgenticWorkflows.list_eval_runs(runtime_scope, workflow, version)
+    assert listed_eval_run.id == eval_run.id
+    assert AgenticWorkflows.latest_eval_run(runtime_scope, workflow, version).id == eval_run.id
+    assert AgenticWorkflows.list_eval_runs(other_runtime_scope, workflow, version) == []
+
+    assert {:ok, case_result} =
+             AgenticWorkflows.create_eval_case_result(
+               runtime_scope,
+               eval_run,
+               valid_eval_case_result_attrs()
+             )
+
+    assert case_result.agentic_workflow_eval_run_id == eval_run.id
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.create_eval_case_result(
+               other_runtime_scope,
+               eval_run,
+               valid_eval_case_result_attrs(case_id: "wrong_owner")
+             )
+
+    assert {:ok, gate_decision} =
+             AgenticWorkflows.create_gate_decision(
+               runtime_scope,
+               workflow,
+               version,
+               valid_gate_decision_attrs(agentic_workflow_eval_run_id: eval_run.id)
+             )
+
+    assert gate_decision.public_id =~ ~r/^wfg_/
+    assert gate_decision.agentic_workflow_eval_run_id == eval_run.id
+    assert gate_decision.decision == "passed"
+
+    assert AgenticWorkflows.latest_gate_decision(runtime_scope, workflow, version).id ==
+             gate_decision.id
+
+    assert AgenticWorkflows.latest_gate_decision(other_runtime_scope, workflow, version) == nil
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.create_eval_run(
+               other_runtime_scope,
+               workflow,
+               version,
+               valid_eval_run_attrs()
+             )
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.create_gate_decision(
+               other_runtime_scope,
+               workflow,
+               version,
+               valid_gate_decision_attrs(agentic_workflow_eval_run_id: eval_run.id)
+             )
+  end
+
+  test "context persists organization eval evidence with organization defaults" do
+    organization = organization_fixture()
+    runtime_scope = organization_runtime_scope_fixture(organization)
+    workflow = organization_workflow_fixture(organization)
+    version = workflow_version_fixture(organization, workflow)
+
+    eval_run = eval_run_fixture(organization, workflow, version)
+    gate_decision = gate_decision_fixture(organization, workflow, version, eval_run: eval_run)
+
+    assert eval_run.owner_scope_type == "organization"
+    assert eval_run.organization_id == organization.id
+    assert eval_run.tenant_id == nil
+    assert eval_run.assistant_surface == "organization_catalog"
+
+    assert gate_decision.owner_scope_type == "organization"
+    assert gate_decision.organization_id == organization.id
+    assert gate_decision.agentic_workflow_eval_run_id == eval_run.id
+
+    assert AgenticWorkflows.latest_eval_run(runtime_scope, workflow, version).id == eval_run.id
+
+    assert AgenticWorkflows.latest_gate_decision(runtime_scope, workflow, version).id ==
+             gate_decision.id
+  end
 end
