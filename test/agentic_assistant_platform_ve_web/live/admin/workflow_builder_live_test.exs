@@ -501,17 +501,26 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     runtime_scope = tenant_runtime_scope_fixture(tenant)
 
     workflow =
-      workflow_fixture(runtime_scope, key: "activate_workflow", name: "Activate Workflow")
+      workflow_fixture(runtime_scope, key: "planned_tool_answer", name: "Activate Workflow")
 
     version =
-      workflow_version_fixture(runtime_scope, workflow, version_label: "Activation target")
+      runtime_safe_workflow_version_fixture(runtime_scope, workflow,
+        version_label: "Activation target"
+      )
 
-    {:ok, view, _html} =
+    {:ok, view, html} =
       conn
       |> log_in_operator(operator)
       |> live(
         ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
       )
+
+    assert html =~ "Required deterministic eval"
+    assert has_element?(view, "[data-confirm-activation][disabled]")
+
+    html = render_click(element(view, "[data-run-required-eval]"))
+    assert html =~ "Required eval passed."
+    assert html =~ "6/6 passed"
 
     assert render_click(element(view, "[data-confirm-activation]")) =~ "Confirm activation"
 
@@ -534,22 +543,38 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert event.metadata["workflow_ref"] == workflow.key
     assert event.metadata["version_public_id"] == version.public_id
     assert event.metadata["assignment_surface"] == "storefront"
+    assert event.metadata["eval_gate"]["gate_decision"] == "passed"
     refute inspect(event.metadata) =~ "mermaid"
     refute inspect(event.metadata) =~ "aapv_"
+
+    [eval_event] = Audit.list_events(action: "admin.agentic_workflow.eval_run")
+    assert eval_event.target_type == "agentic_workflow_eval_run"
+    assert eval_event.metadata["conclusion"] == "passed"
+    assert eval_event.metadata["failed_case_count"] == 0
+
+    [gate_event] = Audit.list_events(action: "admin.agentic_workflow.eval_gate")
+    assert gate_event.target_type == "agentic_workflow_gate_decision"
+    assert gate_event.metadata["decision"] == "passed"
+    refute inspect(gate_event.metadata) =~ "report_json"
   end
 
   test "organization builder activates a valid catalog workflow version", %{conn: conn} do
     operator = operator_fixture()
     organization = organization_fixture(name: "Activation Mall")
+    member_tenant = tenant_fixture(name: "Activation Member")
+    organization_tenant_fixture(organization, member_tenant)
     runtime_scope = organization_runtime_scope_fixture(organization)
 
     workflow =
       organization_workflow_fixture(organization,
-        key: "organization_activation",
+        key: "planned_tool_answer",
         name: "Organization Activation"
       )
 
-    version = workflow_version_fixture(organization, workflow, version_label: "Org activation")
+    version =
+      runtime_safe_workflow_version_fixture(organization, workflow,
+        version_label: "Org activation"
+      )
 
     {:ok, view, _html} =
       conn
@@ -558,6 +583,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
         ~p"/admin/organizations/#{organization.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
       )
 
+    assert render_click(element(view, "[data-run-required-eval]")) =~ "Required eval passed."
     assert render_click(element(view, "[data-confirm-activation]")) =~ "Confirm activation"
     html = render_click(element(view, "[data-activate-version]"))
 
@@ -578,6 +604,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert event.metadata["owner_scope_type"] == "organization"
     assert event.metadata["organization_id"] == organization.id
     assert event.metadata["assignment_surface"] == "organization_catalog"
+    assert event.metadata["eval_gate"]["gate_decision"] == "passed"
   end
 
   test "tenant builder rolls back to a prior valid version and records safe audit", %{conn: conn} do
@@ -643,6 +670,65 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     assert has_element?(view, "[data-confirm-rollback][disabled]")
   end
 
+  test "tenant builder shows failed and stale gate states as blocking", %{conn: conn} do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Blocked Gate Store")
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer", name: "Blocked Gate")
+    failed_version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+    stale_version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    eval_run_fixture(runtime_scope, workflow, failed_version,
+      conclusion: "failed",
+      passed_case_count: 5,
+      failed_case_count: 1,
+      report_json: %{
+        "conclusion" => "failed",
+        "suite_ref" => "workflow_eval.planned_tool_answer.required_v1"
+      }
+    )
+
+    assert {:ok, _failed_gate} =
+             AgenticWorkflows.evaluate_activation_gate(
+               runtime_scope,
+               failed_version,
+               "storefront"
+             )
+
+    eval_run_fixture(runtime_scope, workflow, stale_version,
+      graph_hash: "old-graph-hash",
+      conclusion: "passed",
+      report_json: %{
+        "conclusion" => "passed",
+        "suite_ref" => "workflow_eval.planned_tool_answer.required_v1"
+      }
+    )
+
+    assert {:ok, _stale_gate} =
+             AgenticWorkflows.evaluate_activation_gate(runtime_scope, stale_version, "storefront")
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{failed_version.public_id}"
+      )
+
+    assert html =~ "required_eval_failed"
+    assert has_element?(view, "[data-confirm-activation][disabled]")
+
+    html =
+      render_patch(
+        view,
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{stale_version.public_id}"
+      )
+
+    assert html =~ "graph_hash_mismatch"
+    assert html =~ "stale_eval"
+    assert has_element?(view, "[data-confirm-activation][disabled]")
+  end
+
   test "inactive assistant fails closed during admin activation", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Inactive Assistant Store")
@@ -652,6 +738,11 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
       workflow_fixture(runtime_scope, key: "inactive_assistant", name: "Inactive Assistant")
 
     version = workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront")
+
+    assert {:ok, _gate_decision} =
+             AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, "storefront")
 
     runtime_scope.assistant_id
     |> Assistants.get_assistant!()
@@ -853,15 +944,4 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
 
   defp option(opts, key, default) when is_list(opts), do: Keyword.get(opts, key, default)
   defp option(%{} = opts, key, default), do: Map.get(opts, key, default)
-
-  defp runtime_safe_workflow_version_fixture(owner_scope, workflow, attrs \\ []) do
-    {:ok, version} =
-      AgenticWorkflows.create_version(
-        owner_scope,
-        workflow,
-        runtime_safe_version_attrs(workflow, Map.new(attrs))
-      )
-
-    version
-  end
 end

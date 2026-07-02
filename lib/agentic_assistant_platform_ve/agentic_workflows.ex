@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GatePolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Projection, as: EvalProjection
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.RollbackPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
@@ -612,39 +613,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
         %WorkflowVersion{} = version,
         opts
       ) do
-    case latest_gate_decision(owner_scope, workflow, version, opts) do
-      %GateDecision{} = decision ->
-        decision = Repo.preload(decision, :eval_run)
-
-        %{
-          "public_id" => decision.public_id,
-          "status" => decision.status,
-          "decision" => decision.decision,
-          "stale" => decision.stale,
-          "reason_codes" => decision.reason_codes,
-          "gate_policy_ref" => decision.gate_policy_ref,
-          "gate_mode" => decision.gate_mode,
-          "eval_run_public_id" => decision.eval_run && decision.eval_run.public_id,
-          "decided_at" => decision.decided_at && DateTime.to_iso8601(decision.decided_at)
-        }
-
-      nil ->
-        %{
-          "status" => "missing",
-          "decision" => "missing_eval",
-          "stale" => false,
-          "reason_codes" => ["gate_decision_missing"]
-        }
-    end
+    eval_run = latest_eval_run(owner_scope, workflow, version, opts)
+    gate_decision = latest_gate_decision(owner_scope, workflow, version, opts)
+    EvalProjection.gate_summary(eval_run, gate_decision, opts)
   end
 
   def gate_summary(_owner_scope, _workflow, _version, _opts) do
-    %{
-      "status" => "missing",
-      "decision" => "missing_eval",
-      "stale" => false,
-      "reason_codes" => ["gate_decision_missing"]
-    }
+    EvalProjection.gate_summary(nil, nil)
   end
 
   def latest_gate_decision(owner_scope, workflow, version, opts \\ [])

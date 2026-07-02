@@ -1062,7 +1062,81 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   end
 
   attr :selected_version, :any, default: nil
+  attr :gate_summary, :map, required: true
+
+  def eval_gate_panel(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-eval-gate-panel>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Eval gate
+          </p>
+          <h2 class="mt-1 font-semibold">Required deterministic eval</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            Activation requires a passing app-managed golden task run for this version and scope.
+          </p>
+        </div>
+        <.status value={gate_status_label(@gate_summary)} compact />
+      </div>
+
+      <p :if={!@selected_version} class="mt-4 text-sm leading-6 text-base-content/70">
+        Select a workflow version to review eval evidence.
+      </p>
+
+      <div :if={@selected_version} class="mt-4 grid gap-3 md:grid-cols-4">
+        <.summary_item label="Suite" value={@gate_summary["suite_ref"]} />
+        <.summary_item label="Decision" value={@gate_summary["decision"]} />
+        <.summary_item
+          label="Cases"
+          value={"#{@gate_summary["passed_case_count"] || 0}/#{@gate_summary["required_case_count"] || 0} passed"}
+        />
+        <.summary_item
+          label="Baseline"
+          value={get_in(@gate_summary, ["baseline", "mode"]) || "unknown"}
+        />
+      </div>
+
+      <div :if={@selected_version} class="mt-4 grid gap-3 md:grid-cols-2">
+        <.summary_item
+          label="Latest eval"
+          value={@gate_summary["eval_run_public_id"] || "No eval run"}
+        />
+        <.summary_item
+          label="Gate decision"
+          value={@gate_summary["gate_decision_public_id"] || "No gate decision"}
+        />
+      </div>
+
+      <div
+        :if={@selected_version && !@gate_summary["activation_allowed"]}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+        data-gate-blocking-reasons
+      >
+        Blocking reasons:
+        <span class="break-words font-semibold">
+          {compact_join(@gate_summary["reason_codes"] || [])}
+        </span>
+      </div>
+
+      <div :if={@selected_version} class="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="btn btn-primary"
+          phx-click="run_required_eval"
+          disabled={@selected_version.validation_status != "valid"}
+          data-run-required-eval
+        >
+          Run required eval
+        </button>
+      </div>
+    </section>
+    """
+  end
+
+  attr :selected_version, :any, default: nil
   attr :active_assignment, :any, default: nil
+  attr :gate_summary, :map, required: true
   attr :surface, :string, required: true
   attr :environment, :string, required: true
   attr :rollout_scope, :string, required: true
@@ -1071,10 +1145,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   def assignment_action_panel(assigns) do
     assigns =
       assigns
-      |> assign(:can_activate?, can_activate?(assigns.selected_version))
+      |> assign(:can_activate?, can_activate?(assigns.selected_version, assigns.gate_summary))
       |> assign(
         :can_rollback?,
-        can_rollback?(assigns.selected_version, assigns.active_assignment)
+        can_rollback?(assigns.selected_version, assigns.active_assignment, assigns.gate_summary)
       )
 
     ~H"""
@@ -1138,7 +1212,20 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
       </div>
 
       <p
-        :if={@selected_version && @selected_version.validation_status == "valid" && !@can_rollback?}
+        :if={
+          @selected_version && @selected_version.validation_status == "valid" &&
+            !@gate_summary["activation_allowed"]
+        }
+        class="mt-3 text-xs leading-5 text-base-content/60"
+      >
+        Run the required eval and pass the activation gate before activating this version.
+      </p>
+
+      <p
+        :if={
+          @selected_version && @selected_version.validation_status == "valid" &&
+            @gate_summary["activation_allowed"] && !@can_rollback?
+        }
         class="mt-3 text-xs leading-5 text-base-content/60"
       >
         Rollback is available when another active assignment exists for this owner and surface.
@@ -1592,14 +1679,22 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
     end)
   end
 
-  defp can_activate?(%{validation_status: "valid"}), do: true
-  defp can_activate?(_version), do: false
+  defp gate_status_label(%{"activation_allowed" => true}), do: "passed"
+  defp gate_status_label(%{"decision" => decision}) when is_binary(decision), do: decision
+  defp gate_status_label(_summary), do: "missing_eval"
 
-  defp can_rollback?(%{validation_status: "valid", id: version_id}, %{workflow_version: active})
+  defp can_activate?(%{validation_status: "valid"}, %{"activation_allowed" => true}), do: true
+  defp can_activate?(_version, _gate_summary), do: false
+
+  defp can_rollback?(
+         %{validation_status: "valid", id: version_id},
+         %{workflow_version: active},
+         %{"activation_allowed" => true}
+       )
        when not is_nil(active),
        do: active.id != version_id
 
-  defp can_rollback?(_version, _active_assignment), do: false
+  defp can_rollback?(_version, _active_assignment, _gate_summary), do: false
 
   defp active_assignment_label(%{workflow_version: version}) when not is_nil(version) do
     "v#{version.version_number}"

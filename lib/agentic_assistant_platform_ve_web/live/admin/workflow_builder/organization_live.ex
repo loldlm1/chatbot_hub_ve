@@ -109,6 +109,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     {:noreply, load_historical_trace_replay(socket)}
   end
 
+  def handle_event("run_required_eval", _params, socket) do
+    {:noreply, run_required_eval(socket)}
+  end
+
   def handle_event("confirm_assignment_action", %{"action" => action}, socket)
       when action in ["activate", "rollback"] do
     if assignment_action_available?(socket, action) do
@@ -215,9 +219,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
           trace_replay_result={@trace_replay_result}
         />
 
+        <.eval_gate_panel selected_version={@selected_version} gate_summary={@gate_summary} />
+
         <.assignment_action_panel
           selected_version={@selected_version}
           active_assignment={@active_assignment}
+          gate_summary={@gate_summary}
           surface={@surface}
           environment={@environment}
           rollout_scope={@rollout_scope}
@@ -315,6 +322,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
 
     {active_assignment, assignment_error} = active_assignment(socket.assigns.organization)
     simulation_scenarios = simulation_scenarios(socket.assigns.organization, selected_workflow)
+    gate_summary = gate_summary(socket.assigns.organization, selected_workflow, selected_version)
 
     selected_simulation_scenario_id =
       selected_simulation_scenario_id(simulation_scenarios, params["scenario"])
@@ -332,6 +340,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     |> assign(:valid_version_count, Enum.count(versions, &(&1.validation_status == "valid")))
     |> assign(:active_assignment, active_assignment)
     |> assign(:assignment_error, assignment_error)
+    |> assign(:gate_summary, gate_summary)
     |> assign(:simulation_scenarios, simulation_scenarios)
     |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
     |> assign(:simulation_result, nil)
@@ -542,6 +551,53 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     assign(socket, :trace_replay_result, result)
   end
 
+  defp run_required_eval(
+         %{
+           assigns: %{
+             selected_workflow: %Workflow{} = workflow,
+             selected_version: %{validation_status: "valid"} = version
+           }
+         } = socket
+       ) do
+    with {:ok, runtime_scope} <- RuntimeScope.from_organization(socket.assigns.organization),
+         {:ok, eval_run} <-
+           AgenticWorkflows.run_eval_suite(
+             runtime_scope,
+             workflow,
+             version,
+             "workflow_eval.planned_tool_answer.required_v1",
+             Keyword.merge(simulation_opts(socket),
+               assistant_surface: @surface,
+               environment: @environment,
+               rollout_scope: @rollout_scope,
+               generated_by_id: socket.assigns.current_operator.id
+             )
+           ),
+         {:ok, gate_decision} <-
+           AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, @surface,
+             environment: @environment,
+             rollout_scope: @rollout_scope,
+             decided_by_id: socket.assigns.current_operator.id
+           ) do
+      record_eval_run(socket, eval_run)
+      record_gate_decision(socket, gate_decision)
+
+      socket
+      |> load_builder(reload_params(socket))
+      |> put_flash(:info, eval_gate_flash(gate_decision))
+    else
+      {:error, reason} ->
+        put_flash(socket, :error, eval_gate_error_message(reason))
+
+      _other ->
+        put_flash(socket, :error, "Required eval can only run for valid workflow versions.")
+    end
+  end
+
+  defp run_required_eval(socket) do
+    put_flash(socket, :error, "Select a valid workflow version before running evals.")
+  end
+
   defp simulation_opts(socket) do
     case RuntimeScope.from_organization(socket.assigns.organization) do
       {:ok, runtime_scope} ->
@@ -635,10 +691,67 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     )
   end
 
+  defp record_eval_run(socket, eval_run) do
+    workflow = socket.assigns.selected_workflow
+    version = socket.assigns.selected_version
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.eval_run",
+      target_type: "agentic_workflow_eval_run",
+      target_id: eval_run.public_id,
+      metadata: %{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        allowed_tenant_count: Keyword.get(simulation_opts(socket), :allowed_tenant_count, 0),
+        workflow_public_id: workflow.public_id,
+        workflow_ref: workflow.key,
+        version_public_id: version.public_id,
+        suite_ref: eval_run.suite_ref,
+        eval_run_public_id: eval_run.public_id,
+        status: eval_run.status,
+        conclusion: eval_run.conclusion,
+        required_case_count: eval_run.required_case_count,
+        failed_case_count: eval_run.failed_case_count,
+        surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      }
+    )
+  end
+
+  defp record_gate_decision(socket, gate_decision) do
+    workflow = socket.assigns.selected_workflow
+    version = socket.assigns.selected_version
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.eval_gate",
+      target_type: "agentic_workflow_gate_decision",
+      target_id: gate_decision.public_id,
+      metadata: %{
+        owner_scope_type: "organization",
+        organization_id: socket.assigns.organization.id,
+        workflow_public_id: workflow.public_id,
+        workflow_ref: workflow.key,
+        version_public_id: version.public_id,
+        gate_decision_public_id: gate_decision.public_id,
+        eval_run_public_id: get_in(gate_decision.metadata || %{}, ["eval_run_public_id"]),
+        status: gate_decision.status,
+        decision: gate_decision.decision,
+        reason_codes: gate_decision.reason_codes,
+        surface: @surface,
+        environment: @environment,
+        rollout_scope: @rollout_scope
+      }
+    )
+  end
+
   defp assignment_action_available?(%{assigns: %{selected_version: nil}}, _action), do: false
 
   defp assignment_action_available?(
-         %{assigns: %{selected_version: %{validation_status: "valid"}}},
+         %{
+           assigns: %{
+             selected_version: %{validation_status: "valid"},
+             gate_summary: %{"activation_allowed" => true}
+           }
+         },
          "activate"
        ),
        do: true
@@ -647,7 +760,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
          %{
            assigns: %{
              selected_version: %{validation_status: "valid"} = version,
-             active_assignment: assignment
+             active_assignment: assignment,
+             gate_summary: %{"activation_allowed" => true}
            }
          },
          "rollback"
@@ -674,6 +788,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
         |> put_flash(:error, assignment_action_blocked_message(action))
 
       {:error, reason} ->
+        record_assignment_blocked(socket, reason, action)
+
         socket
         |> assign(:pending_assignment_action, nil)
         |> put_flash(:error, assignment_error_message(reason))
@@ -724,7 +840,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
         assignment_public_id: assignment.public_id,
         assignment_surface: @surface,
         environment: @environment,
-        rollout_scope: @rollout_scope
+        rollout_scope: @rollout_scope,
+        eval_gate: assignment.metadata["eval_gate"]
       }
     )
   end
@@ -733,10 +850,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
   defp assignment_success_message("rollback"), do: "Workflow version assignment rolled back."
 
   defp assignment_action_blocked_message("activate"),
-    do: "Only valid workflow versions can be activated."
+    do: "A valid workflow version with a passing eval gate is required before activation."
 
   defp assignment_action_blocked_message("rollback"),
-    do: "Rollback requires a valid version different from the active assignment."
+    do: "Rollback requires a valid prior version with passing eval gate evidence."
 
   defp assignment_error_message(:invalid_version_status),
     do: "Only valid workflow versions can be assigned."
@@ -756,7 +873,60 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
     do: "Inactive owners cannot assign workflows."
 
   defp assignment_error_message(:not_found), do: "Workflow assignment target was not found."
+
+  defp assignment_error_message({:activation_gate_failed, _projection}),
+    do: "Activation gate is blocking this assignment."
+
   defp assignment_error_message(_reason), do: "Workflow assignment could not be updated."
+
+  defp eval_gate_flash(%{decision: "passed"}), do: "Required eval passed."
+
+  defp eval_gate_flash(%{decision: decision}),
+    do: "Required eval completed with #{decision} gate."
+
+  defp eval_gate_error_message(:unknown_eval_suite_ref), do: "Required eval suite is unavailable."
+  defp eval_gate_error_message(:unsupported_surface), do: "This eval surface is unsupported."
+  defp eval_gate_error_message(:not_found), do: "Workflow eval target was not found."
+  defp eval_gate_error_message(_reason), do: "Required eval could not be run."
+
+  defp record_assignment_blocked(socket, reason, action) do
+    workflow = socket.assigns.selected_workflow
+    version = socket.assigns.selected_version
+
+    AdminAudit.record_socket(socket, "admin.agentic_workflow.activation_blocked",
+      target_type: "agentic_workflow_version",
+      target_id: version && version.public_id,
+      metadata:
+        %{
+          owner_scope_type: "organization",
+          organization_id: socket.assigns.organization.id,
+          action: action,
+          workflow_public_id: workflow && workflow.public_id,
+          workflow_ref: workflow && workflow.key,
+          version_public_id: version && version.public_id,
+          surface: @surface,
+          environment: @environment,
+          rollout_scope: @rollout_scope
+        }
+        |> Map.merge(assignment_blocked_metadata(reason))
+    )
+  end
+
+  defp assignment_blocked_metadata({:activation_gate_failed, %{} = projection}) do
+    %{
+      gate_status: projection["status"],
+      gate_decision: projection["decision"],
+      reason_codes: projection["reason_codes"],
+      gate_policy_ref: projection["gate_policy_ref"],
+      gate_mode: projection["gate_mode"],
+      eval_run_public_id: projection["eval_run_public_id"]
+    }
+  end
+
+  defp assignment_blocked_metadata(reason) when is_atom(reason),
+    do: %{reason: Atom.to_string(reason)}
+
+  defp assignment_blocked_metadata(_reason), do: %{reason: "assignment_blocked"}
 
   defp active_assignment(organization) do
     case AgenticWorkflows.active_assignment_summary(organization, @surface, @environment,
@@ -765,6 +935,20 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.OrganizationLive d
       {:ok, assignment} -> {assignment, nil}
       {:error, reason} -> {nil, reason}
     end
+  end
+
+  defp gate_summary(_organization, nil, _version),
+    do: AgenticWorkflows.gate_summary(nil, nil, nil)
+
+  defp gate_summary(_organization, _workflow, nil),
+    do: AgenticWorkflows.gate_summary(nil, nil, nil)
+
+  defp gate_summary(organization, workflow, version) do
+    AgenticWorkflows.gate_summary(organization, workflow, version,
+      assistant_surface: @surface,
+      environment: @environment,
+      rollout_scope: @rollout_scope
+    )
   end
 
   defp allow_source_uploads(socket) do
