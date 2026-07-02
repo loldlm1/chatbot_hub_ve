@@ -364,6 +364,51 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert resolved.workflow_version.id == valid_version.id
   end
 
+  test "activation ignores eval evidence from a different environment or rollout scope" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront",
+      environment: "development",
+      rollout_scope: "default"
+    )
+
+    assert {:error, {:activation_gate_failed, wrong_environment_gate}} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront",
+               environment: "staging",
+               rollout_scope: "default"
+             )
+
+    assert wrong_environment_gate["decision"] == "missing_eval"
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront",
+      environment: "staging",
+      rollout_scope: "pilot"
+    )
+
+    assert {:error, {:activation_gate_failed, wrong_rollout_gate}} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront",
+               environment: "staging",
+               rollout_scope: "default"
+             )
+
+    assert wrong_rollout_gate["decision"] == "missing_eval"
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront",
+      environment: "staging",
+      rollout_scope: "default"
+    )
+
+    assert {:ok, assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront",
+               environment: "staging",
+               rollout_scope: "default"
+             )
+
+    assert assignment.workflow_version.id == version.id
+  end
+
   test "organization activation resolves organization catalog assignments" do
     organization = organization_fixture()
     runtime_scope = organization_runtime_scope_fixture(organization)

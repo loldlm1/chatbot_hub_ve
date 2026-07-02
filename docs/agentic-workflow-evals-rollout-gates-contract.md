@@ -44,6 +44,38 @@ Phase 66 does not add:
 Phase 67 owns any migration where live chat resolves and executes persisted
 workflow assignments by default.
 
+## Implementation Status
+
+Phase 66 completed on 2026-07-02.
+
+Implemented output:
+
+- durable eval runs, eval case results, and gate decisions
+- deterministic `workflow_eval.planned_tool_answer.required_v1` runner
+- activation blocking for missing, failed, stale, wrong-scope, wrong
+  environment, wrong-rollout, and killed gates
+- old/new comparison against the active assignment when available
+- rollback only to compatible prior known-good evidence
+- tenant and organization admin builder eval panels
+- scoped activation kill switch for owner, surface, environment, and rollout
+  scope
+- safe admin audit metadata for eval, gate, activation block, activation,
+  rollback, and kill-switch actions
+
+Still deferred:
+
+- live chat migration to persisted workflow assignments
+- production or staging bootstrap seed for `planned_tool_answer`
+- live-provider evals as required gates
+- full canary rollout with live routing
+- prompt-body editing
+- approval-decision persistence
+- side-effecting tools
+
+Phase 67 may now rely on persisted assignment activation requiring compatible
+passing eval gate evidence, but it must still prove parity before making live
+chat execute builder-managed assignments by default.
+
 ## Eval Execution Boundary
 
 The required Phase 66 gate runner is `deterministic_shadow`.

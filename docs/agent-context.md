@@ -47,6 +47,10 @@ project-specific product, security, integration, and deployment context.
 - Agentic Workflow Builder Phase 64 admin builder UX, validation, preview,
   diff, activation, and rollback:
   `docs/archive/phase-64-agentic-workflow-admin-builder-ux-plan.md`.
+- Agentic Workflow Builder Phase 66 eval gates, rollout metadata, kill switches,
+  and regression discipline:
+  `docs/agentic-workflow-evals-rollout-gates-contract.md` and
+  `docs/archive/phase-66-agentic-workflow-evals-rollout-plan.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,

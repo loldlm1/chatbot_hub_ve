@@ -702,7 +702,9 @@ Still deferred:
 
 ### Phase 66: Evals, Rollout Gates, And Regression Discipline
 
-Planned child plan:
+Status: Complete as of 2026-07-02.
+
+Child plan:
 `docs/archive/phase-66-agentic-workflow-evals-rollout-plan.md`
 
 Goal:
@@ -722,6 +724,37 @@ Demoable output:
 - activation blocked by failed required eval
 - rollback to prior active version
 - activation kill switch for a scoped owner/surface/environment/rollout target
+
+Completed output:
+
+- durable eval runs, per-case eval results, and gate decisions
+- deterministic required eval runner for `planned_tool_answer`
+- activation blocking for missing, failed, stale, wrong-scope, wrong
+  environment, wrong-rollout, and killed gates
+- old/new comparison against active assignment evidence
+- rollback only to compatible prior known-good evidence
+- compact tenant and organization builder gate panels
+- scoped builder activation kill switch with safe audit metadata
+- focused regression matrix, `mix precommit`, and desktop/phone browser QA
+
+Still deferred:
+
+- live chat migration to persisted workflow assignments
+- production or staging bootstrap seed for `planned_tool_answer`
+- live-provider evals as required gates
+- full canary rollout with live routing, observation windows, rollback
+  triggers, and production feedback comparisons
+- prompt-body editing
+- approval-decision persistence
+- side-effecting tools
+
+Phase 67 handoff:
+
+- Phase 67 may require persisted assignment activation only after compatible
+  passing eval gate evidence exists for the owner, surface, environment, and
+  rollout scope.
+- Phase 67 still owns runtime parity proof before live chat resolves and
+  executes persisted workflow assignments by default.
 
 ### Phase 67: Current Workflow Migration Template
 
