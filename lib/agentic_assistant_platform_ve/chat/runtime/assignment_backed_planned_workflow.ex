@@ -4,13 +4,12 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.AssignmentBackedPlannedWorkflo
   `planned_tool_answer` template.
 
   The adapter validates the persisted compiled shape, annotates safe runtime
-  metadata, and delegates provider/tool/persistence behavior to the current
-  planned workflow runtime.
+  metadata, and runs the shared planned-tool-answer engine.
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerShape
-  alias AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow
+  alias AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine
   alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
 
   def run(%{} = opts) do
@@ -24,7 +23,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.AssignmentBackedPlannedWorkflo
       |> Map.update!(:attrs, &put_runtime_attr(&1, metadata))
       |> Map.update!(:llm_opts, &put_runtime_llm_opts(&1, metadata))
       |> Map.update!(:ops, &wrap_ops(&1, metadata))
-      |> PlannedWorkflow.run()
+      |> PlannedToolAnswerEngine.run()
     else
       {:error, issues} ->
         fail_closed(opts, "unsupported_workflow_shape", metadata, issues)

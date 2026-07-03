@@ -13,7 +13,6 @@ defmodule AgenticAssistantPlatformVe.Chat do
   alias AgenticAssistantPlatformVe.Chat.Runtime.ChatAttemptRuntimeAdapter
   alias AgenticAssistantPlatformVe.Chat.Runtime.FailureMetadata
   alias AgenticAssistantPlatformVe.Chat.Runtime.LegacyDirectWorkflow
-  alias AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow
   alias AgenticAssistantPlatformVe.Chat.Runtime.WorkflowStepRecorder
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Session
@@ -1124,8 +1123,9 @@ defmodule AgenticAssistantPlatformVe.Chat do
     }
 
     case resolve_planned_runtime(scope, workflow_contract) do
-      {:static, _metadata} ->
-        PlannedWorkflow.run(opts)
+      {:static, metadata} ->
+        reason = metadata["blocked_reason"] || "assignment_runtime_not_selected"
+        assignment_runtime_unavailable(opts, reason, metadata)
 
       {:assignment, loaded_workflow, metadata} ->
         AssignmentBackedPlannedWorkflow.run(
@@ -1147,28 +1147,24 @@ defmodule AgenticAssistantPlatformVe.Chat do
   defp resolve_planned_runtime(%Scope{} = scope, workflow_contract) do
     config = AdoptionPolicy.config()
 
-    if runtime_adoption_enabled?(config) do
-      case RuntimeScope.from_tenant_scope(scope) do
-        {:ok, %RuntimeScope{} = runtime_scope} ->
-          LiveAssignmentResolver.resolve(runtime_scope,
-            workflow_contract: workflow_contract,
-            config: config
-          )
+    case RuntimeScope.from_tenant_scope(scope) do
+      {:ok, %RuntimeScope{} = runtime_scope} ->
+        LiveAssignmentResolver.resolve(runtime_scope,
+          workflow_contract: workflow_contract,
+          config: config
+        )
 
-        {:error, reason} ->
-          metadata =
-            %{
-              workflow_runtime_source: "assignment",
-              workflow_key: workflow_contract,
-              environment: AdoptionPolicy.default_environment(config),
-              rollout_scope: AdoptionPolicy.default_rollout_scope(config)
-            }
-            |> AdoptionMetadata.blocked("invalid_scope")
+      {:error, reason} ->
+        metadata =
+          %{
+            workflow_runtime_source: "assignment",
+            workflow_key: workflow_contract,
+            environment: AdoptionPolicy.default_environment(config),
+            rollout_scope: AdoptionPolicy.default_rollout_scope(config)
+          }
+          |> AdoptionMetadata.blocked("invalid_scope")
 
-          {:error, reason, metadata}
-      end
-    else
-      {:static, %{}}
+        {:error, reason, metadata}
     end
   end
 
@@ -1188,26 +1184,6 @@ defmodule AgenticAssistantPlatformVe.Chat do
        reason: error
      }}
   end
-
-  defp runtime_adoption_enabled?(config), do: config_option(config, :enabled, false) == true
-
-  defp config_option(opts, key, default) when is_list(opts) do
-    case Keyword.fetch(opts, key) do
-      {:ok, value} ->
-        value
-
-      :error ->
-        case List.keyfind(opts, to_string(key), 0) do
-          {_key, value} -> value
-          nil -> default
-        end
-    end
-  end
-
-  defp config_option(%{} = opts, key, default),
-    do: Map.get(opts, key, Map.get(opts, to_string(key), default))
-
-  defp config_option(_opts, _key, default), do: default
 
   defp planned_workflow_ops do
     %{

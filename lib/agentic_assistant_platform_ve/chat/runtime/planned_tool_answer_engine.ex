@@ -1,4 +1,4 @@
-defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow do
+defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine do
   @moduledoc """
   Planned-answer workflow coordinator.
 

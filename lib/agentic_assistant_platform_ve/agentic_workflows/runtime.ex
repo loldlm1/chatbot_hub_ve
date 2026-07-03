@@ -2,9 +2,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime do
   @moduledoc """
   Explicit non-default entrypoint for executable workflow runtime experiments.
 
-  Phase 61 keeps this out of the live chat path. Production chat continues to
-  use `AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow` until a later
-  migration phase changes that boundary.
+  Phase 70 keeps live chat on assignment-backed execution. This module remains
+  a non-default helper for simulations and explicit runtime experiments.
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow

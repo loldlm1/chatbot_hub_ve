@@ -1026,9 +1026,10 @@ Required Phase 70 context:
   `[data-agentic-assistant-platform-protected-content]`. Phase 70 should
   update stale Rails-era smoke expectations instead of weakening the widget
   safety checks.
-- The static `PlannedWorkflow` runtime remains available only as the migration
-  baseline and rollback path until post-flip default evidence, observation,
-  safe audit review, and rollback rehearsal are accepted.
+- The static `PlannedWorkflow` runtime was retired from active code/tests after
+  post-flip default evidence, observation, safe audit review, and rollback
+  rehearsal were accepted. Runtime config disable no longer falls back to
+  static execution after Sprint 6.
 
 Current Phase 70 progress:
 
@@ -1058,6 +1059,12 @@ Current Phase 70 progress:
   passed for default observation/readiness/adoption records, and rollback
   rehearsal covered config disable, assignment disable, and kill switch paths
   without changing the final active assignment.
+- Sprint 6 retired active static planned workflow selection. The shared
+  coordinator now lives in
+  `AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine`,
+  `AssignmentBackedPlannedWorkflow` calls that engine directly, and `Chat`
+  returns bounded unavailable behavior when assignment-backed adoption is
+  disabled or not selected instead of running the retired static wrapper.
 
 Recommended sprint outline:
 
@@ -1116,7 +1123,7 @@ Phase 70 acceptance requires:
   default-enabled or rolled-back state
 - static `PlannedWorkflow` runtime references are removed from active runtime
   and test code after shared-engine extraction, with only historical
-  documentation references remaining
+  documentation/archive references remaining
 - final validation includes focused tests for changed runtime/QA surfaces,
   `mix compile --warnings-as-errors`, `mix format --check-formatted`,
   `git diff --check`, and `mix precommit` unless a documented staging-only

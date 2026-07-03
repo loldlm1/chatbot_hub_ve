@@ -1,10 +1,11 @@
 defmodule AgenticAssistantPlatformVe.ChatResponseTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
   import AgenticAssistantPlatformVe.EcommerceFixtures
 
   alias AgenticAssistantPlatformVe.AgentMemory
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshots
   alias AgenticAssistantPlatformVe.LLM.Attempts
@@ -13,7 +14,11 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
   alias AgenticAssistantPlatformVe.LLM.Usage
   alias AgenticAssistantPlatformVe.Operations.AssistantEvaluation
 
+  @app :agentic_assistant_platform_ve
+  @runtime_config_key :agentic_workflow_runtime_adoption
+
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   test "respond_to_user_message/4 stores user and assistant messages through the provider boundary" do
     scope = scope_fixture()
@@ -616,6 +621,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned answers run a bounded planner before the strict final answer" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -687,6 +693,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned_tool_answer OpenRouter native path records planner tool planner final chain metadata" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -806,6 +813,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned_tool_answer OpenRouter native widget path persists workflow state snapshots" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -950,6 +958,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow lets the planner complete simple greetings without final answer requests" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1001,6 +1010,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow asks for currency clarification from planner before RAG when price is ambiguous" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1044,6 +1054,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow carries planner price filters into the final answer without legacy server tools" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1120,6 +1131,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow lets the planner ask for missing compatibility details before RAG" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1163,6 +1175,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow ignores non-price partial price filter noise from planner" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1223,6 +1236,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned workflow fails visibly after invalid planner contract" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, 2, fn request, _opts ->
@@ -1271,6 +1285,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "widget planned turn fails and records audit metadata after invalid planner contract" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
     invalid_planner_output = "El plan no es JSON para user@example.com"
 
@@ -1334,6 +1349,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "widget turn evaluation overrides use supplied workflow attrs" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1392,6 +1408,7 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
 
   test "planned answers fall back only after a runtime route failure" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -1514,5 +1531,45 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
       provider_pacing: false
     ]
     |> Keyword.merge(extra)
+  end
+
+  defp enable_assignment_runtime!(scope) do
+    {:ok, runtime_scope} = RuntimeScope.from_tenant_scope(scope)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment_fixture(runtime_scope, version, "storefront",
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    live_provider_eval_fixture(runtime_scope, workflow, version,
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    Application.put_env(@app, @runtime_config_key,
+      enabled: true,
+      strategy: "percentage",
+      percentage: 100,
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    runtime_scope
+  end
+
+  defp restore_runtime_adoption_config(_context) do
+    original = Application.get_env(@app, @runtime_config_key)
+
+    on_exit(fn ->
+      if is_nil(original) do
+        Application.delete_env(@app, @runtime_config_key)
+      else
+        Application.put_env(@app, @runtime_config_key, original)
+      end
+    end)
+
+    :ok
   end
 end

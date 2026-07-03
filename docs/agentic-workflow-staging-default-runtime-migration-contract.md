@@ -43,20 +43,23 @@ Phase 69 does not add:
 
 ## Runtime Sources
 
-Phase 69 recognizes two runtime-adoption states during migration.
+Phase 69 recognized two runtime-adoption states during migration. Phase 70
+accepted the default evidence and retired active static selection.
 
-### Static Migration Fallback
+### Retired Static Migration Fallback
 
 Before static retirement, unapproved, unassigned, unmigrated, disabled-default,
-and unselected traffic may continue through:
+and unselected traffic could continue through:
 
 ```text
 AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow
 ```
 
-This fallback exists only while default migration is being proven. It must not
-be used after traffic has been explicitly selected for assignment-backed default
-execution. Selected default traffic fails closed when resolver checks fail.
+This fallback existed only while default migration was being proven. After
+Phase 70 Sprint 6, disabling or unselecting runtime adoption no longer falls
+back to static execution; tenant storefront `planned_tool_answer` traffic must
+resolve through assignment-backed execution or fail closed with bounded public
+unavailable behavior.
 
 ### Assignment Default
 
@@ -254,11 +257,11 @@ Static `PlannedWorkflow` must not be deleted until all Phase 69 default
 evidence is accepted and assignment-backed execution no longer depends on the
 static wrapper.
 
-The current assignment-backed adapter delegates to the static planned workflow
-coordinator. Implementation must first extract or rename that shared
-planner/tool/final-answer coordinator into a non-static engine module. Only
-after that extraction may static runtime selection, static-only docs, and
-static-only tests be removed.
+Phase 70 extracted the shared planner/tool/final-answer coordinator into
+`AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine` and removed
+active static runtime selection from `Chat`. Historical references may remain
+in archived plans, but active runtime code and tests should not call
+`Chat.Runtime.PlannedWorkflow`.
 
 After static retirement, disabling runtime config no longer means falling back
 to static execution. The safe rollback paths are assignment disable/revocation,

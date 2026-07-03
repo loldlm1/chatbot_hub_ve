@@ -1,5 +1,5 @@
-defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngineTest do
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
 
@@ -14,9 +14,13 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
   alias AgenticAssistantPlatformVe.LLM.Response
   alias AgenticAssistantPlatformVe.LLM.Usage
 
-  setup :verify_on_exit!
+  @app :agentic_assistant_platform_ve
+  @runtime_config_key :agentic_workflow_runtime_adoption
 
-  test "organization runtime turn completes planned workflow with organization-owned attempts" do
+  setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
+
+  test "organization runtime stays outside tenant assignment-backed planned execution" do
     tenant = tenant_fixture()
     organization = organization_fixture()
     organization_tenant_fixture(organization, tenant)
@@ -37,44 +41,6 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
                enqueue?: false
              )
 
-    expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.tenant_scope == nil
-      assert request.runtime_scope.scope_type == "organization"
-      assert request.runtime_scope.organization_public_id == organization.public_id
-      assert request.metadata["workflow_phase"] == "planner"
-      assert request.metadata["planner_stage"] == "initial_plan"
-      assert Keyword.get(opts, :phase_call_index) == 1
-
-      {:ok,
-       %Response{
-         content: planner_content("final_answer", "product_recommendation", "zapatos"),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 12, output_tokens: 6})
-       }}
-    end)
-
-    expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
-      assert request.tenant_scope == nil
-      assert request.runtime_scope.scope_type == "organization"
-      assert request.metadata["workflow_phase"] == "final_answer"
-      assert Keyword.get(opts, :phase_call_index) == 2
-
-      {:ok,
-       %Response{
-         content:
-           Jason.encode!(%{
-             "answer_text" =>
-               "Puedo ayudarte a comparar opciones de las tiendas conectadas de la organizacion.",
-             "card_mode" => "none",
-             "selected_products" => []
-           }),
-         provider: "openrouter",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 18, output_tokens: 7})
-       }}
-    end)
-
     assert {:ok, completed_turn} =
              Chat.run_runtime_turn(runtime_scope, turn,
                workflow_contract: "planned_tool_answer",
@@ -83,30 +49,13 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
     assert completed_turn.status == "completed"
     assert completed_turn.public_status == "completed"
-
-    attempts = Attempts.list_for_session(runtime_scope, session)
-    assert Enum.map(attempts, & &1.metadata["workflow_phase"]) == ["planner", "final_answer"]
-    assert Enum.all?(attempts, &(&1.scope_type == "organization"))
-    assert Enum.all?(attempts, &is_nil(&1.tenant_id))
-    assert Enum.all?(attempts, &(&1.organization_id == organization.id))
-    assert Enum.all?(attempts, &(&1.assistant_id == assistant.id))
-
+    assert Attempts.list_for_session(runtime_scope, session) == []
     assert Attempts.list_for_session(tenant_scope, session) == []
-
-    assert Enum.map(
-             WorkflowStateSnapshots.list_for_turn(runtime_scope, completed_turn),
-             & &1.phase
-           ) ==
-             ["planner", "final_answer"]
-
-    assert [_user_message, assistant_message] = Chat.list_recent_messages(runtime_scope, session)
-
-    assert assistant_message.content_redacted ==
-             "Puedo ayudarte a comparar opciones de las tiendas conectadas de la organizacion."
   end
 
   test "planner fast-path memory guard failure fails widget turn without final answer fallback" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, _result} =
@@ -170,6 +119,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "invalid commerce action recovers through final answer after planner capability boundary" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
     route_ids = ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"]
 
@@ -328,6 +278,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "cap path completes through terminal_decision without another tool round" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -462,6 +413,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "capability gap routes directly to final-answer LLM without tool orchestration" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -554,6 +506,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "compacted stale commerce summary stays below current capabilities and latest turn" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{message: old_message}} =
@@ -654,6 +607,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "same evidence-review query routes to terminal_decision instead of a second tool round" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -811,6 +765,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "failed evidence-review planner escalates to terminal_decision without another tool round" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -982,6 +937,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "terminal-decision planner failure preserves earlier evidence-review metadata" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1101,6 +1057,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "cancellation after planner avoids the final answer provider call" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1143,6 +1100,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "cancellation after final provider prevents assistant message persistence" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1207,6 +1165,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "manual retry resumes a failed final-answer phase from the planner snapshot" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1318,6 +1277,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
 
   test "final-answer contract failure completes immediately without backend watchdog recovery" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -1471,4 +1431,44 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflowTest do
   end
 
   defp default_query_revision, do: %{"reason" => "none", "revised_query" => ""}
+
+  defp enable_assignment_runtime!(scope) do
+    {:ok, runtime_scope} = RuntimeScope.from_tenant_scope(scope)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment_fixture(runtime_scope, version, "storefront",
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    live_provider_eval_fixture(runtime_scope, workflow, version,
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    Application.put_env(@app, @runtime_config_key,
+      enabled: true,
+      strategy: "percentage",
+      percentage: 100,
+      environment: "staging",
+      rollout_scope: "assignment_live"
+    )
+
+    runtime_scope
+  end
+
+  defp restore_runtime_adoption_config(_context) do
+    original = Application.get_env(@app, @runtime_config_key)
+
+    on_exit(fn ->
+      if is_nil(original) do
+        Application.delete_env(@app, @runtime_config_key)
+      else
+        Application.put_env(@app, @runtime_config_key, original)
+      end
+    end)
+
+    :ok
+  end
 end

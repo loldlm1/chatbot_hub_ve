@@ -810,6 +810,15 @@ Do not delete, rename away, or bypass the static
 Phase 69 default acceptance item above has passed on staging and the evidence
 has been operator-reviewed.
 
+Phase 70 Sprint 6 completed that retirement in active code/tests. The shared
+planner/tool/final-answer coordinator is now
+`AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine`, and
+assignment-backed execution calls it through
+`AgenticAssistantPlatformVe.Chat.Runtime.AssignmentBackedPlannedWorkflow`.
+When assignment-backed adoption is disabled, unselected, missing, killed, or
+invalid after this point, `Chat` returns bounded unavailable behavior instead
+of falling back to the retired static wrapper.
+
 Static retirement is blocked when any of the following is missing or failed:
 
 - default readiness seal for the selected assignment and workflow hashes

@@ -780,7 +780,7 @@ evidence notes, and a clear production-planning handoff.
 - [x] Rollback rehearsal covers runtime config disable, assignment
       disable/revocation or known-good assignment rollback target, and kill
       switch.
-- [ ] Static `PlannedWorkflow` is retired from active runtime and tests only
+- [x] Static `PlannedWorkflow` is retired from active runtime and tests only
       after shared-engine extraction and accepted evidence.
 - [ ] Final validation passes or records exact staging-only blockers.
 - [ ] Production rollout remains deferred to a separate plan.
@@ -929,3 +929,23 @@ authorization headers, hidden reasoning, or private traces.
   `blocked_reason=missing_assignment`, transaction-rolled-back kill switch
   resolved with `blocked_reason=killed`, and active assignment
   `wfa_9DhUcJ064jbZJ56i` remained active afterward.
+
+### Sprint 6
+
+- Extracted the shared planner/tool/final-answer coordinator to
+  `AgenticAssistantPlatformVe.Chat.Runtime.PlannedToolAnswerEngine`.
+- Updated `AssignmentBackedPlannedWorkflow` to validate the persisted compiled
+  shape, project safe runtime metadata, wrap ops, and call the shared engine
+  directly.
+- Removed active static `Chat.Runtime.PlannedWorkflow` selection from `Chat`.
+  Disabled, unselected, missing, killed, or invalid assignment-backed adoption
+  now returns bounded unavailable behavior instead of running the retired
+  static wrapper.
+- Converted planned-runtime tests to use assignment-backed runtime fixtures and
+  renamed the characterization suite to
+  `planned_tool_answer_engine_test.exs`.
+- Validation passed:
+  `mix test test/agentic_assistant_platform_ve/chat_test.exs test/agentic_assistant_platform_ve/chat_response_test.exs test/agentic_assistant_platform_ve/chat/runtime/planned_tool_answer_engine_test.exs test/agentic_assistant_platform_ve/chat/runtime/assignment_backed_planned_workflow_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/live_assignment_resolver_test.exs`,
+  `mix compile --warnings-as-errors`, `git diff --check`, and
+  `rg -n "Chat\\.Runtime\\.PlannedWorkflow|\\bPlannedWorkflow\\.run|planned_workflow\\.ex" lib test`
+  returned no active static wrapper references.
