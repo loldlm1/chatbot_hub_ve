@@ -24,6 +24,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
   @tenant_role "tenant_ecommerce"
   @phase68_observation_environment "staging"
   @phase68_observation_rollout_scope "assignment_canary"
+  @phase69_default_rollout_scope "assignment_default"
   @phase68_canary_observation_action "runtime.agentic_workflow.canary_observation"
   @phase68_rollback_review_action "runtime.agentic_workflow.rollback_trigger_review"
 
@@ -62,6 +63,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
 
   def canary_observation_summary(_owner_scope, _workflow, _version, _opts),
     do: {:error, :not_found}
+
+  def default_observation_summary(owner_scope, workflow, version, opts \\ []) do
+    opts =
+      opts
+      |> attrs_map()
+      |> Map.put_new(:environment, @phase68_observation_environment)
+      |> Map.put_new(:rollout_scope, @phase69_default_rollout_scope)
+
+    canary_observation_summary(owner_scope, workflow, version, opts)
+  end
 
   def record_canary_observation(owner_scope, workflow, version, opts \\ [])
 
@@ -201,6 +212,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
       rollout_scope:
         normalized_observation_option(attrs, :rollout_scope, @phase68_observation_rollout_scope),
       min_canary_turns: phase68_min_canary_turns(attrs, config),
+      min_default_turns: phase69_min_default_turns(attrs, config),
       max_observation_records:
         positive_integer(option(attrs, :max_observation_records, 500), 500),
       provider_error_threshold: positive_integer(option(attrs, :provider_error_threshold, 3), 3),
@@ -211,6 +223,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
   defp phase68_min_canary_turns(attrs, config) do
     attrs
     |> option(:min_canary_turns, option(config, :min_observed_turns, 10))
+    |> positive_integer(10)
+  end
+
+  defp phase69_min_default_turns(attrs, config) do
+    attrs
+    |> option(:min_default_turns, option(config, :min_default_turns, 10))
     |> positive_integer(10)
   end
 

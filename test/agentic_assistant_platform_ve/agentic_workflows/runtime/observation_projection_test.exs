@@ -85,6 +85,47 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     refute inspect(summary) =~ "aapv_wgt_secret"
   end
 
+  test "builds a safe default observation summary from assignment_default records" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    record_assignment_turn(scope, assignment, version, "default-one", "assignment_default")
+    record_assignment_turn(scope, assignment, version, "default-two", "assignment_default")
+
+    assert {:ok, summary} =
+             AgenticWorkflows.default_observation_summary(runtime_scope, workflow, version,
+               min_default_turns: 2
+             )
+
+    assert summary["runtime_default"] == "assignment_default"
+    assert summary["runtime_source"] == "assignment_default"
+    assert summary["assignment_public_id"] == assignment.public_id
+    assert summary["live_provider_eval"]["eval_run_public_id"] == live_eval.public_id
+    assert summary["counts"]["default_turn_count"] == 2
+    assert summary["counts"]["canary_turn_count"] == 0
+    assert summary["observation"]["default_turn_count"] == 2
+    assert summary["observation"]["min_default_turns"] == 2
+    assert summary["observation"]["status"] == "assignment_observed"
+    assert summary["rollback_review"]["recommendation"] == "ready"
+    assert ArtifactSafety.safe?(summary)
+    refute inspect(summary) =~ "raw_prompt"
+  end
+
   test "rejects unsupported organization observation scope during phase 68" do
     organization = organization_fixture()
     runtime_scope = organization_runtime_scope_fixture(organization)
@@ -96,10 +137,28 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
   end
 
   defp record_canary_turn(scope, assignment, version, suffix, extra_metadata \\ %{}) do
+    record_assignment_turn(
+      scope,
+      assignment,
+      version,
+      suffix,
+      "assignment_canary",
+      extra_metadata
+    )
+  end
+
+  defp record_assignment_turn(
+         scope,
+         assignment,
+         version,
+         suffix,
+         rollout_scope,
+         extra_metadata \\ %{}
+       ) do
     session = chat_session_fixture(scope)
 
     {:ok, %{turn: turn}} =
-      Chat.start_widget_turn(scope, session.public_id, "Canary #{suffix}",
+      Chat.start_widget_turn(scope, session.public_id, "Observation #{suffix}",
         client_turn_id: "phase68_observation_#{suffix}",
         enqueue?: false
       )
@@ -111,7 +170,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
         "workflow_version_public_id" => version.public_id,
         "assignment_public_id" => assignment.public_id,
         "environment" => "staging",
-        "rollout_scope" => "assignment_canary",
+        "rollout_scope" => rollout_scope,
         "adoption_decision" => "selected"
       }
       |> Map.merge(Map.new(extra_metadata))

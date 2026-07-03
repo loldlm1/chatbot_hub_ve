@@ -2,6 +2,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   use AgenticAssistantPlatformVeWeb, :live_view
 
   import AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components
+  import AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.ReadinessComponents
   import AgenticAssistantPlatformVeWeb.AdminComponents
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
@@ -18,6 +19,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   @rollout_scope "default"
   @phase68_environment "staging"
   @phase68_rollout_scope "assignment_canary"
+  @phase69_environment "staging"
+  @phase69_rollout_scope "assignment_default"
   @mermaid_upload_size 200_000
   @json_upload_size 1_000_000
 
@@ -255,6 +258,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
           error={@canary_readiness_error}
         />
 
+        <.default_readiness_panel
+          selected_version={@selected_version}
+          readiness={@default_readiness}
+          error={@default_readiness_error}
+        />
+
         <.assignment_action_panel
           selected_version={@selected_version}
           active_assignment={@active_assignment}
@@ -362,6 +371,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     {canary_readiness, canary_readiness_error} =
       canary_readiness(socket.assigns.scope, selected_workflow, selected_version)
 
+    {default_readiness, default_readiness_error} =
+      default_readiness(socket.assigns.scope, selected_workflow, selected_version)
+
     selected_simulation_scenario_id =
       selected_simulation_scenario_id(simulation_scenarios, params["scenario"])
 
@@ -382,6 +394,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     |> assign(:kill_switch_status, kill_switch_status)
     |> assign(:canary_readiness, canary_readiness)
     |> assign(:canary_readiness_error, canary_readiness_error)
+    |> assign(:default_readiness, default_readiness)
+    |> assign(:default_readiness_error, default_readiness_error)
     |> assign(:simulation_scenarios, simulation_scenarios)
     |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
     |> assign(:simulation_result, nil)
@@ -1043,6 +1057,19 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
            assistant_surface: @surface,
            environment: @phase68_environment,
            rollout_scope: @phase68_rollout_scope
+         ) do
+      {:ok, summary} -> {summary, nil}
+      {:error, reason} -> {nil, reason}
+    end
+  end
+
+  defp default_readiness(_scope, _workflow, nil), do: {nil, nil}
+  defp default_readiness(_scope, nil, _version), do: {nil, nil}
+
+  defp default_readiness(scope, workflow, version) do
+    case AgenticWorkflows.default_readiness_summary(scope, workflow, version,
+           environment: @phase69_environment,
+           rollout_scope: @phase69_rollout_scope
          ) do
       {:ok, summary} -> {summary, nil}
       {:error, reason} -> {nil, reason}

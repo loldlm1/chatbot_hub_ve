@@ -19,6 +19,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.DefaultReadiness
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.VersionDiff
@@ -801,6 +802,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   def record_rollback_trigger_review(owner_scope, workflow, version, opts \\ []),
     do: CanaryObservations.record_rollback_trigger_review(owner_scope, workflow, version, opts)
+
+  def default_observation_summary(owner_scope, workflow, version, opts \\ []),
+    do: CanaryObservations.default_observation_summary(owner_scope, workflow, version, opts)
+
+  def default_readiness_summary(owner_scope, workflow, version, opts \\ []),
+    do: DefaultReadiness.verify(owner_scope, workflow, version, opts)
+
+  def record_default_readiness(owner_scope, workflow, version, opts \\ []),
+    do: DefaultReadiness.seal(owner_scope, workflow, version, opts)
 
   def activate_version(
         %RuntimeScope{} = runtime_scope,

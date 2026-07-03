@@ -10,7 +10,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.RollbackTrigger do
   @default_provider_error_threshold 3
   @default_schema_failure_threshold 1
 
-  @hold_only_codes MapSet.new(~w(insufficient_canary_sample missing_assignment))
+  @hold_only_codes MapSet.new(
+                     ~w(insufficient_canary_sample insufficient_default_sample missing_assignment)
+                   )
 
   def evaluate(summary, opts \\ [])
 
@@ -19,12 +21,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.RollbackTrigger do
     observation = map_value(summary, "observation")
     counts = map_value(summary, "counts")
 
-    min_canary_turns =
-      int_option(
-        opts,
-        :min_canary_turns,
-        int_value(thresholds["min_canary_turns"], @default_min_canary_turns)
-      )
+    min_observed_turns = min_observed_turns(opts, thresholds)
 
     provider_error_threshold =
       int_option(
@@ -75,8 +72,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.RollbackTrigger do
         "public_contract_regression"
       )
       |> maybe_trigger(
-        int_value(observation["canary_turn_count"], 0) < min_canary_turns,
-        "insufficient_canary_sample"
+        observed_turn_count(observation) < min_observed_turns,
+        insufficient_sample_code(observation)
       )
 
     %{
@@ -143,6 +140,29 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.RollbackTrigger do
       _other -> %{}
     end
   end
+
+  defp min_observed_turns(opts, thresholds) do
+    cond do
+      Map.has_key?(thresholds, "min_default_turns") ->
+        int_option(opts, :min_default_turns, int_value(thresholds["min_default_turns"], 10))
+
+      true ->
+        int_option(
+          opts,
+          :min_canary_turns,
+          int_value(thresholds["min_canary_turns"], @default_min_canary_turns)
+        )
+    end
+  end
+
+  defp observed_turn_count(%{"default_turn_count" => value}), do: int_value(value, 0)
+  defp observed_turn_count(%{"canary_turn_count" => value}), do: int_value(value, 0)
+  defp observed_turn_count(_observation), do: 0
+
+  defp insufficient_sample_code(%{"default_turn_count" => _value}),
+    do: "insufficient_default_sample"
+
+  defp insufficient_sample_code(_observation), do: "insufficient_canary_sample"
 
   defp int_option(opts, key, default) when is_list(opts) do
     case Keyword.fetch(opts, key) do

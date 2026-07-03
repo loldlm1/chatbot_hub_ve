@@ -64,7 +64,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
       surface = string_option(opts, :assistant_surface, "storefront")
       environment = string_option(opts, :environment, "staging")
       rollout_scope = string_option(opts, :rollout_scope, "assignment_canary")
-      min_canary_turns = min_canary_turns(opts)
+      min_observed_turns = min_observed_turns(opts, rollout_scope)
       max_records = max_records(opts)
 
       assignment =
@@ -121,18 +121,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
       observation =
         observation_projection(
           counts,
-          min_canary_turns,
+          min_observed_turns,
           gate_decision,
           live_eval,
           version,
           kill_switch,
-          assignment
+          assignment,
+          rollout_scope
         )
 
       summary =
         %{
-          "runtime_default" => "static_default",
-          "runtime_source" => "assignment_canary",
+          "runtime_default" => runtime_default(rollout_scope),
+          "runtime_source" => runtime_source(rollout_scope),
           "workflow_public_id" => workflow.public_id,
           "workflow_version_public_id" => version.public_id,
           "assistant_public_id" => assistant.public_id,
@@ -148,7 +149,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
           "live_provider_eval" => live_eval_projection(live_eval, version),
           "kill_switch" => kill_switch_projection(kill_switch),
           "thresholds" => %{
-            "min_canary_turns" => min_canary_turns,
+            threshold_key(rollout_scope) => min_observed_turns,
             "provider_error_threshold" => int_option(opts, :provider_error_threshold, 3),
             "schema_failure_threshold" => int_option(opts, :schema_failure_threshold, 1)
           },
@@ -289,10 +290,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
          rollout_scope,
          max_records
        ) do
-    step_query = canary_step_query(owner_attrs, assignment, version, environment, rollout_scope)
+    step_query =
+      assignment_step_query(owner_attrs, assignment, version, environment, rollout_scope)
 
     attempt_query =
-      canary_attempt_query(owner_attrs, assignment, version, environment, rollout_scope)
+      assignment_attempt_query(owner_attrs, assignment, version, environment, rollout_scope)
 
     step_metadata = bounded_metadata(repo, step_query, max_records)
     attempt_metadata = bounded_metadata(repo, attempt_query, max_records)
@@ -311,10 +313,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     all_metadata = step_metadata ++ attempt_metadata ++ adoption_metadata
     reason_counts = reason_counts(all_metadata)
 
+    turn_count = distinct_turn_count(repo, step_query)
+
     totals =
       zero_counts()
       |> Map.merge(%{
-        "canary_turn_count" => distinct_turn_count(repo, step_query),
+        turn_count_key(rollout_scope) => turn_count,
         "workflow_step_count" => count(repo, step_query),
         "llm_attempt_count" => count(repo, attempt_query),
         "failed_llm_attempt_count" => failed_attempt_count(repo, attempt_query),
@@ -340,7 +344,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     %{"totals" => totals, "reason_counts" => reason_counts}
   end
 
-  defp canary_step_query(owner_attrs, assignment, version, environment, rollout_scope) do
+  defp assignment_step_query(owner_attrs, assignment, version, environment, rollout_scope) do
     WorkflowStep
     |> scoped_runtime_record(owner_attrs)
     |> where_metadata_equals("workflow_runtime_source", "assignment")
@@ -350,7 +354,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     |> where_metadata_equals("rollout_scope", rollout_scope)
   end
 
-  defp canary_attempt_query(owner_attrs, assignment, version, environment, rollout_scope) do
+  defp assignment_attempt_query(owner_attrs, assignment, version, environment, rollout_scope) do
     Attempt
     |> scoped_runtime_record(owner_attrs)
     |> where_metadata_equals("workflow_runtime_source", "assignment")
@@ -463,9 +467,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
          live_eval,
          version,
          kill_switch,
-         assignment
+         assignment,
+         rollout_scope
        ) do
     totals = counts["totals"]
+    turn_count_key = turn_count_key(rollout_scope)
+    min_turns_key = threshold_key(rollout_scope)
 
     status =
       cond do
@@ -487,7 +494,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
         totals["unsupported_workflow_shape_count"] > 0 ->
           "assignment_blocked"
 
-        totals["canary_turn_count"] >= min_canary_turns ->
+        totals[turn_count_key] >= min_canary_turns ->
           "assignment_observed"
 
         true ->
@@ -496,8 +503,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
 
     %{
       "status" => status,
-      "canary_turn_count" => totals["canary_turn_count"],
-      "min_canary_turns" => min_canary_turns,
+      turn_count_key => totals[turn_count_key],
+      min_turns_key => min_canary_turns,
       "window_policy" => "operator_approved_shorter_staging_window"
     }
   end
@@ -581,6 +588,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
   defp zero_counts do
     %{
       "canary_turn_count" => 0,
+      "default_turn_count" => 0,
       "workflow_step_count" => 0,
       "llm_attempt_count" => 0,
       "failed_llm_attempt_count" => 0,
@@ -624,6 +632,25 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
   defp ensure_tenant_owner(_owner_attrs), do: {:error, :unsupported_scope}
 
   defp min_canary_turns(opts), do: int_option(opts, :min_canary_turns, @default_min_canary_turns)
+
+  defp min_default_turns(opts),
+    do: int_option(opts, :min_default_turns, @default_min_canary_turns)
+
+  defp min_observed_turns(opts, "assignment_default"), do: min_default_turns(opts)
+  defp min_observed_turns(opts, _rollout_scope), do: min_canary_turns(opts)
+
+  defp runtime_default("assignment_default"), do: "assignment_default"
+  defp runtime_default(_rollout_scope), do: "static_default"
+
+  defp runtime_source("assignment_default"), do: "assignment_default"
+  defp runtime_source(_rollout_scope), do: "assignment_canary"
+
+  defp turn_count_key("assignment_default"), do: "default_turn_count"
+  defp turn_count_key(_rollout_scope), do: "canary_turn_count"
+
+  defp threshold_key("assignment_default"), do: "min_default_turns"
+  defp threshold_key(_rollout_scope), do: "min_canary_turns"
+
   defp max_records(opts), do: int_option(opts, :max_observation_records, @default_max_records)
 
   defp int_option(opts, key, default) when is_list(opts) do

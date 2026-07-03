@@ -152,6 +152,66 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     refute html =~ "hidden_reasoning"
   end
 
+  test "renders tenant default readiness for selected staging assignment without sensitive data",
+       %{
+         conn: conn
+       } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Default Readiness Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "planned_tool_answer", name: "Default Workflow")
+
+    version =
+      runtime_safe_workflow_version_fixture(runtime_scope, workflow, version_label: "Default v1")
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    record_default_turn(scope, assignment, version)
+
+    assert {:ok, _sealed} =
+             AgenticWorkflows.record_default_readiness(runtime_scope, workflow, version)
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert has_element?(view, "[data-default-readiness]")
+    assert html =~ "Default readiness"
+    assert html =~ "Assignment-backed staging default"
+    assert html =~ "default_ready"
+    assert html =~ "staging · assignment_default"
+    assert html =~ "sealed"
+    assert html =~ version.public_id
+    assert html =~ assignment.public_id
+    assert html =~ live_eval.public_id
+    assert html =~ "passed"
+    assert html =~ "1/10 turns"
+    assert html =~ "insufficient_default_sample"
+    refute html =~ "raw_prompt"
+    refute html =~ "raw provider body"
+    refute html =~ "token_digest"
+    refute html =~ "authorization_header"
+    refute html =~ "Authorization:"
+    refute html =~ "provider_response"
+    refute html =~ "hidden_reasoning"
+  end
+
   test "renders persisted mermaid source as escaped text", %{conn: conn} do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Escaped Preview Store")
@@ -1052,12 +1112,20 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
   end
 
   defp record_canary_turn(scope, assignment, version) do
+    record_assignment_turn(scope, assignment, version, "assignment_canary", "Canary readiness")
+  end
+
+  defp record_default_turn(scope, assignment, version) do
+    record_assignment_turn(scope, assignment, version, "assignment_default", "Default readiness")
+  end
+
+  defp record_assignment_turn(scope, assignment, version, rollout_scope, content) do
     assignment = Repo.preload(assignment, :workflow)
     session = chat_session_fixture(scope)
 
     {:ok, %{turn: turn}} =
-      Chat.start_widget_turn(scope, session.public_id, "Canary readiness",
-        client_turn_id: "phase68_builder_#{System.unique_integer([:positive])}",
+      Chat.start_widget_turn(scope, session.public_id, content,
+        client_turn_id: "workflow_builder_readiness_#{System.unique_integer([:positive])}",
         enqueue?: false
       )
 
@@ -1075,7 +1143,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
         "workflow_version_public_id" => version.public_id,
         "assignment_public_id" => assignment.public_id,
         "environment" => "staging",
-        "rollout_scope" => "assignment_canary",
+        "rollout_scope" => rollout_scope,
         "adoption_decision" => "selected"
       }
     })
