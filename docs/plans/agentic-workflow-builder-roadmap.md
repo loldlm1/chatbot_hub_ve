@@ -818,6 +818,9 @@ Phase 68 handoff:
 Status: planned. Detailed child plan:
 `docs/archive/phase-68-agentic-workflow-production-rollout-canary-plan.md`
 
+Contract:
+`docs/agentic-workflow-production-rollout-canary-contract.md`
+
 Goal:
 
 - validate assignment-backed tenant storefront `planned_tool_answer` execution

@@ -71,6 +71,32 @@ Current status:
   only for explicitly enabled tenant storefront staging scopes through
   `:agentic_workflow_runtime_adoption`.
 
+## Phase 68 Canary Rollout Vocabulary
+
+Phase 68 treats staging as the production-readiness validation target because
+there is not yet a production app. The static `planned_tool_answer` runtime
+remains the broad default while assignment-backed execution is validated only
+through trusted server-side canary controls.
+
+Use these terms consistently in Phase 68 command output, audit notes, operator
+handoffs, and admin UI:
+
+- `static_default`: unselected traffic runs through
+  `AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow`.
+- `assignment_canary`: explicitly selected traffic runs through
+  `AgenticAssistantPlatformVe.Chat.Runtime.AssignmentBackedPlannedWorkflow`.
+- `assignment_observed`: canary traffic has enough safe evidence for operator
+  review.
+- `assignment_ready`: an operator-approved readiness state after deterministic
+  eval, live-provider eval, observation, and rollback review.
+- `assignment_blocked`: canary traffic is halted by gate, kill switch, unsafe
+  metadata, failed evidence, unsupported shape, or rollback trigger.
+
+An active persisted workflow assignment is not the same as broad live runtime
+adoption. Runtime adoption must be selected by trusted server-side policy and
+must never depend on browser params, widget attributes, browser storage,
+postMessage payloads, model output, or user-supplied workflow IDs.
+
 ## Phase 67 Staging Runtime Migration Runbook
 
 Phase 67 migrates only one explicitly allowlisted tenant storefront staging
