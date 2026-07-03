@@ -106,6 +106,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   @phase67_surface "storefront"
   @phase67_eval_suite_ref "workflow_eval.planned_tool_answer.required_v1"
   @phase68_seed_contract "phase68_live_provider_readiness_eval"
+  @phase68_canary_observe_contract "phase68_canary_observation"
   @phase68_default_environment "staging"
   @phase68_default_rollout_scope "assignment_canary"
   @phase68_surface "storefront"
@@ -408,6 +409,53 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  def phase68_canary_observe(opts \\ []) do
+    opts = Keyword.new(opts)
+    {:ok, _started} = Application.ensure_all_started(@app)
+
+    with environment = phase67_option(opts, :environment, @phase68_default_environment),
+         :ok <- ensure_phase68_environment(environment),
+         rollout_scope = phase67_option(opts, :rollout_scope, @phase68_default_rollout_scope),
+         {:ok, %Tenant{} = tenant} <- phase67_tenant(opts),
+         scope = Tenants.scope_for_tenant(tenant),
+         {:ok, %Scope{} = scope} <- Tenants.ensure_active_scope(scope),
+         {:ok, %RuntimeScope{} = runtime_scope} <- RuntimeScope.from_tenant(tenant),
+         {:ok, workflow} <- phase68_workflow(scope),
+         {:ok, version} <- phase68_workflow_version(scope, workflow),
+         observation_opts = phase68_observation_opts(environment, rollout_scope, opts),
+         {:ok, observation} <-
+           AgenticWorkflows.canary_observation_summary(scope, workflow, version, observation_opts),
+         {:ok, audit_status} <-
+           maybe_record_phase68_canary_observation(
+             scope,
+             workflow,
+             version,
+             observation_opts,
+             opts
+           ) do
+      {:ok,
+       %{
+         phase68_canary_observe:
+           phase68_canary_observe_summary(
+             runtime_scope,
+             workflow,
+             version,
+             observation,
+             audit_status,
+             environment,
+             rollout_scope
+           )
+       }}
+    end
+  end
+
+  def phase68_canary_observe!(opts \\ []) do
+    case phase68_canary_observe(opts) do
+      {:ok, summary} -> summary
+      {:error, reason} -> raise format_error(reason)
+    end
+  end
+
   def print_summary({:ok, summary}), do: print_summary(summary)
 
   def print_summary(%{} = summary) do
@@ -518,6 +566,35 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     :ok
   end
 
+  def print_phase68_canary_observe_summary({:ok, summary}),
+    do: print_phase68_canary_observe_summary(summary)
+
+  def print_phase68_canary_observe_summary(%{phase68_canary_observe: setup}) do
+    IO.puts("Phase 68 canary observation summary:")
+    IO.puts("  tenant.public_id: #{setup.tenant_public_id}")
+    IO.puts("  assistant.public_id: #{setup.assistant_public_id}")
+    IO.puts("  workflow.key: #{setup.workflow_key}")
+    IO.puts("  workflow.public_id: #{setup.workflow_public_id}")
+    IO.puts("  workflow_version.public_id: #{setup.workflow_version_public_id}")
+    IO.puts("  workflow_version.number: #{setup.workflow_version_number}")
+    IO.puts("  assignment.public_id: #{setup.assignment_public_id || "none"}")
+    IO.puts("  runtime.default: #{setup.runtime_default}")
+    IO.puts("  canary.scope: #{setup.environment}.#{setup.rollout_scope}")
+    IO.puts("  deterministic_gate.status: #{setup.deterministic_gate_status}")
+    IO.puts("  live_eval.status: #{setup.live_eval_status}")
+    IO.puts("  observation.status: #{setup.observation_status}")
+    IO.puts("  observation.canary_turn_count: #{setup.canary_turn_count}")
+    IO.puts("  observation.min_canary_turns: #{setup.min_canary_turns}")
+    IO.puts("  rollback.recommendation: #{setup.rollback_recommendation}")
+    IO.puts("  rollback.trigger_codes: #{Enum.join(setup.rollback_trigger_codes, ",")}")
+    IO.puts("  audit.status: #{setup.audit_status}")
+    IO.puts("  graph_hash: #{setup.graph_hash}")
+    IO.puts("  sidecar_hash: #{setup.sidecar_hash}")
+    IO.puts("  compiled_hash: #{setup.compiled_hash}")
+
+    :ok
+  end
+
   defp ensure_phase68_environment(@phase68_default_environment), do: :ok
   defp ensure_phase68_environment(_environment), do: {:error, :unsupported_environment}
 
@@ -559,6 +636,27 @@ defmodule AgenticAssistantPlatformVe.Seeds do
         else
           {:ok, nil, "missing"}
         end
+    end
+  end
+
+  defp phase68_observation_opts(environment, rollout_scope, opts) do
+    [
+      assistant_surface: @phase68_surface,
+      environment: environment,
+      rollout_scope: rollout_scope,
+      min_canary_turns: Keyword.get(opts, :min_canary_turns, 10),
+      max_observation_records: Keyword.get(opts, :max_observation_records, 500)
+    ]
+  end
+
+  defp maybe_record_phase68_canary_observation(scope, workflow, version, observation_opts, opts) do
+    if Keyword.get(opts, :audit, false) == true do
+      case AgenticWorkflows.record_canary_observation(scope, workflow, version, observation_opts) do
+        {:ok, _event} -> {:ok, "recorded"}
+        {:error, _reason} = error -> error
+      end
+    else
+      {:ok, "skipped"}
     end
   end
 
@@ -615,6 +713,47 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       live_eval_public_id: public_id(eval_run),
       live_eval_conclusion: if(eval_run, do: eval_run.conclusion),
       live_eval_runner: @phase68_live_eval_runner,
+      environment: environment,
+      rollout_scope: rollout_scope,
+      graph_hash: version.graph_hash,
+      sidecar_hash: version.sidecar_hash,
+      compiled_hash: version.compiled_hash
+    }
+  end
+
+  defp phase68_canary_observe_summary(
+         runtime_scope,
+         workflow,
+         version,
+         observation,
+         audit_status,
+         environment,
+         rollout_scope
+       ) do
+    rollback = observation["rollback_review"] || %{}
+    counts = observation["counts"] || %{}
+    gate = observation["deterministic_gate"] || %{}
+    live_eval = observation["live_provider_eval"] || %{}
+    observation_status = observation["observation"] || %{}
+
+    %{
+      seed_contract: @phase68_canary_observe_contract,
+      tenant_public_id: runtime_scope.tenant_public_id,
+      assistant_public_id: runtime_scope.assistant_public_id,
+      workflow_key: workflow.key,
+      workflow_public_id: workflow.public_id,
+      workflow_version_public_id: version.public_id,
+      workflow_version_number: version.version_number,
+      assignment_public_id: observation["assignment_public_id"],
+      runtime_default: observation["runtime_default"],
+      deterministic_gate_status: gate["status"],
+      live_eval_status: live_eval["status"],
+      observation_status: observation_status["status"],
+      canary_turn_count: counts["canary_turn_count"] || 0,
+      min_canary_turns: observation_status["min_canary_turns"] || 0,
+      rollback_recommendation: rollback["recommendation"],
+      rollback_trigger_codes: rollback["trigger_codes"] || [],
+      audit_status: audit_status,
       environment: environment,
       rollout_scope: rollout_scope,
       graph_hash: version.graph_hash,

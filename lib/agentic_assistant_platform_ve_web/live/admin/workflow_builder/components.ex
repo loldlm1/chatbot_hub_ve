@@ -1233,6 +1233,103 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   end
 
   attr :selected_version, :any, default: nil
+  attr :readiness, :map, default: nil
+  attr :error, :any, default: nil
+
+  def canary_readiness_panel(assigns) do
+    assigns =
+      assigns
+      |> assign(:status_label, canary_status_label(assigns.readiness, assigns.error))
+      |> assign(:observation, safe_map(assigns.readiness && assigns.readiness["observation"]))
+      |> assign(:counts, safe_map(assigns.readiness && assigns.readiness["counts"]))
+      |> assign(:gate, safe_map(assigns.readiness && assigns.readiness["deterministic_gate"]))
+      |> assign(
+        :live_eval,
+        safe_map(assigns.readiness && assigns.readiness["live_provider_eval"])
+      )
+      |> assign(:rollback, safe_map(assigns.readiness && assigns.readiness["rollback_review"]))
+      |> assign(:assignment, safe_map(assigns.readiness && assigns.readiness["assignment"]))
+      |> assign(
+        :rollback_trigger_codes,
+        safe_list(
+          assigns.readiness && get_in(assigns.readiness, ["rollback_review", "trigger_codes"])
+        )
+      )
+
+    ~H"""
+    <section class="rounded-lg border border-base-300 bg-base-100 p-4" data-canary-readiness>
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-[0.08em] text-base-content/60">
+            Canary readiness
+          </p>
+          <h2 class="mt-1 font-semibold">Assignment-backed staging canary</h2>
+          <p class="mt-1 text-sm leading-6 text-base-content/70">
+            Tenant storefront canary evidence while broad traffic remains on static default.
+          </p>
+        </div>
+        <.status value={@status_label} compact />
+      </div>
+
+      <p :if={!@selected_version} class="mt-4 text-sm leading-6 text-base-content/70">
+        Select a workflow version to review canary readiness.
+      </p>
+
+      <div :if={@selected_version && @readiness} class="mt-4 grid gap-3 md:grid-cols-4">
+        <.summary_item label="Runtime default" value={@readiness["runtime_default"]} />
+        <.summary_item
+          label="Canary scope"
+          value={"#{@readiness["environment"]} · #{@readiness["rollout_scope"]}"}
+        />
+        <.summary_item label="Assignment" value={@assignment["status"] || "missing"} />
+        <.summary_item label="Rollback recommendation" value={@rollback["recommendation"]} />
+      </div>
+
+      <div :if={@selected_version && @readiness} class="mt-4 grid gap-3 md:grid-cols-4">
+        <.summary_item label="Deterministic gate" value={@gate["status"] || "missing"} />
+        <.summary_item label="Live eval" value={@live_eval["status"] || "missing"} />
+        <.summary_item
+          label="Observation"
+          value={"#{@counts["canary_turn_count"] || 0}/#{@observation["min_canary_turns"] || 0} turns"}
+        />
+        <.summary_item label="Observation status" value={@observation["status"] || "missing"} />
+      </div>
+
+      <div :if={@selected_version && @readiness} class="mt-4 grid gap-3 md:grid-cols-3">
+        <.summary_item label="Workflow version" value={@readiness["workflow_version_public_id"]} />
+        <.summary_item
+          label="Assignment public ID"
+          value={@readiness["assignment_public_id"] || "none"}
+        />
+        <.summary_item
+          label="Live eval public ID"
+          value={@live_eval["eval_run_public_id"] || "none"}
+        />
+      </div>
+
+      <div
+        :if={@selected_version && @readiness && @rollback_trigger_codes != []}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+        data-canary-trigger-codes
+      >
+        Trigger codes:
+        <span class="break-words font-semibold">
+          {compact_join(@rollback_trigger_codes)}
+        </span>
+      </div>
+
+      <p
+        :if={@selected_version && !@readiness && @error}
+        class="mt-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm leading-6"
+        data-canary-readiness-error
+      >
+        Canary readiness unavailable: <span class="font-semibold">{display_value(@error)}</span>
+      </p>
+    </section>
+    """
+  end
+
+  attr :selected_version, :any, default: nil
   attr :active_assignment, :any, default: nil
   attr :gate_summary, :map, required: true
   attr :surface, :string, required: true
@@ -1780,6 +1877,28 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.Components do
   defp gate_status_label(%{"activation_allowed" => true}), do: "passed"
   defp gate_status_label(%{"decision" => decision}) when is_binary(decision), do: decision
   defp gate_status_label(_summary), do: "missing_eval"
+
+  defp canary_status_label(%{"rollback_review" => %{"recommendation" => "ready"}}, _error),
+    do: "assignment_ready"
+
+  defp canary_status_label(
+         %{"rollback_review" => %{"recommendation" => "rollback_recommended"}},
+         _error
+       ),
+       do: "assignment_blocked"
+
+  defp canary_status_label(%{"observation" => %{"status" => status}}, _error)
+       when is_binary(status),
+       do: status
+
+  defp canary_status_label(_readiness, nil), do: "static_default"
+  defp canary_status_label(_readiness, _error), do: "assignment_blocked"
+
+  defp safe_map(value) when is_map(value), do: value
+  defp safe_map(_value), do: %{}
+
+  defp safe_list(value) when is_list(value), do: value
+  defp safe_list(_value), do: []
 
   defp can_activate?(%{validation_status: "valid"}, %{"activation_allowed" => true}), do: true
   defp can_activate?(_version, _gate_summary), do: false

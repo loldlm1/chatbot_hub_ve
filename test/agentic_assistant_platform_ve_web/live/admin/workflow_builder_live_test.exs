@@ -6,6 +6,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
   alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Audit
+  alias AgenticAssistantPlatformVe.Chat
+  alias AgenticAssistantPlatformVe.Chat.WorkflowStep
+  alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants
 
   test "redirects unauthenticated tenant builder access", %{conn: conn} do
@@ -89,6 +92,64 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     refute html =~ "raw provider body"
     refute html =~ "tool_result"
     refute html =~ "aapv_int_"
+  end
+
+  test "renders tenant canary readiness for selected staging assignment without sensitive data",
+       %{
+         conn: conn
+       } do
+    operator = operator_fixture()
+    tenant = tenant_fixture(name: "Canary Readiness Store")
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+
+    workflow =
+      workflow_fixture(runtime_scope, key: "planned_tool_answer", name: "Canary Workflow")
+
+    version =
+      runtime_safe_workflow_version_fixture(runtime_scope, workflow, version_label: "Canary v1")
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_canary"
+      )
+
+    live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_canary"
+      )
+
+    record_canary_turn(scope, assignment, version)
+
+    {:ok, view, html} =
+      conn
+      |> log_in_operator(operator)
+      |> live(
+        ~p"/admin/tenants/#{tenant.id}/workflows?workflow=#{workflow.public_id}&version=#{version.public_id}"
+      )
+
+    assert has_element?(view, "[data-canary-readiness]")
+    assert html =~ "Canary readiness"
+    assert html =~ "Assignment-backed staging canary"
+    assert html =~ "static_default"
+    assert html =~ "staging · assignment_canary"
+    assert html =~ version.public_id
+    assert html =~ assignment.public_id
+    assert html =~ live_eval.public_id
+    assert html =~ "passed"
+    assert html =~ "1/10 turns"
+    assert html =~ "hold"
+    assert html =~ "insufficient_sample"
+    assert html =~ "insufficient_canary_sample"
+    refute html =~ "raw_prompt"
+    refute html =~ "raw provider body"
+    refute html =~ "token_digest"
+    refute html =~ "authorization_header"
+    refute html =~ "Authorization:"
+    refute html =~ "provider_response"
+    refute html =~ "hidden_reasoning"
   end
 
   test "renders persisted mermaid source as escaped text", %{conn: conn} do
@@ -988,6 +1049,37 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilderLiveTest do
     sidecar
     |> context_memory_policy_fixture(compiled)
     |> put_in(["retrieval", "top_k"], 9)
+  end
+
+  defp record_canary_turn(scope, assignment, version) do
+    assignment = Repo.preload(assignment, :workflow)
+    session = chat_session_fixture(scope)
+
+    {:ok, %{turn: turn}} =
+      Chat.start_widget_turn(scope, session.public_id, "Canary readiness",
+        client_turn_id: "phase68_builder_#{System.unique_integer([:positive])}",
+        enqueue?: false
+      )
+
+    %WorkflowStep{}
+    |> WorkflowStep.create_changeset(%{
+      scope_type: "tenant",
+      tenant_id: scope.tenant_id,
+      chat_turn_id: turn.id,
+      step_index: 1,
+      stage: "planner",
+      status: "succeeded",
+      metadata: %{
+        "workflow_runtime_source" => "assignment",
+        "workflow_public_id" => assignment.workflow.public_id,
+        "workflow_version_public_id" => version.public_id,
+        "assignment_public_id" => assignment.public_id,
+        "environment" => "staging",
+        "rollout_scope" => "assignment_canary",
+        "adoption_decision" => "selected"
+      }
+    })
+    |> Repo.insert!()
   end
 
   defp option(opts, key, default) when is_list(opts), do: Keyword.get(opts, key, default)

@@ -16,6 +16,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
   @surface "storefront"
   @environment "development"
   @rollout_scope "default"
+  @phase68_environment "staging"
+  @phase68_rollout_scope "assignment_canary"
   @mermaid_upload_size 200_000
   @json_upload_size 1_000_000
 
@@ -247,6 +249,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
           pending_action={@pending_kill_switch_action}
         />
 
+        <.canary_readiness_panel
+          selected_version={@selected_version}
+          readiness={@canary_readiness}
+          error={@canary_readiness_error}
+        />
+
         <.assignment_action_panel
           selected_version={@selected_version}
           active_assignment={@active_assignment}
@@ -351,6 +359,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     gate_summary = gate_summary(socket.assigns.scope, selected_workflow, selected_version)
     kill_switch_status = kill_switch_status(socket.assigns.scope)
 
+    {canary_readiness, canary_readiness_error} =
+      canary_readiness(socket.assigns.scope, selected_workflow, selected_version)
+
     selected_simulation_scenario_id =
       selected_simulation_scenario_id(simulation_scenarios, params["scenario"])
 
@@ -369,6 +380,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     |> assign(:assignment_error, assignment_error)
     |> assign(:gate_summary, gate_summary)
     |> assign(:kill_switch_status, kill_switch_status)
+    |> assign(:canary_readiness, canary_readiness)
+    |> assign(:canary_readiness_error, canary_readiness_error)
     |> assign(:simulation_scenarios, simulation_scenarios)
     |> assign(:selected_simulation_scenario_id, selected_simulation_scenario_id)
     |> assign(:simulation_result, nil)
@@ -1020,6 +1033,20 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     AgenticWorkflows.activation_kill_switch_status(scope, @surface, @environment,
       rollout_scope: @rollout_scope
     )
+  end
+
+  defp canary_readiness(_scope, _workflow, nil), do: {nil, nil}
+  defp canary_readiness(_scope, nil, _version), do: {nil, nil}
+
+  defp canary_readiness(scope, workflow, version) do
+    case AgenticWorkflows.canary_observation_summary(scope, workflow, version,
+           assistant_surface: @surface,
+           environment: @phase68_environment,
+           rollout_scope: @phase68_rollout_scope
+         ) do
+      {:ok, summary} -> {summary, nil}
+      {:error, reason} -> {nil, reason}
+    end
   end
 
   defp allow_source_uploads(socket) do
