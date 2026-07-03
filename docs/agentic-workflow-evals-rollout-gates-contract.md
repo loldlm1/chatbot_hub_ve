@@ -411,3 +411,11 @@ Phase 67 may assume:
 
 Phase 67 must still prove current live runtime parity before making persisted
 assignments the default live chat execution source.
+
+Phase 67 runtime adoption must treat gate evidence as necessary but not
+sufficient. Live chat may execute a persisted assignment only after the Phase 67
+runtime migration contract also verifies the owner, assistant surface,
+environment, rollout scope, workflow key, active assignment, compiled workflow
+shape, kill-switch status, and safe metadata projection. Missing, failed,
+stale, wrong-scope, wrong-environment, wrong-rollout, or killed gate evidence
+must block assignment-backed live execution.

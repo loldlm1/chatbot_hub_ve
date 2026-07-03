@@ -51,6 +51,9 @@ project-specific product, security, integration, and deployment context.
   and regression discipline:
   `docs/agentic-workflow-evals-rollout-gates-contract.md` and
   `docs/archive/phase-66-agentic-workflow-evals-rollout-plan.md`.
+- Agentic Workflow Builder Phase 67 current runtime migration:
+  `docs/agentic-workflow-current-runtime-migration-contract.md` and
+  `docs/archive/phase-67-agentic-workflow-current-runtime-migration-plan.md`.
 - Current workflow-builder source-bundle fixtures:
   `docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd`,
   `docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json`,

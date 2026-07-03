@@ -758,8 +758,11 @@ Phase 67 handoff:
 
 ### Phase 67: Current Workflow Migration Template
 
-Planned child plan:
+Status: in progress. Detailed child plan:
 `docs/archive/phase-67-agentic-workflow-current-runtime-migration-plan.md`
+
+Contract:
+`docs/agentic-workflow-current-runtime-migration-contract.md`
 
 Goal:
 
