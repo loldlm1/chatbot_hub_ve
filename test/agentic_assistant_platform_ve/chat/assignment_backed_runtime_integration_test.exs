@@ -43,6 +43,12 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
         rollout_scope: "assignment_live"
       )
 
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_live"
+      )
+
     enable_runtime_adoption(runtime_scope)
 
     assert {:ok, %{turn: turn}} =

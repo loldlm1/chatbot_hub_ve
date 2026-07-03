@@ -32,6 +32,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
         rollout_scope: "assignment_live"
       )
 
+    live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_live"
+      )
+
     assert {:assignment, loaded, metadata} =
              LiveAssignmentResolver.resolve(runtime_scope,
                config: allowlist(runtime_scope),
@@ -45,6 +51,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
     assert metadata["assignment_public_id"] == assignment.public_id
     assert metadata["workflow_version_public_id"] == version.public_id
     assert metadata["gate_decision_public_id"] =~ "wfg_"
+    assert metadata["live_eval_run_public_id"] == live_eval.public_id
+    assert metadata["canary_strategy"] == "allowlist"
+    assert metadata["canary_selection"] == "selected"
     assert ArtifactSafety.safe?(metadata)
 
     [event] =
@@ -55,6 +64,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
 
     assert event.metadata["adoption_decision"] == "selected"
     assert event.metadata["assignment_public_id"] == assignment.public_id
+    assert event.metadata["live_eval_run_public_id"] == live_eval.public_id
     refute inspect(event.metadata) =~ "raw_prompt"
   end
 
@@ -92,6 +102,25 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
              LiveAssignmentResolver.resolve(runtime_scope, config: allowlist(runtime_scope))
 
     assert metadata["blocked_reason"] == "failed_gate"
+    assert metadata["workflow_version_public_id"] == version.public_id
+    assert ArtifactSafety.safe?(metadata)
+  end
+
+  test "candidate traffic fails closed when live provider evidence is missing" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    _assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_live"
+      )
+
+    assert {:error, :missing_live_eval, metadata} =
+             LiveAssignmentResolver.resolve(runtime_scope, config: allowlist(runtime_scope))
+
+    assert metadata["blocked_reason"] == "missing_live_eval"
     assert metadata["workflow_version_public_id"] == version.public_id
     assert ArtifactSafety.safe?(metadata)
   end

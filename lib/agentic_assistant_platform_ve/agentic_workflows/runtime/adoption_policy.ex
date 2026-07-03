@@ -8,7 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy do
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy
 
   @app :agentic_assistant_platform_ve
   @config_key :agentic_workflow_runtime_adoption
@@ -38,34 +38,25 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy do
 
     base_metadata = base_metadata(workflow_contract, environment, rollout_scope)
 
-    cond do
-      not enabled?(config) ->
-        static(base_metadata, "adoption_disabled")
-
-      workflow_contract != @workflow_contract ->
-        static(base_metadata, "unsupported_contract")
-
-      not match?(%RuntimeScope{scope_type: "tenant"}, runtime_scope) ->
-        static(base_metadata, "unsupported_owner_scope")
-
-      surface != @surface ->
-        static(base_metadata, "unsupported_surface")
-
-      environment != @environment ->
-        static(base_metadata, "unsupported_environment")
-
-      environment == "production" ->
-        static(base_metadata, "unsupported_environment")
-
-      rollout_scope != default_rollout_scope(config) ->
-        static(base_metadata, "unsupported_rollout_scope")
-
-      not allowlisted?(runtime_scope, config) ->
-        static(base_metadata, "not_allowlisted")
-
-      true ->
+    case CanaryPolicy.evaluate(
+           %{
+             runtime_scope: runtime_scope,
+             workflow_contract: workflow_contract,
+             surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope
+           },
+           config
+         ) do
+      {:selected, canary_metadata} ->
         {:assignment_runtime_candidate,
-         Map.put(base_metadata, "adoption_decision", "assignment_runtime_candidate")}
+         base_metadata
+         |> Map.merge(canary_metadata)
+         |> Map.put("adoption_decision", "assignment_runtime_candidate")
+         |> AdoptionMetadata.project()}
+
+      {:not_selected, reason, canary_metadata} ->
+        static(Map.merge(base_metadata, canary_metadata), reason)
     end
   end
 
@@ -89,15 +80,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy do
     AdoptionMetadata.candidate(workflow_contract, environment, rollout_scope)
   end
 
-  defp enabled?(config), do: option(config, :enabled, false) == true
-
-  defp allowlisted?(%RuntimeScope{} = runtime_scope, config) do
-    runtime_scope.tenant_public_id in list_option(config, :tenant_public_ids) or
-      runtime_scope.assistant_public_id in list_option(config, :assistant_public_ids)
-  end
-
-  defp allowlisted?(_runtime_scope, _config), do: false
-
   defp string_attr(attrs, key, default) do
     attrs
     |> option(key, default)
@@ -108,19 +90,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy do
     opts
     |> option(key, default)
     |> normalize_string(default)
-  end
-
-  defp list_option(opts, key) do
-    case option(opts, key, []) do
-      values when is_list(values) ->
-        values
-        |> Enum.filter(&is_binary/1)
-        |> Enum.map(&String.trim/1)
-        |> Enum.reject(&(&1 == ""))
-
-      _value ->
-        []
-    end
   end
 
   defp normalize_string(value, _default) when is_binary(value), do: String.trim(value)

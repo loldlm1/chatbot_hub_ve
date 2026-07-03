@@ -39,6 +39,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicyTest
 
     assert metadata["adoption_decision"] == "assignment_runtime_candidate"
     assert metadata["workflow_key"] == "planned_tool_answer"
+    assert metadata["canary_strategy"] == "allowlist"
+    assert metadata["canary_selection"] == "selected"
     assert ArtifactSafety.safe?(metadata)
   end
 

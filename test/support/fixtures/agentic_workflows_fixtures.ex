@@ -168,6 +168,50 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsFixtures do
     eval_run
   end
 
+  def live_provider_eval_fixture(owner_scope, %Workflow{} = workflow, version, attrs \\ %{}) do
+    {:ok, eval_run} =
+      owner_scope
+      |> AgenticWorkflows.create_eval_run(
+        workflow,
+        version,
+        valid_eval_run_attrs(%{
+          assistant_surface: option(attrs, :assistant_surface, "storefront"),
+          environment: option(attrs, :environment, "staging"),
+          rollout_scope: option(attrs, :rollout_scope, "assignment_canary"),
+          suite_ref: "workflow_eval.planned_tool_answer.live_provider_readiness_v1",
+          suite_version: "live_provider_readiness_v1",
+          runner: "live_provider_readiness",
+          runner_version: "phase_68",
+          status: option(attrs, :status, "completed"),
+          conclusion: option(attrs, :conclusion, "passed"),
+          required_case_count: option(attrs, :required_case_count, 1),
+          optional_case_count: 0,
+          passed_case_count: option(attrs, :passed_case_count, 1),
+          failed_case_count: option(attrs, :failed_case_count, 0),
+          blocked_case_count: option(attrs, :blocked_case_count, 0),
+          skipped_case_count: 0,
+          graph_hash: option(attrs, :graph_hash, version.graph_hash),
+          sidecar_hash: option(attrs, :sidecar_hash, version.sidecar_hash),
+          compiled_hash: option(attrs, :compiled_hash, version.compiled_hash),
+          report_json: %{
+            "suite_ref" => "workflow_eval.planned_tool_answer.live_provider_readiness_v1",
+            "runner" => "live_provider_readiness",
+            "conclusion" => option(attrs, :conclusion, "passed"),
+            "case_counts" => %{
+              "required" => option(attrs, :required_case_count, 1),
+              "passed" => option(attrs, :passed_case_count, 1)
+            }
+          },
+          metadata: %{
+            "source" => "phase_68_test_fixture",
+            "live_provider_required" => true
+          }
+        })
+      )
+
+    eval_run
+  end
+
   def valid_eval_case_result_attrs(attrs \\ %{}) do
     Enum.into(attrs, %{
       case_id: "fast_answer",

@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
@@ -13,6 +14,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   alias AgenticAssistantPlatformVe.Audit
 
   @workflow_contract "planned_tool_answer"
+  @live_eval_suite_ref "workflow_eval.planned_tool_answer.live_provider_readiness_v1"
+  @live_eval_runner "live_provider_readiness"
   @surface "storefront"
   @audit_action "runtime.agentic_workflow.adoption"
 
@@ -65,19 +68,50 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
        ) do
     case Loader.load_active(runtime_scope, surface, environment, rollout_scope: rollout_scope) do
       {:ok, loaded} ->
-        verify_loaded(runtime_scope, surface, environment, rollout_scope, loaded, opts)
+        verify_loaded(
+          runtime_scope,
+          surface,
+          environment,
+          rollout_scope,
+          loaded,
+          opts,
+          candidate_metadata
+        )
 
       {:error, reason} ->
         block(runtime_scope, candidate_metadata, loader_reason(reason), opts)
     end
   end
 
-  defp verify_loaded(runtime_scope, surface, environment, rollout_scope, loaded, opts) do
+  defp verify_loaded(
+         runtime_scope,
+         surface,
+         environment,
+         rollout_scope,
+         loaded,
+         opts,
+         candidate_metadata
+       ) do
     with :ok <- ensure_supported_workflow(loaded),
          :ok <- ensure_kill_switch_clear(runtime_scope, surface, environment, rollout_scope),
          {:ok, gate_summary} <-
-           ensure_gate_passed(runtime_scope, surface, environment, rollout_scope, loaded) do
-      metadata = AdoptionMetadata.selected(loaded, environment, rollout_scope, gate_summary)
+           ensure_gate_passed(runtime_scope, surface, environment, rollout_scope, loaded),
+         {:ok, live_eval_run} <-
+           ensure_live_eval_passed(
+             runtime_scope,
+             surface,
+             environment,
+             rollout_scope,
+             loaded,
+             opts
+           ) do
+      metadata =
+        loaded
+        |> AdoptionMetadata.selected(environment, rollout_scope, gate_summary)
+        |> Map.merge(canary_metadata(candidate_metadata))
+        |> Map.merge(live_eval_metadata(live_eval_run))
+        |> AdoptionMetadata.project()
+
       maybe_audit(runtime_scope, metadata, opts)
       {:assignment, loaded, metadata}
     else
@@ -118,6 +152,61 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
       {:error, :failed_gate}
     end
   end
+
+  defp ensure_live_eval_passed(runtime_scope, surface, environment, rollout_scope, loaded, opts) do
+    if require_live_eval?(opts) do
+      case AgenticWorkflows.latest_eval_run(
+             runtime_scope,
+             loaded.workflow,
+             loaded.workflow_version,
+             assistant_surface: surface,
+             environment: environment,
+             rollout_scope: rollout_scope,
+             suite_ref: @live_eval_suite_ref,
+             runner: @live_eval_runner,
+             status: "completed"
+           ) do
+        %EvalRun{conclusion: "passed"} = eval_run ->
+          ensure_live_eval_hashes(eval_run, loaded.workflow_version)
+
+        %EvalRun{} ->
+          {:error, :failed_live_eval}
+
+        nil ->
+          {:error, :missing_live_eval}
+      end
+    else
+      {:ok, nil}
+    end
+  end
+
+  defp ensure_live_eval_hashes(%EvalRun{} = eval_run, workflow_version) do
+    if eval_run.graph_hash == workflow_version.graph_hash and
+         eval_run.sidecar_hash == workflow_version.sidecar_hash and
+         eval_run.compiled_hash == workflow_version.compiled_hash do
+      {:ok, eval_run}
+    else
+      {:error, :stale_live_eval}
+    end
+  end
+
+  defp require_live_eval?(opts) do
+    config = option(opts, :config, AdoptionPolicy.config())
+    option(config, :min_live_eval_required, true) != false
+  end
+
+  defp live_eval_metadata(nil), do: %{}
+
+  defp live_eval_metadata(%EvalRun{} = eval_run) do
+    %{"live_eval_run_public_id" => eval_run.public_id}
+  end
+
+  defp canary_metadata(metadata) when is_map(metadata) do
+    metadata
+    |> Map.take(["canary_strategy", "canary_selection"])
+  end
+
+  defp canary_metadata(_metadata), do: %{}
 
   defp block(%RuntimeScope{} = runtime_scope, base_metadata, reason, opts) do
     metadata = AdoptionMetadata.blocked(base_metadata, reason)

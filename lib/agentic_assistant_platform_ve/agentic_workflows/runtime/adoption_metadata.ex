@@ -20,9 +20,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata d
     rollout_scope
     gate_decision_public_id
     eval_run_public_id
+    live_eval_run_public_id
     graph_hash
+    sidecar_hash
+    compiled_hash
     compiler_version
     adoption_decision
+    canary_strategy
+    canary_selection
+    observation_status
+    rollback_recommendation
     blocked_reason
   )
   @max_value_length 240
