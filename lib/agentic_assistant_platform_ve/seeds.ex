@@ -769,18 +769,35 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   end
 
   defp run_phase68_live_eval(scope, workflow, version, environment, rollout_scope, opts) do
-    AgenticWorkflows.run_eval_suite(scope, workflow, version, @phase68_live_eval_suite_ref,
-      assistant_surface: @phase68_surface,
-      environment: environment,
-      rollout_scope: rollout_scope,
-      allow_live_provider?: true,
-      max_cases: Keyword.get(opts, :max_cases),
-      case_runner: Keyword.get(opts, :case_runner),
-      llm_opts: Keyword.get(opts, :llm_opts, [])
+    eval_opts =
+      [
+        assistant_surface: @phase68_surface,
+        environment: environment,
+        rollout_scope: rollout_scope,
+        allow_live_provider?: true,
+        max_cases: Keyword.get(opts, :max_cases),
+        origin: Keyword.get(opts, :origin),
+        llm_opts: Keyword.get(opts, :llm_opts, [])
+      ]
+      |> maybe_put_phase68_case_runner(opts)
+
+    AgenticWorkflows.run_eval_suite(
+      scope,
+      workflow,
+      version,
+      @phase68_live_eval_suite_ref,
+      eval_opts
     )
     |> case do
       {:ok, %EvalRun{} = eval_run} -> {:ok, eval_run, "created"}
       {:error, _reason} = error -> error
+    end
+  end
+
+  defp maybe_put_phase68_case_runner(eval_opts, opts) do
+    case Keyword.get(opts, :case_runner) do
+      runner when is_function(runner, 2) -> Keyword.put(eval_opts, :case_runner, runner)
+      _other -> eval_opts
     end
   end
 

@@ -23,6 +23,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner d
   @runner_version SuiteRegistry.live_provider_runner_version()
   @surface "storefront"
   @environment "staging"
+  @default_origin "http://82.39.186.26:34161"
   @max_value_length 240
 
   def run(%Workflow{} = workflow, %WorkflowVersion{} = version, %Suite{} = suite, opts)
@@ -98,7 +99,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner d
   end
 
   defp run_cases(%Suite{} = suite, opts) do
-    runner = Map.get(opts, :case_runner, &run_live_chat_case/2)
+    runner =
+      case Map.get(opts, :case_runner) do
+        runner when is_function(runner, 2) -> runner
+        _other -> &run_live_chat_case/2
+      end
+
     limit = max_cases(opts, length(suite.tasks))
 
     suite.tasks
@@ -191,6 +197,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner d
     with {:ok, scope} <- tenant_scope(opts),
          {:ok, session} <-
            Chat.start_session(scope,
+             origin: session_origin(opts),
              metadata: %{
                "source" => "phase68_live_provider_eval",
                "case_id" => task.id
@@ -249,9 +256,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner d
     try do
       Application.put_env(@app, @runtime_adoption_key,
         enabled: true,
+        mode: "canary",
+        strategy: "allowlist",
         environment: Map.fetch!(opts, :environment),
         rollout_scope: Map.fetch!(opts, :rollout_scope),
-        tenant_public_ids: [scope.tenant_public_id]
+        tenant_public_ids: [scope.tenant_public_id],
+        min_live_eval_required: false
       )
 
       fun.()
@@ -270,6 +280,21 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner d
     |> Keyword.new()
     |> Keyword.put_new(:workflow_contract, "planned_tool_answer")
   end
+
+  defp session_origin(opts) do
+    opts
+    |> Map.get(:origin, Map.get(opts, :widget_origin, @default_origin))
+    |> normalize_origin()
+  end
+
+  defp normalize_origin(origin) when is_binary(origin) do
+    case String.trim(origin) do
+      "" -> @default_origin
+      trimmed -> trimmed
+    end
+  end
+
+  defp normalize_origin(_origin), do: @default_origin
 
   defp message_for_case("fast_answer"), do: "Necesito ayuda con recomendaciones generales."
   defp message_for_case("needs_clarification"), do: "Busco algo para regalar."

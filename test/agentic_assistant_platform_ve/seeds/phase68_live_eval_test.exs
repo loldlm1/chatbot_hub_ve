@@ -1,8 +1,14 @@
 defmodule AgenticAssistantPlatformVe.Seeds.Phase68LiveEvalTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
+  import Mox
+
+  alias AgenticAssistantPlatformVe.LLM.Response
+  alias AgenticAssistantPlatformVe.LLM.Usage
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.Seeds
+
+  setup :verify_on_exit!
 
   test "verifies a bootstrapped canary assignment without running live attempts by default" do
     tenant = tenant_fixture()
@@ -49,6 +55,51 @@ defmodule AgenticAssistantPlatformVe.Seeds.Phase68LiveEvalTest do
     assert Repo.aggregate(EvalRun, :count) == 2
   end
 
+  test "falls back to the default live case runner when case_runner is nil" do
+    tenant = tenant_fixture()
+    bootstrap_phase67_canary!(tenant)
+
+    expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
+      assert request.metadata["workflow_runtime_source"] == "assignment"
+      assert request.metadata["rollout_scope"] == "assignment_canary"
+
+      {:ok,
+       %Response{
+         content:
+           planner_content("answer_now", "none", "", "Hola, dime que necesitas y te ayudo."),
+         provider: "mock",
+         model: request.model,
+         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
+       }}
+    end)
+
+    assert {:ok, %{phase68_live_eval: summary}} =
+             Seeds.phase68_live_eval(
+               tenant_public_id: tenant.public_id,
+               run: true,
+               max_cases: 1,
+               case_runner: nil,
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: AgenticAssistantPlatformVe.LLM.MockProvider,
+                 workflow_contract: "planned_tool_answer",
+                 use_embeddings: false
+               ]
+             )
+
+    assert summary.live_eval_status == "created"
+    assert summary.live_eval_public_id =~ "wfe_"
+    assert summary.live_eval_conclusion == "passed"
+
+    eval_run =
+      summary.live_eval_public_id
+      |> then(&Repo.get_by!(EvalRun, public_id: &1))
+      |> Repo.preload(:case_results)
+
+    assert [%{status: "passed", reason_code: "live_provider_turn_completed"}] =
+             eval_run.case_results
+  end
+
   test "fails closed when assignment or environment is unsupported" do
     tenant = tenant_fixture()
 
@@ -89,5 +140,16 @@ defmodule AgenticAssistantPlatformVe.Seeds.Phase68LiveEvalTest do
          }
        }}
     end
+  end
+
+  defp planner_content(turn_action, catalog_intent, normalized_query, answer_text) do
+    Jason.encode!(%{
+      "turn_action" => turn_action,
+      "catalog_intent" => catalog_intent,
+      "normalized_query" => normalized_query,
+      "answer_text" => answer_text,
+      "tool_objective" => "",
+      "evidence_gap" => "none"
+    })
   end
 end
