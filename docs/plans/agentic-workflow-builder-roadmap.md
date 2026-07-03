@@ -805,12 +805,68 @@ Phase 68 handoff:
 - Phase 68 should treat assignment-backed execution as staging-only and
   allowlist-gated until production rollout criteria, observation windows, and
   rollback triggers are defined.
-- Phase 68 may add live-provider eval evidence, percentage or cohort routing,
-  or organization catalog migration, but must keep model output, browser state,
-  and request params out of runtime adoption authorization.
+- Phase 68 may add live-provider eval evidence and percentage or cohort
+  routing, but must keep model output, browser state, and request params out of
+  runtime adoption authorization. Organization catalog live migration is now
+  deferred to a later scoped phase.
 - Production rollout should first prove bounded audit evidence, widget/public
   contract stability, token secrecy, and a documented immediate rollback path
   by disabling `:agentic_workflow_runtime_adoption`.
+
+### Phase 68: Production Readiness And Canary Rollout
+
+Status: planned. Detailed child plan:
+`docs/archive/phase-68-agentic-workflow-production-rollout-canary-plan.md`
+
+Goal:
+
+- validate assignment-backed tenant storefront `planned_tool_answer` execution
+  as production-ready in staging, because no production app exists yet
+- keep the static `PlannedWorkflow` runtime as the broad staging/default path
+  during Phase 68
+- select assignment-backed execution only for trusted server-side canary
+  traffic
+- require real live LLM attempt evidence before canary readiness is accepted
+- add deterministic canary routing, observation thresholds, rollback trigger
+  recommendations, and safe operator evidence
+- preserve widget/API/public contracts, token secrecy, and fail-closed
+  assignment-backed behavior
+
+Planned demoable output:
+
+- Phase 68 rollout contract covering static default semantics, canary routing,
+  live-provider eval evidence, observation thresholds, rollback triggers, and
+  forbidden data classes
+- live-provider readiness eval suite and explicit operator command for one
+  tenant storefront staging target
+- canary runtime policy that uses trusted server-side tenant, assistant,
+  environment, rollout scope, and deterministic percentage or cohort selection
+- live assignment resolver checks for compatible deterministic gate evidence,
+  live-provider evidence, active assignment, valid version, supported shape,
+  and clear kill switch before selecting assignment-backed execution
+- safe observation projection from existing eval, assignment, audit, attempt,
+  workflow-step, and usage records where practical
+- rollback trigger evaluator that recommends hold or rollback without
+  automatically mutating assignments in Phase 68
+- compact builder or operator-command visibility for canary readiness only if
+  existing admin surfaces need it
+- staging runbook updates for live eval, canary enablement, observation,
+  rollback, and safe audit review
+
+Phase 68 must not:
+
+- make assignment-backed execution the broad default for all staging traffic
+- enable a production environment before a production deployment plan exists
+- migrate organization catalog live runtime
+- trust model output, browser params, widget attributes, localStorage,
+  sessionStorage, postMessage payloads, or user-supplied workflow IDs for
+  runtime adoption
+- store raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs, or
+  hidden reasoning
+- add side-effecting tools, prompt-body editing, approval-decision persistence,
+  cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, or money movement
 
 ## MVP Definition
 
