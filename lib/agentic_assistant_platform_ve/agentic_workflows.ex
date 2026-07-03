@@ -806,6 +806,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   def default_observation_summary(owner_scope, workflow, version, opts \\ []),
     do: CanaryObservations.default_observation_summary(owner_scope, workflow, version, opts)
 
+  def record_default_observation(owner_scope, workflow, version, opts \\ []),
+    do: CanaryObservations.record_default_observation(owner_scope, workflow, version, opts)
+
   def default_readiness_summary(owner_scope, workflow, version, opts \\ []),
     do: DefaultReadiness.verify(owner_scope, workflow, version, opts)
 

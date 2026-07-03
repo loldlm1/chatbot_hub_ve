@@ -91,6 +91,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.DefaultReadiness d
       case LiveAssignmentResolver.resolve(runtime_scope,
              config: config,
              workflow_contract: @workflow_contract,
+             default_readiness_required: false,
              audit: false
            ) do
         {:assignment, loaded, metadata} ->

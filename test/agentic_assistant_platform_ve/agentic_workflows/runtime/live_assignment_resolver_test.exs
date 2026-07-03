@@ -92,6 +92,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
         rollout_scope: "assignment_default"
       )
 
+    assert {:ok, _summary} =
+             AgenticWorkflows.record_default_readiness(runtime_scope, workflow, version)
+
     assert {:assignment, loaded, metadata} =
              LiveAssignmentResolver.resolve(runtime_scope,
                config: default_allowlist(runtime_scope)
@@ -107,6 +110,34 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
     assert metadata["default_strategy"] == "allowlist"
     assert metadata["default_selection"] == "selected"
     refute Map.has_key?(metadata, "canary_selection")
+    assert ArtifactSafety.safe?(metadata)
+  end
+
+  test "default candidate traffic fails closed when readiness seal is missing" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    _assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    assert {:error, :missing_default_readiness, metadata} =
+             LiveAssignmentResolver.resolve(runtime_scope,
+               config: default_allowlist(runtime_scope)
+             )
+
+    assert metadata["blocked_reason"] == "missing_default_readiness"
+    assert metadata["rollout_scope"] == "assignment_default"
+    assert metadata["default_selection"] == "selected"
     assert ArtifactSafety.safe?(metadata)
   end
 

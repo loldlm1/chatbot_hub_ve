@@ -3,6 +3,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   Fail-closed resolver for Phase 67 assignment-backed live runtime adoption.
   """
 
+  import Ecto.Query
+
   alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
@@ -12,12 +14,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerShape
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Audit
+  alias AgenticAssistantPlatformVe.Audit.Event
+  alias AgenticAssistantPlatformVe.Repo
 
   @workflow_contract "planned_tool_answer"
   @live_eval_suite_ref "workflow_eval.planned_tool_answer.live_provider_readiness_v1"
   @live_eval_runner "live_provider_readiness"
   @surface "storefront"
   @audit_action "runtime.agentic_workflow.adoption"
+  @default_readiness_action "runtime.agentic_workflow.default_readiness"
+  @default_readiness_target_type "agentic_workflow_default_readiness"
 
   def resolve(runtime_scope, opts \\ [])
 
@@ -104,7 +110,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
              rollout_scope,
              loaded,
              opts
-           ) do
+           ),
+         :ok <- ensure_default_readiness(runtime_scope, loaded, candidate_metadata, opts) do
       metadata =
         loaded
         |> AdoptionMetadata.selected(environment, rollout_scope, gate_summary)
@@ -205,6 +212,43 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
     %{"live_eval_run_public_id" => eval_run.public_id}
   end
 
+  defp ensure_default_readiness(runtime_scope, loaded, candidate_metadata, opts) do
+    if require_default_readiness?(candidate_metadata, opts) do
+      if default_readiness_sealed?(runtime_scope, loaded) do
+        :ok
+      else
+        {:error, :missing_default_readiness}
+      end
+    else
+      :ok
+    end
+  end
+
+  defp require_default_readiness?(metadata, opts) do
+    metadata["default_selection"] == "selected" and
+      metadata["rollout_scope"] == "assignment_default" and
+      option(opts, :default_readiness_required, true) != false
+  end
+
+  defp default_readiness_sealed?(runtime_scope, loaded) do
+    assignment = loaded.assignment
+    version = loaded.workflow_version
+
+    Event
+    |> where([event], event.tenant_id == ^runtime_scope.tenant_id)
+    |> where([event], event.action == ^@default_readiness_action)
+    |> where([event], event.target_type == ^@default_readiness_target_type)
+    |> where([event], event.target_id == ^version.public_id)
+    |> where_metadata_equals("assignment_public_id", assignment.public_id)
+    |> where_metadata_equals("workflow_version_public_id", version.public_id)
+    |> where_metadata_equals("graph_hash", version.graph_hash)
+    |> where_metadata_equals("sidecar_hash", version.sidecar_hash)
+    |> where_metadata_equals("compiled_hash", version.compiled_hash)
+    |> where_metadata_equals("readiness_status", "default_ready")
+    |> limit(1)
+    |> Repo.exists?()
+  end
+
   defp selection_metadata(metadata) when is_map(metadata) do
     metadata
     |> Map.take(["canary_strategy", "canary_selection", "default_strategy", "default_selection"])
@@ -272,4 +316,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   end
 
   defp option(_opts, _key, default), do: default
+
+  defp where_metadata_equals(query, key, value) when is_binary(value) and value != "" do
+    where(query, [event], fragment("?->>? = ?", event.metadata, ^key, ^value))
+  end
+
+  defp where_metadata_equals(query, _key, _value), do: query
 end

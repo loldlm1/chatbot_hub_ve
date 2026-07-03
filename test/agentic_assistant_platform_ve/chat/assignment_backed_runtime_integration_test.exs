@@ -3,6 +3,7 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
 
   import Mox
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
   alias AgenticAssistantPlatformVe.Audit
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.LLM.Attempts
@@ -146,6 +147,9 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
         rollout_scope: "assignment_default"
       )
 
+    assert {:ok, _summary} =
+             AgenticWorkflows.record_default_readiness(runtime_scope, workflow, version)
+
     enable_default_runtime_adoption(runtime_scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -267,6 +271,141 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
     assert runtime_metadata["default_strategy"] == "allowlist"
     assert runtime_metadata["default_selection"] == "selected"
 
+    assert Attempts.list_for_session(scope, session) == []
+  end
+
+  test "selected default traffic fails closed before provider calls when readiness is missing" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    session = chat_session_fixture(scope)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    _assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    enable_default_runtime_adoption(runtime_scope)
+
+    assert {:error, %{attempts: [], reason: %Error{} = error}} =
+             Chat.respond_to_user_message(scope, session.public_id, "Hola",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: AgenticAssistantPlatformVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert error.type == :provider_unavailable
+    assert error.metadata["runtime_failure"] == "missing_default_readiness"
+
+    runtime_metadata = error.metadata["agentic_workflow_runtime"]
+    assert runtime_metadata["rollout_scope"] == "assignment_default"
+    assert runtime_metadata["blocked_reason"] == "missing_default_readiness"
+    assert runtime_metadata["default_selection"] == "selected"
+    assert Attempts.list_for_session(scope, session) == []
+  end
+
+  test "selected default traffic fails closed before provider calls when assignment is disabled" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    session = chat_session_fixture(scope)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    _assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    assert {:ok, _summary} =
+             AgenticWorkflows.record_default_readiness(runtime_scope, workflow, version)
+
+    assert {:ok, _disabled_assignment} =
+             AgenticWorkflows.disable_active_assignment(runtime_scope, "storefront", "staging",
+               rollout_scope: "assignment_default"
+             )
+
+    enable_default_runtime_adoption(runtime_scope)
+
+    assert {:error, %{attempts: [], reason: %Error{} = error}} =
+             Chat.respond_to_user_message(scope, session.public_id, "Hola",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: AgenticAssistantPlatformVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert error.type == :provider_unavailable
+    assert error.metadata["runtime_failure"] == "missing_assignment"
+
+    runtime_metadata = error.metadata["agentic_workflow_runtime"]
+    assert runtime_metadata["rollout_scope"] == "assignment_default"
+    assert runtime_metadata["blocked_reason"] == "missing_assignment"
+    assert runtime_metadata["default_selection"] == "selected"
+    assert Attempts.list_for_session(scope, session) == []
+  end
+
+  test "selected default traffic fails closed before provider calls when live eval is stale" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    session = chat_session_fixture(scope)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    _assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _stale_live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default",
+        graph_hash: String.duplicate("a", 64)
+      )
+
+    enable_default_runtime_adoption(runtime_scope)
+
+    assert {:error, %{attempts: [], reason: %Error{} = error}} =
+             Chat.respond_to_user_message(scope, session.public_id, "Hola",
+               workflow_contract: "planned_tool_answer",
+               llm_opts: [
+                 provider: :mock,
+                 provider_module: AgenticAssistantPlatformVe.LLM.MockProvider,
+                 use_embeddings: false
+               ]
+             )
+
+    assert error.type == :provider_unavailable
+    assert error.metadata["runtime_failure"] == "stale_live_eval"
+
+    runtime_metadata = error.metadata["agentic_workflow_runtime"]
+    assert runtime_metadata["rollout_scope"] == "assignment_default"
+    assert runtime_metadata["blocked_reason"] == "stale_live_eval"
+    assert runtime_metadata["default_selection"] == "selected"
     assert Attempts.list_for_session(scope, session) == []
   end
 

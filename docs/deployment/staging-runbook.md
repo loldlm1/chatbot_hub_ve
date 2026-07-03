@@ -486,6 +486,236 @@ production-ready for the current tenant storefront workflow:
   passing eval evidence, or assignment rollback is explicitly not needed.
 - [ ] Broad default migration remains deferred to a later phase.
 
+## Phase 69 Staging Default Runtime Migration
+
+Phase 69 flips the approved staging tenant storefront
+`planned_tool_answer` path from the static runtime to the
+assignment-backed default runtime. It uses the separate
+`assignment_default` rollout scope. Production enablement is not part of this
+runbook.
+
+Use one trusted tenant storefront scope. Do not paste raw widget tokens,
+integration tokens, admin tokens, provider keys, customer messages, prompt
+bodies, provider request or response bodies, tool arguments, tool results,
+token digests, authorization headers, screenshots with private data, hidden
+reasoning, or unrestricted logs into docs, shell history, screenshots, traces,
+or audit notes.
+
+Set the target tenant and default observation threshold:
+
+```bash
+TENANT_PUBLIC_ID=ten_...
+PHASE69_MIN_DEFAULT_TURNS=10
+```
+
+Verify or create the `assignment_default` workflow, deterministic eval, gate,
+and active assignment. Verify-only must pass before the flip; activate only when
+the selected workflow version and gate decision are expected:
+
+```bash
+mix agentic_assistant_platform_ve.phase69.default_workflow \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --verify-only
+
+mix agentic_assistant_platform_ve.phase69.default_workflow \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --activate
+```
+
+On the staging VPS, run the same verification through the release:
+
+```bash
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER TENANT_PUBLIC_ID=$TENANT_PUBLIC_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase67_workflow_bootstrap(tenant_public_id: System.fetch_env!(\"TENANT_PUBLIC_ID\"), environment: \"staging\", rollout_scope: \"assignment_default\", verify_only: true) |> AgenticAssistantPlatformVe.Seeds.print_phase67_workflow_bootstrap_summary()'"
+```
+
+The printed summary must contain only public IDs, statuses, hashes, counts, and
+reason codes. Do not print raw structs with private metadata.
+
+Run the live-provider readiness eval for the same default scope. This performs
+real live LLM attempts and must be done only during an operator-approved
+staging validation window:
+
+```bash
+mix agentic_assistant_platform_ve.phase68.live_eval \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_default \
+  --run
+```
+
+Verify and seal readiness after deterministic gate and live-provider readiness
+evidence pass:
+
+```bash
+mix agentic_assistant_platform_ve.phase69.default_ready \
+  --tenant-public-id "$TENANT_PUBLIC_ID"
+
+mix agentic_assistant_platform_ve.phase69.default_ready \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --seal
+```
+
+Run a pre-flip public widget smoke before enabling default adoption. The
+non-provider shell smoke must pass:
+
+```bash
+BASE_URL=http://82.39.186.26:34159 \
+PLATFORM_URL=http://82.39.186.26:34160 \
+TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
+npm --prefix .qa/web exec playwright test \
+  tests/staging-widget.spec.mjs \
+  --project=chromium \
+  --reporter=dot
+```
+
+Run exactly one bounded real widget LLM attempt before the flip when provider
+credentials and admin QA env are intentionally available:
+
+```bash
+PHASE51_STAGING_CORRELATION=true \
+WIDGET_TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
+WIDGET_ORIGIN=http://82.39.186.26:34159 \
+PLATFORM_URL=http://82.39.186.26:34160 \
+npm --prefix .qa/web run test:admin-staging-correlation
+```
+
+Enable assignment-backed default runtime adoption for the trusted staging
+tenant. Persist these values through the staging release environment only after
+the pre-flip evidence above is accepted:
+
+```bash
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ENABLED=true
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_MODE=default
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_STRATEGY=allowlist
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ENVIRONMENT=staging
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ROLLOUT_SCOPE=assignment_default
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_TENANT_PUBLIC_IDS="$TENANT_PUBLIC_ID"
+AGENTIC_WORKFLOW_RUNTIME_ADOPTION_MIN_LIVE_EVAL_REQUIRED=true
+```
+
+For a bounded remote-console validation session that is cleared by restart,
+operators may set the runtime config directly:
+
+```elixir
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: true,
+  mode: "default",
+  strategy: "allowlist",
+  environment: "staging",
+  rollout_scope: "assignment_default",
+  tenant_public_ids: [System.fetch_env!("TENANT_PUBLIC_ID")],
+  min_live_eval_required: true
+)
+```
+
+Run the post-flip public widget smoke and exactly one bounded real widget LLM
+attempt again. The public contract must remain stable, and the post-flip
+attempt, audit, and workflow-step metadata must include:
+
+- `workflow_runtime_source: "assignment"`
+- `rollout_scope: "assignment_default"`
+- `default_selection: "selected"`
+
+Observe post-flip default traffic with the safe default observation command:
+
+```bash
+mix agentic_assistant_platform_ve.phase69.default_observe \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --min-default-turns "$PHASE69_MIN_DEFAULT_TURNS" \
+  --max-observation-records 500 \
+  --audit
+```
+
+On the staging VPS:
+
+```bash
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER TENANT_PUBLIC_ID=$TENANT_PUBLIC_ID PHASE69_MIN_DEFAULT_TURNS=$PHASE69_MIN_DEFAULT_TURNS bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase69_default_observe(tenant_public_id: System.fetch_env!(\"TENANT_PUBLIC_ID\"), environment: \"staging\", rollout_scope: \"assignment_default\", min_default_turns: String.to_integer(System.get_env(\"PHASE69_MIN_DEFAULT_TURNS\", \"10\")), max_observation_records: 500, audit: true) |> AgenticAssistantPlatformVe.Seeds.print_phase69_default_observe_summary()'"
+```
+
+Review only safe audit metadata:
+
+```elixir
+AgenticAssistantPlatformVe.Audit.list_events(
+  action: "runtime.agentic_workflow.default_observation"
+)
+|> Enum.map(&Map.take(&1.metadata, [
+  "runtime_default",
+  "runtime_source",
+  "workflow_public_id",
+  "workflow_version_public_id",
+  "assignment_public_id",
+  "environment",
+  "rollout_scope",
+  "graph_hash",
+  "sidecar_hash",
+  "compiled_hash",
+  "deterministic_gate",
+  "live_provider_eval",
+  "observation",
+  "counts",
+  "rollback_review"
+]))
+```
+
+Disable default adoption immediately by deleting or disabling the same runtime
+config:
+
+```elixir
+Application.delete_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption)
+
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: false
+)
+```
+
+Disable the persisted default assignment when assignment-backed default traffic
+should stop resolving after config is re-enabled:
+
+```bash
+mix agentic_assistant_platform_ve.phase69.default_workflow \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --disable
+```
+
+Assignment rollback must use a prior known-good workflow version loaded by
+trusted server-side lookup and backed by compatible passing deterministic,
+live-provider, and readiness evidence:
+
+```elixir
+AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
+  runtime_scope,
+  prior_known_good_workflow_version,
+  "storefront",
+  environment: "staging",
+  rollout_scope: "assignment_default",
+  metadata: %{"source" => "phase69_staging_default_runbook"}
+)
+```
+
+### Phase 69 Default Acceptance Checklist
+
+- [ ] `assignment_default` workflow verify-only passed for the trusted tenant.
+- [ ] Deterministic required eval gate passed for the selected workflow version.
+- [ ] Live-provider readiness eval passed using real staging LLM attempts.
+- [ ] Default readiness seal was recorded for the selected assignment, workflow
+  version, and hashes.
+- [ ] Pre-flip public widget smoke passed.
+- [ ] Pre-flip bounded real widget LLM attempt passed.
+- [ ] Runtime config selected only `staging.assignment_default` for the trusted
+  tenant allowlist.
+- [ ] Post-flip public widget smoke passed.
+- [ ] Post-flip bounded real widget LLM attempt passed and showed
+  assignment-backed default metadata.
+- [ ] Default observation threshold met for `PHASE69_MIN_DEFAULT_TURNS`.
+- [ ] Rollback trigger recommendation is `ready`.
+- [ ] Safe audit review found no unsafe metadata, raw prompts, raw messages,
+  provider payloads, tool payloads, credentials, tokens, token digests,
+  authorization headers, private screenshots, or hidden reasoning.
+- [ ] Immediate config disable was rehearsed.
+- [ ] Assignment disable or rollback target is known and safe.
+
 ## Phase 55 Rebrand Staging Closeout
 
 Phase 55 removed the old technical namespace and public widget/integration

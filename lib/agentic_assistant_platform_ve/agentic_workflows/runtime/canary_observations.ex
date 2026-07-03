@@ -26,6 +26,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
   @phase68_observation_rollout_scope "assignment_canary"
   @phase69_default_rollout_scope "assignment_default"
   @phase68_canary_observation_action "runtime.agentic_workflow.canary_observation"
+  @phase69_default_observation_action "runtime.agentic_workflow.default_observation"
   @phase68_rollback_review_action "runtime.agentic_workflow.rollback_trigger_review"
 
   def canary_observation_summary(owner_scope, workflow, version, opts \\ [])
@@ -96,6 +97,30 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
   end
 
   def record_canary_observation(_owner_scope, _workflow, _version, _opts),
+    do: {:error, :not_found}
+
+  def record_default_observation(owner_scope, workflow, version, opts \\ [])
+
+  def record_default_observation(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_phase68_observation_owner(owner_attrs),
+         {:ok, summary} <- default_observation_summary(owner_scope, workflow, version, opts) do
+      Audit.create_event(%{
+        tenant_id: owner_attrs.tenant_id,
+        action: @phase69_default_observation_action,
+        target_type: "agentic_workflow_default_observation",
+        target_id: observation_target_id(summary),
+        metadata: ObservationProjection.audit_metadata(summary)
+      })
+    end
+  end
+
+  def record_default_observation(_owner_scope, _workflow, _version, _opts),
     do: {:error, :not_found}
 
   def record_rollback_trigger_review(owner_scope, workflow, version, opts \\ [])
