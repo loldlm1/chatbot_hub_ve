@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLiveTest do
-  use AgenticAssistantPlatformVeWeb.ConnCase, async: true
+  use AgenticAssistantPlatformVeWeb.ConnCase, async: false
 
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker
@@ -7,6 +7,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLiveTest do
   alias AgenticAssistantPlatformVe.LLM.OpenRouterCatalog
   alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVe.Widget
+
+  setup :restore_runtime_adoption_config
 
   test "owner creates a tenant with default widget settings and audit event", %{conn: conn} do
     operator = operator_fixture()
@@ -383,6 +385,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLiveTest do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Audit Store")
     scope = Tenants.scope_for_tenant(tenant)
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -476,6 +479,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantsLiveTest do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "AgentMemory Audit Store")
     scope = Tenants.scope_for_tenant(tenant)
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =

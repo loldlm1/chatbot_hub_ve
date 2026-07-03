@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.ChatTurnTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.Turn
@@ -13,6 +13,8 @@ defmodule AgenticAssistantPlatformVe.ChatTurnTest do
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorker
   alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
   alias AgenticAssistantPlatformVe.LLM.Attempts
+
+  setup :restore_runtime_adoption_config
 
   test "runtime turns can be persisted for organization assistants without tenant worker enqueue" do
     tenant = tenant_fixture()
@@ -58,6 +60,7 @@ defmodule AgenticAssistantPlatformVe.ChatTurnTest do
 
   test "widget turns dedupe repeated client ids and complete through one durable job" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: first_turn, created?: true}} =
@@ -231,6 +234,7 @@ defmodule AgenticAssistantPlatformVe.ChatTurnTest do
 
   test "completed widget turns enqueue memory ingestion without running it inline" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =

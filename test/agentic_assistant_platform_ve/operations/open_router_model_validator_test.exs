@@ -10,6 +10,7 @@ defmodule AgenticAssistantPlatformVe.Operations.OpenRouterModelValidatorTest do
   alias AgenticAssistantPlatformVe.Operations.OpenRouterModelValidator
 
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   setup do
     bypass = Bypass.open()
@@ -208,6 +209,7 @@ defmodule AgenticAssistantPlatformVe.Operations.OpenRouterModelValidatorTest do
     with_validation_config(workflow_native_tool_orchestration: true)
 
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     model_id = "example/workflow-pass"
     routed_model_id = model_id <> "-20260531"
     expect_models(bypass, [model_payload(model_id)])
@@ -270,6 +272,7 @@ defmodule AgenticAssistantPlatformVe.Operations.OpenRouterModelValidatorTest do
 
   test "real workflow gate rejects a different response model", %{bypass: bypass} do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     model_id = "example/workflow-wrong-response-model"
     response_model = "example/other-model"
     expect_models(bypass, [model_payload(model_id)])
@@ -325,6 +328,7 @@ defmodule AgenticAssistantPlatformVe.Operations.OpenRouterModelValidatorTest do
 
   test "real workflow gate stores wrapped workflow failures safely", %{bypass: bypass} do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     model_id = "example/workflow-safe-failure"
     expect_models(bypass, [model_payload(model_id)])
     expect_endpoints(bypass, model_id, endpoint_payloads())

@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.Operations.AssistantEvaluationTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Ecto.Query
 
@@ -16,6 +16,8 @@ defmodule AgenticAssistantPlatformVe.Operations.AssistantEvaluationTest do
   alias AgenticAssistantPlatformVe.Operations.AssistantEvaluation.Scoring
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants
+
+  setup :restore_runtime_adoption_config
 
   defmodule TenantRouteProvider do
     @behaviour AgenticAssistantPlatformVe.LLM.Provider
@@ -137,6 +139,7 @@ defmodule AgenticAssistantPlatformVe.Operations.AssistantEvaluationTest do
 
   test "run uses the widget-turn path by default" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
 
     prompt_family = %{
       id: "widget_path_smoke",
@@ -171,6 +174,7 @@ defmodule AgenticAssistantPlatformVe.Operations.AssistantEvaluationTest do
 
   test "run can use tenant widget route order instead of a pinned model" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
 
     widget_settings_fixture(scope,
       live_llm_routes: [
@@ -229,6 +233,7 @@ defmodule AgenticAssistantPlatformVe.Operations.AssistantEvaluationTest do
 
   test "run reports route diagnostics when tenant route order falls back" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
 
     widget_settings_fixture(scope,
       live_llm_routes: [

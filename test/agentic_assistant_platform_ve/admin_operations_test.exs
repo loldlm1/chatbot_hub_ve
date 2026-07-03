@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   alias AgenticAssistantPlatformVe.AdminOperations
   alias AgenticAssistantPlatformVe.AdminOperations.LLMAttemptAudit
@@ -22,6 +22,8 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
   alias AgenticAssistantPlatformVe.Widget
   alias AgenticAssistantPlatformVe.Workers.OpenRouterRouteCleanupWorker
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker
+
+  setup :restore_runtime_adoption_config
 
   test "tenant summaries are scoped and do not return message content" do
     scope = scope_fixture()
@@ -195,6 +197,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
 
   test "activity summary exposes safe workflow-step diagnostics without transcript content" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -373,6 +376,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
 
   test "turn audit exposes linked redacted context, workflow steps, attempts, and usage" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -409,6 +413,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
 
   test "chat session audit groups transcript, turns, attempts, memory, and analytics by chat id" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =
@@ -488,6 +493,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperationsTest do
 
   test "turn audit exposes exact safe prompt manifests captured per attempt" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     assert {:ok, %{turn: turn}} =

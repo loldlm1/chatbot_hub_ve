@@ -28,6 +28,7 @@ defmodule AgenticAssistantPlatformVeWeb.ConnCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
+      import AgenticAssistantPlatformVe.DataCase
       import AgenticAssistantPlatformVeWeb.ConnCase
       import AgenticAssistantPlatformVe.AccountsFixtures
       import AgenticAssistantPlatformVe.ApiKeysFixtures

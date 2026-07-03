@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
 
@@ -9,6 +9,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
   alias AgenticAssistantPlatformVe.LLM.Usage
 
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   test "planner fast path stores a planner-only answer through injected runtime operations" do
     test_pid = self()
@@ -97,6 +98,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers retry fallback-model planner contract failures on the primary model" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -165,6 +167,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers retry primary-model planner contract failures once" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -224,6 +227,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers retry planner fast paths with unsupported grounded claims" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -290,6 +294,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planner fast-path purchase and store-policy claims route to final-answer LLM" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -376,6 +381,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers advance to next tenant route after planner primary retry fails" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     route_ids = ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"]
@@ -465,6 +471,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers retry OpenRouter planner query-required contract failures once" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -522,6 +529,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.PlannerPhaseTest do
 
   test "planned answers retry malformed OpenRouter planner contracts once" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->

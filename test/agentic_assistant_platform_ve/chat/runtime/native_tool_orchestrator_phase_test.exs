@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
 
@@ -10,9 +10,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
   alias AgenticAssistantPlatformVe.LLM.Usage
 
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   test "OpenRouter native workflow completes simple turns from planner only" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -42,6 +44,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
 
   test "OpenRouter tool stop text becomes internal conclusion before planner clarification" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -127,6 +130,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
 
   test "OpenRouter terminal planner sees tool round limit when the cap is reached" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -197,6 +201,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
 
   test "OpenRouter tool failure preserves planner success and links the failed phase to planner state" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, opts ->
@@ -251,6 +256,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
 
   test "OpenRouter tool calls execute before planner follow-up and strict final answer" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
     setting = connection_setting_fixture(scope)
 
@@ -415,6 +421,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.NativeToolOrchestratorPhaseTes
 
   test "OpenRouter native workflow supports two tool rounds before strict final answer" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
     setting = connection_setting_fixture(scope)
 

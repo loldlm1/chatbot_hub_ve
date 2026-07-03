@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.ChatStreamResponseTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
 
@@ -11,6 +11,7 @@ defmodule AgenticAssistantPlatformVe.ChatStreamResponseTest do
   alias AgenticAssistantPlatformVe.LLM.Usage
 
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   test "respond_to_user_message_stream/4 stores final assistant message after completion" do
     scope = scope_fixture()
@@ -176,6 +177,7 @@ defmodule AgenticAssistantPlatformVe.ChatStreamResponseTest do
 
   test "planned buffered streams include planner-authored tool activity text" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
     product_setting = connection_setting_fixture(scope)
 

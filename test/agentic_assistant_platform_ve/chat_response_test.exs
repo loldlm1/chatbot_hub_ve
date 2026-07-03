@@ -5,7 +5,6 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
   import AgenticAssistantPlatformVe.EcommerceFixtures
 
   alias AgenticAssistantPlatformVe.AgentMemory
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshots
   alias AgenticAssistantPlatformVe.LLM.Attempts
@@ -13,9 +12,6 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
   alias AgenticAssistantPlatformVe.LLM.Response
   alias AgenticAssistantPlatformVe.LLM.Usage
   alias AgenticAssistantPlatformVe.Operations.AssistantEvaluation
-
-  @app :agentic_assistant_platform_ve
-  @runtime_config_key :agentic_workflow_runtime_adoption
 
   setup :verify_on_exit!
   setup :restore_runtime_adoption_config
@@ -1531,45 +1527,5 @@ defmodule AgenticAssistantPlatformVe.ChatResponseTest do
       provider_pacing: false
     ]
     |> Keyword.merge(extra)
-  end
-
-  defp enable_assignment_runtime!(scope) do
-    {:ok, runtime_scope} = RuntimeScope.from_tenant_scope(scope)
-    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
-    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
-
-    assignment_fixture(runtime_scope, version, "storefront",
-      environment: "staging",
-      rollout_scope: "assignment_live"
-    )
-
-    live_provider_eval_fixture(runtime_scope, workflow, version,
-      environment: "staging",
-      rollout_scope: "assignment_live"
-    )
-
-    Application.put_env(@app, @runtime_config_key,
-      enabled: true,
-      strategy: "percentage",
-      percentage: 100,
-      environment: "staging",
-      rollout_scope: "assignment_live"
-    )
-
-    runtime_scope
-  end
-
-  defp restore_runtime_adoption_config(_context) do
-    original = Application.get_env(@app, @runtime_config_key)
-
-    on_exit(fn ->
-      if is_nil(original) do
-        Application.delete_env(@app, @runtime_config_key)
-      else
-        Application.put_env(@app, @runtime_config_key, original)
-      end
-    end)
-
-    :ok
   end
 end

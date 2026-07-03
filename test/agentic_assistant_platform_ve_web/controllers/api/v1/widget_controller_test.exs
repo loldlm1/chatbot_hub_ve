@@ -14,6 +14,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
 
   import AgenticAssistantPlatformVe.EcommerceFixtures
 
+  setup :restore_runtime_adoption_config
+
   describe "widget CORS" do
     test "allows configured tenant origins for preflight requests", %{conn: conn} do
       %{tenant: tenant, origin: origin} = widget_setup()
@@ -1231,6 +1233,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
   defp widget_setup(opts \\ []) do
     tenant = tenant_fixture(Keyword.get(opts, :tenant_attrs, %{}))
     scope = Tenants.scope_for_tenant(tenant)
+    enable_assignment_runtime!(scope)
     origin = Keyword.get(opts, :origin, unique_origin())
     origin_fixture(scope, origin: origin)
     %{api_key: api_key, raw_token: raw_token} = widget_key_fixture(scope)

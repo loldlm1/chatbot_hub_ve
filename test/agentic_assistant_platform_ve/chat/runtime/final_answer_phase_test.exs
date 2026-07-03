@@ -1,5 +1,5 @@
 defmodule AgenticAssistantPlatformVe.Chat.Runtime.FinalAnswerPhaseTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   import Mox
 
@@ -8,9 +8,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.FinalAnswerPhaseTest do
   alias AgenticAssistantPlatformVe.LLM.Usage
 
   setup :verify_on_exit!
+  setup :restore_runtime_adoption_config
 
   test "planned answers retry blank final answer contracts after normalization" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -93,6 +95,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.FinalAnswerPhaseTest do
 
   test "planned answers retry fallback-model final answer contract failures on the primary model" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
@@ -182,6 +185,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.FinalAnswerPhaseTest do
 
   test "planned answers advance to next tenant route after final answer primary retry fails" do
     scope = scope_fixture()
+    enable_assignment_runtime!(scope)
     session = chat_session_fixture(scope)
 
     route_ids = ["openrouter/openai/gpt-oss-120b", "openrouter/openai/gpt-oss-20b"]

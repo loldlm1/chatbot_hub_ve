@@ -198,7 +198,7 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
     assert attempt.metadata["live_eval_run_public_id"] == live_eval.public_id
   end
 
-  test "default-enabled non-allowlisted tenant remains on static runtime before retirement" do
+  test "default-enabled non-allowlisted tenant fails closed after static retirement" do
     tenant = tenant_fixture()
     scope = Tenants.scope_for_tenant(tenant)
     runtime_scope = tenant_runtime_scope_fixture(tenant)
@@ -207,23 +207,7 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
 
     enable_default_runtime_adoption(allowlisted_scope)
 
-    expect(AgenticAssistantPlatformVe.LLM.MockProvider, :complete, fn request, _opts ->
-      assert request.metadata["workflow_phase"] == "planner"
-      refute Map.has_key?(request.metadata, "workflow_runtime_source")
-      refute Map.has_key?(request.metadata, "assignment_public_id")
-      refute Map.has_key?(request.metadata, "rollout_scope")
-
-      {:ok,
-       %Response{
-         content:
-           planner_content("answer_now", "none", "", "Hola, dime que necesitas y te ayudo."),
-         provider: "mock",
-         model: request.model,
-         usage: Usage.new(%{input_tokens: 12, output_tokens: 8})
-       }}
-    end)
-
-    assert {:ok, result} =
+    assert {:error, %{attempts: [], reason: %Error{} = error}} =
              Chat.respond_to_user_message(scope, session.public_id, "Hola",
                workflow_contract: "planned_tool_answer",
                llm_opts: [
@@ -234,12 +218,16 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
                ]
              )
 
-    assert result.assistant_message.content_redacted =~ "Hola"
-    assert [attempt] = Attempts.list_for_session(scope, session)
-    assert attempt.status == "succeeded"
-    refute Map.has_key?(attempt.metadata, "workflow_runtime_source")
-    refute Map.has_key?(attempt.metadata, "assignment_public_id")
-    refute Map.has_key?(attempt.metadata, "rollout_scope")
+    assert error.type == :provider_unavailable
+    assert error.message == "Assignment-backed workflow unavailable"
+    assert error.metadata["runtime_failure"] == "not_allowlisted"
+    assert error.metadata["workflow_runtime_source"] == "assignment"
+
+    assert get_in(error.metadata, ["agentic_workflow_runtime", "blocked_reason"]) ==
+             "not_allowlisted"
+
+    assert Attempts.list_for_session(scope, session) == []
+    assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
     assert runtime_scope.tenant_public_id != allowlisted_scope.tenant_public_id
   end
 
