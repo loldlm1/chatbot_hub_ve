@@ -979,7 +979,7 @@ Phase 69 must not:
 
 ### Phase 70: Next.js Storefront Default Evidence And Static Retirement
 
-Status: planned. This should be an execution phase, not a documentation-only
+Status: in progress. This should be an execution phase, not a documentation-only
 follow-up. Detailed child plan:
 `docs/archive/phase-70-nextjs-storefront-default-runtime-evidence-static-retirement-plan.md`
 

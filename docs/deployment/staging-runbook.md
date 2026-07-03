@@ -5,7 +5,10 @@ with Kamal and validates the staging e-commerce to platform integration path.
 
 The first staging deployment intentionally uses raw HTTP `IP:PORT`:
 
-- E-commerce staging origin: `http://82.39.186.26:34159`
+- Rails/Spree admin, Store API, media, checkout/payment, and contract origin:
+  `http://82.39.186.26:34159`
+- Public customer storefront and active widget QA target:
+  `http://82.39.186.26:34161/ve/es`
 - Agentic Assistant Platform VE staging target: `http://82.39.186.26:34160`
 - Deploy user: `admin@82.39.186.26`
 - Image: `ghcr.io/loldlm1/agentic_assistant_platform_ve`
@@ -390,10 +393,10 @@ Initial development staging thresholds:
 - critical public widget/API contract regressions: `0`
 
 Run a public contract smoke after canary traffic is observed. Use the public
-widget shell smoke when the Rails storefront fixture is available:
+widget shell smoke against the current Next.js storefront:
 
 ```bash
-BASE_URL=http://82.39.186.26:34159 \
+BASE_URL=http://82.39.186.26:34161/ve/es \
 PLATFORM_URL=http://82.39.186.26:34160 \
 TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
 npm --prefix .qa/web exec playwright test \
@@ -557,10 +560,10 @@ mix agentic_assistant_platform_ve.phase69.default_ready \
 ```
 
 Run a pre-flip public widget smoke before enabling default adoption. The
-non-provider shell smoke must pass:
+non-provider shell smoke must pass against the current Next.js storefront:
 
 ```bash
-BASE_URL=http://82.39.186.26:34159 \
+BASE_URL=http://82.39.186.26:34161/ve/es \
 PLATFORM_URL=http://82.39.186.26:34160 \
 TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
 npm --prefix .qa/web exec playwright test \
@@ -575,7 +578,7 @@ credentials and admin QA env are intentionally available:
 ```bash
 PHASE51_STAGING_CORRELATION=true \
 WIDGET_TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
-WIDGET_ORIGIN=http://82.39.186.26:34159 \
+WIDGET_ORIGIN=http://82.39.186.26:34161/ve/es \
 PLATFORM_URL=http://82.39.186.26:34160 \
 npm --prefix .qa/web run test:admin-staging-correlation
 ```
@@ -610,8 +613,9 @@ Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_ad
 ```
 
 Run the post-flip public widget smoke and exactly one bounded real widget LLM
-attempt again. The public contract must remain stable, and the post-flip
-attempt, audit, and workflow-step metadata must include:
+attempt again against the same Next.js storefront. The public contract must
+remain stable, and the post-flip attempt, audit, and workflow-step metadata
+must include:
 
 - `workflow_runtime_source: "assignment"`
 - `rollout_scope: "assignment_default"`

@@ -4,7 +4,7 @@ const LIVE_STAGING = process.env.PHASE51_STAGING_CORRELATION === "true";
 const STORE_URL =
   process.env.WIDGET_ORIGIN ||
   process.env.STOREFRONT_URL ||
-  "http://82.39.186.26:34159";
+  "http://82.39.186.26:34161/ve/es";
 const PLATFORM_URL = process.env.PLATFORM_URL || "http://82.39.186.26:34160";
 const TENANT_PUBLIC_ID =
   process.env.WIDGET_TENANT_PUBLIC_ID ||

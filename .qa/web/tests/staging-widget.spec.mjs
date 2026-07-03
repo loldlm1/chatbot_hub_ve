@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "http://82.39.186.26:34159/";
+const BASE_URL = process.env.BASE_URL || "http://82.39.186.26:34161/ve/es";
 const PLATFORM_URL = process.env.PLATFORM_URL || "http://82.39.186.26:34160";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_b_4zorHBybq1pf-v";
 const RESTORE_SESSION_ID = process.env.RESTORE_SESSION_ID || "";
+const CURRENT_CLEARANCE_SELECTOR =
+  "[data-agentic-assistant-platform-clearance]";
+const CURRENT_PROTECTED_CONTENT_SELECTOR =
+  "[data-agentic-assistant-platform-protected-content]";
 
 const iframeLocator = (page) => page.locator('iframe[src*="/widget/v1/frame"]');
 const frameLocator = (page) =>
@@ -18,7 +22,12 @@ async function boxFor(locator) {
 async function scrollToFirstClearanceTarget(page, target) {
   await page.evaluate((targetName) => {
     document
-      .querySelector(`[data-agentic-assistant-platform-clearance-target="${targetName}"]`)
+      .querySelector(
+        [
+          `[data-agentic-assistant-platform-clearance="${targetName}"]`,
+          `[data-agentic-assistant-platform-clearance-target="${targetName}"]`,
+        ].join(","),
+      )
       ?.scrollIntoView({ block: "end", inline: "nearest" });
   }, target);
   await page.waitForTimeout(350);
@@ -66,11 +75,23 @@ async function expectDockedBottomRight(page, label) {
 
 async function installFixedCartBlocker(page) {
   await page.evaluate(() => {
-    window.history.pushState({}, "", "/cart?aapv_overlap_smoke=1");
+    document.body.dataset.aapvOverlapPreviousPath = [
+      window.location.pathname,
+      window.location.search,
+      window.location.hash,
+    ].join("");
+
+    const segments = window.location.pathname.split("/").filter(Boolean);
+    const prefix =
+      segments.length >= 2 ? `/${segments[0]}/${segments[1]}` : "";
+
+    window.history.pushState({}, "", `${prefix}/cart?aapv_overlap_smoke=1`);
 
     const blocker = document.createElement("button");
+    blocker.dataset.agenticAssistantPlatformClearance = "cart-checkout";
     blocker.dataset.agenticAssistantPlatformClearanceTarget = "cart-checkout";
     blocker.dataset.agenticAssistantPlatformClearancePriority = "hard";
+    blocker.dataset.agenticAssistantPlatformProtectedContent = "cart-checkout";
     blocker.textContent = "Checkout";
     blocker.style.position = "fixed";
     blocker.style.right = "0";
@@ -88,8 +109,48 @@ async function removeFixedCartBlocker(page) {
     document
       .querySelector("[data-aapv-overlap-smoke='cart-checkout']")
       ?.remove();
-    window.history.pushState({}, "", "/");
+
+    const previousPath = document.body.dataset.aapvOverlapPreviousPath || "/";
+    delete document.body.dataset.aapvOverlapPreviousPath;
+    window.history.pushState({}, "", previousPath);
   });
+}
+
+async function scriptWidgetPolicy(page) {
+  const script = page.locator('script[src*="/widget/v1/embed.js"]');
+
+  return await script.evaluate((element) => ({
+    clearanceSelector: element.getAttribute("data-clearance-selector") || "",
+    protectedContentSelector:
+      element.getAttribute("data-protected-content-selector") || "",
+    clearancePolicy: element.getAttribute("data-clearance-policy") || "",
+  }));
+}
+
+async function boxesOverlap(firstLocator, secondLocator) {
+  const [first, second] = await Promise.all([
+    firstLocator.boundingBox(),
+    secondLocator.boundingBox(),
+  ]);
+
+  expect(first).toBeTruthy();
+  expect(second).toBeTruthy();
+
+  const width =
+    Math.min(first.x + first.width, second.x + second.width) -
+    Math.max(first.x, second.x);
+  const height =
+    Math.min(first.y + first.height, second.y + second.height) -
+    Math.max(first.y, second.y);
+
+  return width > 4 && height > 4;
+}
+
+async function closeWidgetPanel(page) {
+  await page.evaluate(() => {
+    window.AgenticAssistantPlatformVeWidget?.close?.();
+  });
+  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
 }
 
 function recordWidgetImageFailures(page) {
@@ -290,8 +351,7 @@ test("staging storefront renders a healthy Platform widget shell", async ({
   await expect(iframeLocator(page)).toHaveCount(1);
   await expect(frameLocator(page).locator(".aapv-panel")).toBeVisible();
 
-  await frameLocator(page).locator("[data-action='close']").click();
-  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
+  await closeWidgetPanel(page);
   await expect
     .poll(async () => (await boxFor(iframeLocator(page))).width, {
       message: "close returns to compact shell",
@@ -303,7 +363,7 @@ test("staging storefront renders a healthy Platform widget shell", async ({
   ).toBeLessThanOrEqual(96);
 });
 
-test("staging widget keeps catalog stable and hides compact cart overlap", async ({
+test("staging widget keeps catalog stable and honors clearance policy", async ({
   page,
 }) => {
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
@@ -312,16 +372,17 @@ test("staging widget keeps catalog stable and hides compact cart overlap", async
   await expect(script).toHaveCount(1);
   await expect(script).toHaveAttribute(
     "data-clearance-selector",
-    /data-agentic-assistant-platform-clearance-target/,
+    CURRENT_CLEARANCE_SELECTOR,
   );
   await expect(script).toHaveAttribute(
     "data-protected-content-selector",
-    /data-agentic-assistant-platform-protected-content/,
+    CURRENT_PROTECTED_CONTENT_SELECTOR,
   );
   await expect(script).toHaveAttribute(
     "data-clearance-policy",
-    "ecommerce-compact-hide-v3",
+    /^(ecommerce-stable-v2|ecommerce-compact-hide-v3)$/,
   );
+  const widgetPolicy = await scriptWidgetPolicy(page);
 
   await expect(iframeLocator(page)).toBeVisible();
   await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
@@ -339,16 +400,40 @@ test("staging widget keeps catalog stable and hides compact cart overlap", async
     await widgetVisibility(page),
     "open panel ignores host clearance targets",
   ).toMatchObject({ visibility: "visible" });
-  await frameLocator(page).locator("[data-action='close']").click();
-  await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
+  await closeWidgetPanel(page);
 
   await installFixedCartBlocker(page);
+  await expect(page.locator(CURRENT_CLEARANCE_SELECTOR).first()).toBeVisible();
+  await expect(
+    page.locator(CURRENT_PROTECTED_CONTENT_SELECTOR).first(),
+  ).toBeVisible();
   await expect(iframeLocator(page)).toHaveCount(1);
-  await expect
-    .poll(async () => (await widgetVisibility(page)).visibility, {
-      message: "compact launcher hides when it overlaps cart checkout",
-    })
-    .toBe("hidden");
+
+  if (widgetPolicy.clearancePolicy === "ecommerce-compact-hide-v3") {
+    await expect
+      .poll(async () => (await widgetVisibility(page)).visibility, {
+        message: "compact launcher hides when it overlaps cart checkout",
+      })
+      .toBe("hidden");
+  } else {
+    await expect
+      .poll(async () => (await widgetVisibility(page)).visibility, {
+        message: "stable launcher stays visible near cart checkout",
+      })
+      .toBe("visible");
+    await expect
+      .poll(
+        async () =>
+          boxesOverlap(
+            iframeLocator(page),
+            page.locator("[data-aapv-overlap-smoke='cart-checkout']"),
+          ),
+        {
+          message: "stable launcher avoids hard protected cart checkout region",
+        },
+      )
+      .toBe(false);
+  }
 
   await removeFixedCartBlocker(page);
   await expect
