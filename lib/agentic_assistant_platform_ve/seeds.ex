@@ -9,8 +9,16 @@ defmodule AgenticAssistantPlatformVe.Seeds do
 
   import Ecto.Query
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalRun
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Templates.PlannedToolAnswer
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
   alias AgenticAssistantPlatformVe.ApiKeys
   alias AgenticAssistantPlatformVe.Assistants
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Assistants.KnowledgeScope
   alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Ecommerce.ConnectionSetting
@@ -92,6 +100,11 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   @phase56_default_base_url "http://82.39.186.26:34159"
   @phase56_default_public_storefront_base_url "http://82.39.186.26:34161/ve/es"
   @phase56_runtime_env_var "SPREE_STORE_TOKEN"
+  @phase67_seed_contract "phase67_planned_tool_answer_workflow_bootstrap"
+  @phase67_default_environment "staging"
+  @phase67_default_rollout_scope "assignment_live"
+  @phase67_surface "storefront"
+  @phase67_eval_suite_ref "workflow_eval.planned_tool_answer.required_v1"
 
   @static_models [
     %{
@@ -329,6 +342,26 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  def phase67_workflow_bootstrap(opts \\ []) do
+    opts = Keyword.new(opts)
+    {:ok, _started} = Application.ensure_all_started(@app)
+
+    with {:ok, %Tenant{} = tenant} <- phase67_tenant(opts),
+         scope = Tenants.scope_for_tenant(tenant),
+         {:ok, %Scope{} = scope} <- Tenants.ensure_active_scope(scope),
+         {:ok, %RuntimeScope{} = runtime_scope} <- RuntimeScope.from_tenant(tenant),
+         {:ok, setup} <- do_phase67_workflow_bootstrap(scope, runtime_scope, opts) do
+      {:ok, %{phase67_workflow_bootstrap: setup}}
+    end
+  end
+
+  def phase67_workflow_bootstrap!(opts \\ []) do
+    case phase67_workflow_bootstrap(opts) do
+      {:ok, summary} -> summary
+      {:error, reason} -> raise format_error(reason)
+    end
+  end
+
   def print_summary({:ok, summary}), do: print_summary(summary)
 
   def print_summary(%{} = summary) do
@@ -387,6 +420,357 @@ defmodule AgenticAssistantPlatformVe.Seeds do
 
     :ok
   end
+
+  def print_phase67_workflow_bootstrap_summary({:ok, summary}),
+    do: print_phase67_workflow_bootstrap_summary(summary)
+
+  def print_phase67_workflow_bootstrap_summary(%{phase67_workflow_bootstrap: setup}) do
+    IO.puts("Phase 67 workflow bootstrap summary:")
+    IO.puts("  tenant.public_id: #{setup.tenant_public_id}")
+    IO.puts("  assistant.public_id: #{setup.assistant_public_id}")
+    IO.puts("  workflow.key: #{setup.workflow_key}")
+    IO.puts("  workflow.public_id: #{setup.workflow_public_id}")
+    IO.puts("  workflow.status: #{setup.workflow_status}")
+    IO.puts("  workflow_version.public_id: #{setup.workflow_version_public_id}")
+    IO.puts("  workflow_version.number: #{setup.workflow_version_number}")
+    IO.puts("  workflow_version.status: #{setup.workflow_version_status}")
+    IO.puts("  eval_run.public_id: #{setup.eval_run_public_id || "none"}")
+    IO.puts("  eval_run.status: #{setup.eval_run_status}")
+    IO.puts("  gate_decision.public_id: #{setup.gate_decision_public_id || "none"}")
+    IO.puts("  gate_decision.decision: #{setup.gate_decision || "none"}")
+    IO.puts("  assignment.public_id: #{setup.assignment_public_id || "none"}")
+    IO.puts("  assignment.status: #{setup.assignment_status}")
+    IO.puts("  environment: #{setup.environment}")
+    IO.puts("  rollout_scope: #{setup.rollout_scope}")
+    IO.puts("  graph_hash: #{setup.graph_hash}")
+    IO.puts("  compiled_hash: #{setup.compiled_hash}")
+
+    :ok
+  end
+
+  defp do_phase67_workflow_bootstrap(%Scope{} = scope, %RuntimeScope{} = runtime_scope, opts) do
+    environment = phase67_option(opts, :environment, @phase67_default_environment)
+    rollout_scope = phase67_option(opts, :rollout_scope, @phase67_default_rollout_scope)
+    activate? = Keyword.get(opts, :activate, false) == true
+    verify_only? = Keyword.get(opts, :verify_only, false) == true
+    bundle = PlannedToolAnswer.source_bundle()
+
+    with {:ok, workflow, workflow_status} <- ensure_phase67_workflow(scope, bundle, verify_only?),
+         {:ok, version, version_status} <-
+           ensure_phase67_version(scope, workflow, bundle, verify_only?),
+         {:ok, eval_run, eval_status} <-
+           ensure_phase67_eval(scope, workflow, version, environment, rollout_scope, verify_only?),
+         {:ok, gate_decision, gate_status} <-
+           ensure_phase67_gate(
+             runtime_scope,
+             workflow,
+             version,
+             environment,
+             rollout_scope,
+             verify_only?
+           ),
+         {:ok, assignment, assignment_status} <-
+           maybe_activate_phase67_assignment(
+             runtime_scope,
+             version,
+             environment,
+             rollout_scope,
+             activate?
+           ) do
+      {:ok,
+       phase67_summary(
+         runtime_scope,
+         workflow,
+         workflow_status,
+         version,
+         version_status,
+         eval_run,
+         eval_status,
+         gate_decision,
+         gate_status,
+         assignment,
+         assignment_status,
+         environment,
+         rollout_scope
+       )}
+    end
+  end
+
+  defp phase67_tenant(opts) do
+    case phase67_option(opts, :tenant_public_id, nil) do
+      public_id when is_binary(public_id) and public_id != "" ->
+        case Tenants.get_tenant_by_public_id(public_id) do
+          %Tenant{} = tenant -> {:ok, tenant}
+          nil -> {:error, :tenant_not_found}
+        end
+
+      _missing ->
+        {:error, :tenant_public_id_required}
+    end
+  end
+
+  defp ensure_phase67_workflow(%Scope{} = scope, bundle, verify_only?) do
+    case AgenticWorkflows.list_workflows(scope, key: bundle.workflow_key) do
+      [%Workflow{} = workflow | _rest] ->
+        {:ok, workflow, "existing"}
+
+      [] when verify_only? ->
+        {:error, :workflow_not_found}
+
+      [] ->
+        case AgenticWorkflows.create_workflow(scope, PlannedToolAnswer.workflow_attrs()) do
+          {:ok, %Workflow{} = workflow} -> {:ok, workflow, "created"}
+          {:error, _reason} = error -> error
+        end
+    end
+  end
+
+  defp ensure_phase67_version(%Scope{} = scope, %Workflow{} = workflow, bundle, verify_only?) do
+    latest_version =
+      scope
+      |> AgenticWorkflows.list_versions(workflow, limit: 1)
+      |> List.first()
+
+    cond do
+      phase67_version_matches?(latest_version, bundle) ->
+        {:ok, latest_version, "existing"}
+
+      verify_only? ->
+        {:error, :workflow_version_not_found}
+
+      true ->
+        attrs = PlannedToolAnswer.version_attrs()
+
+        case AgenticWorkflows.validate_and_create_version(scope, workflow, attrs) do
+          {:ok, %WorkflowVersion{} = version} -> {:ok, version, "created"}
+          {:error, _reason} = error -> error
+        end
+    end
+  end
+
+  defp phase67_version_matches?(%WorkflowVersion{} = version, bundle) do
+    version.validation_status == "valid" and
+      version.graph_hash == bundle.graph_hash and
+      version.sidecar_hash == bundle.sidecar_hash and
+      version.compiled_hash == bundle.compiled_hash
+  end
+
+  defp phase67_version_matches?(_version, _bundle), do: false
+
+  defp ensure_phase67_eval(scope, workflow, version, environment, rollout_scope, verify_only?) do
+    case latest_phase67_eval(scope, workflow, version, environment, rollout_scope) do
+      %EvalRun{} = eval_run ->
+        {:ok, eval_run, "existing"}
+
+      nil when verify_only? ->
+        {:error, :eval_run_not_found}
+
+      nil ->
+        AgenticWorkflows.run_eval_suite(scope, workflow, version, @phase67_eval_suite_ref,
+          assistant_surface: @phase67_surface,
+          environment: environment,
+          rollout_scope: rollout_scope
+        )
+        |> case do
+          {:ok, %EvalRun{} = eval_run} -> {:ok, eval_run, "created"}
+          {:error, _reason} = error -> error
+        end
+    end
+  end
+
+  defp latest_phase67_eval(scope, workflow, version, environment, rollout_scope) do
+    case AgenticWorkflows.latest_eval_run(scope, workflow, version,
+           assistant_surface: @phase67_surface,
+           environment: environment,
+           rollout_scope: rollout_scope,
+           suite_ref: @phase67_eval_suite_ref,
+           runner: "deterministic_shadow",
+           status: "completed"
+         ) do
+      %EvalRun{conclusion: "passed"} = eval_run -> eval_run
+      _other -> nil
+    end
+  end
+
+  defp ensure_phase67_gate(
+         runtime_scope,
+         workflow,
+         version,
+         environment,
+         rollout_scope,
+         verify_only?
+       ) do
+    case latest_phase67_gate(runtime_scope, workflow, version, environment, rollout_scope) do
+      %GateDecision{} = gate_decision ->
+        {:ok, gate_decision, "existing"}
+
+      nil when verify_only? ->
+        {:error, :gate_decision_not_found}
+
+      nil ->
+        case AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, @phase67_surface,
+               environment: environment,
+               rollout_scope: rollout_scope
+             ) do
+          {:ok, %GateDecision{} = gate_decision} -> {:ok, gate_decision, "created"}
+          {:error, _reason} = error -> error
+        end
+    end
+  end
+
+  defp latest_phase67_gate(runtime_scope, workflow, version, environment, rollout_scope) do
+    case latest_phase67_gate_query(runtime_scope, workflow, version, environment, rollout_scope) do
+      %GateDecision{decision: "passed"} = gate_decision ->
+        gate_decision
+
+      _other ->
+        nil
+    end
+  end
+
+  defp latest_phase67_gate_query(
+         %RuntimeScope{scope_type: "tenant"} = runtime_scope,
+         %Workflow{} = workflow,
+         %WorkflowVersion{} = version,
+         environment,
+         rollout_scope
+       ) do
+    GateDecision
+    |> where([decision], decision.owner_scope_type == "tenant")
+    |> where([decision], decision.tenant_id == ^runtime_scope.tenant_id)
+    |> where([decision], decision.agentic_workflow_id == ^workflow.id)
+    |> where([decision], decision.agentic_workflow_version_id == ^version.id)
+    |> where([decision], decision.assistant_surface == @phase67_surface)
+    |> where([decision], decision.environment == ^environment)
+    |> where([decision], decision.rollout_scope == ^rollout_scope)
+    |> order_by([decision], desc: decision.inserted_at, desc: decision.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  defp latest_phase67_gate_query(
+         _runtime_scope,
+         _workflow,
+         _version,
+         _environment,
+         _rollout_scope
+       ),
+       do: nil
+
+  defp maybe_activate_phase67_assignment(
+         %RuntimeScope{} = runtime_scope,
+         %WorkflowVersion{} = version,
+         environment,
+         rollout_scope,
+         true
+       ) do
+    case AgenticWorkflows.active_assignment_summary(runtime_scope, @phase67_surface, environment,
+           rollout_scope: rollout_scope
+         ) do
+      {:ok, %Assignment{agentic_workflow_version_id: version_id} = assignment}
+      when version_id == version.id ->
+        {:ok, assignment, "existing"}
+
+      {:ok, %Assignment{}} ->
+        activate_phase67_assignment(runtime_scope, version, environment, rollout_scope)
+
+      {:error, :not_found} ->
+        activate_phase67_assignment(runtime_scope, version, environment, rollout_scope)
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  defp maybe_activate_phase67_assignment(
+         %RuntimeScope{} = runtime_scope,
+         _version,
+         environment,
+         rollout_scope,
+         false
+       ) do
+    case AgenticWorkflows.active_assignment_summary(runtime_scope, @phase67_surface, environment,
+           rollout_scope: rollout_scope
+         ) do
+      {:ok, %Assignment{} = assignment} -> {:ok, assignment, "already_active"}
+      {:error, :not_found} -> {:ok, nil, "not_activated"}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp activate_phase67_assignment(runtime_scope, version, environment, rollout_scope) do
+    case AgenticWorkflows.activate_version(runtime_scope, version, @phase67_surface,
+           environment: environment,
+           rollout_scope: rollout_scope,
+           activation_reason: "initial",
+           metadata: %{
+             "source" => @phase67_seed_contract,
+             "runtime_adoption_scope" => rollout_scope
+           }
+         ) do
+      {:ok, %Assignment{} = assignment} -> {:ok, assignment, "activated"}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp phase67_summary(
+         runtime_scope,
+         workflow,
+         workflow_status,
+         version,
+         version_status,
+         eval_run,
+         eval_status,
+         gate_decision,
+         gate_status,
+         assignment,
+         assignment_status,
+         environment,
+         rollout_scope
+       ) do
+    %{
+      seed_contract: @phase67_seed_contract,
+      tenant_public_id: runtime_scope.tenant_public_id,
+      assistant_public_id: runtime_scope.assistant_public_id,
+      workflow_key: workflow.key,
+      workflow_public_id: workflow.public_id,
+      workflow_status: workflow_status,
+      workflow_version_public_id: version.public_id,
+      workflow_version_number: version.version_number,
+      workflow_version_status: version_status,
+      eval_run_public_id: public_id(eval_run),
+      eval_run_status: eval_status,
+      gate_decision_public_id: public_id(gate_decision),
+      gate_decision: if(gate_decision, do: gate_decision.decision),
+      gate_decision_status: gate_status,
+      assignment_public_id: public_id(assignment),
+      assignment_status: assignment_status,
+      environment: environment,
+      rollout_scope: rollout_scope,
+      graph_hash: version.graph_hash,
+      sidecar_hash: version.sidecar_hash,
+      compiled_hash: version.compiled_hash,
+      activation_status: assignment_status
+    }
+  end
+
+  defp public_id(%{public_id: public_id}) when is_binary(public_id), do: public_id
+  defp public_id(_record), do: nil
+
+  defp phase67_option(opts, key, default) when is_list(opts) do
+    opts
+    |> Keyword.get(key, default)
+    |> normalize_phase67_string(default)
+  end
+
+  defp normalize_phase67_string(value, default) when is_binary(value) do
+    case String.trim(value) do
+      "" -> default
+      trimmed -> trimmed
+    end
+  end
+
+  defp normalize_phase67_string(value, _default), do: value
 
   defp seed_model(attrs, now) do
     attrs = model_attrs(attrs, now)

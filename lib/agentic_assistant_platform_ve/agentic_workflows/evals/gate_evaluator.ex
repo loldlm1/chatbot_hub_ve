@@ -23,6 +23,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluator do
       decision(policy, version, eval_run, surface, environment, rollout_scope)
 
     attrs = %{
+      assistant_surface: surface,
+      environment: environment,
+      rollout_scope: rollout_scope,
       gate_policy_ref: policy.ref,
       gate_mode: policy.gate_mode,
       status: status,

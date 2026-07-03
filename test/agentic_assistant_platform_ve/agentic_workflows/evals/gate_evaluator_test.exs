@@ -10,10 +10,16 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateEvaluatorTest do
     version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
 
     assert {:ok, gate_decision} =
-             AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, "storefront")
+             AgenticWorkflows.evaluate_activation_gate(runtime_scope, version, "storefront",
+               environment: "staging",
+               rollout_scope: "assignment_live"
+             )
 
     assert gate_decision.decision == "missing_eval"
     assert gate_decision.status == "blocked"
+    assert gate_decision.assistant_surface == "storefront"
+    assert gate_decision.environment == "staging"
+    assert gate_decision.rollout_scope == "assignment_live"
     assert gate_decision.reason_codes == ["required_eval_missing"]
     assert gate_decision.stale == false
     assert ArtifactSafety.safe?(gate_decision.metadata)
