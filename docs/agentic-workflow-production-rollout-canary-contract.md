@@ -307,18 +307,24 @@ the current storefront workflow, operators must verify:
 
 - Phase 67 bootstrap verified the workflow, version, assignment, deterministic
   eval run, and gate decision.
-- Deterministic required eval gate passed.
-- Live-provider readiness eval passed.
+- Deterministic required eval gate passed for the same owner, assistant
+  surface, environment, rollout scope, workflow version, and hashes.
+- Mandatory live-provider readiness eval passed using real staging LLM attempts.
 - Canary config selected only the intended trusted tenant or assistant scope.
-- Observation threshold met.
+- Observation threshold met for the configured minimum canary turn sample.
 - Rollback trigger evaluator returned `ready`.
-- Activation kill switch is clear.
-- Public widget/API contract smoke passed.
+- Activation kill switch status is clear.
+- Public widget smoke or API smoke passed with no critical public contract
+  regression.
+- Safe audit review shows no unsafe metadata findings and no forbidden data
+  classes: raw prompts, raw messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private
+  screenshots, hidden reasoning, or unrestricted logs.
 - Immediate rollback by disabling `:agentic_workflow_runtime_adoption` is
-  documented and rehearsable.
+  documented and tested or rehearsed.
 - Persisted assignment rollback target exists only if compatible known-good
-  evidence exists.
-- Safe audit review shows no forbidden data classes.
+  passing eval evidence exists.
+- Broad default migration remains deferred to a later phase.
 
 ## Phase 69 Handoff
 

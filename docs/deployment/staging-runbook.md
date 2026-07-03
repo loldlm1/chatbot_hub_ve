@@ -259,6 +259,233 @@ disabling `:agentic_workflow_runtime_adoption` first for immediate mitigation,
 then roll the persisted assignment back if assignment-backed staging traffic
 will be re-enabled.
 
+## Phase 68 Staging Canary Rollout Drill
+
+Phase 68 validates assignment-backed `planned_tool_answer` execution as
+production-ready in staging only. It does not flip the broad default runtime:
+unselected traffic stays on the static `planned_tool_answer` runtime.
+
+Use one trusted tenant storefront scope. Do not paste raw widget tokens,
+integration tokens, admin tokens, provider keys, customer messages, prompt
+bodies, provider request or response bodies, tool arguments, tool results,
+token digests, authorization headers, screenshots with private data, hidden
+reasoning, or unrestricted logs into docs, shell history, screenshots, traces,
+or audit notes.
+
+Set the target tenant and observation threshold in the operator shell:
+
+```bash
+TENANT_PUBLIC_ID=ten_...
+PHASE68_MIN_CANARY_TURNS=10
+```
+
+Start by verifying the Phase 67 workflow bootstrap for the Phase 68 canary
+rollout scope:
+
+```bash
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary \
+  --verify-only
+```
+
+If verify-only reports a missing workflow, version, deterministic eval, gate,
+or assignment, bootstrap and activate the same canary scope:
+
+```bash
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary
+
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary \
+  --activate
+```
+
+The deterministic gate must show `gate_decision.decision: passed`,
+`environment: staging`, `rollout_scope: assignment_canary`, and matching
+`graph_hash`, `sidecar_hash`, and `compiled_hash`.
+
+Run the mandatory live-provider readiness eval only when staging provider
+credentials and the target tenant setup are intentionally available. This step
+must perform real live LLM attempts before any operator marks the canary ready:
+
+```bash
+mix agentic_assistant_platform_ve.phase68.live_eval \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary \
+  --run
+```
+
+Use the same task without `--run` to verify existing live-provider evidence
+without spending another provider call:
+
+```bash
+mix agentic_assistant_platform_ve.phase68.live_eval \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary
+```
+
+On the staging VPS, run the live eval through the release only during an
+operator-approved validation window:
+
+```bash
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER TENANT_PUBLIC_ID=$TENANT_PUBLIC_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase68_live_eval(tenant_public_id: System.fetch_env!(\"TENANT_PUBLIC_ID\"), environment: \"staging\", rollout_scope: \"assignment_canary\", run: true) |> AgenticAssistantPlatformVe.Seeds.print_phase68_live_eval_summary()'"
+```
+
+Enable assignment-backed canary selection for exactly the trusted staging
+tenant. This remote-console config is useful for a bounded validation session
+and is cleared by restart unless persisted separately in release config:
+
+```elixir
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: true,
+  strategy: "allowlist",
+  environment: "staging",
+  rollout_scope: "assignment_canary",
+  tenant_public_ids: [System.fetch_env!("TENANT_PUBLIC_ID")],
+  min_live_eval_required: true
+)
+```
+
+Observe the canary with the safe summary command. The observation window is an
+operator-approved shorter staging window plus the configured minimum sample
+threshold, not a fixed 24-hour requirement:
+
+```bash
+mix agentic_assistant_platform_ve.phase68.canary_observe \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_canary \
+  --min-canary-turns "$PHASE68_MIN_CANARY_TURNS" \
+  --max-observation-records 500 \
+  --audit
+```
+
+On the staging VPS:
+
+```bash
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER TENANT_PUBLIC_ID=$TENANT_PUBLIC_ID PHASE68_MIN_CANARY_TURNS=$PHASE68_MIN_CANARY_TURNS bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase68_canary_observe(tenant_public_id: System.fetch_env!(\"TENANT_PUBLIC_ID\"), environment: \"staging\", rollout_scope: \"assignment_canary\", min_canary_turns: String.to_integer(System.get_env(\"PHASE68_MIN_CANARY_TURNS\", \"10\")), max_observation_records: 500, audit: true) |> AgenticAssistantPlatformVe.Seeds.print_phase68_canary_observe_summary()'"
+```
+
+Initial development staging thresholds:
+
+- deterministic eval gate: `passed`
+- live-provider readiness eval: `passed`
+- canary observation: at least `PHASE68_MIN_CANARY_TURNS` safe assignment-backed
+  turns, default `10`
+- rollback recommendation: `ready`
+- activation kill switch: clear
+- unsafe metadata findings: `0`
+- unsupported workflow shape findings: `0`
+- provider request cap breaches: `0`
+- critical public widget/API contract regressions: `0`
+
+Run a public contract smoke after canary traffic is observed. Use the public
+widget shell smoke when the Rails storefront fixture is available:
+
+```bash
+BASE_URL=http://82.39.186.26:34159 \
+PLATFORM_URL=http://82.39.186.26:34160 \
+TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
+npm --prefix .qa/web exec playwright test \
+  tests/staging-widget.spec.mjs \
+  --project=chromium \
+  --reporter=dot
+```
+
+At minimum, verify platform health and the public widget script without
+printing private config:
+
+```bash
+curl -fsS http://82.39.186.26:34160/up
+curl -fsS http://82.39.186.26:34160/widget/v1/embed.js >/tmp/aapv-widget-embed.js
+```
+
+Review only safe audit metadata:
+
+```elixir
+AgenticAssistantPlatformVe.Audit.list_events(
+  action: "runtime.agentic_workflow.canary_observation"
+)
+|> Enum.map(&Map.take(&1.metadata, [
+  "runtime_default",
+  "runtime_source",
+  "workflow_public_id",
+  "workflow_version_public_id",
+  "assignment_public_id",
+  "environment",
+  "rollout_scope",
+  "graph_hash",
+  "sidecar_hash",
+  "compiled_hash",
+  "deterministic_gate",
+  "live_provider_eval",
+  "observation",
+  "counts",
+  "rollback_review"
+]))
+```
+
+Disable canary traffic immediately by deleting or disabling
+`:agentic_workflow_runtime_adoption`:
+
+```elixir
+Application.delete_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption)
+
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: false
+)
+```
+
+If assignment-backed staging traffic will be re-enabled, roll the persisted
+assignment back only to a prior known-good version loaded by trusted
+server-side lookup and backed by compatible passing eval evidence:
+
+```elixir
+AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
+  runtime_scope,
+  prior_known_good_workflow_version,
+  "storefront",
+  environment: "staging",
+  rollout_scope: "assignment_canary",
+  metadata: %{"source" => "phase68_staging_canary_runbook"}
+)
+```
+
+### Phase 68 Staging Readiness Checklist
+
+Complete this checklist before marking assignment-backed execution
+production-ready for the current tenant storefront workflow:
+
+- [ ] Phase 67 bootstrap verify-only passed for `staging.assignment_canary`.
+- [ ] Deterministic required eval gate passed for the selected workflow version.
+- [ ] Mandatory live-provider readiness eval passed using real staging LLM
+  attempts.
+- [ ] Canary runtime config selected only the intended trusted tenant or
+  assistant allowlist.
+- [ ] Observation threshold met for the configured minimum canary turn sample.
+- [ ] Rollback trigger recommendation is `ready`.
+- [ ] Activation kill switch is clear.
+- [ ] Public widget smoke or API smoke passed with no critical public contract
+  regression.
+- [ ] Safe audit review found no unsafe metadata, raw prompts, raw messages,
+  provider payloads, tool payloads, credentials, tokens, token digests,
+  authorization headers, private screenshots, or hidden reasoning.
+- [ ] Immediate rollback by disabling `:agentic_workflow_runtime_adoption` was
+  tested or rehearsed.
+- [ ] Persisted assignment rollback target is known-good and has compatible
+  passing eval evidence, or assignment rollback is explicitly not needed.
+- [ ] Broad default migration remains deferred to a later phase.
+
 ## Phase 55 Rebrand Staging Closeout
 
 Phase 55 removed the old technical namespace and public widget/integration
