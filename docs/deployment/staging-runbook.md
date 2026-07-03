@@ -838,6 +838,35 @@ static runtime. The safe behavior is assignment disable/revocation, assignment
 rollback to a compatible known-good version, activation kill switch, or bounded
 public failure until a fixed default assignment is available.
 
+### Phase 70 Closeout
+
+Phase 70 closed on July 3, 2026 after the static runtime was retired from
+active code/tests and the staging stack was redeployed to
+`292b282b8532874751145f26c6bd261bcb3eac8d`.
+
+Closeout evidence:
+
+- `kamal app boot -d staging --version 292b282b8532874751145f26c6bd261bcb3eac8d`
+  booted a healthy Phoenix staging container on direct port `34160`.
+- `/up` returned `{"status":"ok","app":"agentic_assistant_platform_ve"}`.
+- `kamal app version -d staging` reported
+  `292b282b8532874751145f26c6bd261bcb3eac8d`.
+- Focused runtime validation passed with 62 tests and 0 failures.
+- Static-retirement regression coverage passed with 136 tests and 0 failures.
+- Deterministic Next.js storefront widget smoke passed from `.qa/web` with 4
+  tests passed and 1 expected prerequisite skip.
+- Live-only browser specs stayed opt-in guarded during closeout; accepted live
+  widget evidence remains the bounded Phase 70 Sprint 2 and Sprint 4 evidence.
+- Final local quality gates passed: `mix format --check-formatted`,
+  `mix compile --warnings-as-errors`, `git diff --check`, and
+  `mix precommit` with 1483 tests and 0 failures.
+
+Production `assignment_default` adoption remains disabled and unclaimed by
+Phase 70. The next recommended phase is a production deployment plan with
+production evidence thresholds, observation windows, rollback ownership, client
+readiness checks, and operator approval. Organization catalog runtime migration
+remains separate and must not be bundled into the production rollout plan.
+
 ## Phase 55 Rebrand Staging Closeout
 
 Phase 55 removed the old technical namespace and public widget/integration

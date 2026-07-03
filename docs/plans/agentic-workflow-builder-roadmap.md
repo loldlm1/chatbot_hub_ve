@@ -979,7 +979,7 @@ Phase 69 must not:
 
 ### Phase 70: Next.js Storefront Default Evidence And Static Retirement
 
-Status: in progress. This should be an execution phase, not a documentation-only
+Status: complete on July 3, 2026. This was an execution phase, not a documentation-only
 follow-up. Detailed child plan:
 `docs/archive/phase-70-nextjs-storefront-default-runtime-evidence-static-retirement-plan.md`
 
@@ -1065,6 +1065,13 @@ Current Phase 70 progress:
   `AssignmentBackedPlannedWorkflow` calls that engine directly, and `Chat`
   returns bounded unavailable behavior when assignment-backed adoption is
   disabled or not selected instead of running the retired static wrapper.
+- Sprint 7 closed Phase 70 on July 3, 2026. Phoenix staging was deployed to
+  commit `292b282b8532874751145f26c6bd261bcb3eac8d` and reported healthy.
+  Focused runtime validation passed with 62 tests and 0 failures, the
+  assignment-runtime regression subset passed with 136 tests and 0 failures,
+  deterministic Next.js storefront widget smoke passed with 4 tests and 1
+  expected prerequisite skip, and `mix precommit` passed with 1483 tests and 0
+  failures.
 
 Recommended sprint outline:
 
@@ -1146,6 +1153,15 @@ Phase 70 must not:
 - store raw prompts, raw customer messages, provider payloads, tool payloads,
   credentials, tokens, token digests, authorization headers, private logs,
   hidden reasoning, or private screenshots
+
+Recommended next phase:
+
+- Create a production deployment plan for `assignment_default` adoption. That
+  plan must define production evidence thresholds, observation windows,
+  rollback ownership, client readiness checks, operator approval, and exact
+  stop gates before any production runtime adoption is enabled.
+- Keep organization catalog runtime migration as a separate scoped phase. Do
+  not combine it with production adoption planning.
 
 ## MVP Definition
 

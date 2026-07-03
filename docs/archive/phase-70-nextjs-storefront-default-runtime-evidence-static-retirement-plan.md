@@ -782,8 +782,8 @@ evidence notes, and a clear production-planning handoff.
       switch.
 - [x] Static `PlannedWorkflow` is retired from active runtime and tests only
       after shared-engine extraction and accepted evidence.
-- [ ] Final validation passes or records exact staging-only blockers.
-- [ ] Production rollout remains deferred to a separate plan.
+- [x] Final validation passes or records exact staging-only blockers.
+- [x] Production rollout remains deferred to a separate plan.
 
 ## Potential Risks And Gotchas
 
@@ -949,3 +949,36 @@ authorization headers, hidden reasoning, or private traces.
   `mix compile --warnings-as-errors`, `git diff --check`, and
   `rg -n "Chat\\.Runtime\\.PlannedWorkflow|\\bPlannedWorkflow\\.run|planned_workflow\\.ex" lib test`
   returned no active static wrapper references.
+
+### Sprint 7
+
+- Deployed commit `292b282b8532874751145f26c6bd261bcb3eac8d` to Phoenix
+  staging with the direct-port Kamal sequence. `/up` returned
+  `{"status":"ok","app":"agentic_assistant_platform_ve"}`, and
+  `kamal app version -d staging` reported the same commit.
+- Focused runtime validation passed:
+  `mix test test/agentic_assistant_platform_ve/chat_test.exs test/agentic_assistant_platform_ve/chat_response_test.exs test/agentic_assistant_platform_ve/chat/runtime/planned_tool_answer_engine_test.exs test/agentic_assistant_platform_ve/chat/runtime/assignment_backed_planned_workflow_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/live_assignment_resolver_test.exs`
+  completed with 62 tests and 0 failures.
+- Regression coverage for tests that previously depended on static fallback was
+  aligned with assignment-backed runtime fixtures. The affected subset
+  completed with 136 tests and 0 failures, and `mix precommit` completed with
+  1483 tests and 0 failures.
+- Final deterministic Next.js storefront widget smoke passed from `.qa/web`
+  with `4 passed` and `1 skipped`:
+  `npm exec -- playwright test tests/staging-widget.spec.mjs --project=chromium --reporter=dot`.
+- Live-only browser specs remained guarded by explicit opt-in flags at closeout:
+  `tests/admin-staging-correlation.spec.mjs` and
+  `tests/widget-live-workflow.spec.ts` each reported `1 skipped`. Phase 70
+  uses the accepted bounded live widget evidence from Sprints 2 and 4 instead
+  of spending another provider attempt during closeout.
+- Final local quality gates passed: `mix format --check-formatted`,
+  `mix compile --warnings-as-errors`, `git diff --check`, and
+  `mix precommit`.
+- Production `assignment_default` adoption is not enabled or claimed by this
+  phase. Production rollout requires a separate plan with production evidence
+  thresholds, observation windows, rollback ownership, client readiness, and
+  operator approval.
+- Recommended next phase: production deployment planning for
+  `assignment_default`. Organization catalog runtime migration remains a
+  separate scoped phase and should not be merged into the production rollout
+  plan.
