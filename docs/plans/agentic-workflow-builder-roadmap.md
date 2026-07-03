@@ -1051,10 +1051,13 @@ Current Phase 70 progress:
   `chat_turn_Oz3DCSdluTsL5Kym1Rj8YSWT` and attempt `146`, and safe persisted
   metadata showed `workflow_runtime_source=assignment`,
   `rollout_scope=assignment_default`, and `default_selection=selected`.
-- Sprint 5 observation remains a hard gate before static retirement. The
-  current safe rollback review still reports `provider_error_threshold_exceeded`,
-  so observation, audit review, and rollback rehearsal must pass before Sprint
-  6 starts.
+- Sprint 5 accepted the flipped default state on July 3, 2026. Release
+  `7845f1b6dfdb11465ed9f39253dd8ce9a5445a37` booted healthy with a corrected
+  rollback projection, default observation recorded 11 default turns against a
+  threshold of 10, rollback recommendation was `ready`, safe audit projection
+  passed for default observation/readiness/adoption records, and rollback
+  rehearsal covered config disable, assignment disable, and kill switch paths
+  without changing the final active assignment.
 
 Recommended sprint outline:
 

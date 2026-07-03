@@ -652,10 +652,23 @@ Latest Phase 70 assignment-default flip evidence, 2026-07-03:
   `rollout_scope=assignment_default`, tenant allowlist count `1`, assistant
   allowlist count `0`, `min_live_eval_required=true`, and selected
   `workflow_runtime_source=assignment`.
-- Sprint 5 rollback review is not accepted yet: the current safe review
-  recommends rollback because `provider_error_threshold_exceeded` is present
-  in the observation window. Do not retire the static runtime until Sprint 5
-  observation, audit review, and rollback rehearsal pass.
+- Sprint 5 observation, safe audit review, and rollback rehearsal were
+  accepted on release `7845f1b6dfdb11465ed9f39253dd8ce9a5445a37`. The latest
+  default observation recorded 11 default turns against a threshold of 10,
+  `rollback.recommendation=ready`, and no rollback trigger codes.
+- The latest safe audit projection reported safe metadata/projections for
+  default observation, default readiness, and runtime adoption records. The
+  latest observation counts were `workflow_step_count=28`,
+  `llm_attempt_count=39`, `failed_llm_attempt_count=18`,
+  `provider_error_count=1`, `schema_failure_count=0`,
+  `unsafe_runtime_metadata_count=0`, and
+  `unsupported_workflow_shape_count=0`.
+- Rollback rehearsal restored the accepted final state. Config disable resolved
+  to `workflow_runtime_source=static` with `blocked_reason=adoption_disabled`;
+  transaction-rolled-back assignment disable resolved with
+  `blocked_reason=missing_assignment`; transaction-rolled-back kill switch
+  resolved with `blocked_reason=killed`; active assignment
+  `wfa_9DhUcJ064jbZJ56i` remained active afterward.
 - No raw prompts, raw customer messages, provider payloads, tool payloads,
   credentials, tokens, token digests, authorization headers, private logs,
   screenshots, traces, videos, or hidden reasoning were recorded.
@@ -782,13 +795,13 @@ AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
 - [x] Post-flip public widget smoke passed.
 - [x] Post-flip bounded real widget LLM attempt passed and showed
   assignment-backed default metadata.
-- [ ] Default observation threshold met for `PHASE69_MIN_DEFAULT_TURNS`.
-- [ ] Rollback trigger recommendation is `ready`.
-- [ ] Safe audit review found no unsafe metadata, raw prompts, raw messages,
+- [x] Default observation threshold met for `PHASE69_MIN_DEFAULT_TURNS`.
+- [x] Rollback trigger recommendation is `ready`.
+- [x] Safe audit review found no unsafe metadata, raw prompts, raw messages,
   provider payloads, tool payloads, credentials, tokens, token digests,
   authorization headers, private screenshots, or hidden reasoning.
-- [ ] Immediate config disable was rehearsed.
-- [ ] Assignment disable or rollback target is known and safe.
+- [x] Immediate config disable was rehearsed.
+- [x] Assignment disable or rollback target is known and safe.
 
 ### Phase 69 Static Retirement Stop Gate
 

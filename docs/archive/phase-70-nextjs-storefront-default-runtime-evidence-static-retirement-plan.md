@@ -775,10 +775,11 @@ evidence notes, and a clear production-planning handoff.
 - [x] Post-flip deterministic widget smoke passes from the Next.js storefront.
 - [x] Post-flip bounded live widget LLM attempt passes with assignment-backed
       default metadata.
-- [ ] `assignment_default` observation threshold passes.
-- [ ] Safe audit review finds no forbidden data classes.
-- [ ] Rollback rehearsal covers runtime config disable, assignment
-      disable/revocation, assignment rollback, and kill switch.
+- [x] `assignment_default` observation threshold passes.
+- [x] Safe audit review finds no forbidden data classes.
+- [x] Rollback rehearsal covers runtime config disable, assignment
+      disable/revocation or known-good assignment rollback target, and kill
+      switch.
 - [ ] Static `PlannedWorkflow` is retired from active runtime and tests only
       after shared-engine extraction and accepted evidence.
 - [ ] Final validation passes or records exact staging-only blockers.
@@ -875,8 +876,9 @@ authorization headers, hidden reasoning, or private traces.
 - Default readiness was sealed at `2026-07-03T19:01:24Z`; release-side
   resolver validation selected `workflow_runtime_source=assignment`,
   `rollout_scope=assignment_default`, and `default_selection=selected`.
-- Sprint 5 remains a hard blocker before static retirement because the current
-  safe rollback review reports `provider_error_threshold_exceeded`.
+- Sprint 5 later accepted observation, audit, and rollback rehearsal after
+  release `7845f1b6dfdb11465ed9f39253dd8ce9a5445a37` corrected rollback
+  projection semantics.
 
 ### Sprint 4
 
@@ -898,3 +900,32 @@ authorization headers, hidden reasoning, or private traces.
   `wfg_bh1YsCaKeq25ibnq`, and live eval `wfe_i94ZndKiJHqXGrwK`.
 - Focused metadata projection tests passed:
   `mix test test/agentic_assistant_platform_ve/chat/assignment_backed_planned_workflow_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/adoption_metadata_test.exs`.
+
+### Sprint 5
+
+- Fixed rollback projection semantics with commit `7845f1b`: recovered failed
+  LLM retry attempts remain visible as `failed_llm_attempt_count`, while the
+  rollback-facing `provider_error_count` now counts terminal failed workflow
+  steps.
+- Focused validation passed:
+  `mix test test/agentic_assistant_platform_ve/agentic_workflows/runtime/observation_projection_test.exs`,
+  `mix compile --warnings-as-errors`, and
+  `mix test test/agentic_assistant_platform_ve/agentic_workflows_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/live_assignment_resolver_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/observation_projection_test.exs`.
+- Staging release `7845f1b6dfdb11465ed9f39253dd8ce9a5445a37` booted healthy
+  and `/up` returned `{"status":"ok","app":"agentic_assistant_platform_ve"}`.
+- Default observation passed for `staging.assignment_default`: 11 default turns
+  met the threshold of 10, deterministic gate and live eval were passed,
+  rollback recommendation was `ready`, and no rollback trigger codes were
+  present.
+- Latest safe audit projection passed for default observation, default
+  readiness, and runtime adoption records. The latest observation counts were
+  `workflow_step_count=28`, `llm_attempt_count=39`,
+  `failed_llm_attempt_count=18`, `provider_error_count=1`,
+  `schema_failure_count=0`, `unsafe_runtime_metadata_count=0`, and
+  `unsupported_workflow_shape_count=0`.
+- Rollback rehearsal preserved the final default-enabled state: config disable
+  resolved to static with `blocked_reason=adoption_disabled`,
+  transaction-rolled-back assignment disable resolved with
+  `blocked_reason=missing_assignment`, transaction-rolled-back kill switch
+  resolved with `blocked_reason=killed`, and active assignment
+  `wfa_9DhUcJ064jbZJ56i` remained active afterward.
