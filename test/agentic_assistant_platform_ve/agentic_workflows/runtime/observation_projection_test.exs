@@ -5,6 +5,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
   alias AgenticAssistantPlatformVe.AgenticWorkflows.ArtifactSafety
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.WorkflowStep
+  alias AgenticAssistantPlatformVe.LLM.Attempts
   alias AgenticAssistantPlatformVe.Tenants
 
   test "builds a safe observed summary from tenant canary runtime records" do
@@ -126,6 +127,90 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     refute inspect(summary) =~ "raw_prompt"
   end
 
+  test "keeps recovered failed LLM attempts visible without triggering provider rollback" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    record_assignment_turn(scope, assignment, version, "default-one", "assignment_default")
+
+    for suffix <- ~w(retry-one retry-two retry-three) do
+      record_assignment_attempt(
+        scope,
+        assignment,
+        version,
+        suffix,
+        "assignment_default",
+        "failed"
+      )
+    end
+
+    assert {:ok, summary} =
+             AgenticWorkflows.default_observation_summary(runtime_scope, workflow, version,
+               min_default_turns: 1
+             )
+
+    assert summary["counts"]["failed_llm_attempt_count"] == 3
+    assert summary["counts"]["provider_error_count"] == 0
+    assert summary["rollback_review"]["recommendation"] == "ready"
+    refute "provider_error_threshold_exceeded" in summary["rollback_review"]["trigger_codes"]
+  end
+
+  test "triggers provider rollback from terminal failed workflow steps" do
+    tenant = tenant_fixture()
+    scope = Tenants.scope_for_tenant(tenant)
+    runtime_scope = tenant_runtime_scope_fixture(tenant)
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_default"
+      )
+
+    for suffix <- ~w(failed-one failed-two failed-three) do
+      record_assignment_turn(
+        scope,
+        assignment,
+        version,
+        suffix,
+        "assignment_default",
+        %{},
+        "failed"
+      )
+    end
+
+    assert {:ok, summary} =
+             AgenticWorkflows.default_observation_summary(runtime_scope, workflow, version,
+               min_default_turns: 3
+             )
+
+    assert summary["counts"]["provider_error_count"] == 3
+    assert summary["rollback_review"]["recommendation"] == "rollback_recommended"
+    assert "provider_error_threshold_exceeded" in summary["rollback_review"]["trigger_codes"]
+  end
+
   test "rejects unsupported organization observation scope during phase 68" do
     organization = organization_fixture()
     runtime_scope = organization_runtime_scope_fixture(organization)
@@ -153,7 +238,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
          version,
          suffix,
          rollout_scope,
-         extra_metadata \\ %{}
+         extra_metadata \\ %{},
+         status \\ "succeeded"
        ) do
     session = chat_session_fixture(scope)
 
@@ -182,9 +268,41 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
       chat_turn_id: turn.id,
       step_index: 1,
       stage: "planner",
-      status: "succeeded",
+      status: status,
       metadata: metadata
     })
     |> Repo.insert!()
+  end
+
+  defp record_assignment_attempt(scope, assignment, version, suffix, rollout_scope, status) do
+    session = chat_session_fixture(scope)
+
+    metadata = assignment_metadata(assignment, version, rollout_scope)
+
+    {:ok, attempt} =
+      Attempts.create_started(scope, %{
+        chat_session_id: session.id,
+        provider: "openrouter",
+        model: "test-model",
+        status: status,
+        attempt_number: 1,
+        input_hash: :crypto.hash(:sha256, "phase70-observation-attempt-#{suffix}"),
+        input_message_count: 1,
+        metadata: metadata
+      })
+
+    attempt
+  end
+
+  defp assignment_metadata(assignment, version, rollout_scope) do
+    %{
+      "workflow_runtime_source" => "assignment",
+      "workflow_public_id" => assignment.workflow.public_id,
+      "workflow_version_public_id" => version.public_id,
+      "assignment_public_id" => assignment.public_id,
+      "environment" => "staging",
+      "rollout_scope" => rollout_scope,
+      "adoption_decision" => "selected"
+    }
   end
 end

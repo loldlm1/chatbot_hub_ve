@@ -325,7 +325,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
         "unsafe_runtime_metadata_count" => unsafe_metadata_count(all_metadata),
         "unsupported_workflow_shape_count" =>
           reason_count(reason_counts, ["unsupported_workflow", "unsupported_workflow_shape"]),
-        "provider_error_count" => failed_attempt_count(repo, attempt_query),
+        "provider_error_count" => failed_workflow_step_count(repo, step_query),
         "schema_failure_count" =>
           reason_count(reason_counts, [
             "invalid_json",
@@ -416,6 +416,15 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProject
     |> exclude(:limit)
     |> where([attempt], attempt.status == "failed")
     |> select([attempt], count(attempt.id))
+    |> repo.one()
+  end
+
+  defp failed_workflow_step_count(repo, query) do
+    query
+    |> exclude(:order_by)
+    |> exclude(:limit)
+    |> where([step], step.status == "failed")
+    |> select([step], count(step.id))
     |> repo.one()
   end
 
