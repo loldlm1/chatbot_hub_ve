@@ -7,6 +7,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.AttemptRunner do
   public `AgenticAssistantPlatformVe.Chat` facade.
   """
 
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat.ContextManifests
   alias AgenticAssistantPlatformVe.Chat.Message
@@ -64,6 +65,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.AttemptRunner do
                }
                |> Map.merge(StructuredOutputContract.attempt_metadata(route, route_opts))
                |> Map.merge(grounding_attempt_metadata(grounding_context))
+               |> Map.merge(runtime_adoption_metadata(route.request.metadata))
                |> Map.merge(route_candidate_attempt_metadata(route_opts))
                |> Map.merge(retry_attempt_metadata(route_opts))
            }) do
@@ -710,6 +712,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Runtime.AttemptRunner do
   end
 
   defp server_tool_attempt_metadata(_metadata), do: %{}
+
+  defp runtime_adoption_metadata(metadata) when is_map(metadata),
+    do: AdoptionMetadata.project(metadata)
+
+  defp runtime_adoption_metadata(_metadata), do: %{}
 
   defp route_candidate_attempt_metadata(route_opts) do
     %{

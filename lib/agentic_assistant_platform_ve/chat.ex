@@ -1,10 +1,14 @@
 defmodule AgenticAssistantPlatformVe.Chat do
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentResolver
   alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat.ContextRecall
   alias AgenticAssistantPlatformVe.Chat.MessageStore
   alias AgenticAssistantPlatformVe.Chat.PromptBuilder
   alias AgenticAssistantPlatformVe.Chat.RecommendationPresentation
+  alias AgenticAssistantPlatformVe.Chat.Runtime.AssignmentBackedPlannedWorkflow
   alias AgenticAssistantPlatformVe.Chat.Runtime.AttemptRunner
   alias AgenticAssistantPlatformVe.Chat.Runtime.ChatAttemptRuntimeAdapter
   alias AgenticAssistantPlatformVe.Chat.Runtime.FailureMetadata
@@ -1107,7 +1111,7 @@ defmodule AgenticAssistantPlatformVe.Chat do
          llm_opts,
          workflow_contract
        ) do
-    PlannedWorkflow.run(%{
+    opts = %{
       scope: scope,
       session: session,
       user_message: user_message,
@@ -1117,8 +1121,93 @@ defmodule AgenticAssistantPlatformVe.Chat do
       llm_opts: llm_opts,
       workflow_contract: workflow_contract,
       ops: planned_workflow_ops()
-    })
+    }
+
+    case resolve_planned_runtime(scope, workflow_contract) do
+      {:static, _metadata} ->
+        PlannedWorkflow.run(opts)
+
+      {:assignment, loaded_workflow, metadata} ->
+        AssignmentBackedPlannedWorkflow.run(
+          Map.merge(opts, %{
+            loaded_workflow: loaded_workflow,
+            runtime_adoption_metadata: metadata
+          })
+        )
+
+      {:error, reason, metadata} ->
+        assignment_runtime_unavailable(opts, reason, metadata)
+    end
   end
+
+  defp resolve_planned_runtime(%RuntimeScope{} = runtime_scope, workflow_contract) do
+    LiveAssignmentResolver.resolve(runtime_scope, workflow_contract: workflow_contract)
+  end
+
+  defp resolve_planned_runtime(%Scope{} = scope, workflow_contract) do
+    config = AdoptionPolicy.config()
+
+    if runtime_adoption_enabled?(config) do
+      case RuntimeScope.from_tenant_scope(scope) do
+        {:ok, %RuntimeScope{} = runtime_scope} ->
+          LiveAssignmentResolver.resolve(runtime_scope,
+            workflow_contract: workflow_contract,
+            config: config
+          )
+
+        {:error, reason} ->
+          metadata =
+            %{
+              workflow_runtime_source: "assignment",
+              workflow_key: workflow_contract,
+              environment: AdoptionPolicy.default_environment(config),
+              rollout_scope: AdoptionPolicy.default_rollout_scope(config)
+            }
+            |> AdoptionMetadata.blocked("invalid_scope")
+
+          {:error, reason, metadata}
+      end
+    else
+      {:static, %{}}
+    end
+  end
+
+  defp assignment_runtime_unavailable(%{} = opts, reason, metadata) do
+    error =
+      LLMError.provider_unavailable("Assignment-backed workflow unavailable", %{
+        "workflow_runtime_source" => "assignment",
+        "runtime_failure" => to_string(reason),
+        "agentic_workflow_runtime" => AdoptionMetadata.project(metadata)
+      })
+
+    {:error,
+     %{
+       session: Map.get(opts, :session),
+       user_message: Map.get(opts, :user_message),
+       attempts: [],
+       reason: error
+     }}
+  end
+
+  defp runtime_adoption_enabled?(config), do: config_option(config, :enabled, false) == true
+
+  defp config_option(opts, key, default) when is_list(opts) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} ->
+        value
+
+      :error ->
+        case List.keyfind(opts, to_string(key), 0) do
+          {_key, value} -> value
+          nil -> default
+        end
+    end
+  end
+
+  defp config_option(%{} = opts, key, default),
+    do: Map.get(opts, key, Map.get(opts, to_string(key), default))
+
+  defp config_option(_opts, _key, default), do: default
 
   defp planned_workflow_ops do
     %{
