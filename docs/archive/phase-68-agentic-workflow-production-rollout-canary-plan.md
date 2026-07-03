@@ -1,7 +1,7 @@
 # Plan: Phase 68 Agentic Workflow Production Readiness And Canary Rollout
 
 **Generated**: 2026-07-03
-**Status**: Draft
+**Status**: Completed on 2026-07-03
 **Estimated Complexity**: High / Security-Sensitive Agent Runtime Rollout,
 Live LLM Evidence, Canary Routing, Operational Rollback
 **Roadmap Link**:
@@ -783,6 +783,104 @@ handoff for the later default runtime migration phase.
   - `mix precommit`
   - Targeted browser QA if rendered admin UI changed.
   - Manual diff review for security-sensitive metadata.
+
+## Completion Notes
+
+Phase 68 completed on 2026-07-03 as a staging production-readiness canary
+implementation. It keeps the static `planned_tool_answer` runtime as the broad
+default and validates assignment-backed execution only through trusted
+server-side canary selection for tenant storefront staging scopes.
+
+Implementation commits:
+
+- `79f3d3e` - `docs: add phase 68 workflow rollout plan`
+- `a056e3a` - `docs: define phase 68 workflow rollout contract`
+- `1d35332` - `feat: add live provider workflow eval evidence`
+- `abe6977` - `feat: add workflow runtime canary policy`
+- `301d4c2` - `feat: add workflow rollout observation evidence`
+- `8549279` - `feat: show workflow canary readiness status`
+- `1b88900` - `refactor: extract workflow canary observations`
+- `e6eca29` - `docs: add phase 68 canary rollout runbook`
+
+Completed outputs:
+
+- Phase 68 rollout contract at
+  `docs/agentic-workflow-production-rollout-canary-contract.md`.
+- Mandatory live-provider readiness eval suite and operator command:
+  `mix agentic_assistant_platform_ve.phase68.live_eval`.
+- Trusted canary policy using server-side runtime scope, environment, rollout
+  scope, allowlist, cohort, or deterministic percentage selection.
+- Fail-closed assignment-backed live resolver requiring compatible active
+  assignment, valid version, deterministic gate, live-provider eval evidence,
+  supported shape, and clear kill switch.
+- Safe observation projection and rollback-trigger recommendation from existing
+  assignment, eval, audit, workflow-step, and LLM-attempt evidence.
+- Compact tenant workflow builder canary readiness panel.
+- Safe observation command:
+  `mix agentic_assistant_platform_ve.phase68.canary_observe`.
+- Phase 68 desktop and phone browser QA harness under `.qa/web`.
+- Staging runbook drill and readiness checklist in
+  `docs/deployment/staging-runbook.md`.
+
+Validation status:
+
+- Focused Sprint 5 tests passed: 57 tests, 0 failures.
+- Phase 68 browser smoke passed: 2 Playwright checks, desktop Chromium and
+  phone viewport.
+- Focused Sprint 6 matrix passed: 185 tests, 0 failures.
+- Extraction regression tests passed: 32 tests, 0 failures.
+- `mix quality.size` passed with 0 failures after extracting canary
+  observations from `AgenticWorkflows`.
+- `mix precommit` passed: 1439 tests, 0 failures.
+- `mix format --check-formatted`, `git diff --check`, and cached diff checks
+  passed during sprint commits.
+
+Live-provider readiness evidence status:
+
+- The live-provider eval path, safe report projection, seed helper, and Mix
+  task are implemented and covered with deterministic local tests and safe
+  fixtures.
+- Real live LLM staging attempts remain mandatory before an operator can mark a
+  staging canary `assignment_ready`.
+- This local implementation batch did not run provider-backed staging evals
+  because staging provider credentials and tenant setup must be intentionally
+  supplied by the operator.
+- Runbook evidence must record only public IDs, hashes, statuses, counts,
+  bounded reason codes, and safe cost/token estimates when available.
+
+Canary observation outcome:
+
+- Local tests prove `assignment_observed` and `ready` outcomes when safe sample
+  thresholds are met.
+- Local admin/browser smoke intentionally showed a pre-threshold canary
+  observation state (`hold` with `insufficient_canary_sample`) without exposing
+  raw prompts, raw messages, provider payloads, tool payloads, token material,
+  authorization headers, or hidden reasoning.
+- Staging readiness remains pending until an operator runs the Phase 68 drill,
+  captures real live-provider eval evidence, observes the configured minimum
+  canary sample, and records a safe observation summary.
+
+Deferred by design:
+
+- Broad assignment-backed default migration remains deferred to a later phase.
+- Production environment enablement remains unsupported until a production
+  deployment plan exists.
+- Organization catalog live runtime migration remains separate.
+- Prompt-body editing, approval-decision persistence, side-effecting tools,
+  cart, checkout, order mutation, product mutation, support handoff, admin CRUD,
+  email, destructive actions, and money movement remain out of scope.
+
+Residual risks:
+
+- Staging live-provider validation still needs to be run by an operator with
+  intentional provider credentials and tenant setup.
+- Percentage/cohort canaries are implemented as deterministic policy options,
+  but Phase 68 should use one trusted allowlisted staging tenant first.
+- Observation is projected from existing records; if future rollout analysis
+  needs immutable long-window aggregates, a later phase may need dedicated
+  rollout evidence tables.
+- Production readiness evidence from staging should not be reused as a
+  production deployment plan.
 
 ## Testing Strategy
 

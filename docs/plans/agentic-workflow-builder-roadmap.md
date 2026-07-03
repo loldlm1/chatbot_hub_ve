@@ -815,7 +815,7 @@ Phase 68 handoff:
 
 ### Phase 68: Production Readiness And Canary Rollout
 
-Status: planned. Detailed child plan:
+Status: completed on July 3, 2026. Detailed child plan:
 `docs/archive/phase-68-agentic-workflow-production-rollout-canary-plan.md`
 
 Contract:
@@ -835,13 +835,14 @@ Goal:
 - preserve widget/API/public contracts, token secrecy, and fail-closed
   assignment-backed behavior
 
-Planned demoable output:
+Completed output:
 
 - Phase 68 rollout contract covering static default semantics, canary routing,
   live-provider eval evidence, observation thresholds, rollback triggers, and
   forbidden data classes
 - live-provider readiness eval suite and explicit operator command for one
-  tenant storefront staging target
+  tenant storefront staging target:
+  `mix agentic_assistant_platform_ve.phase68.live_eval`
 - canary runtime policy that uses trusted server-side tenant, assistant,
   environment, rollout scope, and deterministic percentage or cohort selection
 - live assignment resolver checks for compatible deterministic gate evidence,
@@ -851,10 +852,13 @@ Planned demoable output:
   workflow-step, and usage records where practical
 - rollback trigger evaluator that recommends hold or rollback without
   automatically mutating assignments in Phase 68
-- compact builder or operator-command visibility for canary readiness only if
-  existing admin surfaces need it
+- compact tenant builder canary readiness panel and safe operator observation
+  command:
+  `mix agentic_assistant_platform_ve.phase68.canary_observe`
 - staging runbook updates for live eval, canary enablement, observation,
   rollback, and safe audit review
+- local desktop/phone browser QA harness for the tenant canary readiness panel
+- final `mix precommit` pass with 1439 tests, 0 failures
 
 Phase 68 must not:
 
@@ -870,6 +874,18 @@ Phase 68 must not:
 - add side-effecting tools, prompt-body editing, approval-decision persistence,
   cart, checkout, order, product mutation, support handoff, admin CRUD, email,
   destructive actions, or money movement
+
+Phase 69 handoff:
+
+- Plan tenant storefront assignment-backed default migration for staging only
+  after Phase 68 staging evidence is accepted.
+- Keep organization catalog live runtime migration as a separate scoped phase.
+- Require a production deployment plan before enabling a production environment.
+- Continue treating live-provider staging evals as mandatory real LLM evidence;
+  local fake-provider tests are not a substitute for operator-approved staging
+  readiness.
+- Keep prompt editing, approval persistence, side-effecting tools, and commerce
+  mutations deferred unless a later phase explicitly scopes them.
 
 ## MVP Definition
 
