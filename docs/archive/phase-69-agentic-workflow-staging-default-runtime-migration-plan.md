@@ -786,3 +786,93 @@ handoff for future production and organization-catalog phases.
   destructive actions, and money movement.
 - Arbitrary live graph topology execution beyond the supported
   `planned_tool_answer` template.
+
+## Completion Notes
+
+**Date**: 2026-07-03
+
+Phase 69 local implementation is closed through the staging default runtime
+runbook and static-retirement stop gate. Staging default acceptance is not
+complete because the required post-flip live widget evidence was not accepted
+in this execution window. Static `PlannedWorkflow` runtime code remains
+intentionally retained.
+
+Implementation commits:
+
+- `fbbaf11` - `docs: add phase 69 staging default runtime plan`
+- `3854007` - `docs: add phase 69 staging default contract`
+- `c86860f` - `feat: add staging default workflow assignment provisioning`
+- `1f91bc9` - `feat: add staging default workflow runtime policy`
+- `9351f0b` - `feat: add workflow default readiness evidence`
+- `4debbd8` - `docs: add phase 69 staging default runbook`
+- `1ddf5a8` - `docs: document phase 69 static retirement gate`
+
+Completed local outputs:
+
+- Phase 69 contract and roadmap entry.
+- Trusted `assignment_default` provisioning, activation, disable, and
+  revocation path for tenant storefront staging scopes.
+- Trusted server-side default adoption config for
+  `staging.assignment_default`, with production out of scope.
+- Default resolver checks for active assignment, deterministic gate,
+  live-provider readiness eval, clear kill switch, supported shape, safe
+  metadata, and default readiness seal.
+- Default readiness summary and audit-backed readiness seal.
+- Default observation summary, optional safe audit event, and operator Mix
+  task.
+- Minimal admin default-readiness panel with safe metadata only.
+- Staging runbook for pre-flip checks, runtime config flip, post-flip smoke,
+  observation, audit review, rollback, and static-retirement stop gate.
+
+Validation completed locally:
+
+- Focused Sprint 4 default readiness, observation projection, default-ready
+  task, and admin LiveView tests passed.
+- Focused Sprint 5 default observation, resolver, default readiness, default
+  ready task, chat integration, and chat response tests passed.
+- `mix compile --warnings-as-errors` passed.
+- `mix quality.size` passed with warnings only.
+- `mix format --check-formatted` passed.
+- `git diff --check` passed.
+- `mix precommit` passed after Sprint 5 with 1478 tests and 0 failures.
+
+Browser QA status:
+
+- Staging widget shell smoke against the older Rails root URL was blocked
+  because the page returned no widget embed script.
+- The active Next.js storefront URL rendered the widget, but the current smoke
+  failed before Phase 69 default evidence could be accepted:
+  - widget close click was intercepted by the storefront sticky header
+  - storefront clearance selector did not match the older smoke assertion
+- No raw tokens, credentials, prompt bodies, customer messages, provider
+  payloads, tool payloads, authorization headers, screenshots, or hidden
+  reasoning are recorded in this completion note.
+
+Skipped or blocked checks:
+
+- Real staging default config flip was not performed.
+- Pre-flip and post-flip real widget LLM attempts were not accepted.
+- Post-flip `assignment_default` observation threshold was not accepted.
+- Safe audit review of post-flip default traffic was not accepted.
+- Rollback rehearsal for the flipped default runtime was not performed.
+- Static planned workflow retirement was not performed.
+
+Static runtime decision:
+
+- Static `AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow` remains
+  retained.
+- The shared planned-tool-answer engine was not extracted or renamed in Phase
+  69 because the static-retirement evidence gate was not satisfied.
+- Phase 70 should first restore or update deterministic staging widget smoke
+  for the active storefront, then run the full default flip evidence window,
+  and only then extract the shared engine and retire the static wrapper.
+
+Deferred work remains unchanged:
+
+- Production deployment and production default enablement.
+- Organization catalog live runtime migration.
+- Prompt-body editing.
+- Approval decision persistence.
+- Side-effecting tools.
+- Cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, and money movement.

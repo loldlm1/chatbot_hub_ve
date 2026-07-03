@@ -889,7 +889,8 @@ Phase 69 handoff:
 
 ### Phase 69: Staging Default Runtime Migration
 
-Status: in progress. Detailed child plan:
+Status: local implementation closed; staging default acceptance blocked on
+public widget smoke and real post-flip evidence. Detailed child plan:
 `docs/archive/phase-69-agentic-workflow-staging-default-runtime-migration-plan.md`
 
 Contract:
@@ -914,6 +915,35 @@ Goal:
 - retire the deprecated static `PlannedWorkflow` runtime only after default
   execution is accepted and the shared planned-tool-answer engine no longer
   depends on the static wrapper
+
+Completed locally:
+
+- Phase 69 contract and operator runbook for `staging.assignment_default`
+- trusted default workflow provisioning, activation, disable, and revocation
+- trusted server-side default adoption policy with production out of scope
+- default readiness seal and minimal admin readiness panel
+- default observation command and safe audit event
+- default runtime fail-closed checks for missing assignment, stale or missing
+  live eval evidence, missing readiness seal, disabled assignment, kill switch,
+  unsupported shape, and unsafe metadata
+- explicit static-retirement stop gate
+
+Staging acceptance is still pending because the required widget smoke evidence
+did not pass in the execution window. The active storefront rendered the
+widget, but the current smoke failed on storefront/widget layout and clearance
+assertions before post-flip default evidence could be accepted. The static
+`PlannedWorkflow` runtime was not retired.
+
+Next handoff:
+
+- restore or update deterministic staging widget smoke for the active
+  storefront URL
+- run the operator-approved pre-flip and post-flip real widget LLM attempts
+- record and review `assignment_default` observation and safe audit evidence
+- rehearse runtime config disable, assignment disable, kill switch, or
+  assignment rollback
+- after all evidence is accepted, extract the shared planned-tool-answer engine
+  and retire the static wrapper in a separate cleanup phase
 
 Phase 69 must not:
 
