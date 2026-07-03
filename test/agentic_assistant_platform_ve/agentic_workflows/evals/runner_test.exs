@@ -10,9 +10,20 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.RunnerTest do
     workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
     version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
 
-    assert [suite] = AgenticWorkflows.eval_suites_for_version(runtime_scope, workflow, version)
-    assert suite["ref"] == "workflow_eval.planned_tool_answer.required_v1"
-    assert suite["runner"] == "deterministic_shadow"
+    suites = AgenticWorkflows.eval_suites_for_version(runtime_scope, workflow, version)
+
+    assert deterministic =
+             Enum.find(suites, &(&1["ref"] == "workflow_eval.planned_tool_answer.required_v1"))
+
+    assert deterministic["runner"] == "deterministic_shadow"
+
+    assert live =
+             Enum.find(
+               suites,
+               &(&1["ref"] == "workflow_eval.planned_tool_answer.live_provider_readiness_v1")
+             )
+
+    assert live["runner"] == "live_provider_readiness"
   end
 
   test "runs deterministic suite and persists safe eval report plus case results" do

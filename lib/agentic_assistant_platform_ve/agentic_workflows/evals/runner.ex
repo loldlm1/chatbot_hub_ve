@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner do
   """
 
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.CaseEvaluator
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.LiveProviderRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Report
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Suite
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
@@ -23,7 +24,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner do
 
     with {:ok, %Suite{} = suite} <- SuiteRegistry.fetch(suite_ref),
          :ok <- ensure_runner_supported(suite),
-         {:ok, case_results} <- run_cases(workflow, version, suite, opts),
+         {:ok, eval_result} <- run_suite(workflow, version, suite, opts) do
+      {:ok, eval_result}
+    end
+  end
+
+  def run(_workflow, _version, _suite_ref, _opts), do: {:error, :not_found}
+
+  defp ensure_runner_supported(%Suite{runner: runner}) do
+    if SuiteRegistry.supported_runner?(runner), do: :ok, else: {:error, :unsupported_eval_runner}
+  end
+
+  defp run_suite(workflow, version, %Suite{runner: "deterministic_shadow"} = suite, opts) do
+    with {:ok, case_results} <- run_cases(workflow, version, suite, opts),
          counts = counts(case_results),
          generated_at = DateTime.utc_now(:second),
          {:ok, report} <-
@@ -49,11 +62,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner do
     end
   end
 
-  def run(_workflow, _version, _suite_ref, _opts), do: {:error, :not_found}
-
-  defp ensure_runner_supported(%Suite{runner: runner}) do
-    if SuiteRegistry.supported_runner?(runner), do: :ok, else: {:error, :unsupported_eval_runner}
+  defp run_suite(workflow, version, %Suite{runner: "live_provider_readiness"} = suite, opts) do
+    LiveProviderRunner.run(workflow, version, suite, opts)
   end
+
+  defp run_suite(_workflow, _version, %Suite{}, _opts), do: {:error, :unsupported_eval_runner}
 
   defp run_cases(workflow, version, suite, opts) do
     suite.tasks

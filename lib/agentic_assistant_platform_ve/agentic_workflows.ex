@@ -336,7 +336,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
              generated_by_id: option(attrs, :generated_by_id, nil),
              allowed_tenant_count: option(attrs, :allowed_tenant_count, nil),
              terminal_decision_required: option(attrs, :terminal_decision_required, nil),
-             final_answer_validation_status: option(attrs, :final_answer_validation_status, nil)
+             final_answer_validation_status: option(attrs, :final_answer_validation_status, nil),
+             allow_live_provider?: option(attrs, :allow_live_provider?, false),
+             case_runner: option(attrs, :case_runner, nil),
+             llm_opts: option(attrs, :llm_opts, []),
+             max_cases: option(attrs, :max_cases, nil)
            }),
          {:ok, eval_run} <-
            create_eval_run(owner_scope, workflow, version, eval_result.eval_run_attrs),

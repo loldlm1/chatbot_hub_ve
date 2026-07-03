@@ -105,6 +105,12 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   @phase67_default_rollout_scope "assignment_live"
   @phase67_surface "storefront"
   @phase67_eval_suite_ref "workflow_eval.planned_tool_answer.required_v1"
+  @phase68_seed_contract "phase68_live_provider_readiness_eval"
+  @phase68_default_environment "staging"
+  @phase68_default_rollout_scope "assignment_canary"
+  @phase68_surface "storefront"
+  @phase68_live_eval_suite_ref "workflow_eval.planned_tool_answer.live_provider_readiness_v1"
+  @phase68_live_eval_runner "live_provider_readiness"
 
   @static_models [
     %{
@@ -362,6 +368,46 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     end
   end
 
+  def phase68_live_eval(opts \\ []) do
+    opts = Keyword.new(opts)
+    {:ok, _started} = Application.ensure_all_started(@app)
+
+    with environment = phase67_option(opts, :environment, @phase68_default_environment),
+         :ok <- ensure_phase68_environment(environment),
+         rollout_scope = phase67_option(opts, :rollout_scope, @phase68_default_rollout_scope),
+         {:ok, %Tenant{} = tenant} <- phase67_tenant(opts),
+         scope = Tenants.scope_for_tenant(tenant),
+         {:ok, %Scope{} = scope} <- Tenants.ensure_active_scope(scope),
+         {:ok, %RuntimeScope{} = runtime_scope} <- RuntimeScope.from_tenant(tenant),
+         {:ok, workflow} <- phase68_workflow(scope),
+         {:ok, version} <- phase68_workflow_version(scope, workflow),
+         {:ok, assignment} <- phase68_assignment(runtime_scope, environment, rollout_scope),
+         {:ok, eval_run, eval_status} <-
+           ensure_phase68_live_eval(scope, workflow, version, environment, rollout_scope, opts) do
+      {:ok,
+       %{
+         phase68_live_eval:
+           phase68_live_eval_summary(
+             runtime_scope,
+             workflow,
+             version,
+             assignment,
+             eval_run,
+             eval_status,
+             environment,
+             rollout_scope
+           )
+       }}
+    end
+  end
+
+  def phase68_live_eval!(opts \\ []) do
+    case phase68_live_eval(opts) do
+      {:ok, summary} -> summary
+      {:error, reason} -> raise format_error(reason)
+    end
+  end
+
   def print_summary({:ok, summary}), do: print_summary(summary)
 
   def print_summary(%{} = summary) do
@@ -446,6 +492,135 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     IO.puts("  compiled_hash: #{setup.compiled_hash}")
 
     :ok
+  end
+
+  def print_phase68_live_eval_summary({:ok, summary}),
+    do: print_phase68_live_eval_summary(summary)
+
+  def print_phase68_live_eval_summary(%{phase68_live_eval: setup}) do
+    IO.puts("Phase 68 live provider readiness eval summary:")
+    IO.puts("  tenant.public_id: #{setup.tenant_public_id}")
+    IO.puts("  assistant.public_id: #{setup.assistant_public_id}")
+    IO.puts("  workflow.key: #{setup.workflow_key}")
+    IO.puts("  workflow.public_id: #{setup.workflow_public_id}")
+    IO.puts("  workflow_version.public_id: #{setup.workflow_version_public_id}")
+    IO.puts("  workflow_version.number: #{setup.workflow_version_number}")
+    IO.puts("  assignment.public_id: #{setup.assignment_public_id}")
+    IO.puts("  live_eval.status: #{setup.live_eval_status}")
+    IO.puts("  live_eval.public_id: #{setup.live_eval_public_id || "none"}")
+    IO.puts("  live_eval.conclusion: #{setup.live_eval_conclusion || "none"}")
+    IO.puts("  live_eval.runner: #{setup.live_eval_runner}")
+    IO.puts("  environment: #{setup.environment}")
+    IO.puts("  rollout_scope: #{setup.rollout_scope}")
+    IO.puts("  graph_hash: #{setup.graph_hash}")
+    IO.puts("  compiled_hash: #{setup.compiled_hash}")
+
+    :ok
+  end
+
+  defp ensure_phase68_environment(@phase68_default_environment), do: :ok
+  defp ensure_phase68_environment(_environment), do: {:error, :unsupported_environment}
+
+  defp phase68_workflow(%Scope{} = scope) do
+    case AgenticWorkflows.list_workflows(scope, key: "planned_tool_answer") do
+      [%Workflow{} = workflow | _rest] -> {:ok, workflow}
+      [] -> {:error, :workflow_not_found}
+    end
+  end
+
+  defp phase68_workflow_version(%Scope{} = scope, %Workflow{} = workflow) do
+    scope
+    |> AgenticWorkflows.list_versions(workflow, validation_status: "valid", limit: 1)
+    |> List.first()
+    |> case do
+      %WorkflowVersion{} = version -> {:ok, version}
+      nil -> {:error, :workflow_version_not_found}
+    end
+  end
+
+  defp phase68_assignment(%RuntimeScope{} = runtime_scope, environment, rollout_scope) do
+    case AgenticWorkflows.active_assignment_summary(runtime_scope, @phase68_surface, environment,
+           rollout_scope: rollout_scope
+         ) do
+      {:ok, %Assignment{} = assignment} -> {:ok, assignment}
+      {:error, :not_found} -> {:error, :assignment_not_found}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp ensure_phase68_live_eval(scope, workflow, version, environment, rollout_scope, opts) do
+    case latest_phase68_live_eval(scope, workflow, version, environment, rollout_scope) do
+      %EvalRun{} = eval_run ->
+        {:ok, eval_run, "existing"}
+
+      nil ->
+        if Keyword.get(opts, :run, false) == true do
+          run_phase68_live_eval(scope, workflow, version, environment, rollout_scope, opts)
+        else
+          {:ok, nil, "missing"}
+        end
+    end
+  end
+
+  defp run_phase68_live_eval(scope, workflow, version, environment, rollout_scope, opts) do
+    AgenticWorkflows.run_eval_suite(scope, workflow, version, @phase68_live_eval_suite_ref,
+      assistant_surface: @phase68_surface,
+      environment: environment,
+      rollout_scope: rollout_scope,
+      allow_live_provider?: true,
+      max_cases: Keyword.get(opts, :max_cases),
+      case_runner: Keyword.get(opts, :case_runner),
+      llm_opts: Keyword.get(opts, :llm_opts, [])
+    )
+    |> case do
+      {:ok, %EvalRun{} = eval_run} -> {:ok, eval_run, "created"}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp latest_phase68_live_eval(scope, workflow, version, environment, rollout_scope) do
+    case AgenticWorkflows.latest_eval_run(scope, workflow, version,
+           assistant_surface: @phase68_surface,
+           environment: environment,
+           rollout_scope: rollout_scope,
+           suite_ref: @phase68_live_eval_suite_ref,
+           runner: @phase68_live_eval_runner,
+           status: "completed"
+         ) do
+      %EvalRun{conclusion: "passed"} = eval_run -> eval_run
+      _other -> nil
+    end
+  end
+
+  defp phase68_live_eval_summary(
+         runtime_scope,
+         workflow,
+         version,
+         assignment,
+         eval_run,
+         eval_status,
+         environment,
+         rollout_scope
+       ) do
+    %{
+      seed_contract: @phase68_seed_contract,
+      tenant_public_id: runtime_scope.tenant_public_id,
+      assistant_public_id: runtime_scope.assistant_public_id,
+      workflow_key: workflow.key,
+      workflow_public_id: workflow.public_id,
+      workflow_version_public_id: version.public_id,
+      workflow_version_number: version.version_number,
+      assignment_public_id: public_id(assignment),
+      live_eval_status: eval_status,
+      live_eval_public_id: public_id(eval_run),
+      live_eval_conclusion: if(eval_run, do: eval_run.conclusion),
+      live_eval_runner: @phase68_live_eval_runner,
+      environment: environment,
+      rollout_scope: rollout_scope,
+      graph_hash: version.graph_hash,
+      sidecar_hash: version.sidecar_hash,
+      compiled_hash: version.compiled_hash
+    }
   end
 
   defp do_phase67_workflow_bootstrap(%Scope{} = scope, %RuntimeScope{} = runtime_scope, opts) do
