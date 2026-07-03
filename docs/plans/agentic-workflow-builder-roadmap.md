@@ -928,11 +928,29 @@ Completed locally:
   unsupported shape, and unsafe metadata
 - explicit static-retirement stop gate
 
-Staging acceptance is still pending because the required widget smoke evidence
-did not pass in the execution window. The active storefront rendered the
-widget, but the current smoke failed on storefront/widget layout and clearance
-assertions before post-flip default evidence could be accepted. The static
-`PlannedWorkflow` runtime was not retired.
+Staging acceptance remained pending at Phase 69 close because the required
+widget smoke evidence did not pass in the execution window. The active
+storefront rendered the widget, but the then-current smoke still targeted the
+old Rails storefront assumptions and failed on storefront/widget layout and
+clearance assertions before post-flip default evidence could be accepted. The
+static `PlannedWorkflow` runtime was not retired.
+
+Current cross-app staging update, 2026-07-03:
+
+- Rails/Spree at `http://82.39.186.26:34159` is now the admin, Store API,
+  media, settings, checkout/payment, and
+  `/agentic-assistant-platform/v1/*` contract source of truth. It is not the
+  public customer storefront.
+- Next.js at `http://82.39.186.26:34161/ve/es` is the canonical public tenant
+  storefront and the browser widget QA target.
+- Phoenix at `http://82.39.186.26:34160` remains the widget iframe/API,
+  search, RAG, chat runtime, workflow assignment, LLM attempt, usage, audit,
+  and observation owner.
+- Operator-provided staging evidence shows the static widget workflow is now
+  working on the Next.js storefront with live LLM attempts. Phase 70 should
+  turn that manual/screenshot evidence into repeatable pre-flip and post-flip
+  acceptance evidence, then finish the static runtime retirement that Phase 69
+  intentionally stopped.
 
 Next handoff:
 
@@ -958,6 +976,140 @@ Phase 69 must not:
   hidden reasoning
 - remove the static planned workflow wrapper before extracting or renaming the
   shared planner/tool/final-answer engine it currently contains
+
+### Phase 70: Next.js Storefront Default Evidence And Static Retirement
+
+Status: planned. This should be an execution phase, not a documentation-only
+follow-up. Detailed child plan:
+`docs/archive/phase-70-nextjs-storefront-default-runtime-evidence-static-retirement-plan.md`
+
+Goal:
+
+- align Phoenix staging widget QA, operator commands, and runbook language with
+  the current cross-app boundary: Rails `34159` is admin/API/contracts,
+  Next.js `34161/ve/es` is the public storefront, and Phoenix `34160` owns the
+  widget/runtime
+- preserve the currently working static Next.js storefront widget live LLM
+  path as the pre-flip baseline evidence
+- enable and validate `assignment_default` for the approved staging tenant
+  using the Phase 69 provisioning, readiness seal, adoption policy, and
+  observation commands
+- prove the post-flip widget path from the real Next.js storefront uses
+  assignment-backed execution by default and records only safe metadata
+- verify future approved tenants can receive the default workflow by explicit,
+  reversible provisioning, while operators can still disable, revoke, replace,
+  or remove the default assignment
+- rehearse rollback through runtime config disable, assignment disable,
+  assignment revocation or rollback, and kill switch before static retirement
+- after accepted staging evidence, extract or rename the shared
+  planned-tool-answer engine and remove deprecated static
+  `PlannedWorkflow` runtime modules and direct includes from active code/tests
+
+Required Phase 70 context:
+
+- Staging is the source of truth before any production client exists. Phase 70
+  may accept staging as the readiness gate, but must not enable production
+  runtime adoption.
+- The active browser QA target is
+  `http://82.39.186.26:34161/ve/es`. Any Phoenix QA script, Playwright smoke,
+  operator command, or runbook step that still treats
+  `http://82.39.186.26:34159` as the public storefront is stale for customer
+  widget evidence.
+- The Next.js widget contract exposes only browser-safe Phoenix widget values:
+  platform origin, tenant public ID, low-privilege `aapv_wgt_` token, frame
+  path, clearance selector, protected-content selector, and clearance policy.
+  It must not expose Rails integration tokens, Phoenix admin/integration
+  tokens, token digests, provider keys, hidden prompts, private traces, or raw
+  customer transcripts.
+- The current Next.js clearance selector contract uses
+  `[data-agentic-assistant-platform-clearance]` and protected content uses
+  `[data-agentic-assistant-platform-protected-content]`. Phase 70 should
+  update stale Rails-era smoke expectations instead of weakening the widget
+  safety checks.
+- The static `PlannedWorkflow` runtime remains available only as the migration
+  baseline and rollback path until post-flip default evidence, observation,
+  safe audit review, and rollback rehearsal are accepted.
+
+Recommended sprint outline:
+
+1. Cross-app staging target correction. Update the Phase 70 child plan and the
+   affected Phoenix QA/runbook references so customer widget evidence targets
+   Next.js `34161/ve/es`, while Rails `34159` remains admin/API/media/contracts
+   only. Validate with docs proofread and `git diff --check`.
+2. Pre-flip static live widget baseline. Run the deterministic widget smoke and
+   exactly one bounded real widget LLM attempt from the Next.js storefront
+   while static execution is still the default. Capture safe evidence showing
+   widget script load, iframe/config success, session/attempt creation, LLM
+   attempt completion, and no secret leakage.
+3. Assignment-default flip. Run or verify Phase 69 default bootstrap for the
+   approved staging tenant, seal default readiness, enable trusted
+   `assignment_default` adoption for staging only, and keep kill-switch and
+   static fallback available.
+4. Post-flip live widget proof. Run the same Next.js storefront widget smoke
+   and one bounded real LLM attempt after the flip. Evidence must show
+   assignment-backed execution with safe metadata such as
+   `workflow_runtime_source: "assignment"`,
+   `rollout_scope: "assignment_default"`, and
+   `default_selection: "selected"` without storing raw prompts, raw customer
+   messages, provider payloads, tool payloads, credentials, tokens, token
+   digests, authorization headers, private logs, hidden reasoning, or private
+   screenshots.
+5. Observation, audit, and rollback rehearsal. Run
+   `mix agentic_assistant_platform_ve.phase69.default_observe --audit` or the
+   equivalent release command, verify enough default turns for acceptance,
+   review safe audit records, confirm rollback recommendation is ready, and
+   rehearse config-disable, assignment-disable/revocation, and kill-switch
+   rollback without deleting evidence.
+6. Static runtime extraction and retirement. Only after evidence acceptance,
+   extract or rename the shared planned-tool-answer engine currently embedded
+   behind `PlannedWorkflow`, update assignment-backed execution to use the
+   shared engine directly, remove deprecated static runtime modules/includes
+   from active `lib/` and `test/` code, and keep only historical docs/archive
+   references.
+7. Closeout and production handoff. Commit each validated sprint, record the
+   accepted staging evidence, document remaining production rollout
+   prerequisites, and hand off a separate production plan requirement before
+   any production `assignment_default` adoption is enabled.
+
+Phase 70 acceptance requires:
+
+- the active staging storefront URL for customer widget QA is documented and
+  used as `http://82.39.186.26:34161/ve/es`
+- pre-flip static widget smoke and one live LLM attempt pass from the Next.js
+  storefront
+- default workflow provisioning/readiness succeeds for the approved staging
+  tenant and remains reversible for future approved tenants
+- post-flip widget smoke and one live LLM attempt pass from the Next.js
+  storefront with assignment-backed default metadata
+- `assignment_default` observation and safe audit review pass without forbidden
+  data classes
+- rollback rehearsal is documented and leaves the system in the intended
+  default-enabled or rolled-back state
+- static `PlannedWorkflow` runtime references are removed from active runtime
+  and test code after shared-engine extraction, with only historical
+  documentation references remaining
+- final validation includes focused tests for changed runtime/QA surfaces,
+  `mix compile --warnings-as-errors`, `mix format --check-formatted`,
+  `git diff --check`, and `mix precommit` unless a documented staging-only
+  limitation prevents one of those checks
+
+Phase 70 must not:
+
+- enable production workflow adoption or imply production readiness without a
+  separate production rollout plan
+- resurrect Rails as the public storefront or use Rails `34159` as the browser
+  widget acceptance target
+- remove static `PlannedWorkflow` before accepted post-flip default evidence
+  and rollback rehearsal
+- make model output, browser params, widget attributes, localStorage,
+  sessionStorage, postMessage payloads, or user-supplied workflow IDs
+  authoritative for runtime adoption
+- add prompt-body editing, approval-decision persistence, side-effecting tools,
+  cart, checkout, order, product mutation, support handoff, admin CRUD, email,
+  destructive actions, or money movement
+- store raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs,
+  hidden reasoning, or private screenshots
 
 ## MVP Definition
 
