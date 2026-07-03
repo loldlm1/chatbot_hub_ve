@@ -11,6 +11,43 @@ default. It creates a controlled adoption path for one tenant storefront
 staging scope, proves parity with the current static runtime, and keeps default
 or unmigrated traffic on `AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow`.
 
+## Implementation Status
+
+Status on July 3, 2026: Phase 67 is implemented for the scoped staging slice.
+
+Completed outputs:
+
+- app-managed `planned_tool_answer` template loader
+- idempotent Phase 67 bootstrap seed function and Mix task
+- pure runtime adoption policy with static default behavior
+- live assignment resolver with eval-gate and kill-switch checks
+- strict supported-shape validator for the current template
+- assignment-backed adapter that delegates provider/tool/persistence behavior
+  to the existing planned workflow runtime
+- chat facade branch that selects assignment-backed execution only through
+  trusted server-side policy and config
+- safe runtime adoption metadata in provider requests, attempts, workflow
+  steps, and audit events
+- focused integration coverage for selected assignment-backed widget traffic
+  and missing-assignment fail-closed message traffic
+- staging rollout and rollback runbook
+
+No rendered admin UI status was added in Phase 67 because existing builder
+gate, activation, rollback, simulation, and audit surfaces were sufficient for
+the scoped rollout. Browser QA is therefore not applicable for Phase 67 unless
+a later change adds rendered UI.
+
+Still deferred:
+
+- production default assignment-backed execution
+- live-provider evals as required gates
+- percentage or cohort canaries
+- observation windows and automated rollback triggers
+- organization catalog live runtime migration
+- prompt-body editing
+- approval-decision persistence
+- side-effecting tools
+
 ## Scope
 
 Phase 67 adds:

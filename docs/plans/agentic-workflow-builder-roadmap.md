@@ -758,7 +758,7 @@ Phase 67 handoff:
 
 ### Phase 67: Current Workflow Migration Template
 
-Status: in progress. Detailed child plan:
+Status: completed on July 3, 2026. Detailed child plan:
 `docs/archive/phase-67-agentic-workflow-current-runtime-migration-plan.md`
 
 Contract:
@@ -774,9 +774,43 @@ Goal:
 
 Demoable output:
 
-- current workflow represented as Mermaid plus sidecar JSON
-- compiled workflow parity tests
-- safe rollout for one tenant or staging assistant surface
+- current storefront `planned_tool_answer` workflow represented as an
+  app-managed persisted template
+- idempotent bootstrap task for one tenant storefront staging assignment
+- deterministic eval and activation gate evidence before assignment-backed
+  execution
+- assignment-backed live adapter for the supported current template shape
+- chat facade routing through trusted server-side runtime adoption policy
+- static runtime default for unmigrated and unflagged traffic
+- fail-closed behavior for explicitly assignment-backed traffic with missing
+  assignment, invalid version, failed gate, active kill switch, compile failure,
+  or unsupported shape
+- safe runtime metadata through provider requests, attempts, workflow steps,
+  and audit events
+- staging rollout and rollback runbook
+
+Still deferred:
+
+- production default assignment-backed execution
+- live-provider evals as required gates
+- percentage or cohort canaries
+- observation windows and automated rollback triggers
+- organization catalog live runtime migration
+- prompt-body editing
+- approval-decision persistence
+- side-effecting tools
+
+Phase 68 handoff:
+
+- Phase 68 should treat assignment-backed execution as staging-only and
+  allowlist-gated until production rollout criteria, observation windows, and
+  rollback triggers are defined.
+- Phase 68 may add live-provider eval evidence, percentage or cohort routing,
+  or organization catalog migration, but must keep model output, browser state,
+  and request params out of runtime adoption authorization.
+- Production rollout should first prove bounded audit evidence, widget/public
+  contract stability, token secrecy, and a documented immediate rollback path
+  by disabling `:agentic_workflow_runtime_adoption`.
 
 ## MVP Definition
 

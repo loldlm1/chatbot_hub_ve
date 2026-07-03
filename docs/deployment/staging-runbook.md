@@ -65,6 +65,173 @@ Current status:
   The active tenant `ten_b_4zorHBybq1pf-v` has semantic Bumblebee RAG ready
   with 126 active products, 126 products with chunks, and zero missing,
   local-hash, pending, or failed active chunks.
+- Phase 67 current workflow migration completed local implementation on
+  July 3, 2026. The live chat default remains the static
+  `planned_tool_answer` runtime. Assignment-backed live execution is available
+  only for explicitly enabled tenant storefront staging scopes through
+  `:agentic_workflow_runtime_adoption`.
+
+## Phase 67 Staging Runtime Migration Runbook
+
+Phase 67 migrates only one explicitly allowlisted tenant storefront staging
+scope to the persisted `planned_tool_answer` assignment-backed runtime. Keep
+production and unmigrated tenants on the static runtime.
+
+Use a safe tenant public ID. Do not paste raw widget tokens, integration
+tokens, provider keys, customer messages, prompts, provider payloads, or tool
+payloads into docs, shell history, screenshots, logs, or audit notes.
+
+Set the target tenant in the local shell used for commands:
+
+```bash
+TENANT_PUBLIC_ID=ten_...
+```
+
+Bootstrap or verify the app-managed workflow template, immutable workflow
+version, deterministic eval run, and gate decision:
+
+```bash
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_live
+```
+
+Activate the tenant storefront staging assignment only after the summary shows
+a valid workflow version, completed eval run, and passed gate decision:
+
+```bash
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_live \
+  --activate
+```
+
+Verify an already bootstrapped scope without creating missing rows:
+
+```bash
+mix agentic_assistant_platform_ve.phase67.workflow_bootstrap \
+  --tenant-public-id "$TENANT_PUBLIC_ID" \
+  --environment staging \
+  --rollout-scope assignment_live \
+  --verify-only
+```
+
+On the staging VPS, run the same task through the release:
+
+```bash
+kamal app exec -d staging --reuse \
+  "env -u PHX_SERVER TENANT_PUBLIC_ID=$TENANT_PUBLIC_ID bin/agentic_assistant_platform_ve eval 'Application.ensure_all_started(:agentic_assistant_platform_ve); AgenticAssistantPlatformVe.Seeds.phase67_workflow_bootstrap(tenant_public_id: System.fetch_env!(\"TENANT_PUBLIC_ID\"), environment: \"staging\", rollout_scope: \"assignment_live\", verify_only: true) |> AgenticAssistantPlatformVe.Seeds.print_phase67_workflow_bootstrap_summary()'"
+```
+
+The printed summary must contain only public IDs, hashes, statuses, and reason
+codes. Required fields:
+
+- `workflow.public_id`
+- `workflow_version.public_id`
+- `eval_run.public_id`
+- `gate_decision.public_id`
+- `gate_decision.decision: passed`
+- `assignment.public_id` after activation
+- `environment: staging`
+- `rollout_scope: assignment_live`
+- `graph_hash` and `compiled_hash`
+
+Enable runtime adoption for one staging tenant. The current implementation
+reads application config from `:agentic_workflow_runtime_adoption`; a remote
+console value is useful for a bounded validation session and is cleared by a
+restart unless the same config is made persistent in release configuration.
+
+```elixir
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: true,
+  environment: "staging",
+  rollout_scope: "assignment_live",
+  tenant_public_ids: [System.fetch_env!("TENANT_PUBLIC_ID")]
+)
+```
+
+Disable runtime adoption immediately by deleting or disabling the same config:
+
+```elixir
+Application.delete_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption)
+
+Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: false
+)
+```
+
+Verify runtime eligibility from a remote shell without exposing private data:
+
+```elixir
+alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentResolver
+alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+alias AgenticAssistantPlatformVe.Tenants
+
+{:ok, scope} = Tenants.fetch_scope_by_public_id(System.fetch_env!("TENANT_PUBLIC_ID"))
+{:ok, runtime_scope} = RuntimeScope.from_tenant_scope(scope)
+LiveAssignmentResolver.resolve(runtime_scope, workflow_contract: "planned_tool_answer")
+```
+
+Expected selected result:
+
+```elixir
+{:assignment, _loaded, %{
+  "workflow_runtime_source" => "assignment",
+  "adoption_decision" => "selected",
+  "environment" => "staging",
+  "rollout_scope" => "assignment_live"
+}}
+```
+
+Expected blocked results include safe `blocked_reason` values such as
+`missing_assignment`, `failed_gate`, `killed`, `unsupported_workflow`, or
+`invalid_version`.
+
+After one bounded widget/chat smoke, check only safe audit metadata:
+
+```elixir
+AgenticAssistantPlatformVe.Audit.list_events(
+  action: "runtime.agentic_workflow.adoption"
+)
+|> Enum.map(&Map.take(&1.metadata, [
+  "workflow_runtime_source",
+  "adoption_decision",
+  "blocked_reason",
+  "workflow_public_id",
+  "workflow_version_public_id",
+  "assignment_public_id",
+  "gate_decision_public_id",
+  "eval_run_public_id",
+  "environment",
+  "rollout_scope"
+]))
+```
+
+Do not inspect or paste raw transcripts, prompt bodies, provider request or
+response bodies, tool arguments, tool results, credentials, tokens, or token
+digests.
+
+Persisted assignment rollback uses the existing eval-gated assignment API. Use
+the admin builder rollback flow when available. From a controlled console, pass
+the prior known-good workflow version loaded by trusted server-side lookup:
+
+```elixir
+AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
+  runtime_scope,
+  prior_known_good_workflow_version,
+  "storefront",
+  environment: "staging",
+  rollout_scope: "assignment_live",
+  metadata: %{"source" => "phase67_staging_runbook"}
+)
+```
+
+The rollback target must have compatible passing eval evidence. Prefer
+disabling `:agentic_workflow_runtime_adoption` first for immediate mitigation,
+then roll the persisted assignment back if assignment-backed staging traffic
+will be re-enabled.
 
 ## Phase 55 Rebrand Staging Closeout
 

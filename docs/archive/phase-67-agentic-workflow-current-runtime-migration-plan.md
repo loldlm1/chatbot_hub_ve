@@ -1,10 +1,34 @@
 # Plan: Phase 67 Agentic Workflow Current Runtime Migration Template
 
 **Generated**: 2026-07-03
+**Status**: Completed 2026-07-03
 **Estimated Complexity**: High / Security-Sensitive Runtime Migration,
 Eval-Gated Rollout, Tenant-Scoped Live Chat Adoption
 **Roadmap Link**:
 `docs/plans/agentic-workflow-builder-roadmap.md`
+
+## Completion Notes
+
+Phase 67 completed the scoped tenant storefront staging migration slice. Default
+and unmigrated traffic still uses the static planned workflow runtime.
+Assignment-backed execution is selected only through trusted server-side
+runtime adoption config, tenant/assistant allowlisting, active assignment
+loading, compatible passing eval gate evidence, kill-switch checks, and
+supported-shape validation.
+
+Implementation commits before the Sprint 6 documentation closeout:
+
+- `95bfa58` - `docs: define phase 67 workflow runtime migration contract`
+- `48be082` - `feat: add phase 67 planned workflow bootstrap task`
+- `3a876d3` - `feat: add agentic workflow runtime adoption resolver`
+- `566bf5c` - `feat: execute planned workflow from persisted assignment`
+- `d7b5587` - `feat: gate live chat through persisted workflow assignments`
+
+Sprint 6 documents staging rollout and rollback in
+`docs/deployment/staging-runbook.md`, updates the roadmap completion notes, and
+keeps browser QA marked not applicable because Phase 67 did not add rendered UI.
+The Sprint 6 commit is the documentation closeout commit that updates this
+section.
 
 ## Overview
 
