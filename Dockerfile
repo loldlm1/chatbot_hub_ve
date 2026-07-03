@@ -38,6 +38,8 @@ COPY assets/package*.json assets/
 RUN mix assets.setup
 
 COPY priv priv
+COPY docs/diagrams/agentic-workflow-builder docs/diagrams/agentic-workflow-builder
+COPY docs/fixtures/agentic-workflow-builder docs/fixtures/agentic-workflow-builder
 COPY lib lib
 
 RUN mix compile

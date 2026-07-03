@@ -15,6 +15,37 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Templates.PlannedToolAnswe
     "version" => "phase_67",
     "contract_version" => "phase_67"
   }
+  @mermaid_path Path.expand(
+                  "../../../../docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+                  __DIR__
+                )
+  @sidecar_path Path.expand(
+                  "../../../../docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json",
+                  __DIR__
+                )
+  @validation_report_path Path.expand(
+                            "../../../../docs/fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json",
+                            __DIR__
+                          )
+  @compiled_example_path Path.expand(
+                           "../../../../docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json",
+                           __DIR__
+                         )
+
+  @external_resource @mermaid_path
+  @external_resource @sidecar_path
+  @external_resource @validation_report_path
+  @external_resource @compiled_example_path
+
+  @mermaid_source File.read!(@mermaid_path)
+  @sidecar_json @sidecar_path |> File.read!() |> Jason.decode!()
+  @validation_report_json @validation_report_path |> File.read!() |> Jason.decode!()
+  @compiled_example_json @compiled_example_path |> File.read!() |> Jason.decode!()
+  @fixture_jsons %{
+    "planned_tool_answer.sidecar.json" => @sidecar_json,
+    "planned_tool_answer.validation-report.example.json" => @validation_report_json,
+    "planned_tool_answer.compiled.example.json" => @compiled_example_json
+  }
 
   def workflow_key, do: @workflow_key
 
@@ -112,28 +143,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Templates.PlannedToolAnswe
   end
 
   defp fixture_json!(filename) do
-    filename
-    |> fixture_path()
-    |> File.read!()
-    |> Jason.decode!()
+    Map.fetch!(@fixture_jsons, filename)
   end
 
-  defp fixture_text!(filename) do
-    filename
-    |> fixture_path()
-    |> File.read!()
-  end
-
-  defp fixture_path("planned_tool_answer.mmd") do
-    Path.expand(
-      "../../../../docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
-      __DIR__
-    )
-  end
-
-  defp fixture_path(filename) do
-    Path.expand("../../../../docs/fixtures/agentic-workflow-builder/#{filename}", __DIR__)
-  end
+  defp fixture_text!("planned_tool_answer.mmd"), do: @mermaid_source
 
   defp hash(value) when is_binary(value), do: do_hash(value)
 
