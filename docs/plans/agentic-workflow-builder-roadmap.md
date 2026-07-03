@@ -1045,10 +1045,16 @@ Current Phase 70 progress:
   live-provider eval `wfe_i94ZndKiJHqXGrwK` passed with 5/5 required cases,
   and the release-side resolver selected `workflow_runtime_source=assignment`
   for `staging.assignment_default`.
+- Sprint 4 proved the post-flip Next.js widget path on July 3, 2026:
+  deterministic smoke passed with 2 applicable tests and 3 intentional
+  prerequisite skips, the bounded live widget attempt passed with turn
+  `chat_turn_Oz3DCSdluTsL5Kym1Rj8YSWT` and attempt `146`, and safe persisted
+  metadata showed `workflow_runtime_source=assignment`,
+  `rollout_scope=assignment_default`, and `default_selection=selected`.
 - Sprint 5 observation remains a hard gate before static retirement. The
   current safe rollback review still reports `provider_error_threshold_exceeded`,
-  so post-flip evidence, observation, audit review, and rollback rehearsal must
-  pass before Sprint 6 starts.
+  so observation, audit review, and rollback rehearsal must pass before Sprint
+  6 starts.
 
 Recommended sprint outline:
 

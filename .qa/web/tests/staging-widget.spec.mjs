@@ -8,6 +8,7 @@ const CURRENT_CLEARANCE_SELECTOR =
   "[data-agentic-assistant-platform-clearance]";
 const CURRENT_PROTECTED_CONTENT_SELECTOR =
   "[data-agentic-assistant-platform-protected-content]";
+const WIDGET_BOOT_TIMEOUT_MS = 20_000;
 
 const iframeLocator = (page) => page.locator('iframe[src*="/widget/v1/frame"]');
 const frameLocator = (page) =>
@@ -150,6 +151,8 @@ async function closeWidgetPanel(page) {
   await page.evaluate(() => {
     window.AgenticAssistantPlatformVeWidget?.close?.();
   });
+  await page.mouse.move(8, 8);
+  await expect(frameLocator(page).locator(".aapv-panel")).toHaveCount(0);
   await expect(frameLocator(page).locator(".aapv-launcher")).toBeVisible();
 }
 
@@ -195,7 +198,7 @@ test("staging storefront renders a healthy Platform widget shell", async ({
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
 
   const script = page.locator('script[src*="/widget/v1/embed.js"]');
-  await expect(script).toHaveCount(1);
+  await expect(script).toHaveCount(1, { timeout: WIDGET_BOOT_TIMEOUT_MS });
   await expect(script).toHaveAttribute("data-tenant-public-id", /^ten_/);
   expect(
     await script.evaluate((element) => {
@@ -369,7 +372,7 @@ test("staging widget keeps catalog stable and honors clearance policy", async ({
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
 
   const script = page.locator('script[src*="/widget/v1/embed.js"]');
-  await expect(script).toHaveCount(1);
+  await expect(script).toHaveCount(1, { timeout: WIDGET_BOOT_TIMEOUT_MS });
   await expect(script).toHaveAttribute(
     "data-clearance-selector",
     CURRENT_CLEARANCE_SELECTOR,

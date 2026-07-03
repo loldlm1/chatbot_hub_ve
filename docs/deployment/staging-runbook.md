@@ -660,6 +660,28 @@ Latest Phase 70 assignment-default flip evidence, 2026-07-03:
   credentials, tokens, token digests, authorization headers, private logs,
   screenshots, traces, videos, or hidden reasoning were recorded.
 
+Latest Phase 70 post-flip widget evidence, 2026-07-03:
+
+- `npx playwright test tests/staging-widget.spec.mjs --project=chromium
+  --reporter=dot`: passed with 2 applicable tests and 3 intentional
+  prerequisite skips against `http://82.39.186.26:34161/ve/es`.
+- `PHASE51_STAGING_CORRELATION=true ... npm run test:phase-70-live-widget`:
+  passed with public evidence IDs
+  `chat_sess_HPjpzDitROcwv6mt-Lqajjxx`,
+  `chat_turn_Oz3DCSdluTsL5Kym1Rj8YSWT`, and attempt `146`.
+- Safe request statuses were config `200`, session create `201`, and turn
+  stream `200`. Browser/admin error, request failure, and failed-response
+  counts were all `0`.
+- Safe metadata verification for attempt `146` and the linked workflow steps
+  showed `workflow_runtime_source=assignment`,
+  `rollout_scope=assignment_default`, `default_selection=selected`,
+  assignment `wfa_9DhUcJ064jbZJ56i`, workflow `wf_q1cIk8PpMrYZfVHU`, version
+  `wfv_debxxow_RXllpuJc`, gate `wfg_bh1YsCaKeq25ibnq`, and live eval
+  `wfe_i94ZndKiJHqXGrwK`.
+- No raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs,
+  screenshots, traces, videos, or hidden reasoning were recorded.
+
 Run the post-flip public widget smoke and exactly one bounded real widget LLM
 attempt again against the same Next.js storefront. The public contract must
 remain stable, and the post-flip attempt, audit, and workflow-step metadata
@@ -748,17 +770,17 @@ AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
 
 ### Phase 69 Default Acceptance Checklist
 
-- [ ] `assignment_default` workflow verify-only passed for the trusted tenant.
-- [ ] Deterministic required eval gate passed for the selected workflow version.
-- [ ] Live-provider readiness eval passed using real staging LLM attempts.
-- [ ] Default readiness seal was recorded for the selected assignment, workflow
+- [x] `assignment_default` workflow verify-only passed for the trusted tenant.
+- [x] Deterministic required eval gate passed for the selected workflow version.
+- [x] Live-provider readiness eval passed using real staging LLM attempts.
+- [x] Default readiness seal was recorded for the selected assignment, workflow
   version, and hashes.
-- [ ] Pre-flip public widget smoke passed.
-- [ ] Pre-flip bounded real widget LLM attempt passed.
-- [ ] Runtime config selected only `staging.assignment_default` for the trusted
+- [x] Pre-flip public widget smoke passed.
+- [x] Pre-flip bounded real widget LLM attempt passed.
+- [x] Runtime config selected only `staging.assignment_default` for the trusted
   tenant allowlist.
-- [ ] Post-flip public widget smoke passed.
-- [ ] Post-flip bounded real widget LLM attempt passed and showed
+- [x] Post-flip public widget smoke passed.
+- [x] Post-flip bounded real widget LLM attempt passed and showed
   assignment-backed default metadata.
 - [ ] Default observation threshold met for `PHASE69_MIN_DEFAULT_TURNS`.
 - [ ] Rollback trigger recommendation is `ready`.

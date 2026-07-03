@@ -772,8 +772,8 @@ evidence notes, and a clear production-planning handoff.
       staging tenant and remains reversible.
 - [x] Assignment-backed default adoption is enabled only for the approved
       staging tenant in `staging.assignment_default`.
-- [ ] Post-flip deterministic widget smoke passes from the Next.js storefront.
-- [ ] Post-flip bounded live widget LLM attempt passes with assignment-backed
+- [x] Post-flip deterministic widget smoke passes from the Next.js storefront.
+- [x] Post-flip bounded live widget LLM attempt passes with assignment-backed
       default metadata.
 - [ ] `assignment_default` observation threshold passes.
 - [ ] Safe audit review finds no forbidden data classes.
@@ -877,3 +877,24 @@ authorization headers, hidden reasoning, or private traces.
   `rollout_scope=assignment_default`, and `default_selection=selected`.
 - Sprint 5 remains a hard blocker before static retirement because the current
   safe rollback review reports `provider_error_threshold_exceeded`.
+
+### Sprint 4
+
+- Updated the deterministic widget smoke so it waits for the current Next.js
+  streaming/hydration timing and moves the pointer away before asserting the
+  compact non-hover launcher state.
+- Post-flip deterministic Next.js widget smoke passed with 2 applicable tests
+  and 3 intentional prerequisite skips.
+- Phase 70 post-flip live widget/admin correlation passed with safe public
+  evidence IDs: `chat_sess_HPjpzDitROcwv6mt-Lqajjxx`,
+  `chat_turn_Oz3DCSdluTsL5Kym1Rj8YSWT`, and attempt `146`.
+- Safe request statuses were config `200`, session create `201`, and turn
+  stream `200`; browser/admin error, request failure, and failed-response
+  counts were all `0`.
+- Safe metadata verification for attempt `146` and linked workflow steps showed
+  `workflow_runtime_source=assignment`, `rollout_scope=assignment_default`,
+  `default_selection=selected`, assignment `wfa_9DhUcJ064jbZJ56i`, workflow
+  `wf_q1cIk8PpMrYZfVHU`, version `wfv_debxxow_RXllpuJc`, gate
+  `wfg_bh1YsCaKeq25ibnq`, and live eval `wfe_i94ZndKiJHqXGrwK`.
+- Focused metadata projection tests passed:
+  `mix test test/agentic_assistant_platform_ve/chat/assignment_backed_planned_workflow_test.exs test/agentic_assistant_platform_ve/agentic_workflows/runtime/adoption_metadata_test.exs`.
