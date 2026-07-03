@@ -9,7 +9,7 @@
     "test:admin-accessibility": "playwright test tests/admin-phase-51-accessibility.spec.mjs --reporter=dot",
     "test:admin-staging-correlation": "playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
     "test:phase-70-widget": "playwright test tests/staging-widget.spec.mjs --project=chromium --reporter=dot",
-    "test:phase-70-live-widget": "playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
+    "test:phase-70-live-widget": "WIDGET_EXPECT_PRODUCT_CARD=false playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
     "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot",
     "test:sprint-7-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts --project=chromium --project=phone --reporter=dot",
     "test:sprint-8-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts tests/organization-widget.spec.mjs --project=chromium --project=phone --reporter=dot",

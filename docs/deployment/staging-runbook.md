@@ -580,8 +580,26 @@ PHASE51_STAGING_CORRELATION=true \
 WIDGET_TENANT_PUBLIC_ID="$TENANT_PUBLIC_ID" \
 WIDGET_ORIGIN=http://82.39.186.26:34161/ve/es \
 PLATFORM_URL=http://82.39.186.26:34160 \
-npm --prefix .qa/web run test:admin-staging-correlation
+npm --prefix .qa/web run test:phase-70-live-widget
 ```
+
+Latest Phase 70 pre-flip evidence, 2026-07-03:
+
+- Staging release runtime adoption config was unset or disabled:
+  `enabled=nil`, `mode=nil`, `rollout_scope=nil`, and allowlist counts `0`.
+- `npx playwright test tests/staging-widget.spec.mjs --project=chromium
+  --reporter=dot`: passed with 4 tests and 1 intentional skip against
+  `http://82.39.186.26:34161/ve/es`.
+- `PHASE51_STAGING_CORRELATION=true ... npm run test:phase-70-live-widget`:
+  passed with public evidence IDs
+  `chat_sess_gAdRh9VwOeeBGqoH0cLXkVEP`,
+  `chat_turn_zMa3kUAO4bl4tRe_Dk26hWQq`, and attempt `107`.
+- Safe request statuses were config `200`, session create `201`, and turn
+  stream `200`. Browser/admin error, request failure, and failed-response
+  counts were all `0`.
+- No raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs,
+  screenshots, traces, videos, or hidden reasoning were recorded.
 
 Enable assignment-backed default runtime adoption for the trusted staging
 tenant. Persist these values through the staging release environment only after

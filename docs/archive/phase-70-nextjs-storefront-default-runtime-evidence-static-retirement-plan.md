@@ -825,9 +825,31 @@ evidence notes, and a clear production-planning handoff.
 
 ## Completion Notes
 
-To be filled during implementation closeout. Completion notes must include only
-safe command names, public IDs, hashes, statuses, bounded counts, bounded
-reason codes, and final staging state. Do not include private screenshots, raw
-logs, raw prompts, raw customer messages, provider payloads, tool payloads,
-credentials, tokens, token digests, authorization headers, hidden reasoning, or
-private traces.
+Completion notes must include only safe command names, public IDs, hashes,
+statuses, bounded counts, bounded reason codes, and final staging state. Do not
+include private screenshots, raw logs, raw prompts, raw customer messages,
+provider payloads, tool payloads, credentials, tokens, token digests,
+authorization headers, hidden reasoning, or private traces.
+
+### Sprint 1
+
+- Committed as `e599b39` with message
+  `test: align nextjs widget smoke target`.
+- Updated active widget QA defaults and runbook commands to the Next.js
+  storefront target `http://82.39.186.26:34161/ve/es`.
+- Focused deterministic smoke passed with 4 tests and 1 intentional skip:
+  `npx playwright test tests/staging-widget.spec.mjs --project=chromium
+  --reporter=dot`.
+
+### Sprint 2
+
+- Staging release runtime adoption config was verified unset or disabled before
+  collecting pre-flip evidence.
+- Pre-flip deterministic Next.js widget smoke passed with 4 tests and 1
+  intentional skip.
+- Phase 70 live widget/admin correlation passed with safe public evidence IDs:
+  `chat_sess_gAdRh9VwOeeBGqoH0cLXkVEP`,
+  `chat_turn_zMa3kUAO4bl4tRe_Dk26hWQq`, and attempt `107`.
+- Safe request statuses were config `200`, session create `201`, and turn
+  stream `200`; browser/admin error, request failure, and failed-response
+  counts were all `0`.

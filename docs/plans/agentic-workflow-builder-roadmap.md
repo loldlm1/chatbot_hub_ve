@@ -1030,6 +1030,16 @@ Required Phase 70 context:
   baseline and rollback path until post-flip default evidence, observation,
   safe audit review, and rollback rehearsal are accepted.
 
+Current Phase 70 progress:
+
+- Sprint 1 corrected active customer-widget QA to the Next.js storefront
+  target and repaired the deterministic widget smoke without weakening
+  selector, token, or secret-leak checks.
+- Sprint 2 accepted pre-flip baseline evidence on July 3, 2026: staging runtime
+  adoption was unset or disabled, deterministic Next.js widget smoke passed,
+  and one bounded live widget/admin correlation run passed with safe public
+  IDs only.
+
 Recommended sprint outline:
 
 1. Cross-app staging target correction. Update the Phase 70 child plan and the
