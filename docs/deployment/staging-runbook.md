@@ -716,6 +716,32 @@ AgenticAssistantPlatformVe.AgenticWorkflows.rollback_to_version(
 - [ ] Immediate config disable was rehearsed.
 - [ ] Assignment disable or rollback target is known and safe.
 
+### Phase 69 Static Retirement Stop Gate
+
+Do not delete, rename away, or bypass the static
+`AgenticAssistantPlatformVe.Chat.Runtime.PlannedWorkflow` runtime until every
+Phase 69 default acceptance item above has passed on staging and the evidence
+has been operator-reviewed.
+
+Static retirement is blocked when any of the following is missing or failed:
+
+- default readiness seal for the selected assignment and workflow hashes
+- pre-flip public widget/API smoke
+- pre-flip bounded real widget LLM attempt
+- post-flip public widget/API smoke
+- post-flip bounded real widget LLM attempt with
+  `workflow_runtime_source: "assignment"` and
+  `rollout_scope: "assignment_default"`
+- default observation threshold and rollback recommendation `ready`
+- safe audit review
+- rollback rehearsal through config disable, assignment disable, kill switch,
+  or assignment rollback
+
+After static retirement, disabling runtime config no longer falls back to the
+static runtime. The safe behavior is assignment disable/revocation, assignment
+rollback to a compatible known-good version, activation kill switch, or bounded
+public failure until a fixed default assignment is available.
+
 ## Phase 55 Rebrand Staging Closeout
 
 Phase 55 removed the old technical namespace and public widget/integration
