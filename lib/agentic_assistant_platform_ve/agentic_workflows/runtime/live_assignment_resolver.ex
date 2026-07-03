@@ -8,6 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerShape
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Audit
 
@@ -87,7 +88,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
   end
 
   defp ensure_supported_workflow(%{workflow: workflow, compiled_workflow: compiled_workflow}) do
-    if workflow.key == @workflow_contract and compiled_workflow.workflow_key == @workflow_contract do
+    if workflow.key == @workflow_contract and PlannedToolAnswerShape.valid?(compiled_workflow) do
       :ok
     else
       {:error, :unsupported_workflow}

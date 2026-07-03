@@ -39,8 +39,37 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptPlan do
     task
     tool_choice_value
     workflow_contract
+    workflow_runtime_source
     workflow_phase
+    workflow_key
+    workflow_public_id
+    workflow_version_public_id
+    assignment_public_id
+    environment
+    rollout_scope
+    gate_decision_public_id
+    eval_run_public_id
+    graph_hash
+    compiler_version
+    adoption_decision
+    blocked_reason
   ))
+
+  @runtime_metadata_keys ~w(
+    workflow_runtime_source
+    workflow_key
+    workflow_public_id
+    workflow_version_public_id
+    assignment_public_id
+    environment
+    rollout_scope
+    gate_decision_public_id
+    eval_run_public_id
+    graph_hash
+    compiler_version
+    adoption_decision
+    blocked_reason
+  )
 
   @sensitive_key_fragments ~w(
     authorization
@@ -261,10 +290,13 @@ defmodule AgenticAssistantPlatformVe.LLM.AttemptPlan do
       max_output_tokens: request.max_output_tokens,
       input_hash: request_metadata["input_hash"],
       input_message_count: request_metadata["input_message_count"],
-      metadata: %{
-        "workflow_contract" => request_metadata["workflow_contract"],
-        "phase_call_index" => Keyword.get(llm_opts, :phase_call_index)
-      }
+      metadata:
+        request_metadata
+        |> Map.take(@runtime_metadata_keys)
+        |> Map.merge(%{
+          "workflow_contract" => request_metadata["workflow_contract"],
+          "phase_call_index" => Keyword.get(llm_opts, :phase_call_index)
+        })
     })
     |> new()
   end
