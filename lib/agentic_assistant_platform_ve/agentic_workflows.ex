@@ -16,6 +16,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Runner, as: EvalRunner
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.SuiteRegistry
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.GateDecision
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.ObservationProjection
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.RollbackTrigger
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Simulation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.SourceBundleValidator
   alias AgenticAssistantPlatformVe.AgenticWorkflows.VersionDiff
@@ -23,6 +26,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
   alias AgenticAssistantPlatformVe.Assistants.Assistant
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.Audit
   alias AgenticAssistantPlatformVe.Organizations.Organization
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
@@ -39,6 +43,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   @default_eval_runner "deterministic_shadow"
   @default_eval_runner_version "phase_66"
   @default_gate_policy_ref "workflow_eval.required_activation_gate.phase_66_v1"
+  @phase68_observation_environment "staging"
+  @phase68_observation_rollout_scope "assignment_canary"
+  @phase68_canary_observation_action "runtime.agentic_workflow.canary_observation"
+  @phase68_rollback_review_action "runtime.agentic_workflow.rollback_trigger_review"
 
   def create_workflow(owner_scope, attrs) do
     with {:ok, owner_attrs} <- owner_attrs(owner_scope) do
@@ -780,6 +788,90 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       {:error, _reason} = error -> error
     end
   end
+
+  def canary_observation_summary(owner_scope, workflow, version, opts \\ [])
+
+  def canary_observation_summary(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    attrs = attrs_map(opts)
+    projection_opts = phase68_observation_opts(attrs)
+    surface = option(projection_opts, :assistant_surface, @tenant_surface)
+
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_phase68_observation_owner(owner_attrs),
+         :ok <- ensure_workflow_owner(owner_attrs, workflow),
+         :ok <- ensure_workflow_active(workflow),
+         :ok <- ensure_version_matches_workflow(workflow, version),
+         :ok <- ensure_version_valid(version),
+         {:ok, assistant} <- active_owner_assistant(owner_attrs, surface),
+         {:ok, projection} <-
+           ObservationProjection.build(
+             Repo,
+             owner_attrs,
+             assistant,
+             workflow,
+             version,
+             projection_opts
+           ) do
+      rollback_review = RollbackTrigger.evaluate(projection, projection_opts)
+      {:ok, Map.put(projection, "rollback_review", rollback_review)}
+    end
+  end
+
+  def canary_observation_summary(_owner_scope, _workflow, _version, _opts),
+    do: {:error, :not_found}
+
+  def record_canary_observation(owner_scope, workflow, version, opts \\ [])
+
+  def record_canary_observation(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_phase68_observation_owner(owner_attrs),
+         {:ok, summary} <- canary_observation_summary(owner_scope, workflow, version, opts) do
+      Audit.create_event(%{
+        tenant_id: owner_attrs.tenant_id,
+        action: @phase68_canary_observation_action,
+        target_type: "agentic_workflow_canary_observation",
+        target_id: observation_target_id(summary),
+        metadata: ObservationProjection.audit_metadata(summary)
+      })
+    end
+  end
+
+  def record_canary_observation(_owner_scope, _workflow, _version, _opts),
+    do: {:error, :not_found}
+
+  def record_rollback_trigger_review(owner_scope, workflow, version, opts \\ [])
+
+  def record_rollback_trigger_review(
+        owner_scope,
+        %Workflow{} = workflow,
+        %WorkflowVersion{} = version,
+        opts
+      ) do
+    with {:ok, owner_attrs} <- owner_attrs(owner_scope),
+         :ok <- ensure_phase68_observation_owner(owner_attrs),
+         {:ok, summary} <- canary_observation_summary(owner_scope, workflow, version, opts) do
+      Audit.create_event(%{
+        tenant_id: owner_attrs.tenant_id,
+        action: @phase68_rollback_review_action,
+        target_type: "agentic_workflow_rollback_trigger_review",
+        target_id: observation_target_id(summary),
+        metadata: ObservationProjection.audit_metadata(summary)
+      })
+    end
+  end
+
+  def record_rollback_trigger_review(_owner_scope, _workflow, _version, _opts),
+    do: {:error, :not_found}
 
   def activate_version(
         %RuntimeScope{} = runtime_scope,
@@ -1602,6 +1694,69 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
   defp ensure_eval_run_owner(owner_attrs, %EvalRun{} = eval_run) do
     if eval_run_owner_matches?(owner_attrs, eval_run), do: :ok, else: {:error, :not_found}
   end
+
+  defp ensure_phase68_observation_owner(%{owner_scope_type: "tenant", tenant_id: tenant_id})
+       when is_integer(tenant_id),
+       do: :ok
+
+  defp ensure_phase68_observation_owner(_owner_attrs), do: {:error, :unsupported_scope}
+
+  defp phase68_observation_opts(attrs) do
+    config = option(attrs, :config, AdoptionPolicy.config())
+
+    %{
+      assistant_surface: normalized_observation_surface(attrs),
+      environment:
+        normalized_observation_option(attrs, :environment, @phase68_observation_environment),
+      rollout_scope:
+        normalized_observation_option(attrs, :rollout_scope, @phase68_observation_rollout_scope),
+      min_canary_turns: phase68_min_canary_turns(attrs, config),
+      max_observation_records:
+        positive_integer(option(attrs, :max_observation_records, 500), 500),
+      provider_error_threshold: positive_integer(option(attrs, :provider_error_threshold, 3), 3),
+      schema_failure_threshold: positive_integer(option(attrs, :schema_failure_threshold, 1), 1)
+    }
+  end
+
+  defp phase68_min_canary_turns(attrs, config) do
+    attrs
+    |> option(:min_canary_turns, option(config, :min_observed_turns, 10))
+    |> positive_integer(10)
+  end
+
+  defp normalized_observation_option(attrs, key, default) do
+    case attrs |> option(key, default) |> normalize_string() do
+      value when is_binary(value) and value != "" -> value
+      _other -> default
+    end
+  end
+
+  defp normalized_observation_surface(attrs) do
+    attrs
+    |> option(:assistant_surface, option(attrs, :surface, @tenant_surface))
+    |> normalize_string()
+    |> case do
+      value when is_binary(value) and value != "" -> value
+      _other -> @tenant_surface
+    end
+  end
+
+  defp observation_target_id(summary) when is_map(summary) do
+    summary["assignment_public_id"] || summary["workflow_version_public_id"]
+  end
+
+  defp observation_target_id(_summary), do: nil
+
+  defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
+
+  defp positive_integer(value, default) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer > 0 -> integer
+      _other -> default
+    end
+  end
+
+  defp positive_integer(_value, default), do: default
 
   defp owner_attrs(%Scope{} = scope) when is_integer(scope.tenant_id) do
     {:ok, %{owner_scope_type: "tenant", tenant_id: scope.tenant_id, organization_id: nil}}

@@ -82,6 +82,26 @@ defmodule AgenticAssistantPlatformVe.LLM.Attempts do
     tool_chain_evidence_status
     tool_loop_conclusion_present
     final_tool_choice_none_sent
+    workflow_runtime_source
+    workflow_key
+    workflow_public_id
+    workflow_version_public_id
+    assignment_public_id
+    environment
+    rollout_scope
+    gate_decision_public_id
+    eval_run_public_id
+    live_eval_run_public_id
+    graph_hash
+    sidecar_hash
+    compiled_hash
+    compiler_version
+    adoption_decision
+    canary_strategy
+    canary_selection
+    observation_status
+    rollback_recommendation
+    blocked_reason
   )
 
   def create_started(%Scope{} = scope, attrs) do

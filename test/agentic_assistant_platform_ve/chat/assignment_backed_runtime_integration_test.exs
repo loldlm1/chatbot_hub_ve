@@ -43,7 +43,7 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
         rollout_scope: "assignment_live"
       )
 
-    _live_eval =
+    live_eval =
       live_provider_eval_fixture(runtime_scope, workflow, version,
         environment: "staging",
         rollout_scope: "assignment_live"
@@ -67,6 +67,7 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
       assert request.metadata["environment"] == "staging"
       assert request.metadata["rollout_scope"] == "assignment_live"
       assert request.metadata["adoption_decision"] == "selected"
+      assert request.metadata["live_eval_run_public_id"] == live_eval.public_id
       assert request.metadata["gate_decision_public_id"] =~ "wfg_"
       refute inspect(request.metadata) =~ "raw_prompt"
 
@@ -99,14 +100,17 @@ defmodule AgenticAssistantPlatformVe.Chat.AssignmentBackedRuntimeIntegrationTest
     assert attempt.metadata["workflow_version_public_id"] == version.public_id
     assert attempt.metadata["assignment_public_id"] == assignment.public_id
     assert attempt.metadata["adoption_decision"] == "selected"
+    assert attempt.metadata["live_eval_run_public_id"] == live_eval.public_id
     refute inspect(attempt.metadata) =~ "raw_prompt"
 
     assert [planner_step, answer_step] = Chat.list_workflow_steps(scope, completed_turn)
     assert planner_step.metadata["workflow_runtime_source"] == "assignment"
     assert planner_step.metadata["workflow_version_public_id"] == version.public_id
     assert planner_step.metadata["assignment_public_id"] == assignment.public_id
+    assert planner_step.metadata["live_eval_run_public_id"] == live_eval.public_id
     assert answer_step.metadata["workflow_runtime_source"] == "assignment"
     assert answer_step.metadata["assignment_public_id"] == assignment.public_id
+    assert answer_step.metadata["live_eval_run_public_id"] == live_eval.public_id
     refute inspect(planner_step.metadata) =~ "raw_prompt"
 
     [event] =

@@ -6,6 +6,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Workflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion
   alias AgenticAssistantPlatformVe.Assistants
+  alias AgenticAssistantPlatformVe.Audit
 
   test "workflow changesets enforce owner scope and generated public ids" do
     tenant = tenant_fixture()
@@ -657,5 +658,55 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
 
     assert AgenticWorkflows.latest_gate_decision(runtime_scope, workflow, version).id ==
              gate_decision.id
+  end
+
+  test "context records explicit phase 68 canary observation and rollback review audits" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope, key: "planned_tool_answer")
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    assignment =
+      assignment_fixture(runtime_scope, version, "storefront",
+        environment: "staging",
+        rollout_scope: "assignment_canary"
+      )
+
+    _live_eval =
+      live_provider_eval_fixture(runtime_scope, workflow, version,
+        environment: "staging",
+        rollout_scope: "assignment_canary"
+      )
+
+    assert {:ok, observation_event} =
+             AgenticWorkflows.record_canary_observation(runtime_scope, workflow, version,
+               min_canary_turns: 1
+             )
+
+    assert observation_event.action == "runtime.agentic_workflow.canary_observation"
+    assert observation_event.tenant_id == runtime_scope.tenant_id
+    assert observation_event.target_id == assignment.public_id
+    assert observation_event.metadata["runtime_default"] == "static_default"
+    assert observation_event.metadata["assignment_public_id"] == assignment.public_id
+    assert observation_event.metadata["counts"]["canary_turn_count"] == 0
+    assert observation_event.metadata["rollback_review"]["recommendation"] == "hold"
+    refute Map.has_key?(observation_event.metadata, "workflow_key")
+    refute inspect(observation_event.metadata) =~ "raw_prompt"
+
+    assert {:ok, rollback_event} =
+             AgenticWorkflows.record_rollback_trigger_review(runtime_scope, workflow, version,
+               min_canary_turns: 1
+             )
+
+    assert rollback_event.action == "runtime.agentic_workflow.rollback_trigger_review"
+
+    assert rollback_event.metadata["rollback_review"]["trigger_codes"] == [
+             "insufficient_canary_sample"
+           ]
+
+    assert [_review] =
+             Audit.list_events(
+               tenant_id: runtime_scope.tenant_id,
+               action: "runtime.agentic_workflow.rollback_trigger_review"
+             )
   end
 end

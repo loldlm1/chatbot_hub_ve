@@ -28,4 +28,35 @@ defmodule AgenticAssistantPlatformVe.AuditTest do
     assert listed.id == event.id
     assert [] = Audit.list_events(tenant_id: other_tenant.id)
   end
+
+  test "sanitizes phase 68 observation metadata recursively" do
+    tenant = tenant_fixture()
+
+    assert {:ok, event} =
+             Audit.create_event(%{
+               tenant_id: tenant.id,
+               action: "runtime.agentic_workflow.canary_observation",
+               target_type: "agentic_workflow_canary_observation",
+               target_id: "wfa_public",
+               metadata: %{
+                 workflow_version_public_id: "wfv_public",
+                 assignment_public_id: "wfa_public",
+                 raw_prompt: "private prompt",
+                 counts: %{
+                   canary_turn_count: 10,
+                   raw_message: "private customer message"
+                 },
+                 rollback_review: %{
+                   recommendation: "rollback_recommended",
+                   trigger_codes: ["unsafe_runtime_metadata"]
+                 }
+               }
+             })
+
+    assert event.metadata["workflow_version_public_id"] == "wfv_public"
+    assert event.metadata["counts"] == %{"canary_turn_count" => 10}
+    assert event.metadata["rollback_review"]["trigger_codes"] == ["unsafe_runtime_metadata"]
+    refute inspect(event.metadata) =~ "private prompt"
+    refute inspect(event.metadata) =~ "private customer message"
+  end
 end
