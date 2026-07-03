@@ -236,6 +236,14 @@ defmodule AgenticAssistantPlatformVe.Chat.AnswerClaims do
       Regex.match?(
         ~r/\b(?:carrito|compr(?:a|ar)|pago|pagar|checkout|pedido|reserva|reservar|anadir|agregar)\b.{0,100}\b(?:no esta disponible|no esta habilitado|no puedo|solo puedo ayudarte|puedo ayudarte a (?:elegir|recomendar|comparar|revisar))\b/u,
         normalized
+      ) or
+      Regex.match?(
+        ~r/\b(?:no puedo|no tengo acceso|no estoy habilitado|no gestiono|no realizo|no proceso|actualmente no puedo|por ahora no puedo)\b.{0,100}\b(?:cambiar|modificar|actualizar|editar|ajustar)\b.{0,80}\b(?:precio|precios|producto|productos|catalogo)\b/u,
+        normalized
+      ) or
+      Regex.match?(
+        ~r/\b(?:precio|precios|producto|productos|catalogo)\b.{0,80}\b(?:no esta disponible|no esta habilitado|no puedo|solo puedo ayudarte|puedo ayudarte a (?:elegir|recomendar|comparar|revisar))\b/u,
+        normalized
       )
   end
 
@@ -243,7 +251,11 @@ defmodule AgenticAssistantPlatformVe.Chat.AnswerClaims do
     Regex.match?(
       ~r/\b(?:ya (?:lo |la |te )?(?:agregue|anadi|reserve|compre)|he (?:agregado|anadido|reservado|comprado)|quedo? list[oa] para pagar|checkout listo|pedido creado|compra completada|pago procesado)\b/u,
       normalized
-    )
+    ) or
+      Regex.match?(
+        ~r/\b(?:ya (?:lo |la |te )?(?:cambie|modifique|actualice|edite|ajuste)|he (?:cambiado|modificado|actualizado|editado|ajustado)|precio (?:cambiado|modificado|actualizado|editado|ajustado)|precio listo|producto (?:cambiado|modificado|actualizado|editado|ajustado))\b/u,
+        normalized
+      )
   end
 
   defp negative?(normalized) do

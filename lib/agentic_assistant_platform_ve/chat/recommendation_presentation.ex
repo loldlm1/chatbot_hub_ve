@@ -471,7 +471,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
   defp claim_supported?(_claim, _presentation, _context), do: true
 
   defp capability_gap_limitation_claim_allowed?(%{"category" => category}, answer_text, opts)
-       when category in ["purchasability", "payment_method", "store_policy"] do
+       when category in ["price", "purchasability", "payment_method", "store_policy"] do
     capability_gap_context?(opts) and AnswerClaims.capability_limitation_text?(answer_text)
   end
 
