@@ -887,6 +887,48 @@ Phase 69 handoff:
 - Keep prompt editing, approval persistence, side-effecting tools, and commerce
   mutations deferred unless a later phase explicitly scopes them.
 
+### Phase 69: Staging Default Runtime Migration
+
+Status: in progress. Detailed child plan:
+`docs/archive/phase-69-agentic-workflow-staging-default-runtime-migration-plan.md`
+
+Contract:
+`docs/agentic-workflow-staging-default-runtime-migration-contract.md`
+
+Goal:
+
+- migrate tenant storefront `planned_tool_answer` traffic in staging from the
+  static `PlannedWorkflow` default to assignment-backed workflow execution by
+  default
+- introduce a distinct default rollout scope, `assignment_default`, so Phase 68
+  canary evidence remains prerequisite context rather than default acceptance
+  evidence
+- start with the currently approved staging tenant, then provide an explicit,
+  reversible provisioning path for future approved tenants
+- require compatible deterministic gate evidence, live-provider readiness
+  evidence, default readiness seal, real widget/API smoke, safe observation,
+  rollback review, and safe audit review before default acceptance
+- keep production enablement, organization catalog runtime migration, prompt
+  editing, approval persistence, side-effecting tools, and commerce mutations
+  out of scope
+- retire the deprecated static `PlannedWorkflow` runtime only after default
+  execution is accepted and the shared planned-tool-answer engine no longer
+  depends on the static wrapper
+
+Phase 69 must not:
+
+- enable production runtime adoption
+- trust model output, browser params, widget attributes, localStorage,
+  sessionStorage, postMessage payloads, or user-supplied workflow IDs for
+  default runtime adoption
+- treat Phase 68 `assignment_canary` evidence as sufficient default readiness
+  for `assignment_default`
+- store raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs, or
+  hidden reasoning
+- remove the static planned workflow wrapper before extracting or renaming the
+  shared planner/tool/final-answer engine it currently contains
+
 ## MVP Definition
 
 The MVP should be robust, but still scoped.
