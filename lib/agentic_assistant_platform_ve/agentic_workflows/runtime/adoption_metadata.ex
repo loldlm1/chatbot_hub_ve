@@ -28,6 +28,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata d
     adoption_decision
     canary_strategy
     canary_selection
+    default_strategy
+    default_selection
     observation_status
     rollback_recommendation
     blocked_reason

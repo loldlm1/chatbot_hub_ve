@@ -25,7 +25,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy do
     do: string_option(config, :environment, @environment)
 
   def default_rollout_scope(config \\ config()),
-    do: string_option(config, :rollout_scope, @rollout_scope)
+    do: CanaryPolicy.default_rollout_scope(config)
 
   def evaluate(attrs, config \\ config())
 

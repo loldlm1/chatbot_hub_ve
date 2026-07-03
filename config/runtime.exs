@@ -286,6 +286,118 @@ config :agentic_assistant_platform_ve,
        :openrouter_model_validation,
        openrouter_model_validation_config
 
+runtime_adoption_bool = fn value ->
+  case value && String.downcase(String.trim(value)) do
+    "true" -> true
+    "1" -> true
+    "yes" -> true
+    "false" -> false
+    "0" -> false
+    "no" -> false
+    _other -> nil
+  end
+end
+
+runtime_adoption_list = fn value ->
+  value
+  |> to_string()
+  |> String.split(",", trim: true)
+  |> Enum.map(&String.trim/1)
+  |> Enum.reject(&(&1 == ""))
+end
+
+runtime_adoption_choice = fn value, allowed ->
+  with value when is_binary(value) <- value,
+       normalized <- value |> String.trim() |> String.downcase(),
+       true <- normalized in allowed do
+    normalized
+  else
+    _other -> nil
+  end
+end
+
+runtime_adoption_string = fn value ->
+  with value when is_binary(value) <- value,
+       normalized <- String.trim(value),
+       true <- normalized != "" do
+    normalized
+  else
+    _other -> nil
+  end
+end
+
+agentic_workflow_runtime_adoption_config =
+  :agentic_assistant_platform_ve
+  |> Application.get_env(:agentic_workflow_runtime_adoption, [])
+  |> then(fn config ->
+    case runtime_adoption_bool.(System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ENABLED")) do
+      value when is_boolean(value) -> Keyword.put(config, :enabled, value)
+      nil -> config
+    end
+  end)
+  |> then(fn config ->
+    case runtime_adoption_choice.(
+           System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_MODE"),
+           ["canary", "default"]
+         ) do
+      value when is_binary(value) -> Keyword.put(config, :mode, value)
+      nil -> config
+    end
+  end)
+  |> then(fn config ->
+    case runtime_adoption_choice.(
+           System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_STRATEGY"),
+           ["allowlist", "percentage", "cohort"]
+         ) do
+      value when is_binary(value) -> Keyword.put(config, :strategy, value)
+      nil -> config
+    end
+  end)
+  |> then(fn config ->
+    case runtime_adoption_string.(System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ENVIRONMENT")) do
+      value when is_binary(value) -> Keyword.put(config, :environment, value)
+      nil -> config
+    end
+  end)
+  |> then(fn config ->
+    case runtime_adoption_string.(
+           System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ROLLOUT_SCOPE")
+         ) do
+      value when is_binary(value) -> Keyword.put(config, :rollout_scope, value)
+      nil -> config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_TENANT_PUBLIC_IDS") do
+      value when is_binary(value) and value != "" ->
+        Keyword.put(config, :tenant_public_ids, runtime_adoption_list.(value))
+
+      _other ->
+        config
+    end
+  end)
+  |> then(fn config ->
+    case System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_ASSISTANT_PUBLIC_IDS") do
+      value when is_binary(value) and value != "" ->
+        Keyword.put(config, :assistant_public_ids, runtime_adoption_list.(value))
+
+      _other ->
+        config
+    end
+  end)
+  |> then(fn config ->
+    case runtime_adoption_bool.(
+           System.get_env("AGENTIC_WORKFLOW_RUNTIME_ADOPTION_MIN_LIVE_EVAL_REQUIRED")
+         ) do
+      value when is_boolean(value) -> Keyword.put(config, :min_live_eval_required, value)
+      nil -> config
+    end
+  end)
+
+config :agentic_assistant_platform_ve,
+       :agentic_workflow_runtime_adoption,
+       agentic_workflow_runtime_adoption_config
+
 if sentry_dsn = System.get_env("SENTRY_DSN") do
   sentry_environment = System.get_env("SENTRY_ENVIRONMENT") || to_string(config_env())
 

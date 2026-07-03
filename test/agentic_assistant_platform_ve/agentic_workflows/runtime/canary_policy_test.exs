@@ -110,6 +110,85 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicyTest d
              CanaryPolicy.evaluate(%{runtime_scope: other_scope}, config)
   end
 
+  test "default mode selects allowlisted tenant for assignment_default only" do
+    runtime_scope = tenant_runtime_scope_fixture()
+
+    config = [
+      enabled: true,
+      mode: "default",
+      strategy: "allowlist",
+      environment: "staging",
+      rollout_scope: "assignment_canary",
+      tenant_public_ids: [runtime_scope.tenant_public_id]
+    ]
+
+    assert {:selected, metadata} =
+             CanaryPolicy.evaluate(
+               %{
+                 runtime_scope: runtime_scope,
+                 workflow_contract: "planned_tool_answer",
+                 surface: "storefront",
+                 environment: "staging",
+                 rollout_scope: "assignment_default"
+               },
+               config
+             )
+
+    assert metadata["default_strategy"] == "allowlist"
+    assert metadata["default_selection"] == "selected"
+    refute Map.has_key?(metadata, "canary_selection")
+    assert ArtifactSafety.safe?(metadata)
+
+    assert {:not_selected, "unsupported_rollout_scope", metadata} =
+             CanaryPolicy.evaluate(
+               %{
+                 runtime_scope: runtime_scope,
+                 workflow_contract: "planned_tool_answer",
+                 surface: "storefront",
+                 environment: "staging",
+                 rollout_scope: "assignment_canary"
+               },
+               config
+             )
+
+    assert metadata["default_selection"] == "not_selected"
+  end
+
+  test "default mode fails closed for unsupported strategies and production" do
+    runtime_scope = tenant_runtime_scope_fixture()
+
+    percentage_config = [
+      enabled: true,
+      mode: "default",
+      strategy: "percentage",
+      percentage: 100,
+      environment: "staging",
+      tenant_public_ids: [runtime_scope.tenant_public_id]
+    ]
+
+    assert {:not_selected, "unsupported_default_strategy", metadata} =
+             CanaryPolicy.evaluate(%{runtime_scope: runtime_scope}, percentage_config)
+
+    assert metadata["default_strategy"] == "percentage"
+    assert metadata["default_selection"] == "not_selected"
+
+    production_config = [
+      enabled: true,
+      mode: "default",
+      strategy: "allowlist",
+      environment: "staging",
+      tenant_public_ids: [runtime_scope.tenant_public_id]
+    ]
+
+    assert {:not_selected, "unsupported_environment", metadata} =
+             CanaryPolicy.evaluate(
+               %{runtime_scope: runtime_scope, environment: "production"},
+               production_config
+             )
+
+    assert metadata["default_selection"] == "not_selected"
+  end
+
   test "unsupported scopes and environments are not selected" do
     organization_scope = organization_runtime_scope_fixture()
 

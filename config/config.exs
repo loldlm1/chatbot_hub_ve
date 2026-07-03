@@ -148,6 +148,14 @@ config :agentic_assistant_platform_ve, :openrouter_model_validation,
   max_live_attempts: 5,
   workflow_prompt: "Busco un producto disponible para validar el flujo completo."
 
+config :agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
+  enabled: false,
+  mode: "canary",
+  strategy: "allowlist",
+  environment: "staging",
+  rollout_scope: "assignment_live",
+  min_live_eval_required: true
+
 config :agentic_assistant_platform_ve, :rag,
   top_k: 5,
   use_chunks: true,

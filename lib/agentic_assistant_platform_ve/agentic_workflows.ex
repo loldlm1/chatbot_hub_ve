@@ -3,6 +3,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
 
   alias Ecto.Multi
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Assignment
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.AssignmentRevocation
   alias AgenticAssistantPlatformVe.AgenticWorkflows.DefaultStorefrontWorkflow
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.Comparison
   alias AgenticAssistantPlatformVe.AgenticWorkflows.Evals.EvalCaseResult
@@ -783,118 +784,23 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
     end
   end
 
-  def ensure_default_storefront_workflow(runtime_scope, opts \\ [])
+  def ensure_default_storefront_workflow(runtime_scope, opts \\ []),
+    do: DefaultStorefrontWorkflow.ensure(runtime_scope, opts)
 
-  def ensure_default_storefront_workflow(%RuntimeScope{} = runtime_scope, opts) do
-    DefaultStorefrontWorkflow.ensure(runtime_scope, opts)
-  end
+  def disable_default_storefront_workflow(runtime_scope, opts \\ []),
+    do: DefaultStorefrontWorkflow.disable(runtime_scope, opts)
 
-  def ensure_default_storefront_workflow(_runtime_scope, _opts), do: {:error, :invalid_scope}
+  def disable_active_assignment(runtime_scope, surface, environment, opts \\ []),
+    do: AssignmentRevocation.disable_active_assignment(runtime_scope, surface, environment, opts)
 
-  def disable_default_storefront_workflow(runtime_scope, opts \\ [])
+  def canary_observation_summary(owner_scope, workflow, version, opts \\ []),
+    do: CanaryObservations.canary_observation_summary(owner_scope, workflow, version, opts)
 
-  def disable_default_storefront_workflow(%RuntimeScope{} = runtime_scope, opts) do
-    DefaultStorefrontWorkflow.disable(runtime_scope, opts)
-  end
+  def record_canary_observation(owner_scope, workflow, version, opts \\ []),
+    do: CanaryObservations.record_canary_observation(owner_scope, workflow, version, opts)
 
-  def disable_default_storefront_workflow(_runtime_scope, _opts), do: {:error, :invalid_scope}
-
-  def disable_active_assignment(runtime_scope, surface, environment, opts \\ [])
-
-  def disable_active_assignment(%RuntimeScope{} = runtime_scope, surface, environment, opts) do
-    surface = normalize_string(surface)
-    environment = normalize_string(environment)
-    rollout_scope = normalize_string(option(opts, :rollout_scope, "default"))
-    metadata = option(opts, :metadata, %{})
-    deactivated_at = option(opts, :deactivated_at, DateTime.utc_now(:second))
-
-    multi =
-      Multi.new()
-      |> Multi.run(:surface, fn _repo, _changes ->
-        with :ok <- validate_runtime_surface(runtime_scope, surface) do
-          {:ok, surface}
-        end
-      end)
-      |> Multi.run(:assistant, fn _repo, _changes -> verify_runtime_scope(runtime_scope) end)
-      |> Multi.run(:owner, fn _repo, _changes -> owner_attrs(runtime_scope) end)
-      |> Multi.run(:assignment, fn repo, %{owner: owner_attrs} ->
-        assignment =
-          owner_attrs
-          |> active_assignment_query(
-            runtime_scope.assistant_id,
-            surface,
-            environment,
-            rollout_scope
-          )
-          |> lock("FOR UPDATE")
-          |> repo.one()
-
-        case assignment do
-          %Assignment{} = assignment -> {:ok, assignment}
-          nil -> {:error, :not_found}
-        end
-      end)
-      |> Multi.update(:disabled_assignment, fn %{assignment: assignment} ->
-        Assignment.replace_changeset(assignment, %{
-          status: "disabled",
-          deactivated_at: deactivated_at,
-          metadata: assignment_disable_metadata(assignment.metadata, metadata)
-        })
-      end)
-
-    case Repo.transaction(multi) do
-      {:ok, %{disabled_assignment: assignment}} ->
-        {:ok, Repo.preload(assignment, [:workflow, :workflow_version, :assistant])}
-
-      {:error, _step, reason, _changes} ->
-        {:error, reason}
-    end
-  end
-
-  def disable_active_assignment(_runtime_scope, _surface, _environment, _opts),
-    do: {:error, :invalid_scope}
-
-  def canary_observation_summary(owner_scope, workflow, version, opts \\ [])
-
-  def canary_observation_summary(
-        owner_scope,
-        %Workflow{} = workflow,
-        %WorkflowVersion{} = version,
-        opts
-      ) do
-    CanaryObservations.canary_observation_summary(owner_scope, workflow, version, opts)
-  end
-
-  def canary_observation_summary(_owner_scope, _workflow, _version, _opts),
-    do: {:error, :not_found}
-
-  def record_canary_observation(owner_scope, workflow, version, opts \\ [])
-
-  def record_canary_observation(
-        owner_scope,
-        %Workflow{} = workflow,
-        %WorkflowVersion{} = version,
-        opts
-      ) do
-    CanaryObservations.record_canary_observation(owner_scope, workflow, version, opts)
-  end
-
-  def record_canary_observation(_owner_scope, _workflow, _version, _opts),
-    do: {:error, :not_found}
-
-  def record_rollback_trigger_review(owner_scope, workflow, version, opts \\ [])
-
-  def record_rollback_trigger_review(
-        owner_scope,
-        %Workflow{} = workflow,
-        %WorkflowVersion{} = version,
-        opts
-      ) do
-    CanaryObservations.record_rollback_trigger_review(owner_scope, workflow, version, opts)
-  end
-
-  def record_rollback_trigger_review(_owner_scope, _workflow, _version, _opts),
-    do: {:error, :not_found}
+  def record_rollback_trigger_review(owner_scope, workflow, version, opts \\ []),
+    do: CanaryObservations.record_rollback_trigger_review(owner_scope, workflow, version, opts)
 
   def activate_version(
         %RuntimeScope{} = runtime_scope,
@@ -1430,16 +1336,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows do
       |> reject_empty()
 
     Map.put(metadata, "eval_gate", eval_gate)
-  end
-
-  defp assignment_disable_metadata(existing_metadata, metadata) do
-    existing_metadata = if is_map(existing_metadata), do: existing_metadata, else: %{}
-    metadata = if is_map(metadata), do: metadata, else: %{}
-
-    existing_metadata
-    |> Map.merge(metadata)
-    |> Map.put("assignment_status", "disabled")
-    |> Map.put_new("disabled_source", "agentic_workflow_assignment_disable")
   end
 
   defp gate_policy_error_projection(reason) do

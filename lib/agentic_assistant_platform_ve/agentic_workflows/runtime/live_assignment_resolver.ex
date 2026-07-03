@@ -108,7 +108,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
       metadata =
         loaded
         |> AdoptionMetadata.selected(environment, rollout_scope, gate_summary)
-        |> Map.merge(canary_metadata(candidate_metadata))
+        |> Map.merge(selection_metadata(candidate_metadata))
         |> Map.merge(live_eval_metadata(live_eval_run))
         |> AdoptionMetadata.project()
 
@@ -116,7 +116,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
       {:assignment, loaded, metadata}
     else
       {:error, reason} ->
-        base_metadata = AdoptionMetadata.selected(loaded, environment, rollout_scope, %{})
+        base_metadata =
+          loaded
+          |> AdoptionMetadata.selected(environment, rollout_scope, %{})
+          |> Map.merge(selection_metadata(candidate_metadata))
+
         block(runtime_scope, base_metadata, reason, opts)
     end
   end
@@ -201,12 +205,12 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
     %{"live_eval_run_public_id" => eval_run.public_id}
   end
 
-  defp canary_metadata(metadata) when is_map(metadata) do
+  defp selection_metadata(metadata) when is_map(metadata) do
     metadata
-    |> Map.take(["canary_strategy", "canary_selection"])
+    |> Map.take(["canary_strategy", "canary_selection", "default_strategy", "default_selection"])
   end
 
-  defp canary_metadata(_metadata), do: %{}
+  defp selection_metadata(_metadata), do: %{}
 
   defp block(%RuntimeScope{} = runtime_scope, base_metadata, reason, opts) do
     metadata = AdoptionMetadata.blocked(base_metadata, reason)

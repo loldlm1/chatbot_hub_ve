@@ -1,6 +1,7 @@
 defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
   @moduledoc """
-  Pure Phase 68 canary selection policy for assignment-backed runtime adoption.
+  Pure Phase 68 canary and Phase 69 default selection policy for
+  assignment-backed runtime adoption.
 
   Selection uses only trusted server-side runtime scope and config. Browser
   params, widget state, model output, and user-supplied workflow identifiers are
@@ -14,12 +15,19 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
   @surface "storefront"
   @environment "staging"
   @rollout_scope "assignment_canary"
-  @strategies ~w(allowlist percentage cohort)
+  @default_rollout_scope "assignment_default"
+  @canary_strategies ~w(allowlist percentage cohort)
+  @default_strategies ~w(allowlist)
 
   def default_environment(config \\ []), do: string_option(config, :environment, @environment)
 
-  def default_rollout_scope(config \\ []),
-    do: string_option(config, :rollout_scope, @rollout_scope)
+  def default_rollout_scope(config \\ []) do
+    if mode(config) == "default" do
+      @default_rollout_scope
+    else
+      string_option(config, :rollout_scope, @rollout_scope)
+    end
+  end
 
   def evaluate(attrs, config \\ [])
 
@@ -29,57 +37,59 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
     surface = string_attr(attrs, :surface, @surface)
     environment = string_attr(attrs, :environment, default_environment(config))
     rollout_scope = string_attr(attrs, :rollout_scope, default_rollout_scope(config))
+    mode = mode(config)
     strategy = strategy(config)
 
-    metadata = %{
-      "canary_strategy" => strategy,
-      "canary_selection" => "not_selected"
-    }
+    metadata = selection_metadata(mode, strategy, "not_selected")
 
     cond do
       not enabled?(config) ->
-        not_selected(metadata, "adoption_disabled")
+        not_selected(mode, metadata, "adoption_disabled")
 
       workflow_contract != @workflow_contract ->
-        not_selected(metadata, "unsupported_contract")
+        not_selected(mode, metadata, "unsupported_contract")
 
       not match?(%RuntimeScope{scope_type: "tenant"}, runtime_scope) ->
-        not_selected(metadata, "unsupported_owner_scope")
+        not_selected(mode, metadata, "unsupported_owner_scope")
 
       surface != @surface ->
-        not_selected(metadata, "unsupported_surface")
+        not_selected(mode, metadata, "unsupported_surface")
 
       environment != @environment ->
-        not_selected(metadata, "unsupported_environment")
+        not_selected(mode, metadata, "unsupported_environment")
 
       rollout_scope != default_rollout_scope(config) ->
-        not_selected(metadata, "unsupported_rollout_scope")
+        not_selected(mode, metadata, "unsupported_rollout_scope")
 
-      strategy not in @strategies ->
-        not_selected(metadata, "unsupported_canary_strategy")
+      strategy not in strategies(mode) ->
+        not_selected(mode, metadata, unsupported_strategy_reason(mode))
 
       not selected?(runtime_scope, strategy, config, environment, rollout_scope) ->
-        not_selected(metadata, selection_reason(strategy))
+        not_selected(mode, metadata, selection_reason(strategy))
 
       true ->
-        selected(metadata)
+        selected(mode, metadata)
     end
   end
 
-  def evaluate(_attrs, _config),
-    do: not_selected(%{"canary_strategy" => "allowlist"}, "invalid_policy_input")
+  def evaluate(_attrs, config) do
+    mode = mode(config)
+    strategy = strategy(config)
 
-  defp selected(metadata) do
+    not_selected(mode, selection_metadata(mode, strategy, "not_selected"), "invalid_policy_input")
+  end
+
+  defp selected(mode, metadata) do
     {:selected,
      metadata
-     |> Map.put("canary_selection", "selected")
+     |> selection_metadata(mode, selection_strategy(metadata, mode), "selected")
      |> safe_metadata()}
   end
 
-  defp not_selected(metadata, reason) do
+  defp not_selected(mode, metadata, reason) do
     {:not_selected, reason,
      metadata
-     |> Map.put("canary_selection", "not_selected")
+     |> selection_metadata(mode, selection_strategy(metadata, mode), "not_selected")
      |> safe_metadata()}
   end
 
@@ -152,6 +162,22 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
 
   defp enabled?(config), do: option(config, :enabled, false) == true
 
+  defp mode(config) do
+    config
+    |> string_option(:mode, "canary")
+    |> case do
+      "default" -> "default"
+      "canary" -> "canary"
+      _other -> "canary"
+    end
+  end
+
+  defp strategies("default"), do: @default_strategies
+  defp strategies(_mode), do: @canary_strategies
+
+  defp unsupported_strategy_reason("default"), do: "unsupported_default_strategy"
+  defp unsupported_strategy_reason(_mode), do: "unsupported_canary_strategy"
+
   defp strategy(config) do
     config
     |> string_option(:strategy, "allowlist")
@@ -162,6 +188,23 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
       other -> other
     end
   end
+
+  defp selection_metadata(metadata, mode, strategy, selection) do
+    metadata
+    |> Map.put("#{mode}_strategy", strategy)
+    |> Map.put("#{mode}_selection", selection)
+  end
+
+  defp selection_metadata(mode, strategy, selection) do
+    %{}
+    |> selection_metadata(mode, strategy, selection)
+  end
+
+  defp selection_strategy(metadata, "default"),
+    do: metadata["default_strategy"] || metadata[:default_strategy] || "allowlist"
+
+  defp selection_strategy(metadata, _mode),
+    do: metadata["canary_strategy"] || metadata[:canary_strategy] || "allowlist"
 
   defp percentage(config) do
     case option(config, :percentage, 0) do
@@ -177,7 +220,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryPolicy do
     else
       %{
         "canary_strategy" => "allowlist",
-        "canary_selection" => "not_selected"
+        "canary_selection" => "not_selected",
+        "default_strategy" => "allowlist",
+        "default_selection" => "not_selected"
       }
     end
   end
