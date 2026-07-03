@@ -526,6 +526,51 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflowsTest do
     assert resolved.workflow_version.id == version_1.id
   end
 
+  test "disabling active assignments is owner scoped and preserves history" do
+    runtime_scope = tenant_runtime_scope_fixture()
+    other_runtime_scope = tenant_runtime_scope_fixture()
+    workflow = workflow_fixture(runtime_scope)
+    version = runtime_safe_workflow_version_fixture(runtime_scope, workflow)
+
+    activation_eval_fixture(runtime_scope, workflow, version, "storefront",
+      environment: "staging",
+      rollout_scope: "assignment_default"
+    )
+
+    assert {:ok, assignment} =
+             AgenticWorkflows.activate_version(runtime_scope, version, "storefront",
+               environment: "staging",
+               rollout_scope: "assignment_default",
+               activation_reason: "initial"
+             )
+
+    assert {:error, :not_found} =
+             AgenticWorkflows.disable_active_assignment(
+               other_runtime_scope,
+               "storefront",
+               "staging",
+               rollout_scope: "assignment_default"
+             )
+
+    assert {:ok, disabled_assignment} =
+             AgenticWorkflows.disable_active_assignment(runtime_scope, "storefront", "staging",
+               rollout_scope: "assignment_default",
+               metadata: %{"source" => "phase69_test"}
+             )
+
+    assert disabled_assignment.id == assignment.id
+    assert disabled_assignment.status == "disabled"
+    assert disabled_assignment.metadata["source"] == "phase69_test"
+    assert disabled_assignment.metadata["assignment_status"] == "disabled"
+
+    assert AgenticWorkflows.resolve_active_version(
+             runtime_scope,
+             "storefront",
+             "staging",
+             rollout_scope: "assignment_default"
+           ) == {:error, :not_found}
+  end
+
   test "cross-owner activation and rollback return generic not found errors" do
     owner_runtime_scope = tenant_runtime_scope_fixture()
     other_runtime_scope = tenant_runtime_scope_fixture()

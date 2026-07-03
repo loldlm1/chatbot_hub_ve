@@ -82,6 +82,25 @@ defmodule AgenticAssistantPlatformVe.Seeds.Phase67WorkflowBootstrapTest do
     assert Repo.aggregate(Assignment, :count) == 1
   end
 
+  test "supports the Phase 69 assignment_default rollout scope" do
+    tenant = tenant_fixture()
+
+    assert {:ok, %{phase67_workflow_bootstrap: summary}} =
+             Seeds.phase67_workflow_bootstrap(
+               tenant_public_id: tenant.public_id,
+               rollout_scope: "assignment_default",
+               activate: true
+             )
+
+    assert summary.environment == "staging"
+    assert summary.rollout_scope == "assignment_default"
+    assert summary.assignment_status == "activated"
+    assert String.starts_with?(summary.assignment_public_id, "wfa_")
+
+    gate_decision = Repo.get_by!(GateDecision, public_id: summary.gate_decision_public_id)
+    assert gate_decision.rollout_scope == "assignment_default"
+  end
+
   test "verify-only fails closed when the template has not been bootstrapped" do
     tenant = tenant_fixture()
 
@@ -125,5 +144,21 @@ defmodule AgenticAssistantPlatformVe.Seeds.Phase67WorkflowBootstrapTest do
 
     assert Seeds.phase67_workflow_bootstrap(tenant_public_id: "ten_missing") ==
              {:error, :tenant_not_found}
+  end
+
+  test "refuses production environment" do
+    tenant = tenant_fixture()
+
+    assert Seeds.phase67_workflow_bootstrap(
+             tenant_public_id: tenant.public_id,
+             environment: "production",
+             activate: true
+           ) == {:error, :unsupported_environment}
+
+    assert Repo.aggregate(Workflow, :count) == 0
+    assert Repo.aggregate(WorkflowVersion, :count) == 0
+    assert Repo.aggregate(EvalRun, :count) == 0
+    assert Repo.aggregate(GateDecision, :count) == 0
+    assert Repo.aggregate(Assignment, :count) == 0
   end
 end

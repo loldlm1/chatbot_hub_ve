@@ -769,7 +769,8 @@ defmodule AgenticAssistantPlatformVe.Seeds do
     verify_only? = Keyword.get(opts, :verify_only, false) == true
     bundle = PlannedToolAnswer.source_bundle()
 
-    with {:ok, workflow, workflow_status} <- ensure_phase67_workflow(scope, bundle, verify_only?),
+    with :ok <- ensure_phase67_environment(environment),
+         {:ok, workflow, workflow_status} <- ensure_phase67_workflow(scope, bundle, verify_only?),
          {:ok, version, version_status} <-
            ensure_phase67_version(scope, workflow, bundle, verify_only?),
          {:ok, eval_run, eval_status} <-
@@ -1085,6 +1086,9 @@ defmodule AgenticAssistantPlatformVe.Seeds do
   end
 
   defp normalize_phase67_string(value, _default), do: value
+
+  defp ensure_phase67_environment(@phase67_default_environment), do: :ok
+  defp ensure_phase67_environment(_environment), do: {:error, :unsupported_environment}
 
   defp seed_model(attrs, now) do
     attrs = model_attrs(attrs, now)
