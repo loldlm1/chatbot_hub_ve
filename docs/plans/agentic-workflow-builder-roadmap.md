@@ -1039,6 +1039,16 @@ Current Phase 70 progress:
   adoption was unset or disabled, deterministic Next.js widget smoke passed,
   and one bounded live widget/admin correlation run passed with safe public
   IDs only.
+- Sprint 3 enabled assignment-backed default adoption for the approved staging
+  tenant only on July 3, 2026. Release `31b9afe175b58bf530c9cea86cb59c0014166e67`
+  booted healthy, readiness was sealed for assignment `wfa_9DhUcJ064jbZJ56i`,
+  live-provider eval `wfe_i94ZndKiJHqXGrwK` passed with 5/5 required cases,
+  and the release-side resolver selected `workflow_runtime_source=assignment`
+  for `staging.assignment_default`.
+- Sprint 5 observation remains a hard gate before static retirement. The
+  current safe rollback review still reports `provider_error_threshold_exceeded`,
+  so post-flip evidence, observation, audit review, and rollback rehearsal must
+  pass before Sprint 6 starts.
 
 Recommended sprint outline:
 

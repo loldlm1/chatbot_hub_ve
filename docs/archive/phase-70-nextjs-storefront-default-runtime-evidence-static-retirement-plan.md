@@ -762,15 +762,15 @@ evidence notes, and a clear production-planning handoff.
 
 ## Acceptance Checklist
 
-- [ ] Active customer-widget QA target is documented and used as
+- [x] Active customer-widget QA target is documented and used as
       `http://82.39.186.26:34161/ve/es`.
-- [ ] Rails `34159` is not used as the public widget acceptance target.
-- [ ] Pre-flip deterministic widget smoke passes from the Next.js storefront.
-- [ ] Pre-flip bounded live widget LLM attempt passes from the Next.js
+- [x] Rails `34159` is not used as the public widget acceptance target.
+- [x] Pre-flip deterministic widget smoke passes from the Next.js storefront.
+- [x] Pre-flip bounded live widget LLM attempt passes from the Next.js
       storefront while static/default-disabled state remains the baseline.
-- [ ] `assignment_default` provisioning/readiness succeeds for the approved
+- [x] `assignment_default` provisioning/readiness succeeds for the approved
       staging tenant and remains reversible.
-- [ ] Assignment-backed default adoption is enabled only for the approved
+- [x] Assignment-backed default adoption is enabled only for the approved
       staging tenant in `staging.assignment_default`.
 - [ ] Post-flip deterministic widget smoke passes from the Next.js storefront.
 - [ ] Post-flip bounded live widget LLM attempt passes with assignment-backed
@@ -853,3 +853,27 @@ authorization headers, hidden reasoning, or private traces.
 - Safe request statuses were config `200`, session create `201`, and turn
   stream `200`; browser/admin error, request failure, and failed-response
   counts were all `0`.
+
+### Sprint 3
+
+- Fixed the live-provider capability-gap failure with commit `88d3d1d` by
+  allowing price/product mutation limitation wording only in planner
+  capability-gap context while still rejecting completed price mutation claims.
+- Staging release `31b9afe175b58bf530c9cea86cb59c0014166e67` booted healthy
+  with server-side assignment-backed default adoption enabled for one tenant
+  allowlist entry and no assistant allowlist entries.
+- Default provisioning/readiness selected workflow `wf_q1cIk8PpMrYZfVHU`,
+  version `wfv_debxxow_RXllpuJc`, assignment `wfa_9DhUcJ064jbZJ56i`, gate
+  `wfg_bh1YsCaKeq25ibnq`, graph hash
+  `4f81213c6f586e8fa5479ebcde932893472c9dcb0244150b694bdf869daf6363`,
+  sidecar hash `c66d84b20522bd74a91b43f54ff4e85fc0ee5cccb9efd78b12cb146b2ecbf5e0`,
+  and compiled hash
+  `96007b33ae2545309e2afa52b480f95a05089fe752345458b4b51193fe36df7b`.
+- Live-provider readiness eval `wfe_i94ZndKiJHqXGrwK` passed for
+  `assignment_default` with 5 required cases passed, 0 failed, 0 blocked, and
+  0 skipped.
+- Default readiness was sealed at `2026-07-03T19:01:24Z`; release-side
+  resolver validation selected `workflow_runtime_source=assignment`,
+  `rollout_scope=assignment_default`, and `default_selection=selected`.
+- Sprint 5 remains a hard blocker before static retirement because the current
+  safe rollback review reports `provider_error_threshold_exceeded`.

@@ -630,6 +630,36 @@ Application.put_env(:agentic_assistant_platform_ve, :agentic_workflow_runtime_ad
 )
 ```
 
+Latest Phase 70 assignment-default flip evidence, 2026-07-03:
+
+- Staging release `31b9afe175b58bf530c9cea86cb59c0014166e67` booted healthy
+  with assignment-backed default adoption enabled through server-side env.
+- Default workflow provisioning for `staging.assignment_default` selected
+  workflow `wf_q1cIk8PpMrYZfVHU`, version `wfv_debxxow_RXllpuJc`,
+  assignment `wfa_9DhUcJ064jbZJ56i`, deterministic gate
+  `wfg_bh1YsCaKeq25ibnq`, graph hash
+  `4f81213c6f586e8fa5479ebcde932893472c9dcb0244150b694bdf869daf6363`,
+  sidecar hash `c66d84b20522bd74a91b43f54ff4e85fc0ee5cccb9efd78b12cb146b2ecbf5e0`,
+  and compiled hash
+  `96007b33ae2545309e2afa52b480f95a05089fe752345458b4b51193fe36df7b`.
+- Live-provider readiness eval `wfe_i94ZndKiJHqXGrwK` passed for
+  `assignment_default` with 5 required cases passed, 0 failed, 0 blocked, and
+  0 skipped.
+- Default readiness was sealed at `2026-07-03T19:01:24Z` for the selected
+  assignment and workflow hashes.
+- Safe release-side resolver validation reported `enabled=true`,
+  `mode=default`, `strategy=allowlist`, `environment=staging`,
+  `rollout_scope=assignment_default`, tenant allowlist count `1`, assistant
+  allowlist count `0`, `min_live_eval_required=true`, and selected
+  `workflow_runtime_source=assignment`.
+- Sprint 5 rollback review is not accepted yet: the current safe review
+  recommends rollback because `provider_error_threshold_exceeded` is present
+  in the observation window. Do not retire the static runtime until Sprint 5
+  observation, audit review, and rollback rehearsal pass.
+- No raw prompts, raw customer messages, provider payloads, tool payloads,
+  credentials, tokens, token digests, authorization headers, private logs,
+  screenshots, traces, videos, or hidden reasoning were recorded.
+
 Run the post-flip public widget smoke and exactly one bounded real widget LLM
 attempt again against the same Next.js storefront. The public contract must
 remain stable, and the post-flip attempt, audit, and workflow-step metadata
