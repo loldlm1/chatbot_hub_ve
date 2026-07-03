@@ -1,0 +1,181 @@
+defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentResolver do
+  @moduledoc """
+  Fail-closed resolver for Phase 67 assignment-backed live runtime adoption.
+  """
+
+  alias AgenticAssistantPlatformVe.AgenticWorkflows
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionMetadata
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.AdoptionPolicy
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError
+  alias AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Loader
+  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.Audit
+
+  @workflow_contract "planned_tool_answer"
+  @surface "storefront"
+  @audit_action "runtime.agentic_workflow.adoption"
+
+  def resolve(runtime_scope, opts \\ [])
+
+  def resolve(%RuntimeScope{} = runtime_scope, opts) do
+    config = option(opts, :config, AdoptionPolicy.config())
+    surface = string_option(opts, :surface, @surface)
+    environment = string_option(opts, :environment, AdoptionPolicy.default_environment(config))
+
+    rollout_scope =
+      string_option(opts, :rollout_scope, AdoptionPolicy.default_rollout_scope(config))
+
+    workflow_contract = string_option(opts, :workflow_contract, @workflow_contract)
+
+    policy_attrs = %{
+      runtime_scope: runtime_scope,
+      workflow_contract: workflow_contract,
+      surface: surface,
+      environment: environment,
+      rollout_scope: rollout_scope
+    }
+
+    case AdoptionPolicy.evaluate(policy_attrs, config) do
+      {:static_runtime, metadata} ->
+        {:static, metadata}
+
+      {:assignment_runtime_candidate, candidate_metadata} ->
+        resolve_candidate(
+          runtime_scope,
+          surface,
+          environment,
+          rollout_scope,
+          candidate_metadata,
+          opts
+        )
+    end
+  end
+
+  def resolve(_runtime_scope, _opts),
+    do: {:error, :invalid_scope, AdoptionMetadata.blocked(%{}, "invalid_scope")}
+
+  defp resolve_candidate(
+         runtime_scope,
+         surface,
+         environment,
+         rollout_scope,
+         candidate_metadata,
+         opts
+       ) do
+    case Loader.load_active(runtime_scope, surface, environment, rollout_scope: rollout_scope) do
+      {:ok, loaded} ->
+        verify_loaded(runtime_scope, surface, environment, rollout_scope, loaded, opts)
+
+      {:error, reason} ->
+        block(runtime_scope, candidate_metadata, loader_reason(reason), opts)
+    end
+  end
+
+  defp verify_loaded(runtime_scope, surface, environment, rollout_scope, loaded, opts) do
+    with :ok <- ensure_supported_workflow(loaded),
+         :ok <- ensure_kill_switch_clear(runtime_scope, surface, environment, rollout_scope),
+         {:ok, gate_summary} <-
+           ensure_gate_passed(runtime_scope, surface, environment, rollout_scope, loaded) do
+      metadata = AdoptionMetadata.selected(loaded, environment, rollout_scope, gate_summary)
+      maybe_audit(runtime_scope, metadata, opts)
+      {:assignment, loaded, metadata}
+    else
+      {:error, reason} ->
+        base_metadata = AdoptionMetadata.selected(loaded, environment, rollout_scope, %{})
+        block(runtime_scope, base_metadata, reason, opts)
+    end
+  end
+
+  defp ensure_supported_workflow(%{workflow: workflow, compiled_workflow: compiled_workflow}) do
+    if workflow.key == @workflow_contract and compiled_workflow.workflow_key == @workflow_contract do
+      :ok
+    else
+      {:error, :unsupported_workflow}
+    end
+  end
+
+  defp ensure_kill_switch_clear(runtime_scope, surface, environment, rollout_scope) do
+    status =
+      AgenticWorkflows.activation_kill_switch_status(runtime_scope, surface, environment,
+        rollout_scope: rollout_scope
+      )
+
+    if status["active"] == true, do: {:error, :killed}, else: :ok
+  end
+
+  defp ensure_gate_passed(runtime_scope, surface, environment, rollout_scope, loaded) do
+    summary =
+      AgenticWorkflows.gate_summary(runtime_scope, loaded.workflow, loaded.workflow_version,
+        assistant_surface: surface,
+        environment: environment,
+        rollout_scope: rollout_scope
+      )
+
+    if summary["activation_allowed"] == true do
+      {:ok, summary}
+    else
+      {:error, :failed_gate}
+    end
+  end
+
+  defp block(%RuntimeScope{} = runtime_scope, base_metadata, reason, opts) do
+    metadata = AdoptionMetadata.blocked(base_metadata, reason)
+    maybe_audit(runtime_scope, metadata, opts)
+    {:error, reason, metadata}
+  end
+
+  defp loader_reason(%CompileError{}), do: :compile_failed
+  defp loader_reason(:not_found), do: :missing_assignment
+  defp loader_reason(:invalid_version), do: :invalid_version
+  defp loader_reason(:unsupported_surface), do: :unsupported_surface
+  defp loader_reason(:invalid_scope), do: :invalid_scope
+  defp loader_reason(_reason), do: :invalid_runtime_assignment
+
+  defp maybe_audit(%RuntimeScope{} = runtime_scope, metadata, opts) do
+    if option(opts, :audit, true) == false do
+      :ok
+    else
+      Audit.create_event(%{
+        tenant_id: runtime_scope.tenant_id,
+        action: @audit_action,
+        target_type: "agentic_workflow_runtime_adoption",
+        target_id: runtime_scope.tenant_public_id || runtime_scope.assistant_public_id,
+        metadata: metadata
+      })
+
+      :ok
+    end
+  end
+
+  defp string_option(opts, key, default) do
+    opts
+    |> option(key, default)
+    |> normalize_string(default)
+  end
+
+  defp normalize_string(value, _default) when is_binary(value), do: String.trim(value)
+
+  defp normalize_string(value, _default) when is_atom(value),
+    do: value |> Atom.to_string() |> String.trim()
+
+  defp normalize_string(_value, default), do: default
+
+  defp option(opts, key, default) when is_list(opts) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} ->
+        value
+
+      :error ->
+        case List.keyfind(opts, to_string(key), 0) do
+          {_key, value} -> value
+          nil -> default
+        end
+    end
+  end
+
+  defp option(%{} = opts, key, default) do
+    Map.get(opts, key, Map.get(opts, to_string(key), default))
+  end
+
+  defp option(_opts, _key, default), do: default
+end
