@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+ENV_FILE="${KAMAL_ENV_FILE:-$ROOT_DIR/.env.staging}"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "Missing deploy env file: $ENV_FILE" >&2
+  echo "Copy .env.staging.example to .env.staging and keep it untracked." >&2
+  exit 1
+fi
+
+set -a
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+set +a
+
+run_kamal() {
+  kamal "$@" -d staging
+}
+
+check_public_health() {
+  local base_url="http://${KAMAL_HOST:-82.39.186.26}:${KAMAL_HTTP_PORT:-34160}"
+
+  curl --fail --silent --show-error --output /dev/null \
+    --connect-timeout 5 --max-time 30 "$base_url/up"
+}
+
+prune_staging_releases() {
+  if [[ "${KAMAL_STAGING_PRUNE_AFTER_DEPLOY:-true}" == "false" ]]; then
+    echo "Skipping Kamal staging prune because KAMAL_STAGING_PRUNE_AFTER_DEPLOY=false."
+    return
+  fi
+
+  run_kamal prune all
+}
+
+case "${1:-}" in
+  deploy)
+    shift
+    run_kamal deploy "$@"
+    check_public_health
+    prune_staging_releases
+    check_public_health
+    ;;
+  setup)
+    shift
+    run_kamal setup "$@"
+    check_public_health
+    ;;
+  health)
+    shift
+    check_public_health
+    ;;
+  *)
+    run_kamal "$@"
+    ;;
+esac

@@ -13,6 +13,23 @@ The first staging deployment intentionally uses raw HTTP `IP:PORT`:
 - Deploy user: `admin@82.39.186.26`
 - Image: `ghcr.io/loldlm1/agentic_assistant_platform_ve`
 
+Use the staging wrapper for routine Kamal operations:
+
+```bash
+KAMAL_ENV_FILE=.env.staging bin/kamal-staging deploy
+```
+
+After a deploy passes the Phoenix `/up` check, the wrapper runs
+`kamal prune all` for the Phoenix staging service. This keeps the configured
+three local rollback releases while removing older Phoenix staging containers
+and images. Set `KAMAL_STAGING_PRUNE_AFTER_DEPLOY=false` only for a temporary
+release window that needs extra local rollback containers.
+
+BuildKit, apt, journald, and snap cache cleanup is intentionally handled by the
+Rails-owned shared VPS cleanup helper, not by the Phoenix deploy wrapper. Do
+not run broad Docker prune commands from this repo, and never remove Docker
+volumes or database paths for disk cleanup.
+
 This is a staging-only setup. A future domain/TLS deployment should re-enable
 Phoenix force SSL at build time and use Kamal proxy routing instead of direct
 port publishing.
