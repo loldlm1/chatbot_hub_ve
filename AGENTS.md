@@ -176,6 +176,9 @@ listeners, pending network work, and globals on teardown.
   and run `git diff --check`.
 - For code changes, run the focused test first, then `mix precommit` unless the
   environment cannot support it or the change is docs-only.
+- For non-trivial audits, hardening passes, or explicit full-quality work, run
+  `mix quality.agent` after the normal focused checks; do not require it for
+  every small change.
 - For focused code changes, also run the relevant `mix test path/to/test_file.exs`.
 - For security-sensitive changes, add or update tests covering tenant scoping,
   token secrecy, logging behavior, and authorization boundaries.

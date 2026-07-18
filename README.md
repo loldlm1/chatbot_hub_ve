@@ -128,12 +128,18 @@ export SPREE_STORE_TOKEN=store-runtime-token
 ## Verification
 
 ```bash
-mix format
+mix format --check-formatted
 mix compile --warnings-as-errors
 mix test
 ```
 
-The generated `mix precommit` alias runs compile, unused dependency checks, formatting, and tests.
+The `mix precommit` alias is the normal local gate. It checks formatting,
+compiles with warnings as errors, removes unused dependency locks, reports
+compile-connected xref statistics, enforces module-size limits, and runs tests.
+
+For non-trivial audits, hardening passes, or explicitly requested full-quality
+work, additionally run `mix quality.agent`. It executes the full quality
+baseline in fail mode and is not the default gate for every small change.
 
 ## Architecture Notes
 
