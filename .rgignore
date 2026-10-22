@@ -1,4 +1,0 @@
-# Keep historical roadmap archives present and tracked, but out of broad default search.
-# Read exact archive paths explicitly when a current plan or doc references them.
-# Search archives intentionally with: rg --no-ignore "term" docs/archive
-docs/archive/
