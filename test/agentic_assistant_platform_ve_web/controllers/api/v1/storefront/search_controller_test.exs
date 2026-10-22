@@ -1,8 +1,131 @@
 defmodule AgenticAssistantPlatformVeWeb.Api.V1.Storefront.SearchControllerTest do
   use AgenticAssistantPlatformVeWeb.ConnCase, async: true
 
+  import Mox
+
+  setup :verify_on_exit!
+
   alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Tenants
+
+  test "producer fixture sync indexes active products and keeps draft products out of public search" do
+    scope = scope_fixture()
+
+    setting =
+      connection_setting_fixture(scope,
+        base_url: "https://phoenix-contract.example",
+        metadata: %{"public_storefront_base_url" => "https://public.example/ve/es"}
+      )
+
+    %{raw_token: token} = integration_key_fixture(scope, scopes: ["integration:catalog:read"])
+
+    fixture =
+      "test/support/fixtures/ecommerce/spree6_contract.json" |> File.read!() |> Jason.decode!()
+
+    assert {:ok, page} =
+             AgenticAssistantPlatformVe.Ecommerce.Normalizer.normalize_product_page(
+               fixture["product_page"]
+             )
+
+    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :list_products, fn _, _ ->
+      {:ok, page}
+    end)
+
+    assert {:ok, _} = Catalog.sync_products(scope, setting, "synthetic-token")
+
+    for document <- Catalog.list_products(scope),
+        do:
+          assert(
+            {:ok, _} = AgenticAssistantPlatformVe.RAG.refresh_product_chunks(scope, document)
+          )
+
+    response =
+      build_conn()
+      |> put_auth(token)
+      |> post(~p"/api/v1/storefront/search", %{"query" => "franela contrato"})
+      |> json_response(200)
+
+    assert [
+             %{
+               "external_id" => "spree_product_420042",
+               "price_usd" => "USD 19.99",
+               "retrieval_mode" => "lexical",
+               "url" => "https://public.example/ve/es/products/franela-contrato-420042"
+             }
+           ] = response["results"]
+  end
+
+  test "full sync deletion invalidates warmed search and preserves other connection and tenant chunks" do
+    scope = scope_fixture()
+    outside = scope_fixture()
+    setting_a = connection_setting_fixture(scope)
+    setting_b = connection_setting_fixture(scope)
+    outside_setting = connection_setting_fixture(outside)
+    %{raw_token: token} = integration_key_fixture(scope, scopes: ["integration:catalog:read"])
+
+    documents =
+      for {owner, setting, title} <- [
+            {scope, setting_a, "Franela fuente A"},
+            {scope, setting_b, "Franela fuente B"},
+            {outside, outside_setting, "Franela externa"}
+          ] do
+        assert {:ok, {:inserted, document}} =
+                 Catalog.upsert_product(
+                   owner,
+                   setting,
+                   ecommerce_product(external_id: "spree_product_42", name: title),
+                   enqueue_chunk_index?: false
+                 )
+
+        assert {:ok, _} = AgenticAssistantPlatformVe.RAG.refresh_product_chunks(owner, document)
+        document
+      end
+
+    for _ <- 1..2 do
+      before =
+        build_conn()
+        |> put_auth(token)
+        |> post(~p"/api/v1/storefront/search", %{"query" => "franela"})
+        |> json_response(200)
+
+      assert Enum.sort(Enum.map(before["results"], & &1["title"])) == [
+               "Franela fuente A",
+               "Franela fuente B"
+             ]
+    end
+
+    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :list_products, fn _, _ ->
+      {:ok, product_page([])}
+    end)
+
+    assert {:ok, %{sync_run: %{products_soft_deleted: 1}}} =
+             Catalog.sync_products(scope, setting_a, "synthetic-token")
+
+    after_sync =
+      build_conn()
+      |> put_auth(token)
+      |> post(~p"/api/v1/storefront/search", %{"query" => "franela"})
+      |> json_response(200)
+
+    assert [%{"title" => "Franela fuente B"}] = after_sync["results"]
+    [a, b, other] = documents
+    assert Catalog.get_product(scope, a.id).catalog_status == "deleted"
+    assert Catalog.get_product(scope, b.id).catalog_status == "active"
+    assert Catalog.get_product(outside, other.id).catalog_status == "active"
+    chunks = AgenticAssistantPlatformVe.RAG.Chunks.list_chunks(scope)
+
+    assert Enum.all?(
+             Enum.filter(chunks, &(&1.catalog_product_id == a.id)),
+             &(&1.chunk_status == "deleted")
+           )
+
+    assert Enum.any?(chunks, &(&1.catalog_product_id == b.id and &1.chunk_status == "active"))
+
+    assert Enum.all?(
+             AgenticAssistantPlatformVe.RAG.Chunks.list_chunks(outside),
+             &(&1.chunk_status == "active")
+           )
+  end
 
   test "searches tenant catalog with a server-side integration read token", %{conn: conn} do
     scope = scope_fixture()

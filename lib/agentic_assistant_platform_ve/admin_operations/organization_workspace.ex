@@ -415,8 +415,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OrganizationWorkspace do
     end
   end
 
-  defp count(counts, key), do: Map.get(counts || %{}, key, 0)
+  defp count(counts, key), do: Map.get(counts, key, 0)
 
   defp total(counts) when is_map(counts), do: counts |> Map.values() |> Enum.sum()
-  defp total(_counts), do: 0
 end

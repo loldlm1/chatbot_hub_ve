@@ -8,6 +8,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompileError do
 
   defexception [:message, issues: []]
 
+  @type t :: %__MODULE__{}
+
   def new(issues) when is_list(issues) do
     %__MODULE__{message: "compiled workflow is not executable", issues: issues}
   end

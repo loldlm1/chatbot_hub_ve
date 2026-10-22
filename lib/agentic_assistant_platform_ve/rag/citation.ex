@@ -1,4 +1,11 @@
 defmodule AgenticAssistantPlatformVe.RAG.Citation do
+  @moduledoc """
+  Product citation projection with safe public URLs and exact commerce facts.
+
+  Explicit live booleans override cached catalog values; only missing/nil facts
+  fall back. Custom integration product IDs remain citation identity, not cart IDs.
+  """
+
   alias AgenticAssistantPlatformVe.Ecommerce.PriceReference
   alias AgenticAssistantPlatformVe.Catalog.ProductDocument
   alias AgenticAssistantPlatformVe.RAG.ProductResult
@@ -56,6 +63,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
           purchasable: boolean() | nil
         }
 
+  @doc "Projects a retrieved product and optional live facts into one public citation."
   def from_result(%ProductResult{} = result) do
     product = result.product
     live_fact = result.live_fact
@@ -117,7 +125,13 @@ defmodule AgenticAssistantPlatformVe.RAG.Citation do
   defp facts_source(_live_fact), do: "live_facts"
 
   defp fact_value(nil, _field, fallback), do: fallback
-  defp fact_value(live_fact, field, fallback), do: Map.get(live_fact, field) || fallback
+
+  defp fact_value(live_fact, field, fallback) do
+    case Map.get(live_fact, field) do
+      nil -> fallback
+      value -> value
+    end
+  end
 
   defp fact_price(nil, product) do
     cond do

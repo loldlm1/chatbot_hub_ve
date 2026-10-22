@@ -352,8 +352,6 @@ defmodule AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshots do
     end
   end
 
-  defp fetch_workflow_step_id(_scope, _turn, _id), do: {:error, :not_found}
-
   defp workflow_step_id(scope, %Turn{} = turn, %WorkflowStep{} = step) do
     if step.chat_turn_id == turn.id and workflow_step_matches_scope?(scope, step) do
       {:ok, step.id}
@@ -384,8 +382,6 @@ defmodule AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshots do
       nil -> {:error, :not_found}
     end
   end
-
-  defp fetch_attempt_id(_scope, _turn, _id), do: {:error, :not_found}
 
   defp attempt_id(scope, %Turn{} = turn, %Attempt{} = attempt) do
     cond do
@@ -487,7 +483,6 @@ defmodule AgenticAssistantPlatformVe.Chat.WorkflowStateSnapshots do
   end
 
   defp owner_attrs(%RuntimeScope{} = scope), do: {:ok, RuntimeScope.owner_attrs(scope)}
-  defp owner_attrs(_scope), do: {:error, :not_found}
 
   defp session_matches_scope?(%Scope{} = scope, %Session{} = session) do
     session.scope_type in [nil, "tenant"] and session.tenant_id == scope.tenant_id

@@ -1,4 +1,12 @@
 defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
+  @moduledoc """
+  Read-only client for the custom `/agentic-assistant-platform/v1` commerce API.
+
+  Uses the resolved connection bearer and bounded request timeouts, normalizes
+  JSON envelopes, and returns sanitized integration errors. It does not use the
+  native Store API or infer native commerce IDs from integration IDs.
+  """
+
   @behaviour AgenticAssistantPlatformVe.Ecommerce.Provider
 
   alias AgenticAssistantPlatformVe.Ecommerce.Connection
@@ -7,16 +15,19 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
 
   @base_path "/agentic-assistant-platform/v1"
 
+  @doc "Reads integration availability and contract compatibility."
   @impl true
   def health(%Connection{} = connection, opts \\ []) do
     get(connection, "/health", &Normalizer.normalize_health/1, opts)
   end
 
+  @doc "Reads the connected store profile using the connection credential."
   @impl true
   def profile(%Connection{} = connection, opts \\ []) do
     get(connection, "/profile", &Normalizer.normalize_profile/1, opts)
   end
 
+  @doc "Reads one catalog page; supports opaque `:cursor` and ISO `:updated_after` options."
   @impl true
   def list_products(%Connection{} = connection, opts \\ []) do
     params =
@@ -32,6 +43,7 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
     )
   end
 
+  @doc "Refetches one opaque integration product ID as an encoded path segment."
   @impl true
   def get_product(%Connection{} = connection, external_id, opts \\ [])
       when is_binary(external_id) do
@@ -43,11 +55,13 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
     )
   end
 
+  @doc "Reads the store policies used by the assistant without commerce mutations."
   @impl true
   def list_policies(%Connection{} = connection, opts \\ []) do
     get(connection, "/policies", &Normalizer.normalize_policies/1, opts)
   end
 
+  @doc "Reads current facts for a validated batch of at most five product references."
   @impl true
   def live_facts(%Connection{} = connection, products, opts \\ []) do
     with {:ok, products} <- Normalizer.normalize_live_fact_request(products) do

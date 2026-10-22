@@ -178,11 +178,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
 
   defp ensure_workflow_active(%Workflow{status: "active"}), do: :ok
   defp ensure_workflow_active(%Workflow{}), do: {:error, :workflow_inactive}
-  defp ensure_workflow_active(_workflow), do: {:error, :not_found}
 
   defp ensure_version_valid(%WorkflowVersion{validation_status: "valid"}), do: :ok
   defp ensure_version_valid(%WorkflowVersion{}), do: {:error, :invalid_version_status}
-  defp ensure_version_valid(_version), do: {:error, :not_found}
 
   defp ensure_version_matches_workflow(
          %Workflow{id: workflow_id},
@@ -277,8 +275,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CanaryObservations
   defp observation_target_id(summary) when is_map(summary) do
     summary["assignment_public_id"] || summary["workflow_version_public_id"]
   end
-
-  defp observation_target_id(_summary), do: nil
 
   defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
 

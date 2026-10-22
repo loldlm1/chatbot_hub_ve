@@ -53,7 +53,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Embeddings.Serving do
        )}
     else
       {:error, reason} -> {:error, reason}
-      reason -> {:error, reason}
     end
   rescue
     exception ->

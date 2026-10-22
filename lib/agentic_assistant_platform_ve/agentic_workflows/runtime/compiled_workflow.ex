@@ -47,4 +47,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.CompiledWorkflow d
     :context_mappings,
     :audit_projection
   ]
+
+  @type t :: %__MODULE__{}
 end

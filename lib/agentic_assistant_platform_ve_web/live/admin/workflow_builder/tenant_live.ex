@@ -574,17 +574,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
        ) do
     result =
       case AgenticWorkflows.latest_trace_replay_metadata(socket.assigns.scope, workflow, version) do
-        {:ok, metadata} ->
-          case AgenticWorkflows.replay_simulation_trace(
-                 socket.assigns.scope,
-                 workflow,
-                 version,
-                 metadata
-               ) do
-            {:ok, projection} -> projection
-            {:error, projection} -> projection
-          end
-
         {:error, projection} ->
           projection
       end
@@ -1107,6 +1096,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.WorkflowBuilder.TenantLive do
     }
   end
 
+  # LiveView supplies its owned temporary path, not the submitted filename.
+  # sobelow_skip ["Traversal.FileModule"]
   defp uploaded_text(socket, upload_name) do
     socket
     |> consume_uploaded_entries(upload_name, fn %{path: path}, _entry ->

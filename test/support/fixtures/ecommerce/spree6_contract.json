@@ -1,0 +1,150 @@
+{
+  "provenance": {
+    "repository": "spree_store_ve",
+    "commit": "0fad6c1a9d9095f0a69da95f653741d2e7d79f8f",
+    "spree": "6.0.0.rc4",
+    "generation": "Actual ProductSerializer, ProductPageQuery and LiveFactsQuery on synthetic factory records in a rollback transaction; no headers/tokens/customers/media; producer checksums unchanged"
+  },
+  "product_page": {
+    "contract_version": "2026-05-07",
+    "products": [
+      {
+        "contract_version": "2026-05-07",
+        "external_id": "spree_product_420042",
+        "variant_ids": [
+          "spree_variant_10"
+        ],
+        "locale": "es",
+        "slug": "franela-contrato-420042",
+        "name": "Franela contrato algodon",
+        "description": "Franela de algodon para contrato local.",
+        "sku": "CONTRACT-420042",
+        "categories": [],
+        "tags": [],
+        "options": [],
+        "status": "active",
+        "purchasable": true,
+        "in_stock": true,
+        "currency": "USD",
+        "price_min": "19.99",
+        "price_max": "19.99",
+        "popularity_score": "0.0",
+        "updated_at": "2026-10-22T00:00:00Z",
+        "checksum": "sha256:264bbc94815a1d131fd7534afc77418fc82111135cb446bc703bfeb95ff98256",
+        "url": "https://phoenix-contract.example/products/franela-contrato-420042",
+        "image_urls": [],
+        "metadata": {}
+      },
+      {
+        "contract_version": "2026-05-07",
+        "external_id": "spree_product_420043",
+        "variant_ids": [
+          "spree_variant_11"
+        ],
+        "locale": "es",
+        "slug": "franela-contrato-420043",
+        "name": "Franela borrador contrato",
+        "description": "Franela de algodon para contrato local.",
+        "sku": "CONTRACT-420043",
+        "categories": [],
+        "tags": [],
+        "options": [],
+        "status": "draft",
+        "purchasable": true,
+        "in_stock": true,
+        "currency": "USD",
+        "price_min": "12.0",
+        "price_max": "12.0",
+        "popularity_score": "0.0",
+        "updated_at": "2026-10-22T00:00:00Z",
+        "checksum": "sha256:ab14e8c8ddddbe5ef86a2c1a7ca8fd17d4be12c229e757e88979cba0a2d8ef22",
+        "url": "https://phoenix-contract.example/products/franela-contrato-420043",
+        "image_urls": [],
+        "metadata": {}
+      }
+    ],
+    "pagination": {
+      "next_cursor": null,
+      "previous_cursor": null,
+      "has_more": false,
+      "page_size": 2,
+      "total_count": 2
+    }
+  },
+  "product": {
+    "contract_version": "2026-05-07",
+    "external_id": "spree_product_420042",
+    "variant_ids": [
+      "spree_variant_10"
+    ],
+    "locale": "es",
+    "slug": "franela-contrato-420042",
+    "name": "Franela contrato algodon",
+    "description": "Franela de algodon para contrato local.",
+    "sku": "CONTRACT-420042",
+    "categories": [],
+    "tags": [],
+    "options": [],
+    "status": "active",
+    "purchasable": true,
+    "in_stock": true,
+    "currency": "USD",
+    "price_min": "19.99",
+    "price_max": "19.99",
+    "popularity_score": "0.0",
+    "updated_at": "2026-10-22T00:00:00Z",
+    "checksum": "sha256:264bbc94815a1d131fd7534afc77418fc82111135cb446bc703bfeb95ff98256",
+    "url": "https://phoenix-contract.example/products/franela-contrato-420042",
+    "image_urls": [],
+    "metadata": {}
+  },
+  "live_facts": {
+    "contract_version": "2026-05-07",
+    "products": [
+      {
+        "external_id": "spree_product_420042",
+        "sku": "CONTRACT-420042",
+        "in_stock": false,
+        "purchasable": false,
+        "available": true,
+        "available_quantity": 0,
+        "currency": "USD",
+        "price": "19.99",
+        "updated_at": "2026-10-22T00:00:00Z"
+      }
+    ]
+  },
+  "reference_product": {
+    "contract_version": "2026-05-07",
+    "external_id": "spree_product_420042",
+    "variant_ids": [
+      "spree_variant_10"
+    ],
+    "locale": "es",
+    "slug": "franela-contrato-420042",
+    "name": "Franela contrato algodon",
+    "description": "Franela de algodon para contrato local.",
+    "sku": "CONTRACT-420042",
+    "categories": [],
+    "tags": [],
+    "options": [],
+    "status": "active",
+    "purchasable": false,
+    "in_stock": false,
+    "currency": "VES",
+    "price_min": "1310.4",
+    "price_max": "1310.4",
+    "popularity_score": "0.0",
+    "updated_at": "2026-10-22T00:00:00Z",
+    "checksum": "sha256:5fa722c181b2f56a7f6ff439155b7c75456e087bc592db72228f1855efa524d0",
+    "url": "https://phoenix-contract.example/products/franela-contrato-420042",
+    "image_urls": [],
+    "metadata": {},
+    "reference_currency": "USD",
+    "exchange_rate": "109.2",
+    "exchange_rate_updated_at": "2026-10-22T00:00:00Z",
+    "price_updated_at": "2026-10-22T14:07:13Z",
+    "reference_price_min": "12.0",
+    "reference_price_max": "12.0"
+  }
+}

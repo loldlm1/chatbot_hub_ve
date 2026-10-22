@@ -47,6 +47,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.WorkflowVersion do
     timestamps(type: :utc_datetime)
   end
 
+  @type t :: %__MODULE__{}
+
   def validation_statuses, do: @validation_statuses
   def hash_statuses, do: @hash_statuses
 

@@ -254,8 +254,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.LiveAssignmentReso
     |> Map.take(["canary_strategy", "canary_selection", "default_strategy", "default_selection"])
   end
 
-  defp selection_metadata(_metadata), do: %{}
-
   defp block(%RuntimeScope{} = runtime_scope, base_metadata, reason, opts) do
     metadata = AdoptionMetadata.blocked(base_metadata, reason)
     maybe_audit(runtime_scope, metadata, opts)

@@ -126,7 +126,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.AssignmentRevocation do
 
   defp ensure_assistant_active(%Assistant{status: "active"}), do: :ok
   defp ensure_assistant_active(%Assistant{}), do: {:error, :assistant_inactive}
-  defp ensure_assistant_active(_assistant), do: {:error, :not_found}
 
   defp ensure_runtime_owner_active(%RuntimeScope{scope_type: "tenant"} = runtime_scope) do
     case Repo.get(Tenant, runtime_scope.tenant_id) do

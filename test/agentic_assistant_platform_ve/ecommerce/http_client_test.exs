@@ -17,6 +17,70 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     {:ok, bypass: bypass, connection: connection(bypass)}
   end
 
+  test "consumes unchanged Spree 6 producer pages, detail and negative live facts", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    fixture =
+      "test/support/fixtures/ecommerce/spree6_contract.json" |> File.read!() |> Jason.decode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/agentic-assistant-platform/v1/catalog/products",
+      fn conn ->
+        assert_bearer_auth(conn)
+        conn = Plug.Conn.fetch_query_params(conn)
+        assert conn.query_params["updated_after"] == "2026-10-21T00:00:00Z"
+        json(conn, 200, fixture["product_page"])
+      end
+    )
+
+    assert {:ok, page} =
+             HttpClient.list_products(connection, updated_after: "2026-10-21T00:00:00Z")
+
+    assert page.contract_version == "2026-05-07"
+    assert page.page_size == 2
+    refute page.has_more
+    assert page.next_cursor == nil
+    assert [active, draft] = page.products
+    assert active.external_id == "spree_product_420042"
+    assert active.variant_ids == ["spree_variant_10"]
+    assert active.price_min == "19.99"
+    assert active.reference_price_min == nil
+    assert active.image_urls == []
+    assert draft.status == "draft"
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/agentic-assistant-platform/v1/catalog/products/spree_product_420042",
+      fn conn ->
+        assert_bearer_auth(conn)
+        json(conn, 200, fixture["reference_product"])
+      end
+    )
+
+    assert {:ok, reference} = HttpClient.get_product(connection, "spree_product_420042")
+    assert reference.currency == "VES"
+    assert reference.price_min == "1310.4"
+    assert reference.reference_price_min == "12.0"
+    assert reference.exchange_rate == "109.2"
+
+    Bypass.expect_once(bypass, "POST", "/agentic-assistant-platform/v1/live-facts", fn conn ->
+      assert_bearer_auth(conn)
+      assert {:ok, body, conn} = Plug.Conn.read_body(conn)
+      assert Jason.decode!(body)["products"] == [%{"external_id" => "spree_product_420042"}]
+      json(conn, 200, fixture["live_facts"])
+    end)
+
+    assert {:ok, [fact]} = HttpClient.live_facts(connection, [%{external_id: active.external_id}])
+    assert fact.in_stock == false
+    assert fact.purchasable == false
+    assert fact.available_quantity == 0
+    assert fact.price == "19.99"
+  end
+
   test "health/2 sends bearer auth and normalizes the health response", %{
     bypass: bypass,
     connection: connection

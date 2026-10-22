@@ -243,8 +243,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.DefaultReadiness d
   defp option(_opts, _key, default), do: default
 
   defp safe_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
-  defp safe_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 160)
-  defp safe_reason(_reason), do: "default_blocked"
 
   defp iso8601(%DateTime{} = datetime), do: DateTime.to_iso8601(datetime)
   defp iso8601(%NaiveDateTime{} = datetime), do: NaiveDateTime.to_iso8601(datetime)

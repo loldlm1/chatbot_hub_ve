@@ -229,8 +229,6 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Trace do
     Map.get(attrs, key) || Map.get(attrs, Atom.to_string(key))
   end
 
-  defp attr(_attrs, _key), do: nil
-
   defp field(%{} = map, key) when is_atom(key) do
     Map.get(map, key) || Map.get(map, Atom.to_string(key))
   end

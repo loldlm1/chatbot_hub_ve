@@ -211,8 +211,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
     |> Map.new()
   end
 
-  defp safe_metadata(_metadata), do: %{}
-
   defp sensitive_key?(key) do
     normalized = key |> to_string() |> String.downcase()
     Enum.any?(@sensitive_keys, &String.contains?(normalized, &1))

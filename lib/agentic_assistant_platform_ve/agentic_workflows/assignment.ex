@@ -42,6 +42,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Assignment do
     timestamps(type: :utc_datetime)
   end
 
+  @type t :: %__MODULE__{}
+
   def owner_scope_types, do: @owner_scope_types
   def assistant_surfaces, do: @assistant_surfaces
   def environments, do: @environments

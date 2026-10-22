@@ -1,11 +1,11 @@
 %Doctor.Config{
   ignore_modules: [
     ~r/^Inspect\./,
-    ~r/^ChatbotHubVe\.(Ecommerce|LLM)\.MockProvider$/,
-    ~r/^ChatbotHubVe\.PostgrexTypes$/
+    ~r/^AgenticAssistantPlatformVe\.(Ecommerce|LLM)\.MockProvider$/,
+    ~r/^AgenticAssistantPlatformVe\.PostgrexTypes$/
   ],
   ignore_paths: [
-    ~r|^lib/chatbot_hub_ve_web/|,
+    ~r|^lib/agentic_assistant_platform_ve_web/|,
     ~r|^lib/mix/tasks/|,
     ~r|^test/|
   ],

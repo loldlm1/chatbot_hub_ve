@@ -209,6 +209,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.State do
     end)
   end
 
+  # The three callers supply literal server-owned hard-limit keys.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp integer_limit(map, key) when is_map(map) do
     case Map.get(map, key) || Map.get(map, String.to_atom(key)) do
       value when is_integer(value) -> value

@@ -25,6 +25,8 @@ defmodule AgenticAssistantPlatformVe.Organizations.Organization do
     timestamps(type: :utc_datetime)
   end
 
+  @type t :: %__MODULE__{}
+
   def statuses, do: @statuses
   def kinds, do: @kinds
 

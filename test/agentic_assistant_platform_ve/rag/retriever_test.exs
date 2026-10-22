@@ -144,6 +144,41 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrieverTest do
     assert context.prompt_text =~ "Amortiguacion especial"
   end
 
+  test "chunk cache does not reuse lexical results for embedding search or the reverse" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+    product = ecommerce_product(external_id: "spree_product_42", name: "Zapatos rojos deportivos")
+
+    assert {:ok, {:inserted, document}} =
+             Catalog.upsert_product(scope, setting, product, enqueue_chunk_index?: false)
+
+    assert {:ok, _indexed} = RAG.refresh_product_chunks(scope, document)
+
+    table = :"rag_mode_cache_#{System.unique_integer([:positive])}"
+    :ets.new(table, [:named_table, :public])
+    on_exit(fn -> if :ets.whereis(table) != :undefined, do: :ets.delete(table) end)
+    opts = [use_chunks: true, cache: true, cache_table: table]
+
+    for modes <- [[false, true], [true, false]] do
+      AgenticAssistantPlatformVe.RAG.Cache.clear(table: table)
+
+      for mode <- modes do
+        assert {:ok, fresh} =
+                 RAG.retrieve_products(scope, "zapatos rojos", opts ++ [use_embeddings: mode])
+
+        assert fresh.results != []
+        assert fresh.metadata["cache_status"] == "miss"
+        if mode == false, do: assert(fresh.retrieval_mode == "lexical")
+
+        assert {:ok, cached} =
+                 RAG.retrieve_products(scope, "zapatos rojos", opts ++ [use_embeddings: mode])
+
+        assert cached.metadata["cache_status"] == "hit"
+        assert cached.retrieval_mode == fresh.retrieval_mode
+      end
+    end
+  end
+
   test "retrieve_products/3 searches only organization knowledge-scope tenants" do
     tenant = tenant_fixture()
     member_tenant = tenant_fixture()

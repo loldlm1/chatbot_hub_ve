@@ -7,6 +7,49 @@ defmodule AgenticAssistantPlatformVe.RAG.CitationsTest do
   alias AgenticAssistantPlatformVe.RAG.ProductResult
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
+  test "explicit live availability overrides cached flags while absent facts keep fallback" do
+    for {cached, live, expected} <- [
+          {true, false, false},
+          {false, true, true},
+          {true, nil, true},
+          {false, nil, false},
+          {true, :missing, true}
+        ] do
+      product =
+        struct(ProductDocument,
+          external_id: "spree_product_42",
+          name: "Producto de contrato",
+          image_urls: [],
+          in_stock: cached,
+          purchasable: cached
+        )
+
+      live_fact = %AgenticAssistantPlatformVe.Ecommerce.LiveFact{
+        external_id: "spree_product_42",
+        updated_at: ~U[2026-10-22 00:00:00Z],
+        in_stock: if(live == :missing, do: nil, else: live),
+        purchasable: if(live == :missing, do: nil, else: live),
+        available: if(live == :missing, do: nil, else: live)
+      }
+
+      live_fact =
+        if live == :missing,
+          do: Map.drop(live_fact, [:in_stock, :purchasable, :available]),
+          else: live_fact
+
+      public_map =
+        product
+        |> ProductResult.new(1.0, "lexical")
+        |> Map.put(:live_fact, live_fact)
+        |> Citation.from_result()
+        |> Citation.to_map()
+
+      assert public_map["in_stock"] == expected
+      assert public_map["purchasable"] == expected
+      assert public_map["available"] == if(live == :missing, do: nil, else: live)
+    end
+  end
+
   test "from_result/1 includes safe store-aware source metadata" do
     product =
       struct(ProductDocument,

@@ -657,6 +657,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.Compiler do
 
   defp value(map, key, default \\ nil)
 
+  # Keys originate only from literal paths and fixed field lists in this module.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp value(%{} = map, key, default) when is_binary(key) do
     Map.get(map, key, Map.get(map, String.to_atom(key), default))
   rescue

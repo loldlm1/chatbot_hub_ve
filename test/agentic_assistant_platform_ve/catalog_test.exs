@@ -230,6 +230,47 @@ defmodule AgenticAssistantPlatformVe.CatalogTest do
                "active"
     end
 
+    test "failure on page two preserves unseen indexed products" do
+      scope = scope_fixture()
+      setting = connection_setting_fixture(scope)
+      unseen = ecommerce_product(external_id: "spree_product_42", name: "Franela conservada")
+
+      assert {:ok, {:inserted, document}} =
+               Catalog.upsert_product(scope, setting, unseen, enqueue_chunk_index?: false)
+
+      assert {:ok, _} = AgenticAssistantPlatformVe.RAG.refresh_product_chunks(scope, document)
+
+      expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :list_products, 2, fn _, opts ->
+        case Keyword.get(opts, :cursor) do
+          nil ->
+            {:ok,
+             product_page([ecommerce_product(external_id: "spree_product_43")],
+               has_more: true,
+               next_cursor: "page_2"
+             )}
+
+          "page_2" ->
+            {:error, Error.unauthorized()}
+        end
+      end)
+
+      assert {:error, %{sync_run: %{status: "failed"}}} =
+               Catalog.sync_products(scope, setting, "synthetic-token")
+
+      assert Catalog.get_product(scope, document.id).catalog_status == "active"
+      chunks = AgenticAssistantPlatformVe.RAG.Chunks.list_chunks(scope)
+      assert chunks != []
+      assert Enum.all?(chunks, &(&1.chunk_status == "active"))
+
+      assert {:ok, context} =
+               AgenticAssistantPlatformVe.RAG.retrieve_products(scope, "franela conservada",
+                 use_chunks: true,
+                 use_embeddings: false
+               )
+
+      assert Enum.any?(context.results, &(&1.product.id == document.id))
+    end
+
     test "detects provider pagination loops" do
       scope = scope_fixture()
       setting = connection_setting_fixture(scope)

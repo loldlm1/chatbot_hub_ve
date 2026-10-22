@@ -1222,7 +1222,7 @@ defmodule AgenticAssistantPlatformVe.Seeds do
       eval_run_public_id: public_id(eval_run),
       eval_run_status: eval_status,
       gate_decision_public_id: public_id(gate_decision),
-      gate_decision: if(gate_decision, do: gate_decision.decision),
+      gate_decision: gate_decision.decision,
       gate_decision_status: gate_status,
       assignment_public_id: public_id(assignment),
       assignment_status: assignment_status,

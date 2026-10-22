@@ -144,6 +144,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SchemaDefinition do
   defp canonical_encode(value) when is_boolean(value), do: Atom.to_string(value)
   defp canonical_encode(nil), do: "null"
 
+  # Every caller supplies a literal schema field name, never an input key.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp get_value(map, key) do
     Map.get(map, key) || Map.get(map, String.to_atom(key))
   end

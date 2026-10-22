@@ -436,7 +436,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Simulation.Replay do
   defp bounded?(value, depth) when is_map(value) do
     map_size(value) <= @max_map_keys and
       Enum.all?(value, fn {key, nested} ->
-        is_binary(to_string(key)) and String.length(to_string(key)) <= @max_string_length and
+        String.length(to_string(key)) <= @max_string_length and
           bounded?(nested, depth + 1)
       end)
   end

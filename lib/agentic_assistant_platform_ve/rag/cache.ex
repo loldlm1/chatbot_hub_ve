@@ -1,4 +1,11 @@
 defmodule AgenticAssistantPlatformVe.RAG.Cache do
+  @moduledoc """
+  Local retrieval cache with TTL expiry and owner, query, retrieval-mode and version identity.
+
+  Entries expire by monotonic time. Missing/disabled tables behave as cache misses;
+  this module never grants tenant access or replaces scoped retrieval queries.
+  """
+
   use GenServer
 
   alias AgenticAssistantPlatformVe.RAG.Embeddings
@@ -7,10 +14,12 @@ defmodule AgenticAssistantPlatformVe.RAG.Cache do
 
   @default_table :agentic_assistant_platform_ve_rag_cache
 
+  @doc "Starts the named ETS cache owner; the optional `:table` selects its table."
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
+  @doc "Returns `{:hit, value}` or `:miss`; expired entries are removed on lookup."
   def get(key, opts \\ []) do
     if enabled?(opts) and table_exists?(table(opts)) do
       now = monotonic_ms()
@@ -25,6 +34,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Cache do
     end
   end
 
+  @doc "Stores a value with the configured millisecond TTL when caching is enabled."
   def put(key, value, opts \\ []) do
     if enabled?(opts) and table_exists?(table(opts)) do
       expires_at = monotonic_ms() + ttl_ms(opts)
@@ -35,22 +45,26 @@ defmodule AgenticAssistantPlatformVe.RAG.Cache do
     end
   end
 
+  @doc "Deletes one entry when its table exists and returns `:miss`."
   def delete(key, opts \\ []) do
     if table_exists?(table(opts)), do: :ets.delete(table(opts), key)
     :miss
   end
 
+  @doc "Clears the selected cache table without changing retrieval configuration."
   def clear(opts \\ []) do
     if table_exists?(table(opts)), do: :ets.delete_all_objects(table(opts))
     :ok
   end
 
+  @doc "Builds an owner-scoped key including lexical/embedding mode, model and catalog version."
   def key(%Query{} = query, version, opts \\ []) do
     {
       :rag_retrieval,
       RetrievalScope.cache_identity(query.retrieval_scope),
       query.query_hash,
       query.top_k,
+      Keyword.get(opts, :use_embeddings, true),
       Keyword.get(opts, :embedding_model) || Embeddings.embedding_model(opts),
       version
     }
