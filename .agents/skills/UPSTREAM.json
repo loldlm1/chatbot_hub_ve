@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/sickn33/agentic-awesome-skills",
+  "commit": "4b57740b1048475aeb21d9adfc9ecea0affa97b7",
+  "notice_sources": [
+    "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/4b57740b1048475aeb21d9adfc9ecea0affa97b7/LICENSE",
+    "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/4b57740b1048475aeb21d9adfc9ecea0affa97b7/LICENSE-CONTENT",
+    "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/4b57740b1048475aeb21d9adfc9ecea0affa97b7/docs/sources/sources.md"
+  ],
+  "skills": [
+    {
+      "name": "elixir-pro",
+      "source_directory": "skills/elixir-pro",
+      "local_directory": ".agents/skills/elixir-pro",
+      "license": "CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "e710e6b580166cb37b9f7a295642e449305b7b5282810c68320fb7ee7d638973"
+      }
+    },
+    {
+      "name": "rag-engineer",
+      "source_directory": "skills/rag-engineer",
+      "local_directory": ".agents/skills/rag-engineer",
+      "license": "Apache-2.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "a9ad3dcd76ed7645f80b0bd3115f081e706950f7eacbbebd1699109264a0b622"
+      }
+    },
+    {
+      "name": "postgres-best-practices",
+      "source_directory": "skills/postgres-best-practices",
+      "local_directory": ".agents/skills/postgres-best-practices",
+      "license": "MIT (Supabase); AAS original additions CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "AGENTS.md": "a5226ca435fe12cf69ef8343aeaa5a9f2ae40679986b09eacb247711471e8722",
+        "README.md": "8ada1fb7d5fc4783d17714ee0b0c7a0453c90e62c99a803d2953bd2018eade71",
+        "SKILL.md": "4efb922ec694331f6687c69508716c9f2cf0a39d6fe9fec6e871e6352335d0ea",
+        "metadata.json": "e9d229d6d36f0cb4d4e105dd122155e363c38c6a4b8c5cfa1e51695d4e944199",
+        "rules/_contributing.md": "6fbf4930e3d1ffc02ce110a2b92ab593d1268a93ae3547c335c4e756e8cfa10d",
+        "rules/_sections.md": "c9e992612b422c7122de0b7542ebc2450db283edaab08cfe86c6d657fcccccd5",
+        "rules/_template.md": "6299954250f212caabe339d752c3e5313a8e07d1a182a4e4b425baee91df1bd2",
+        "rules/advanced-full-text-search.md": "40c2606bbb4c4dce31308f201b24cc7f58c7df05b1d9c6856fe2b888d3b7cf28",
+        "rules/advanced-jsonb-indexing.md": "24cacf6a8bc35901dd566d24502ce8e57f810a5c196b897e61d52726e521d106",
+        "rules/conn-idle-timeout.md": "630588902c00fcec59a5988cc5d042f76dcf2c923a535abfd8c47dca205eaed5",
+        "rules/conn-limits.md": "11b2a67a7c7679cbbc5d807bbb17e69c98484a581d0c8b929c03408f412b81b2",
+        "rules/conn-pooling.md": "88cf086bf98ba865d2e9d0579974e1366b14157619d6a93e7da77be91084e4a5",
+        "rules/conn-prepared-statements.md": "174e9332fe3dda5c99b2b00159fb1915ae36c00bab3a7882c14e73e4344e946e",
+        "rules/data-batch-inserts.md": "531933b82d6a622d0fae29e0ea80be6fe5d78655adf2804c271ea84a1930de37",
+        "rules/data-n-plus-one.md": "21a44905e5b16a42741892ec34bb1bfef124d049b140a76934a9acd0f46f5fc2",
+        "rules/data-pagination.md": "73c9fa10a3d439bedea0e11b640bd25bf30dd50f0d9006cf85baf7c3151543fa",
+        "rules/data-upsert.md": "2612af83b20a2701dde30ef1f8d7efd26b7e9eef84717226b8f038a2d2150ff7",
+        "rules/lock-advisory.md": "c88d259dbf81c3771438f59a165f7eab8acd09999dd370bdf807521c73f35aab",
+        "rules/lock-deadlock-prevention.md": "09aee46f51d7178c8e55fe056cd5a94a64ba2c122fe418e6900cd99f297b2347",
+        "rules/lock-short-transactions.md": "5aa7f61095916986d39644b446cdbcd2bacca7ef698a3bb50b3f82dd60207602",
+        "rules/lock-skip-locked.md": "6c45077f430f29cd9cd8f448c94d578e827e7bd023fcdaf717a756acb116fa4b",
+        "rules/monitor-explain-analyze.md": "4cb67ffbf8e57f2e5b380b0beb4242528b513723ce314a2c2ffcf083bd4203d7",
+        "rules/monitor-pg-stat-statements.md": "89dca99d4e894fcbdcac136be7ad9fbc03d1342904f065c1b198dc9cf495f098",
+        "rules/monitor-vacuum-analyze.md": "2892272011710eb49b3f185ec12f15ce9ce4c365792c672f6e2a9c90da426a1a",
+        "rules/query-composite-indexes.md": "73e42424e671f0266e74fdb220db3196790f69fb43e2b19c7b9483eb4971b554",
+        "rules/query-covering-indexes.md": "daf2a7f0477fb7357b62b5fb5b185b1995a77a186347e45cb780e25e7a7589b6",
+        "rules/query-index-types.md": "d46ccff68e3d6e1974da0189478cb5bfad64ce58dc12f051544a38af3cd3392f",
+        "rules/query-missing-indexes.md": "91ad8b0ff4365704b4830a7f077c6f140f7140fd5d3ce5cd0b92b160cf9e25f1",
+        "rules/query-partial-indexes.md": "6448982bc8558c6555284958edc331b29239c6a0130e6b4501dd6d4da607a6dd",
+        "rules/schema-data-types.md": "e01b58c14c7f3f65d8ead580b9a4fcf70b83baaab0f9a5f83c569c9fd113e8c8",
+        "rules/schema-foreign-key-indexes.md": "7587713d12a65a212365459b3d39e4717d8a79e4073b10bd62f1054d8192c0dd",
+        "rules/schema-lowercase-identifiers.md": "4bc80f70865f2390872591f326c8a6be6456a0aeb5a7e5a2475d7cd9d43059ab",
+        "rules/schema-partitioning.md": "541e13fbeaf4bb1485c9059d4c9417dbdb766cf16f4237cd63a04ada7ec45b90",
+        "rules/schema-primary-keys.md": "3c8beabef82066f9a0838b926da0885117fd2d9a263aaf84cb5ca9e5f0d400e9",
+        "rules/security-privileges.md": "095909274a4fb43df785d7144cf674eeb40284d2d45628f14af4108737b93663",
+        "rules/security-rls-basics.md": "e04dd1a3a382aafdaaa73fe9f7976352acdde6e90c2a2470d281b94d4f44b096",
+        "rules/security-rls-performance.md": "ee62c6e34468df8673d625291c1fcd7fb87041f122325eba224fc492cfe01bb3"
+      }
+    },
+    {
+      "name": "cross-platform-contract-propagation-audit",
+      "source_directory": "skills/cross-platform-contract-propagation-audit",
+      "local_directory": ".agents/skills/cross-platform-contract-propagation-audit",
+      "license": "CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "f1d88ed129d60fdf0781f1e6585afaaf219d685957988a6be59779b7b5097cdf"
+      }
+    }
+  ],
+  "resource_exceptions": [
+    {
+      "skill": "elixir-pro",
+      "reference": "resources/implementation-playbook.md",
+      "status": "absent in pinned upstream; optional detailed examples; use source/native guidance"
+    },
+    {
+      "skill": "postgres-best-practices",
+      "reference": "rules/schema-partial-indexes.md",
+      "status": "upstream example link; use bundled rules/query-partial-indexes.md"
+    },
+    {
+      "skill": "postgres-best-practices",
+      "reference": "packages/postgres-best-practices-build",
+      "status": "external contributor rebuild tool, not required to read shipped rules"
+    }
+  ],
+  "specific_license_sources": {
+    "Supabase-MIT.txt": "https://raw.githubusercontent.com/supabase/agent-skills/c9be0e931b7930f7d02126d04774d904c381e7d7/LICENSE",
+    "Apache-2.0.txt": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "CC-BY-4.0.txt": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+    "rag-engineer-declaration": "https://github.com/vibeforge1111/vibeship-spawner-skills/blob/70b2e1062fc6a38fce854226c27097a87732cb5f/README.md#L303-L305"
+  }
+}

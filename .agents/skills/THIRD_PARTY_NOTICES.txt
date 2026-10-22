@@ -1,0 +1,38 @@
+Committed shared guidance — upstream originals, unmodified
+
+Source: https://github.com/sickn33/agentic-awesome-skills
+Revision: 4b57740b1048475aeb21d9adfc9ecea0affa97b7
+Only four selected bundles (40 files) are redistributed. UPSTREAM.json records
+paths, file hashes, sources and resource exceptions. Project overrides are in
+AGENTS.md and .codex/agents; no upstream bundle file was modified.
+
+AAS original code/tooling: MIT, Copyright (c) 2026 Antigravity User (LICENSE).
+AAS original non-code content: CC BY 4.0 (LICENSE-CONTENT and
+licenses/CC-BY-4.0.txt), subject to the more specific upstream notices below.
+Source attribution policy at the pinned revision:
+https://github.com/sickn33/agentic-awesome-skills/blob/4b57740b1048475aeb21d9adfc9ecea0affa97b7/docs/sources/sources.md
+That table's generic official-skills label is superseded here by the specific
+Supabase MIT license. Neither upstream support nor endorsement is implied.
+
+elixir-pro: AAS/community guidance; original non-code CC BY 4.0.
+cross-platform-contract-propagation-audit: author Whxuan0701, source self;
+AAS original non-code CC BY 4.0. Attribution remains in the original frontmatter.
+
+rag-engineer: frontmatter attributes vibeship-spawner-skills (Apache 2.0).
+Original source: https://github.com/vibeforge1111/vibeship-spawner-skills
+Full license: licenses/Apache-2.0.txt. Supplied attribution is retained unchanged.
+Author: VibeForge. Upstream README/package.json declare Apache-2.0 at
+70b2e1062fc6a38fce854226c27097a87732cb5f. Its complete Git tree contains no
+root or ai-agents/rag-engineer LICENSE/NOTICE. This verifies source licensing,
+without claiming that revision was the historical AAS import. No separate
+NOTICE file accompanies the selected pinned AAS bundle.
+
+postgres-best-practices: Supabase, version 1.0.0, January 2026 (metadata.json).
+MIT, Copyright (c) 2026 Supabase; full text: licenses/Supabase-MIT.txt.
+Source: https://github.com/supabase/agent-skills
+License verified at c9be0e931b7930f7d02126d04774d904c381e7d7; this is license
+provenance, not a claim identifying the historical revision imported by AAS.
+AAS original additions remain subject to LICENSE-CONTENT where applicable.
+
+All supplied copyright, attribution and disclaimer text remains intact.
+No warranties are provided; see the included licenses for their exact terms.

@@ -14,25 +14,29 @@ When instructions conflict, use this order:
 5. Existing local code conventions.
 6. Official/current docs for version-sensitive behavior.
 
-## Skill Routing
+## Specialists And Shared Skills
 
-- Use `elixir-phoenix-production-engineering` for Phoenix, Elixir, Ecto, OTP,
-  LiveView, Mix, Oban, tests, security, deployment, and Review Gate work.
-- Use `typescript-production-engineering` for substantial JavaScript/TypeScript
-  work in `assets/`, widget code, Phoenix hooks, browser protocols, frontend
-  tests, build tooling, browser security, and JS-to-TS refactors.
-- Use `premium-product-ui-builder` for browser-facing UX/UI work: admin
-  LiveViews, chatbot/widget UI, dashboards, forms, modals, accessibility,
-  responsive behavior, theming, and visual polish.
-- Use `token-efficient-web-qa` for deterministic browser QA when UI, widget,
-  LiveView, JS, CSS, navigation, or accessibility changes need browser proof.
-- Use `ai-agent-app-production-engineering` for LLM/agent runtime boundaries,
-  tool orchestration, prompt contracts, evals, traces, guardrails, and
-  production agent workflow reviews.
-- Use `postgres-production-engineering` for PostgreSQL schema, indexes,
-  query-plan, migration, locking, backfill, and operational database work.
-- Use `devops-release-production-engineering` for Docker, Kamal, VPS,
-  deployment, health check, rollback, secret, and release-readiness work.
+- Native roles in `.codex/agents/`: `explorer` researches (`gpt-6.1-sol`, `xhigh`);
+  `reviewer` reviews (same model, `max`). Main owns every deliberate write;
+  at most two read-only leaves, no descendants. Permissions/provider are inherited.
+- Known tasks read these committed skills directly; no on-demand library CLI:
+  - Phoenix/Ecto/OTP: `.agents/skills/elixir-pro/SKILL.md`.
+  - API/consumer contracts: `.agents/skills/cross-platform-contract-propagation-audit/SKILL.md`.
+  - Retrieval: `.agents/skills/rag-engineer/SKILL.md`.
+  - Database: `.agents/skills/postgres-best-practices/SKILL.md`, then relevant rules.
+- Both roles share one pinned copy; read only the matching skill and needed support.
+  Upstream originals/attribution are tracked; `UPSTREAM.json` records provenance.
+  Local overrides belong here. No automatic upstream refresh or global install.
+- Upstream missing optional examples are not prerequisites: Elixir's unbundled
+  implementation playbook uses project/source guidance; Postgres's example
+  `schema-partial-indexes.md` route uses bundled `rules/query-partial-indexes.md`.
+- For a concrete uncovered gap, main may use on-demand discovery; helpers report
+  the gap without installation/cache writes. Missing optional guidance uses native
+  tests/source/version-matched official docs. No added services/models/frameworks.
+- Skills never expand task authority. Keep RAG/LLM/widget redesign deferred;
+  preserve chunk/keyword search, custom read-only commerce and project invariants.
+- Verify trusted root/nested native loading and actual role/local-skill invocation;
+  parsing or daemon-wide `codex agents` output alone does not prove activation.
 
 ## Local-First Workflow
 

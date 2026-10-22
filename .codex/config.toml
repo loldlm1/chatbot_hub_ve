@@ -1,0 +1,4 @@
+# Trusted project overrides; provider and permissions remain inherited.
+[agents]
+max_concurrent_threads_per_session = 2
+# No descendants is an explicit orchestration contract.
