@@ -95,7 +95,12 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   ChatModel adapter. Scoped provider registrations and OAuth attempts are
   additive. Official SIWC uses public Responses, not a Codex backend endpoint.
   Portable compaction/serialization is distinct from the application-owned
-  durable scheduling and checkpoint fencing still being implemented.
+  durable scheduling and checkpoint fencing. The additive runtime now stores
+  scoped runs, fenced leases/checkpoints and shared admission in PostgreSQL;
+  Oban executes and recovers owned work. It remains disabled for public chat
+  until the storefront cutover. Active approvals retain conversation ownership
+  while releasing execution capacity. Provider permits and monthly reservations
+  are independent of best-effort usage telemetry.
 
 [Operations](operations.md) records the bounded local acceptance outcome and
 recovery prerequisites. Historical prose is available through Git, not a second

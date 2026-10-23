@@ -79,6 +79,44 @@ The compatibility foundation was validated locally on 2026-10-23:
 - Live OAuth inference remains pending and unverified connections stay disabled.
   The legacy chat runtime remains active until its owning cutover increment.
 
+The additive replacement runtime is disabled by default. Its execution queues
+separate root runs, bounded children and recovery maintenance. A 15-second lease
+is renewed every five seconds; stale workers cannot commit output, and recovery
+does not erase in-flight provider liabilities. Root limits are 50 storefront plus
+five admin across the platform, with five storefront/one admin per tenant and
+one active run per conversation. These are execution limits, not account counts
+or provider entitlements. Storefront/admin roots allow six/24 actual provider
+calls, eight/40 tools and zero/two read-only children respectively.
+
+For the explicit two-node regression, select the owned
+`agentic_assistant_platform_ve_test_codex_agent_cluster` database through
+`AGENT_RUNTIME_CLUSTER_TEST_DATABASE_NAME` before startup, then run
+`mix test test/agentic_assistant_platform_ve/agent_runtime/cluster_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/inference/financial_concurrency_test.exs --include agent_cluster`.
+This selects a normal connection pool; ordinary tests retain SQL Sandbox and
+exclude the cluster cohort. Use at least three online schedulers so the pool can
+hold five independent race connections plus its coordinator. Stop only owned
+peers/workers and clean exact synthetic IDs after the cohort.
+
+The owner provider panel exposes the tenant fallback toggle and current UTC
+allowance status. Pricing qualifications are server-owned and empty by default:
+catalog averages do not establish a maximum charge. Unknown charges remain held;
+generation reconciliation has bounded retries and never changes accounts. A
+reauthorization error or missing generation ID requires investigation, not a
+refund. Conflicting generation identity and violated pricing bounds keep further
+fallback disabled even after toggling the feature. Preserve the ledger and its
+originating credential evidence when draining or rolling back this increment.
+Set `WIDGET_TRUSTED_PROXY_CIDRS` only for known infrastructure; the default trusts
+the socket peer. Shared abuse-counter pruning is bounded and runs independently
+of replacement-runtime admission.
+
+The durable foundation passed 1,600 tests and all six quality gates locally on
+2026-10-23. A separate two-node recovery test and five-connection PostgreSQL race
+passed: one reservation won the final USD 1. All five additive migrations passed
+rollback/re-migration against empty owned runtime storage. Assets/release and
+TypeScript passed. Native HTTPS Chromium covered owner toggling, persisted
+remount, revoked-session denial, keyboard use and 390px layout with no page
+errors. These checks use synthetic fixtures; live OAuth remains pending.
+
 ## Onboarding and derived catalog
 
 1. Create/update the internal owner with privately supplied `ADMIN_EMAIL` and

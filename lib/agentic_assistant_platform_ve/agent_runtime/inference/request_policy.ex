@@ -9,7 +9,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RequestPolicy do
   def validate(model, body, opts) when is_binary(body) and byte_size(body) <= 1_048_576 do
     with {:ok, %{"model" => id, "stream" => true} = data} <- Jason.decode(body),
          true <- id == model.model,
-         true <- oauth_fields?(model, data),
+         true <- oauth_fields?(model, data, opts),
          true <- reasoning?(model, data),
          true <- inputs?(model.provider, data),
          true <- tools?(model.provider, Map.get(data, "tools", []), opts[:tools] || []),
@@ -24,15 +24,27 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RequestPolicy do
 
   def validate(_, _, _), do: {:error, :invalid_exact_request}
 
-  defp oauth_fields?(%{auth: {:oauth, _}}, data),
+  defp oauth_fields?(%{auth: {:oauth, _}}, data, _opts),
     do: data["store"] == false and Enum.all?(Map.keys(data), &(&1 in @oauth_fields))
 
-  defp oauth_fields?(%{provider: :openai}, data), do: keys?(data, @api_fields)
+  defp oauth_fields?(%{provider: :openai}, data, _opts), do: keys?(data, @api_fields)
 
-  defp oauth_fields?(%{provider: :openrouter}, data),
+  defp oauth_fields?(%{provider: :openrouter}, data, opts),
     do:
       keys?(data, @openrouter_fields) and data["n"] in [nil, 1] and
-        provider_policy?(data["provider"])
+        provider_policy?(data["provider"], opts)
+
+  defp provider_policy?(policy, opts) do
+    case opts[:dispatch_permit] do
+      %AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch.Permit{
+        quote: %{wire_policy: expected}
+      } ->
+        policy == expected
+
+      _ ->
+        provider_policy?(policy)
+    end
+  end
 
   defp provider_policy?(policy) when is_map(policy),
     do:

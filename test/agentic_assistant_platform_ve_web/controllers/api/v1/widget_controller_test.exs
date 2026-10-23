@@ -819,9 +819,13 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
       Application.put_env(
         :agentic_assistant_platform_ve,
         :widget_rate_limits,
-        Keyword.update!(original_limits, :message_stream, fn limits ->
-          Keyword.put(limits, :scale, :timer.minutes(10))
-        end)
+        Enum.reduce(
+          [:message_stream, :message_session, :message_create, :message_tenant],
+          original_limits,
+          fn key, limits ->
+            Keyword.update!(limits, key, &Keyword.put(&1, :scale, :timer.minutes(10)))
+          end
+        )
       )
 
       on_exit(fn ->
@@ -831,7 +835,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
 
-      for attempt <- 1..30 do
+      for attempt <- 1..10 do
         conn =
           build_conn()
           |> widget_headers(raw_token, origin)

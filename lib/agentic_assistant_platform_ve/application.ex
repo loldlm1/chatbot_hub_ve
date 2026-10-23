@@ -10,6 +10,7 @@ defmodule AgenticAssistantPlatformVe.Application do
     # ReqLLM's non-debug error logs include raw provider bodies and headers.
     # Suppress its modules, including async transport tasks, before any dispatch.
     Logger.put_application_level(:req_llm, :none)
+    AgenticAssistantPlatformVeWeb.Plugs.WidgetClientIP.validate_config!()
 
     children =
       [
@@ -17,6 +18,7 @@ defmodule AgenticAssistantPlatformVe.Application do
         AgenticAssistantPlatformVe.Vault,
         AgenticAssistantPlatformVe.Repo,
         {Oban, Application.fetch_env!(:agentic_assistant_platform_ve, Oban)},
+        AgenticAssistantPlatformVe.AgentRuntime.RecoveryScheduler,
         {AgenticAssistantPlatformVe.RateLimit,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rate_limit)},
         AgenticAssistantPlatformVe.LLM.ConcurrencyLimiter,

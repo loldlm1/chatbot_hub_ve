@@ -218,6 +218,34 @@ unsafe/ambiguous structures, never silently redact into misleading success or
 partially download. CSV is formula-safe. Record content-free action audit before
 sending. Summary, diagnostics and structural proof remain distinct labels.
 
+The replacement runtime has a separate owner-controlled OpenRouter entitlement,
+disabled by default. Each tenant receives USD 10 per UTC calendar month when
+enabled, with no rollover or refill on toggle or credential rotation. Storefront,
+admin, memory and child dispatches share the same allowance. Organization-owned
+runs cannot draw tenant funds. OpenAI has operational limits but no application
+USD allowance; authentication or eligibility errors never trigger paid fallback.
+
+Before an actual OpenRouter send, PostgreSQL reserves integer USD micros against
+a qualified maximum charge. Each actual retry has its own reservation. Missing
+pricing denies dispatch; missing cost or generation identity retains a liability.
+Known charges settle the original month's bucket, including explicit zero. Older
+unresolved holds reduce current availability. Conflicting costs or generation IDs
+retain a conservative hold; a charge above its qualified bound stops further
+fallback admission. Feature changes, restarts and renewal cannot erase liabilities.
+Reconciliation uses the originating credential and fixed HTTPS generation lookup,
+outside database transactions. It never resends inference or invents zero cost.
+Accounting JSON retains exact decimal values. SDK floating-point cost projections
+leave the reservation held until that lossless lookup supplies evidence.
+The previous check-before-send budget remains solely for legacy execution until
+its last caller is replaced; it cannot activate the new fallback route.
+
+Widget abuse counters are shared in PostgreSQL behind a cheap local gate. Defaults
+are 10 starts per minute per IP/origin; message submissions are 10 per session,
+30 per IP/origin and 120 per tenant per minute. Stream connections retain their
+separate 30-per-minute ceiling. The socket peer supplies the client IP unless a
+server-configured trusted proxy chain is validated. Caller headers cannot choose
+trusted proxies, tenant ownership or session counter identities.
+
 ## Retention
 
 | Data | Default retention |

@@ -1,0 +1,71 @@
+defmodule AgenticAssistantPlatformVe.AgentRuntime.Scope do
+  @moduledoc false
+  import Ecto.Query
+  alias AgenticAssistantPlatformVe.{Repo, Tenants.Tenant, Organizations.Organization}
+
+  def lock!({:tenant, id}) when is_integer(id) and id > 0 do
+    active!(from(t in Tenant, where: t.id == ^id and t.status == "active"))
+    %{tenant_id: id, organization_id: nil}
+  end
+
+  def lock!({:organization, id}) when is_integer(id) and id > 0 do
+    active!(from(o in Organization, where: o.id == ^id and o.status == "active"))
+    %{tenant_id: nil, organization_id: id}
+  end
+
+  def lock!(_), do: Repo.rollback(:scope_unavailable)
+
+  def owned_query(query, {:tenant, id}) when is_integer(id),
+    do: from(r in query, where: r.tenant_id == ^id and is_nil(r.organization_id))
+
+  def owned_query(query, {:organization, id}) when is_integer(id),
+    do: from(r in query, where: r.organization_id == ^id and is_nil(r.tenant_id))
+
+  def owned_query(query, _), do: from(r in query, where: false)
+
+  def of(%{tenant_id: id, organization_id: nil}) when is_integer(id), do: {:tenant, id}
+  def of(%{organization_id: id, tenant_id: nil}) when is_integer(id), do: {:organization, id}
+
+  def session!(scope, id, now) do
+    sessions = owned_query(AgenticAssistantPlatformVe.Chat.Session, scope)
+
+    session =
+      Repo.one(
+        from(s in sessions,
+          where: s.id == ^id and s.status == "active" and s.expires_at > ^now,
+          lock: "FOR SHARE"
+        ),
+        log: false
+      ) || Repo.rollback(:scope_unavailable)
+
+    if session.assistant_id do
+      assistants = owned_query(AgenticAssistantPlatformVe.Assistants.Assistant, scope)
+
+      unless Repo.one(
+               from(a in assistants,
+                 where: a.id == ^session.assistant_id and a.status == "active",
+                 select: a.id,
+                 lock: "FOR SHARE"
+               ),
+               log: false
+             ),
+             do: Repo.rollback(:scope_unavailable)
+    end
+
+    session
+  end
+
+  def run!(run, now) do
+    if run.chat_session_id, do: session!(of(run), run.chat_session_id, now)
+
+    if is_nil(run.chat_session_id) and run.purpose in ["chat", "child"],
+      do: Repo.rollback(:scope_unavailable)
+
+    :ok
+  end
+
+  defp active!(query) do
+    unless Repo.one(from(r in query, select: r.id, lock: "FOR SHARE"), log: false),
+      do: Repo.rollback(:scope_unavailable)
+  end
+end

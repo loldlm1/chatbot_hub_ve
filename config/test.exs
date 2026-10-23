@@ -3,12 +3,22 @@ import Config
 config :agentic_assistant_platform_ve, :allow_provider_test_credentials, true
 
 pg_host = System.get_env("PGHOST", "/var/run/postgresql")
+cluster_database = System.get_env("AGENT_RUNTIME_CLUSTER_TEST_DATABASE_NAME")
+
+if cluster_database &&
+     cluster_database not in [
+       "agentic_assistant_platform_ve_test_codex_agent_cluster",
+       "agentic_assistant_platform_ve_test_codex_agent_capacity"
+     ],
+   do: raise("agent cluster tests require an explicitly owned test database")
 
 database_config =
   [
     username: System.get_env("PGUSER", "postgres"),
-    database: "agentic_assistant_platform_ve_test#{System.get_env("MIX_TEST_PARTITION")}",
-    pool: Ecto.Adapters.SQL.Sandbox,
+    database:
+      cluster_database ||
+        "agentic_assistant_platform_ve_test#{System.get_env("MIX_TEST_PARTITION")}",
+    pool: if(cluster_database, do: DBConnection.ConnectionPool, else: Ecto.Adapters.SQL.Sandbox),
     pool_size: System.schedulers_online() * 2
   ]
   |> Keyword.merge(

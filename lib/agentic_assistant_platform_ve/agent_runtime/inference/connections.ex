@@ -487,6 +487,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
 
   defp owner_transaction(_, _, _), do: {:error, :unauthorized}
 
+  @doc false
+  def authorize_owner!(ref), do: authorize!(ref)
+
   defp authorize!(%OwnerSession{owner_id: owner_id, session_id: session_id, digest: digest} = ref)
        when is_integer(owner_id) and is_integer(session_id) and is_binary(digest) and
               byte_size(digest) == 32 do

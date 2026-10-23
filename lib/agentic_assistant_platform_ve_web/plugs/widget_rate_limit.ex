@@ -1,17 +1,19 @@
 defmodule AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit do
   import Plug.Conn
-
-  alias AgenticAssistantPlatformVe.RateLimit
+  import Ecto.Query
+  alias AgenticAssistantPlatformVe.{RateLimit, Repo}
+  alias AgenticAssistantPlatformVe.AgentRuntime.Scope
+  alias AgenticAssistantPlatformVe.Chat.Session
+  alias AgenticAssistantPlatformVe.Tenants.TenantOrigin
   alias AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers
+  alias AgenticAssistantPlatformVeWeb.Plugs.WidgetClientIP
 
   def init(opts), do: opts
 
   def call(conn, opts) do
     mode = Keyword.fetch!(opts, :mode)
-    key = key_for(conn, mode)
-    {scale, limit} = limit_for(mode)
 
-    case RateLimit.hit(key, scale, limit) do
+    case admission(conn, mode) do
       {:allow, _count} ->
         conn
 
@@ -22,79 +24,123 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit do
     end
   end
 
-  def hit_auth_failure(conn, tenant_public_id) do
+  def hit_auth_failure(conn, _caller_public_id) do
     {scale, limit} = limit_for(:auth_failure)
-
-    key =
-      "widget:auth:failure:#{tenant_public_id || "unknown"}:#{origin(conn) || "unknown"}:#{remote_ip(conn)}"
-
-    case RateLimit.hit(key, scale, limit) do
-      {:allow, _count} -> :ok
-      {:deny, retry_after} -> {:rate_limited, retry_after}
+    # Supplied scope/origin cannot partition a pre-authentication attack ceiling.
+    case RateLimit.hit_many([{"widget:auth:ip:" <> WidgetClientIP.address(conn), scale, limit}]) do
+      {:allow, _} -> :ok
+      {:deny, retry} -> {:rate_limited, retry}
     end
   end
 
-  defp key_for(conn, :session_create) do
-    "widget:session:create:#{scope_public_id(conn)}:#{origin(conn)}:#{remote_ip(conn)}"
+  defp admission(conn, mode) do
+    with {:ok, scope} <- scope(conn),
+         {:ok, origin} <-
+           TenantOrigin.normalize_origin(
+             conn.assigns[:widget_origin] || conn.assigns[:organization_widget_origin]
+           ) do
+      ip = WidgetClientIP.address(conn)
+      scope_key = inspect(scope)
+      session = authorized_session(conn, scope, origin)
+      buckets = buckets(conn, mode, scope_key, session, ip, origin)
+      {scale, limit} = limit_for(mode)
+      local_key = "widget:local:#{mode}:#{scope_key}:#{session || :none}:#{ip}:#{origin}"
+      # The existing local ETS gate is only a cheap rejection; shared Postgres
+      # independently enforces each dimension across every node.
+      case RateLimit.hit(local_key, scale, limit) do
+        {:allow, _} -> RateLimit.hit_many(buckets)
+        {:deny, retry} -> {:deny, retry}
+      end
+    else
+      _ -> {:deny, 60_000}
+    end
+  rescue
+    _exception -> {:deny, 60_000}
+  catch
+    :exit, _ -> {:deny, 60_000}
   end
 
-  defp key_for(conn, :session_snapshot) do
-    "widget:session:snapshot:#{scope_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
+  defp buckets(_conn, :session_create, scope, _session, ip, origin) do
+    {scale, limit} = limit_for(:session_create)
+    [{"widget:start:#{ip}:#{origin}", scale, limit}, {"widget:start:#{scope}", scale, 120}]
   end
 
-  defp key_for(conn, :message_create) do
-    "widget:message:create:#{scope_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
+  defp buckets(_conn, :session_snapshot, scope, session, ip, _origin) do
+    {scale, limit} = limit_for(:session_snapshot)
+
+    [{"widget:snapshot:#{scope}:#{ip}", scale, limit}] ++
+      if(session, do: [{"widget:snapshot:#{scope}:#{session}", scale, limit}], else: [])
   end
 
-  defp key_for(conn, :message_stream) do
-    "widget:message:stream:#{scope_public_id(conn)}:#{conn.path_params["session_id"]}:#{remote_ip(conn)}"
+  defp buckets(conn, mode, scope, session, ip, origin)
+       when mode in [:message_create, :message_stream] do
+    {ip_scale, ip_limit} = limit_for(:message_create)
+    {session_scale, session_limit} = limit_for(:message_session, {60_000, 10})
+    {tenant_scale, tenant_limit} = limit_for(:message_tenant, {60_000, 120})
+
+    connection_buckets =
+      if mode == :message_stream do
+        {scale, limit} = limit_for(:message_stream)
+        [{"widget:stream:#{scope}:#{ip}:#{session || :none}", scale, limit}]
+      else
+        []
+      end
+
+    submissions =
+      if conn.private[:phoenix_action] == :cancel do
+        []
+      else
+        [
+          {"widget:submission:ip:#{ip}:#{origin}", ip_scale, ip_limit},
+          {"widget:submission:scope:#{scope}", tenant_scale, tenant_limit}
+        ] ++
+          if(session,
+            do: [{"widget:submission:session:#{scope}:#{session}", session_scale, session_limit}],
+            else: []
+          )
+      end
+
+    connection_buckets ++ submissions
   end
 
-  defp limit_for(mode) do
-    config =
-      :agentic_assistant_platform_ve
-      |> Application.get_env(:widget_rate_limits, [])
-      |> Keyword.fetch!(mode)
+  defp scope(%{
+         assigns: %{tenant_scope: %AgenticAssistantPlatformVe.Tenants.Scope{tenant_id: id}}
+       }),
+       do: {:ok, {:tenant, id}}
 
-    {Keyword.fetch!(config, :scale), Keyword.fetch!(config, :limit)}
+  defp scope(%{
+         assigns: %{
+           assistant_runtime_scope: %AgenticAssistantPlatformVe.Assistants.RuntimeScope{
+             scope_type: "organization",
+             organization_id: id
+           }
+         }
+       }),
+       do: {:ok, {:organization, id}}
+
+  defp scope(_), do: {:error, :scope_unavailable}
+
+  defp authorized_session(conn, scope, origin) do
+    case conn.path_params["session_id"] do
+      "chat_sess_" <> _ = id when byte_size(id) <= 128 ->
+        sessions = Scope.owned_query(Session, scope)
+
+        Repo.one(
+          from(s in sessions, where: s.public_id == ^id and s.origin == ^origin, select: s.id),
+          log: false
+        )
+
+      _ ->
+        nil
+    end
+  end
+
+  defp limit_for(mode, default \\ nil) do
+    config = Application.get_env(:agentic_assistant_platform_ve, :widget_rate_limits, [])[mode]
+    if config, do: {Keyword.fetch!(config, :scale), Keyword.fetch!(config, :limit)}, else: default
   end
 
   defp error_code(:session_snapshot), do: "session_snapshot_rate_limited"
   defp error_code(_mode), do: "rate_limited"
-
-  defp scope_public_id(conn) do
-    organization_public_id =
-      conn.assigns[:organization_public_id] ||
-        conn.params["organization_public_id"] ||
-        conn.query_params["organization_public_id"] ||
-        conn.body_params["organization_public_id"]
-
-    tenant_public_id =
-      conn.assigns[:tenant_public_id] ||
-        conn.params["tenant_public_id"] ||
-        conn.query_params["tenant_public_id"] ||
-        conn.body_params["tenant_public_id"]
-
-    cond do
-      is_binary(organization_public_id) and organization_public_id != "" ->
-        "organization:#{organization_public_id}"
-
-      is_binary(tenant_public_id) and tenant_public_id != "" ->
-        "tenant:#{tenant_public_id}"
-
-      true ->
-        "unknown"
-    end
-  end
-
-  defp origin(conn),
-    do:
-      conn.assigns[:widget_origin] ||
-        conn.assigns[:organization_widget_origin] ||
-        conn |> get_req_header("origin") |> List.first()
-
-  defp remote_ip(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
-
-  defp retry_after_seconds(retry_after),
-    do: retry_after |> div(1000) |> max(1) |> Integer.to_string()
+  defp retry_after_seconds(retry), do: (retry + 999) |> div(1000) |> max(1) |> Integer.to_string()
 end

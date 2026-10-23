@@ -220,7 +220,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.NativeStreamTest do
                    test_events: [url: ctx.error_url, cert: ctx.cert]
                  )
 
-        assert reason in [:provider_incomplete, :provider_stream_error, :provider_unavailable]
+        assert reason == :provider_authentication
       end)
 
     refute log =~ "PRIVATE"

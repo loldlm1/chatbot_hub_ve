@@ -3,7 +3,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
   @behaviour BeamWeaver.Core.ChatModel
   alias BeamWeaver.Core.Message
   alias BeamWeaver.Stream.Events
-  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{ProviderError, ReqLLMClient}
 
   @derive {Inspect, only: [:provider, :model, :reasoning]}
   @enforce_keys [:provider, :model, :auth]
@@ -93,6 +93,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
       characters: 0,
       tool_bytes: 0,
       usage: %{},
+      outcome: :incomplete,
       max_characters: min(Keyword.get(opts, :max_output_characters, 65_536), 65_536),
       max_bytes: min(Keyword.get(opts, :max_output_characters, 65_536) * 4, 262_144)
     }
@@ -105,12 +106,18 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
 
         %{state | next: iterator, close: close}
 
-      {:error, _reason} ->
-        %{state | status: {:error, :provider_unavailable}}
+      {:error, reason} ->
+        %{state | status: {:error, ProviderError.classify(reason)}}
     end
   rescue
     _exception ->
-      %{model: model, next: nil, close: fn -> :ok end, status: {:error, :provider_unavailable}}
+      %{
+        model: model,
+        next: nil,
+        close: fn -> :ok end,
+        status: {:error, :provider_unavailable},
+        outcome: :ineligible
+      }
   end
 
   defp request_options(model, opts) do
@@ -124,7 +131,16 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
       end
 
     opts
-    |> Keyword.take([:tools, :tool_choice, :test_owner, :test_events, :exact_body, :max_tokens])
+    |> Keyword.take([
+      :tools,
+      :tool_choice,
+      :test_owner,
+      :test_events,
+      :exact_body,
+      :max_tokens,
+      :dispatch_permit,
+      :lease
+    ])
     |> Keyword.merge(auth)
     |> Keyword.merge(max_retries: 0, retry: false, telemetry: [payloads: :none], trace?: false)
     |> then(fn result ->
@@ -138,7 +154,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
   end
 
   defp next(%{status: {:error, error}} = state),
-    do: {[envelope(%Events.Error{error: error})], %{state | status: :done}}
+    do:
+      {[envelope(%Events.Error{error: error})],
+       %{state | status: :done, outcome: ProviderError.outcome(error)}}
 
   defp next(%{status: :done} = state), do: {:halt, state}
 
@@ -249,13 +267,16 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
       {[
          envelope(%Events.Message{message: message}),
          envelope(%Events.Done{result: message, usage: state.usage})
-       ], %{state | status: :done}}
+       ], %{state | status: :done, outcome: :completed}}
     else
       next(%{state | status: {:error, :provider_incomplete}})
     end
   end
 
-  defp project(%ReqLLM.StreamEvent{type: type}, state) when type in [:error, :cancelled],
+  defp project(%ReqLLM.StreamEvent{type: :error, data: error}, state),
+    do: next(%{state | status: {:error, ProviderError.classify(error)}})
+
+  defp project(%ReqLLM.StreamEvent{type: :cancelled}, state),
     do: next(%{state | status: {:error, :provider_stream_error}})
 
   # Reasoning text and provider-native payloads are deliberately excluded.
@@ -273,7 +294,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
     try do
       if state.next, do: state.next.({:halt, nil})
     after
-      state.close.()
+      if is_function(state.close, 1),
+        do: state.close.(state.outcome),
+        else: state.close.()
     end
   rescue
     _exception -> :ok

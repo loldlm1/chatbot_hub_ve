@@ -52,7 +52,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.WidgetAuth do
         conn
         |> put_resp_header(
           "retry-after",
-          retry_after |> div(1000) |> max(1) |> Integer.to_string()
+          (retry_after + 999) |> div(1000) |> max(1) |> Integer.to_string()
         )
         |> ErrorHelpers.send_error(429, "rate_limited", "Too many requests")
     end

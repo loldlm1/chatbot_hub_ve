@@ -404,6 +404,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
         provider_scopes={@provider_scopes}
         provider_connections={@provider_connections}
         provider_authorize_url={@provider_authorize_url}
+        provider_allowance={@provider_allowance}
       />
 
       <section class="grid min-w-0 gap-6 border-b border-base-300 pb-8 xl:grid-cols-[minmax(0,1fr)_380px]">

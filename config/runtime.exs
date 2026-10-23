@@ -1,5 +1,11 @@
 import Config
 
+config :agentic_assistant_platform_ve,
+       :widget_trusted_proxies,
+       System.get_env("WIDGET_TRUSTED_PROXY_CIDRS", "")
+       |> String.split(",", trim: true)
+       |> Enum.map(&String.trim/1)
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

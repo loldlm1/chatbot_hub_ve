@@ -12,6 +12,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
     Connections,
     ConnectionProfiles,
+    Allowances,
     OAuthLoopback
   }
 
@@ -36,6 +37,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
       provider_transport_ready: transport_ready?(),
       provider_scopes: scopes,
       provider_connections: [],
+      provider_allowance: nil,
       provider_authorize_url: nil
     )
   end
@@ -47,6 +49,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
        assign(socket,
          provider_scope: scope,
          provider_connections: rows,
+         provider_allowance: allowance(ref(socket), scope),
          provider_authorize_url: nil
        )}
     else
@@ -136,6 +139,14 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   end
 
   def event("reload", _, socket), do: reload(socket)
+
+  def event("fallback", %{"enabled" => enabled}, socket) when enabled in ["true", "false"] do
+    result(
+      socket,
+      Allowances.configure(ref(socket), socket.assigns.provider_scope, enabled == "true")
+    )
+  end
+
   def event(_, _, socket), do: failed(socket)
 
   defp result(socket, {:ok, _}), do: reload(assign(socket, :provider_authorize_url, nil))
@@ -143,8 +154,15 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
 
   defp reload(socket) do
     case Connections.list(ref(socket), socket.assigns.provider_scope) do
-      {:ok, rows} -> {:noreply, assign(socket, :provider_connections, rows)}
-      _ -> failed(socket)
+      {:ok, rows} ->
+        {:noreply,
+         assign(socket,
+           provider_connections: rows,
+           provider_allowance: allowance(ref(socket), socket.assigns.provider_scope)
+         )}
+
+      _ ->
+        failed(socket)
     end
   end
 
@@ -159,6 +177,23 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
        )}
 
   defp ref(socket), do: socket.private[:provider_owner_session]
+
+  defp allowance(ref, {:tenant, _} = scope) do
+    case Allowances.status(ref, scope) do
+      {:ok, status} -> status
+      _ -> nil
+    end
+  end
+
+  defp allowance(_, _), do: nil
+
+  defp dollars(micros),
+    do:
+      micros
+      |> Decimal.new()
+      |> Decimal.div(1_000_000)
+      |> Decimal.round(2)
+      |> Decimal.to_string(:normal)
 
   if @test_transport do
     defp transport_ready?, do: true
@@ -199,6 +234,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   attr :provider_scopes, :list, required: true
   attr :provider_connections, :list, required: true
   attr :provider_authorize_url, :string, default: nil
+  attr :provider_allowance, :any, default: nil
 
   def panel(assigns) do
     ~H"""
@@ -224,6 +260,30 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
       <p :if={!@provider_transport_ready}>
         Configure native HTTPS before entering provider credentials.
       </p>
+      <div
+        :if={@provider_allowance}
+        id="fallback-allowance"
+        class="space-y-2 rounded border border-base-300 p-3"
+      >
+        <h3 class="font-semibold">OpenRouter extra allowance</h3>
+        <p>USD 10 per UTC calendar month, without rollover. Unknown charges remain reserved.</p>
+        <p>
+          {if @provider_allowance.enabled, do: "Enabled", else: "Disabled"} ·
+          Available USD {dollars(@provider_allowance.available_micros)} ·
+          Reserved USD {dollars(@provider_allowance.held_micros)}
+        </p>
+        <button
+          type="button"
+          id="fallback-toggle"
+          class="btn btn-sm"
+          phx-click="provider:fallback"
+          phx-value-enabled={to_string(!@provider_allowance.enabled)}
+        >
+          {if @provider_allowance.enabled,
+            do: "Disable extra allowance",
+            else: "Enable extra allowance"}
+        </button>
+      </div>
       <div :if={@provider_scope && @provider_transport_ready} class="space-y-4">
         <button type="button" class="btn btn-sm" phx-click="provider:oauth">
           Connect OpenAI with OAuth
