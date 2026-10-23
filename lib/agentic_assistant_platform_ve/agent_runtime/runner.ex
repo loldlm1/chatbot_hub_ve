@@ -83,7 +83,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Runner do
         stream(agent, lease, %{}, Keyword.put(opts, :resume, nil))
 
       :error ->
-        with {:ok, messages} <- StorefrontPrompt.messages(current, turn),
+        with {:ok, messages} <- StorefrontPrompt.messages(current, turn, lease),
              do: stream(agent, lease, %{messages: messages}, opts)
 
       _ ->

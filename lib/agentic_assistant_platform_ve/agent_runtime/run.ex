@@ -12,6 +12,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Run do
     field :admin_session_id, Ecto.UUID
     field :admin_conversation_id, Ecto.UUID
     field :admin_manifest_digest, :string
+    field :content_expires_at, :utc_datetime_usec, read_after_writes: true
+    field :commerce_store_id, :string
+    field :commerce_issuer, :string
     field :chat_turn_id, :integer
     field :turn_generation, :integer
     field :conversation_key, :string

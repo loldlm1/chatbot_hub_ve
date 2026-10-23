@@ -269,6 +269,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       Observation
       |> where([observation], observation.tenant_id == ^scope.tenant_id)
       |> where([observation], observation.agent_memory_session_id == ^memory_session.id)
+      |> AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.eligible()
       |> maybe_filter(:status, Keyword.get(opts, :status))
       |> order_by([observation], desc: observation.inserted_at, desc: observation.id)
       |> limit(^limit_option(opts))
@@ -281,6 +282,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       Conclusion
       |> where([conclusion], conclusion.tenant_id == ^scope.tenant_id)
       |> where([conclusion], conclusion.agent_memory_session_id == ^memory_session.id)
+      |> AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.eligible()
       |> maybe_filter(:status, Keyword.get(opts, :status))
       |> order_by([conclusion], desc: conclusion.inserted_at, desc: conclusion.id)
       |> limit(^limit_option(opts))
@@ -293,6 +295,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       SessionSummary
       |> where([summary], summary.tenant_id == ^scope.tenant_id)
       |> where([summary], summary.agent_memory_session_id == ^memory_session.id)
+      |> AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.eligible()
       |> maybe_filter(:status, Keyword.get(opts, :status))
       |> maybe_filter(:summary_type, Keyword.get(opts, :summary_type))
       |> order_by([summary], desc: summary.source_end_sequence, desc: summary.inserted_at)
@@ -306,6 +309,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       PeerCard
       |> where([card], card.tenant_id == ^scope.tenant_id)
       |> where([card], card.observed_peer_id == ^observed_peer.id)
+      |> AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.eligible()
       |> maybe_filter(:status, Keyword.get(opts, :status, "active"))
       |> maybe_filter(:entry_type, Keyword.get(opts, :entry_type))
       |> order_by([card], asc: card.entry_type, asc: card.position, asc: card.id)
@@ -319,6 +323,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       ContextManifest
       |> where([manifest], manifest.tenant_id == ^scope.tenant_id)
       |> where([manifest], manifest.agent_memory_session_id == ^memory_session.id)
+      |> AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.eligible()
       |> maybe_filter(:manifest_type, Keyword.get(opts, :manifest_type))
       |> order_by([manifest], desc: manifest.inserted_at, desc: manifest.id)
       |> limit(^limit_option(opts))
@@ -356,7 +361,69 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       agent_memory_session_id: memory_session.id,
       chat_session_id: memory_session.chat_session_id
     })
+    |> bind_raw_expiry(schema, scope)
   end
+
+  # Accepted safe observations/conclusions/cards retain their own policy. Raw
+  # message/event/summary copies always have a finite source-bound deadline.
+  defp bind_raw_expiry(attrs, schema, scope)
+       when schema in [Event, ReasoningAttempt, SessionSummary, ContextManifest] do
+    message_ids =
+      Enum.filter([attrs[:source_message_id] | attrs[:source_message_ids] || []], &is_integer/1)
+
+    event_ids = attrs[:source_event_ids] || []
+    attempt_ids = List.wrap(attrs[:reasoning_attempt_id])
+    run_ids = List.wrap(attrs[:agent_run_id])
+
+    source_expiries =
+      Repo.all(
+        from(m in AgenticAssistantPlatformVe.Chat.Message,
+          where: m.tenant_id == ^scope.tenant_id and m.id in ^message_ids,
+          select: m.retention_until
+        ),
+        log: false
+      ) ++
+        Repo.all(
+          from(e in Event,
+            where: e.tenant_id == ^scope.tenant_id and e.id in ^event_ids,
+            select: e.expires_at
+          ),
+          log: false
+        ) ++
+        Repo.all(
+          from(a in ReasoningAttempt,
+            where: a.tenant_id == ^scope.tenant_id and a.id in ^attempt_ids,
+            select: a.expires_at
+          ),
+          log: false
+        ) ++
+        Repo.all(
+          from(r in AgenticAssistantPlatformVe.AgentRuntime.Run,
+            where: r.tenant_id == ^scope.tenant_id and r.id in ^run_ids,
+            select: r.content_expires_at
+          ),
+          log: false
+        )
+
+    expiry =
+      Enum.reduce(
+        [attrs[:expires_at] | source_expiries],
+        DateTime.add(DateTime.utc_now(:second), 30, :day),
+        fn value, acc ->
+          case Ecto.Type.cast(:utc_datetime, value) do
+            {:ok, %DateTime{} = expiry} ->
+              AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.earliest(expiry, acc)
+
+            _ ->
+              acc
+          end
+        end
+      )
+
+    Map.put(attrs, :expires_at, DateTime.truncate(expiry, :second))
+  end
+
+  defp bind_raw_expiry(attrs, _schema, _scope), do: attrs
 
   defp put_conclusion_perspective(
          %{source_observation_id: source_observation_id} = attrs,

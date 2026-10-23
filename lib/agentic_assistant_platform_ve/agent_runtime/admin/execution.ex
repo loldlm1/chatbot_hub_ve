@@ -25,8 +25,17 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Execution do
           do: from(m in messages, where: m.run_id == ^run.id),
           else: from([m, r] in messages, where: is_nil(r.parent_id))
 
+      rows = Repo.all(messages, log: false)
+
+      run =
+        AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.bind!(
+          run,
+          Enum.map(rows, & &1.content_expires_at),
+          now
+        )
+
       messages =
-        Repo.all(messages, log: false)
+        rows
         |> Enum.reverse()
         |> Enum.map(fn m ->
           if m.role == "user",
@@ -45,7 +54,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Execution do
   end
 
   def complete(lease, text) when is_binary(text) and byte_size(text) <= 256_000 do
-    Admission.with_lease(lease, fn run, now ->
+    Admission.with_lease(lease, fn run, _now ->
       if EffectLedger.held?(run), do: Repo.rollback(:unknown_native_effect)
 
       if Repo.exists?(
@@ -69,7 +78,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Execution do
           run_id: run.id,
           role: "assistant",
           encrypted_content: content,
-          content_expires_at: DateTime.add(now, 30, :day)
+          content_expires_at: run.content_expires_at
         },
         log: false
       )

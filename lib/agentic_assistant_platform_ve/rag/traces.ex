@@ -92,6 +92,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
 
   def list_for_session(%Scope{} = scope, %Session{} = session) do
     RetrievalTrace
+    |> retained()
     |> where([trace], trace.tenant_id == ^scope.tenant_id)
     |> where([trace], trace.chat_session_id == ^session.id)
     |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
@@ -100,6 +101,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
 
   def list_for_session(%RuntimeScope{} = scope, %Session{} = session) do
     RetrievalTrace
+    |> retained()
     |> where([trace], trace.chat_session_id == ^session.id)
     |> scope_runtime_trace(scope)
     |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
@@ -109,15 +111,38 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
   def prune_before(cutoff, opts \\ []) do
     query =
       RetrievalTrace
-      |> where([trace], trace.inserted_at < ^cutoff)
+      |> join(:left, [t], m in Message, on: m.id == t.user_message_id)
+      |> join(:left, [t], r in AgenticAssistantPlatformVe.AgentRuntime.Run,
+        on: r.id == t.agent_run_id
+      )
+      |> where(
+        [trace, m, r],
+        trace.inserted_at < ^cutoff or m.retention_until <= ^DateTime.utc_now(:second) or
+          r.content_expires_at <= ^DateTime.utc_now()
+      )
       |> maybe_scope_tenant(opts)
 
     if Keyword.get(opts, :dry_run, false) do
       {:ok, Repo.aggregate(query, :count, :id)}
     else
-      {count, _rows} = Repo.delete_all(query)
+      ids = from(t in query, select: t.id)
+      {count, _rows} = Repo.delete_all(from(t in RetrievalTrace, where: t.id in subquery(ids)))
       {:ok, count}
     end
+  end
+
+  defp retained(query) do
+    now = DateTime.utc_now()
+
+    from(t in query,
+      left_join: m in Message,
+      on: m.id == t.user_message_id,
+      left_join: r in AgenticAssistantPlatformVe.AgentRuntime.Run,
+      on: r.id == t.agent_run_id,
+      where: t.inserted_at > ^DateTime.add(now, -30, :day),
+      where: is_nil(t.user_message_id) or (m.retention_until > ^now and m.content_redacted != ""),
+      where: is_nil(t.agent_run_id) or r.content_expires_at > ^now
+    )
   end
 
   defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do

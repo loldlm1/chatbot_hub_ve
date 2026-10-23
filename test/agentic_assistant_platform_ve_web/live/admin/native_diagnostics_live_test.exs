@@ -25,7 +25,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.NativeDiagnosticsLiveTest do
         ] do
       {:ok, view, _} = conn |> log_in_operator(operator) |> live(path)
       assert has_element?(view, "[data-native-diagnostics]")
-      assert has_element?(view, "details", "[EMAIL]")
+      refute render(view) =~ "[EMAIL]"
+      assert has_element?(view, "a[href*='/admin/agent-runs/']", run.id)
       assert has_element?(view, "td", run.id)
       refute has_element?(view, "a[download]")
       refute render(view) =~ "PRIVATE-ASSIGN"

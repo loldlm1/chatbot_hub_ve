@@ -45,7 +45,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Approvals do
            ),
          {:ok, expiry} <- validate_preview(native, args),
          {:ok, result} <-
-           Admission.with_lease(lease, fn run, now ->
+           Admission.with_lease(lease, fn run, _now ->
              approval =
                Repo.insert!(
                  %Approval{
@@ -65,7 +65,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Approvals do
                      }),
                    encrypted_native_nonce: native["approval_nonce"],
                    expires_at: Admission.min_time(expiry, authority.expires_at),
-                   content_expires_at: DateTime.add(now, 30, :day)
+                   content_expires_at: run.content_expires_at
                  },
                  log: false
                )
@@ -84,6 +84,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Approvals do
   def get(ref, approval_id, opts \\ []) do
     with {:ok, authority} <- Authorization.check(ref, opts),
          %Approval{} = approval <- owned(approval_id, authority),
+         true <-
+           DateTime.compare(approval.content_expires_at, DateTime.utc_now()) == :gt and
+             not is_nil(approval.encrypted_payload),
          true <- approval.authority_digest == authority.digest do
       {:ok, public(approval)}
     else
@@ -275,7 +278,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Approvals do
           on: a.run_id == r.id,
           where:
             a.id == ^id and a.session_id == ^authority.session_id and
-              r.tenant_id == ^authority.tenant_id and r.admin_session_id == ^authority.session_id
+              r.tenant_id == ^authority.tenant_id and r.admin_session_id == ^authority.session_id and
+              r.content_expires_at > ^DateTime.utc_now()
         ),
         log: false
       )

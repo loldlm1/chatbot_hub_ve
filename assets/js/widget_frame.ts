@@ -997,6 +997,7 @@ import {
               : `<button class="aapv-send" type="submit" ${disabled ? "disabled" : ""}>Enviar</button>`
           }
         </form>
+        <p class="aapv-retention-notice">Al usar el chat aceptas conservar mensajes filtrados hasta 30 días para investigar errores y seguridad.</p>
       </section>
     `;
   };

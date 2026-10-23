@@ -2,6 +2,7 @@ defmodule AgenticAssistantPlatformVeWeb.NativeDiagnosticsComponents do
   use AgenticAssistantPlatformVeWeb, :html
   import AgenticAssistantPlatformVeWeb.AdminComponents
   attr :audit, :map, required: true
+  attr :tenant_id, :integer, required: true
 
   def diagnostics(assigns) do
     ~H"""
@@ -30,7 +31,11 @@ defmodule AgenticAssistantPlatformVeWeb.NativeDiagnosticsComponents do
           </thead>
           <tbody>
             <tr :for={run <- @audit.runs}>
-              <td>{run.id}</td>
+              <td>
+                <.link navigate={~p"/admin/agent-runs/#{run.id}?#{%{scope: "tenant:#{@tenant_id}"}}"}>
+                  {run.id}
+                </.link>
+              </td>
               <td>{run.profile} / {run.purpose}</td>
               <td>{run.status} {run.terminal_reason}</td>
               <td>{run.provider_calls} / {run.tool_calls} / {run.child_count}</td>
@@ -63,19 +68,7 @@ defmodule AgenticAssistantPlatformVeWeb.NativeDiagnosticsComponents do
           </tbody>
         </table>
       </section>
-      <details>
-        <summary class="cursor-pointer font-semibold">Retained redacted conversation</summary>
-        <ol class="space-y-3">
-          <li :for={message <- @audit.transcript}>
-            <strong>{message.role}</strong>
-            <p class="whitespace-pre-wrap break-words">{message.content_redacted}</p>
-          </li>
-        </ol>
-      </details>
-      <details :if={@audit.current_summary}>
-        <summary class="cursor-pointer font-semibold">Current retained summary</summary>
-        <p class="whitespace-pre-wrap">{@audit.current_summary.content_redacted}</p>
-      </details>
+      <p>Open an execution to explicitly expand authorized, filtered content.</p>
     </div>
     """
   end

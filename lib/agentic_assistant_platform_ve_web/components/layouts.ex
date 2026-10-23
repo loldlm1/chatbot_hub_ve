@@ -335,6 +335,12 @@ defmodule AgenticAssistantPlatformVeWeb.Layouts do
         icon: "hero-cpu-chip",
         match: :exact
       },
+      %{
+        label: "Agent executions",
+        href: "/admin/agent-runs",
+        icon: "hero-list-bullet",
+        match: :prefix
+      },
       %{label: "Jobs", href: "/admin/system/jobs", icon: "hero-queue-list", match: :exact}
     ]
   end

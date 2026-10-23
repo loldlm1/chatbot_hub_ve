@@ -69,7 +69,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.CatalogEvidence do
                 source_tenant_id: result.product.tenant_id,
                 product_id: result.product.id,
                 citation: snapshot,
-                expires_at: DateTime.add(now, 2_592_000, :second)
+                expires_at: run.content_expires_at
               },
               log: false
             )

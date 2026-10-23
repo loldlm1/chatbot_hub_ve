@@ -6,7 +6,10 @@ memberships and assistant knowledge scopes.
 
 The application is Phoenix/LiveView with PostgreSQL and Oban. Its current OTP
 application is `agentic_assistant_platform_ve`; modules use
-`AgenticAssistantPlatformVe`. The technical rename is complete.
+`AgenticAssistantPlatformVe`. The technical rename is complete. Two built-in
+BeamWeaver profiles serve shoppers and native Spree staff. The private admin frame
+and scoped execution monitor retain filtered content for at most 30 days. Native
+Rails dashboard mounting and platform capacity acceptance remain separate gates.
 
 ## Local setup
 
@@ -72,8 +75,8 @@ downloads and real inference require intentional configuration. Public widget
 and lexical retrieval contracts remain compatible. The owner provider panel has
 separate tenant/organization registrations, encrypted API keys, official local
 OAuth and exact model/reasoning proof. Live OAuth proof remains pending;
-unverified connections cannot serve inference. The admin profile remains
-unavailable until its native Spree authority/approval increment.
+unverified connections cannot serve inference. The admin profile also requires
+current native Spree staff consent, authorization and exact write approvals.
 
 ## Verification
 

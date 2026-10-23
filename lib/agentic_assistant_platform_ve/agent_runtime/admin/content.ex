@@ -1,6 +1,6 @@
 defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.Content do
   @moduledoc "Bounded credential-free content before any native graph, message or trace storage."
-  @private ~r/(?:password|secret|token|credential|authorization|cookie|private_key|signing_key|reasoning|chain_of_thought)/i
+  @private ~r/(?:api[_-]?key|password|secret|token|credential|authorization|cookie|private_key|signing_key|reasoning|chain_of_thought)/i
 
   def scrub(value, secrets \\ []), do: scrub(value, secrets, 0)
   defp scrub(_, _, depth) when depth > 16, do: "[TRUNCATED]"

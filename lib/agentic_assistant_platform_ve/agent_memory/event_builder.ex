@@ -13,7 +13,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.EventBuilder do
   alias AgenticAssistantPlatformVe.Chat.Turn
 
   @assistant_peer_key "assistant:default"
-  @retention_policy "recent_7d"
+  @retention_policy "rolling_30d"
   @unsafe_keys ~w(
     access_token
     api-key
@@ -106,10 +106,15 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.EventBuilder do
   defp ensure_completed_turn(%Turn{
          status: "completed",
          session: %Session{},
-         user_message: %Message{},
-         assistant_message: %Message{}
-       }),
-       do: :ok
+         user_message: %Message{} = user,
+         assistant_message: %Message{} = assistant
+       }) do
+    if Enum.all?(
+         [user, assistant],
+         &(DateTime.compare(&1.retention_until, DateTime.utc_now(:second)) == :gt and
+             &1.content_redacted != "")
+       ), do: :ok, else: {:error, :turn_not_completed}
+  end
 
   defp ensure_completed_turn(%Turn{status: status}) when status in ["failed", "cancelled"],
     do: {:error, :turn_not_completed}
@@ -371,7 +376,9 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.EventBuilder do
     messages
     |> Enum.map(& &1.retention_until)
     |> Enum.filter(&match?(%DateTime{}, &1))
-    |> Enum.max_by(&DateTime.to_unix/1, fn -> DateTime.add(DateTime.utc_now(:second), 7, :day) end)
+    |> Enum.min_by(&DateTime.to_unix/1, fn ->
+      DateTime.add(DateTime.utc_now(:second), 30, :day)
+    end)
   end
 
   defp finding_key(%{} = finding) do

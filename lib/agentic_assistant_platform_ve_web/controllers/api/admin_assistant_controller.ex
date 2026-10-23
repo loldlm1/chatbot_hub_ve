@@ -9,6 +9,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.AdminAssistantController do
     Sessions
   }
 
+  alias AgenticAssistantPlatformVe.AgentRuntime.Traces
+
   plug :private_response
 
   def status(conn, _) do
@@ -20,8 +22,15 @@ defmodule AgenticAssistantPlatformVeWeb.Api.AdminAssistantController do
 
       {:ok, session, _} ->
         case Authorization.check(ref) do
-          {:ok, _} -> json(conn, %{connected: true, expires_at: session.expires_at})
-          error -> render_result(conn, error)
+          {:ok, authority} ->
+            json(conn, %{
+              connected: true,
+              expires_at: session.expires_at,
+              trace_access: authority.trace_access
+            })
+
+          error ->
+            render_result(conn, error)
         end
 
       error ->
@@ -87,6 +96,22 @@ defmodule AgenticAssistantPlatformVeWeb.Api.AdminAssistantController do
         :effect
       )
 
+  def traces(conn, _),
+    do: render_result(conn, Traces.merchant_list(conn.assigns.admin_assistant_ref), 200, :runs)
+
+  def trace(conn, %{"id" => id}),
+    do:
+      render_result(conn, Traces.merchant_show(conn.assigns.admin_assistant_ref, id), 200, :trace)
+
+  def trace_content(conn, %{"id" => id, "event_id" => event}),
+    do:
+      render_result(
+        conn,
+        Traces.merchant_content(conn.assigns.admin_assistant_ref, id, event),
+        200,
+        :content
+      )
+
   defp render_result(conn, result, status \\ 200, key \\ nil)
 
   defp render_result(conn, {:ok, value}, status, key),
@@ -100,6 +125,9 @@ defmodule AgenticAssistantPlatformVeWeb.Api.AdminAssistantController do
 
         reason == :not_found ->
           404
+
+        reason == :trace_forbidden ->
+          403
 
         reason in [
           :conversation_busy,

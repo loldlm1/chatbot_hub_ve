@@ -38,7 +38,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ConversationsLive.Show do
       <.page_header title="Conversation" subtitle={@audit.session.id} back={@return_to} />
       <section data-conversation-workspace={@audit.session.id}>
         <p>Status: {@audit.session.status}</p>
-        <.diagnostics audit={@audit} />
+        <.diagnostics audit={@audit} tenant_id={@tenant.id} />
         <h2 class="font-semibold mt-6">Turns</h2>
         <ul>
           <li :for={turn <- @audit.turns}>

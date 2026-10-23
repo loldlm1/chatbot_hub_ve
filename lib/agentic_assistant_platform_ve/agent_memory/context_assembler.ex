@@ -93,6 +93,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssembler do
     {:ok,
      %{
        messages: messages,
+       memory_session: memory_session,
+       raw_sources: selected_layers |> Enum.map(& &1.source_record) |> Enum.reject(&is_nil/1),
        layers: selected_layers,
        transcript_messages: transcript_messages,
        context_manifest_metadata:
@@ -162,6 +164,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssembler do
         layer!(
           name: name,
           content: content,
+          source_record: summary,
           priority: if(name == "current_state", do: 20, else: 10),
           position: if(name == "current_state", do: 120, else: 110),
           source_metadata: %{

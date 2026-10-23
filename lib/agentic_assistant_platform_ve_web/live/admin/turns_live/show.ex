@@ -38,7 +38,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TurnsLive.Show do
       <.page_header title="Turn" subtitle={@audit.session.id} back={@return_to} />
       <section data-turn-workspace={@audit.turn.id}>
         <p>Status: {@audit.turn.status}</p>
-        <.diagnostics audit={@audit} />
+        <.diagnostics audit={@audit} tenant_id={@tenant.id} />
       </section>
     </Layouts.app>
     """

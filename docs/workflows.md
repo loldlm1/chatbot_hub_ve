@@ -122,14 +122,20 @@ actual sends, usage coverage and retained redacted messages/summary on expansion
 Views exclude lease capabilities, conversation keys, credentials, raw prompts,
 provider bodies and private reasoning. Removed builder, prompt reconstruction,
 legacy attempt inspectors and diagnostic exports are unavailable.
-Native merchant trace access and the embedded admin frame remain later work;
-platform-owner status never grants native Spree commerce permission.
+The owner run monitor is `/admin/agent-runs`. List/detail initially expose metadata;
+message/tool bodies load only on explicit expansion and renewed authorization.
+Merchant list/detail/content APIs require current native trace permission and the
+run's immutable tenant/store/issuer binding. Organization runs stay owner-only.
+Platform-owner or trace status never grants native Spree commerce permission.
 
-The approved target is 30-day redacted message/tool bodies across all copies,
-including checkpoints and trace scratch state. That coordinated pruning and
-surface disclosure are implemented in the retention increment, not implied by
-the current chat/memory workers. Accepted safe memory and content-free financial,
-usage and action records have separate policies. See the
+Messages, tool bodies, child scratch state, checkpoints and pending checkpoint
+writes have a maximum 30-day lifetime, shortened to the earliest copied source.
+Expired bodies are unreadable before scheduled cleanup; fenced writes cannot
+recreate expired checkpoints. The hourly runtime pruner also handles disabled
+owners, clears approval bodies and preserves unknown-effect holds and identities.
+Chat, retrieval and raw memory workers remove their respective copies. Accepted
+safe memory and content-free financial, usage and action records keep separate
+policies. Widget/frame surfaces disclose content retention. See the
 [security contract](ecommerce-integration-contract.md#retention).
 
 Stop admission and owned workers before schema rollback. The retirement

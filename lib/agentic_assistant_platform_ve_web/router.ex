@@ -63,6 +63,7 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
 
   scope "/admin-assistant", AgenticAssistantPlatformVeWeb do
     get "/oauth/callback", AdminAssistantSessionController, :callback
+    get "/frame/:integration_id", AdminAssistantFrameController, :show
   end
 
   scope "/api/admin-assistant", AgenticAssistantPlatformVeWeb do
@@ -81,6 +82,9 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     get "/approvals/:id", AdminAssistantController, :approval
     post "/approvals/:id/decision", AdminAssistantController, :decide
     post "/effects/:id/reconcile", AdminAssistantController, :reconcile
+    get "/traces", AdminAssistantController, :traces
+    get "/traces/:id", AdminAssistantController, :trace
+    get "/traces/:id/content/:event_id", AdminAssistantController, :trace_content
   end
 
   pipeline :widget_frame do
@@ -154,6 +158,8 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
       live "/runtime/models", Runtime.ModelsLive
+      live "/agent-runs", AgentRunsLive.Index
+      live "/agent-runs/:id", AgentRunsLive.Show
       live "/system/jobs", System.JobsLive
     end
 

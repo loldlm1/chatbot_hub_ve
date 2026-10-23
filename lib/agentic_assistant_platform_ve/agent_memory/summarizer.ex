@@ -120,6 +120,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
       schema_version: @schema_version,
       schema_hash: schema_hash(),
       input_hash: SessionSummaryPrompt.input_hash(source.payload),
+      expires_at: source_expiry(source),
       source_start_sequence: source.source_start_sequence,
       source_end_sequence: source.source_end_sequence,
       source_message_ids: source.source_message_ids,
@@ -131,6 +132,16 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
         "source_event_count" => length(source.events)
       }
     })
+  end
+
+  defp source_expiry(source) do
+    [source.previous_summary | source.events]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(& &1.expires_at)
+    |> Enum.reduce(
+      DateTime.add(DateTime.utc_now(:second), 30, :day),
+      &AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.earliest/2
+    )
   end
 
   defp persist_summaries(scope, memory_session, attempt, source) do

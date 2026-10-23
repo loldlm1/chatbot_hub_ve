@@ -243,6 +243,6 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
   defp recent_message_retention_days do
     :agentic_assistant_platform_ve
     |> Application.get_env(:chat, [])
-    |> Keyword.get(:recent_message_retention_days, 7)
+    |> Keyword.get(:recent_message_retention_days, 30)
   end
 end

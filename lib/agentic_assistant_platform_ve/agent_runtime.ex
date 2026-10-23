@@ -65,6 +65,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
               profile: "admin",
               admin_session_id: authority.session_id,
               admin_conversation_id: conversation.id,
+              commerce_store_id: authority.store_id || conversation_store!(authority.session_id),
+              commerce_issuer: conversation_issuer!(authority.session_id),
               conversation_key: key,
               queued_until: DateTime.add(now, Limits.queue_ms("admin"), :millisecond)
             })
@@ -117,7 +119,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
           })
         )
 
-      run = Repo.insert!(run, log: false)
+      run =
+        run
+        |> AgenticAssistantPlatformVe.AgentRuntime.TraceScope.bind_storefront()
+        |> Repo.insert!(log: false)
+
       enqueue_job!(run)
       run
     end)
@@ -164,6 +170,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
         chat_session_id: parent.chat_session_id,
         admin_session_id: parent.admin_session_id,
         admin_conversation_id: parent.admin_conversation_id,
+        commerce_store_id: parent.commerce_store_id,
+        commerce_issuer: parent.commerce_issuer,
+        content_expires_at: parent.content_expires_at,
         conversation_key: parent.conversation_key,
         profile: parent.profile,
         profile_version: parent.profile_version,
@@ -250,6 +259,19 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
       if EffectLedger.held?(run), do: EffectLedger.hold!(run), else: finish_unheld!(run, status)
     end)
     |> notify_terminal()
+  end
+
+  defp conversation_store!(id),
+    do:
+      Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Admin.StaffSession, id, log: false).store_id
+
+  defp conversation_issuer!(id) do
+    session =
+      Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Admin.StaffSession, id, log: false)
+
+    Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Admin.Integration, session.integration_id,
+      log: false
+    ).issuer
   end
 
   defp finish_unheld!(run, status) do

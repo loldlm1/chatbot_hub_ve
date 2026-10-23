@@ -29,6 +29,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Retention do
     query =
       Message
       |> where([message], message.retention_until <= ^cutoff)
+      |> where(
+        [message],
+        message.content_redacted != "" or message.metadata != ^%{} or
+          message.redaction_metadata != ^%{}
+      )
       |> maybe_scope_tenant(opts)
       |> limit(^Keyword.get(opts, :limit, 1_000))
 
@@ -40,7 +45,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Retention do
       {count, _rows} =
         Message
         |> where([message], message.id in ^ids)
-        |> Repo.delete_all()
+        |> Repo.update_all(set: [content_redacted: "", metadata: %{}, redaction_metadata: %{}])
 
       {:ok, count}
     end
@@ -83,6 +88,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Retention do
   defp count_messages(now, opts) do
     Message
     |> where([message], message.retention_until <= ^now)
+    |> where(
+      [message],
+      message.content_redacted != "" or message.metadata != ^%{} or
+        message.redaction_metadata != ^%{}
+    )
     |> maybe_scope_tenant(opts)
     |> Repo.aggregate(:count, :id)
   end

@@ -91,6 +91,15 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution do
               id: id,
               root_id: id,
               purpose: "memory",
+              content_expires_at:
+                Enum.reduce(
+                  events,
+                  DateTime.add(now, 30, :day),
+                  &AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.earliest(
+                    &1.expires_at,
+                    &2
+                  )
+                ),
               profile: "storefront",
               conversation_key: key,
               queued_until: DateTime.add(now, Limits.queue_ms("storefront"), :millisecond)
@@ -165,7 +174,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution do
 
         attrs =
           attrs
-          |> Map.merge(%{agent_run_id: run.id, agent_invocation_id: Ecto.UUID.generate()})
+          |> Map.merge(%{
+            agent_run_id: run.id,
+            agent_invocation_id: Ecto.UUID.generate(),
+            expires_at: DateTime.truncate(run.content_expires_at, :second)
+          })
           |> Map.update(
             :metadata,
             %{"native_material_hash" => digest},

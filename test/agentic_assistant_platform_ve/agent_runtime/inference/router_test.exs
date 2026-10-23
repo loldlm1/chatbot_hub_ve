@@ -123,6 +123,33 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RouterTest do
     refute inspect(rows) =~ "PRIVATE"
   end
 
+  test "raw-content expiry preserves unknown OpenRouter financial liabilities", f do
+    permit = fallback!(f)
+    {:ok, _} = Settlement.close(permit, :completed)
+    alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Reservation
+    before = Repo.get!(Reservation, permit.id)
+    now = DateTime.utc_now()
+
+    Repo.update_all(from(r in Run, where: r.id == ^f.run.id),
+      set: [content_expires_at: DateTime.add(now, -1)]
+    )
+
+    assert {:ok, _} =
+             AgenticAssistantPlatformVe.AgentRuntime.Retention.prune(
+               now: now,
+               tenant_id: elem(f.scope, 1)
+             )
+
+    assert Repo.get!(Run, f.run.id)
+    after_expiry = Repo.get!(Reservation, permit.id)
+    assert after_expiry.reserved_micros == before.reserved_micros
+    assert after_expiry.actual_micros == nil
+    assert after_expiry.status == before.status
+
+    assert {:ok, %{accounting_status: "unknown"}} =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatches.get(f.scope, permit.id)
+  end
+
   test "completed inference keeps unknown fallback cost distinct from settled zero", f do
     permit = fallback!(f)
     {:ok, _} = Settlement.close(permit, :completed)

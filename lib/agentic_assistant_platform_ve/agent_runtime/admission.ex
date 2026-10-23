@@ -81,6 +81,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
         not is_nil(run.active_until) and DateTime.compare(run.active_until, now) == :gt
 
     unless valid, do: Repo.rollback(:stale_execution)
+    AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.current!(run, now)
     Scope.run!(run, now)
 
     if run.parent_id do

@@ -1,8 +1,8 @@
 defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics do
   @moduledoc "Scoped, bounded native run diagnostics; no prompts, credentials or checkpoint payloads."
   import Ecto.Query
-  alias AgenticAssistantPlatformVe.{Repo, AgentMemory}
-  alias AgenticAssistantPlatformVe.Chat.{Session, Turn, Message}
+  alias AgenticAssistantPlatformVe.Repo
+  alias AgenticAssistantPlatformVe.Chat.{Session, Turn}
   alias AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.Cycle
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentRuntime.Run
@@ -89,17 +89,11 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics do
          %{
            turn: safe_turn(turn),
            session: safe_session(turn.session),
-           transcript:
-             messages(
-               scope,
-               turn.chat_session_id,
-               turn.user_message_id,
-               turn.assistant_message_id
-             ),
+           transcript: [],
            runs: runs(scope, chat_turn_id: turn.id),
            dispatches: dispatches(scope, chat_turn_id: turn.id),
            analytics: summary(scope, chat_turn_id: turn.id),
-           current_summary: current_summary(scope, turn.session)
+           current_summary: nil
          }}
     end
   end
@@ -127,12 +121,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics do
         {:ok,
          %{
            session: safe_session(session),
-           transcript: messages(scope, session.id),
+           transcript: [],
            turns: turns,
            runs: runs(scope, chat_session_id: session.id),
            dispatches: dispatches(scope, chat_session_id: session.id),
            analytics: summary(scope, chat_session_id: session.id),
-           current_summary: current_summary(scope, session)
+           current_summary: nil
          }}
     end
   end
@@ -158,33 +152,6 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics do
     end)
   end
 
-  defp messages(scope, session_id, user_id \\ nil, assistant_id \\ nil) do
-    now = DateTime.utc_now(:second)
-
-    query =
-      from(m in Message,
-        where:
-          m.tenant_id == ^scope.tenant_id and m.chat_session_id == ^session_id and
-            m.retention_until > ^now,
-        order_by: [desc: m.sequence],
-        limit: 80,
-        select: %{
-          id: m.id,
-          role: m.role,
-          sequence: m.sequence,
-          content_redacted: m.content_redacted,
-          inserted_at: m.inserted_at
-        }
-      )
-
-    query =
-      if user_id,
-        do: where(query, [m], m.id in ^Enum.reject([user_id, assistant_id], &is_nil/1)),
-        else: query
-
-    query |> Repo.all(log: false) |> Enum.reverse()
-  end
-
   defp safe_turn(turn),
     do: %{
       id: turn.public_id,
@@ -205,22 +172,4 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics do
       last_seen_at: session.last_seen_at,
       inserted_at: session.inserted_at
     }
-
-  defp current_summary(scope, session) do
-    with memory when not is_nil(memory) <- AgentMemory.get_session_by_chat_session(scope, session),
-         [summary | _] <-
-           AgentMemory.list_session_summaries(scope, memory, status: "current", limit: 1),
-         %DateTime{} = expires_at <- summary.expires_at,
-         :gt <- DateTime.compare(expires_at, DateTime.utc_now(:second)) do
-      Map.take(summary, [
-        :summary_type,
-        :content_redacted,
-        :source_start_sequence,
-        :source_end_sequence,
-        :inserted_at
-      ])
-    else
-      _ -> nil
-    end
-  end
 end

@@ -46,7 +46,9 @@
   ownership/uniqueness. Review authorized runtime migrations for locks/data/rollback;
   preserve historical migration bytes. Use native `mix ecto.gen.migration` when authorized.
 - Never expose integration/admin/provider credentials, session tokens, prompts,
-  raw transcripts or provider/tool payloads in browser assigns, logs or exports.
+  unsanitized transcripts or provider/tool payloads in browser assigns, logs or exports.
+  Authorized explicit trace expansion may show bounded first-party filtered content;
+  raw content copies inherit their earliest source deadline, at most 30 days.
   The only raw-key UI exception is immediate owner creation/rotation handoff;
   never persist, flash, log or redisplay it after navigation/remount.
   API/widget tokens are digests; outbound credentials are encrypted server-side.

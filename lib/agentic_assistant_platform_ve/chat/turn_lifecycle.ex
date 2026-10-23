@@ -14,6 +14,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
+  import Ecto.Query, only: [from: 2]
 
   @cancellation_metadata_keys ~w(
     cancellation_checkpoint
@@ -33,12 +34,21 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
     if runtime_turn?(scope, turn), do: :ok, else: {:error, :not_found}
   end
 
-  def preload(%Turn{} = turn),
-    do: Repo.preload(turn, [:session, :user_message, :assistant_message])
+  def preload(%Turn{} = turn) do
+    retained =
+      from(m in Message,
+        where: m.retention_until > ^DateTime.utc_now(:second) and m.content_redacted != ""
+      )
+
+    Repo.preload(turn, [:session, user_message: retained, assistant_message: retained],
+      force: true
+    )
+  end
 
   def requeue_failed(%Scope{} = scope, %Turn{} = turn) do
     with :ok <- ensure_tenant(scope, turn),
          %Turn{} = turn <- preload(turn),
+         %Message{} <- turn.user_message,
          true <- turn.status in ["failed", "cancelled"] do
       turn
       |> Turn.update_changeset(%{
@@ -63,6 +73,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
         error -> error
       end
     else
+      nil -> {:error, :turn_not_retryable}
       false -> {:error, :turn_not_retryable}
       {:error, _reason} = error -> error
     end
@@ -71,6 +82,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
   def requeue_failed(%RuntimeScope{} = scope, %Turn{} = turn) do
     with :ok <- ensure_scope(scope, turn),
          %Turn{} = turn <- preload(turn),
+         %Message{} <- turn.user_message,
          true <- turn.status in ["failed", "cancelled"] do
       turn
       |> Turn.update_changeset(%{
@@ -95,6 +107,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
         error -> error
       end
     else
+      nil -> {:error, :turn_not_retryable}
       false -> {:error, :turn_not_retryable}
       {:error, _reason} = error -> error
     end

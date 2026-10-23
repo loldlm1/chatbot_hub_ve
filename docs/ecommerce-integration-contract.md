@@ -206,13 +206,14 @@ pending network work and globals on teardown. No new widget runtime is implied.
 
 Internal admin is active-owner-only. Native summary views show bounded safe IDs,
 statuses, counters and nullable usage/cost with coverage. Scoped conversation and
-turn details expose retained redacted messages/summary on explicit expansion.
+turn details link to the scoped run monitor. Its message/tool content loads only
+on explicit expansion after current authorization.
 Lease capabilities, credentials, raw prompts/provider bodies and private reasoning
 are excluded. Builder, prompt reconstruction, old attempt inspectors and exports
 are retired. Return paths remain restricted to the current tenant's admin routes.
 Admin analytics allow at most 31 inclusive UTC days; unknown costs cannot become
 zero or an unlabeled hypothetical estimate. Merchant trace access requires the
-future native Spree permission boundary; owner role alone grants no commerce
+current native Spree permission and exact immutable tenant/store/issuer boundary; owner role alone grants no commerce
 mutation authority.
 
 The replacement runtime has a separate owner-controlled OpenRouter entitlement,
@@ -264,6 +265,22 @@ Spree tokens, PKCE verifier, integration/provider keys never enter browser stora
 frame URLs, assigns, transcripts or logs. Native consent remains limited to staff
 who can already manage OAuth applications; no shared owner grant is introduced.
 
+`GET /admin-assistant/frame/:integration_id` is a credential-free document with
+`frame-ancestors` restricted to its configured Rails HTTPS issuer. The parent sends
+only a one-use signed bootstrap assertion/nonce through exact origin/source and
+instance checks. A native host can request `consent_via_parent: true`; the frame
+then sends `aapv-admin:consent-required` with the verified Rails authorization URL
+to that exact parent and hides its direct consent link. The host must finish the
+native popup session refresh before issuing bootstrap, then navigate within the
+already-mounted native consent SPA. This preserves refresh-token revocation;
+popup messages carry no human JWT, bootstrap assertion or assistant capability.
+The frame uses same-origin authenticated fetch with credentials
+omitted; it stores no capability in cookies, URLs or browser storage. Renewal,
+authorization loss and teardown abort pending reads and clear protected content.
+`GET /api/admin-assistant/traces`, `/:id` and `/:id/content/:event_id` expose bounded
+first-party projections only under current native trace permission; expansion is
+explicit. Native dashboard mounting is the next increment, Flutter remains deferred.
+
 Qualified native MCP writes require exact expiring human approval and atomic Rails
 preconditions. The durable local effect ledger retains unresolved outcomes through
 cancellation, revocation and restarts. Only current native operation authority and
@@ -275,19 +292,20 @@ See [execution](workflows.md#native-spree-admin-execution) and
 
 | Data | Default retention |
 | --- | --- |
-| Recent redacted messages; stale-session expiry | 7 days |
-| Retrieval traces | 30 days |
+| Redacted message/tool bodies, raw memory copies, checkpoints and trace scratch | At most 30 days; earliest source expiry wins |
+| Idle chat-session expiry | 30 days |
 | Usage events, integration events | 90 days |
 
-Summaries/accepted safe memory, ratings, rollups and action audit have distinct
-storage/pruning policies; this table is not a promise that one worker deletes
-everything. Stale-session cleanup marks retained rows expired, not deleted.
-The coordinated 30-day message/tool/checkpoint/trace-copy policy is approved for
-the retention increment; the current seven-day chat default has not yet changed.
-Content-free native financial/usage/action audit and accepted safe memory have
-separate policies. Legacy attempt/snapshot audit tables and their pruners are retired.
-Short-retention cleanup must preserve financial liabilities and accepted safe memory. Durable
-AgentMemory without `expires_at` is preserved. No permanent full transcripts by
-default. Never log raw messages,
-prompts, credentials, provider/tool payloads or full request/response bodies.
+Reads deny expired bodies immediately; scheduled bounded workers remove content.
+Message/turn/run identities remain to preserve financial and action references.
+Approval payloads/nonces and child scratch bodies are cleared without deleting
+unknown-effect holds or native operation receipts. Cleanup is idempotent and also
+covers disabled owners. An old checkpoint cannot renew or recreate expired data.
+Raw events, summaries, reasoning-attempt products and context manifests inherit
+source deadlines; accepted safe observations/conclusions/cards retain their own
+policies, including explicitly durable memory without `expires_at`. Content-free
+usage, financial liabilities and action audit retain separate policies. Legacy
+attempt/snapshot audit tables and their pruners are retired. No permanent full
+transcripts by default. Never log raw messages, prompts, credentials, provider/tool
+payloads or full request/response bodies.
 See [operations](operations.md#debugging) for redacted correlation/recovery.

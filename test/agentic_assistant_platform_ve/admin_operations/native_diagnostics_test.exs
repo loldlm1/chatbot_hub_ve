@@ -22,7 +22,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnosticsTest do
     {:ok, summary} =
       AgenticAssistantPlatformVe.AgentMemory.create_session_summary(scope, memory, %{
         summary_type: "current_state",
-        content_redacted: "No expiry synthetic summary",
+        content_redacted: "Finite source-bound summary",
         source_start_sequence: 1,
         source_end_sequence: 1,
         source_message_ids: [turn.user_message_id],
@@ -30,7 +30,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.NativeDiagnosticsTest do
         retention_policy: "rolling_30d"
       })
 
-    assert is_nil(summary.expires_at)
+    assert DateTime.compare(summary.expires_at, turn.user_message.retention_until) != :gt
 
     Repo.update_all(
       from(r in AgenticAssistantPlatformVe.AgentRuntime.Run, where: r.id == ^run.id),

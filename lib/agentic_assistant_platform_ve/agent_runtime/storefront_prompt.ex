@@ -5,21 +5,42 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.StorefrontPrompt do
   alias AgenticAssistantPlatformVe.Tenants.Scope
   alias BeamWeaver.Core.Message
 
-  def messages(current, turn) do
+  def messages(current, turn, lease \\ nil) do
     with history when is_list(history) <-
            MessageStore.list_recent(current.scope, current.session, limit: 12) do
       latest = turn.user_message
-      compose(current, latest, Enum.filter(history, &(&1.sequence <= latest.sequence)))
+      history = Enum.filter(history, &(&1.sequence <= latest.sequence))
+
+      with :ok <- bind_expiries(lease, Enum.map([latest | history], & &1.retention_until)),
+           do: compose(current, latest, history, lease)
     end
   end
 
-  defp compose(%{scope: %Scope{} = scope, session: session}, latest, history) do
+  defp bind_expiries(lease, expiries) do
+    now = DateTime.utc_now()
+
+    if Enum.any?(expiries, &(match?(%DateTime{}, &1) and DateTime.compare(&1, now) != :gt)) do
+      {:error, :content_expired}
+    else
+      if lease do
+        case AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.bind(lease, expiries) do
+          {:ok, _} -> :ok
+          error -> error
+        end
+      else
+        :ok
+      end
+    end
+  end
+
+  defp compose(%{scope: %Scope{} = scope, session: session}, latest, history, lease) do
     with {:ok, assembled} <-
            ContextAssembler.assemble(scope, session, history,
              phase: :final_answer,
              latest_message: latest,
              max_context_tokens: 400
-           ) do
+           ),
+         :ok <- bind_assembled(lease, scope, assembled) do
       expertise =
         TenantExpertise.compile(Tenants.get_assistant_profile(scope), character_budget: 600)
 
@@ -40,7 +61,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.StorefrontPrompt do
   end
 
   # Organization knowledge membership never grants access to a member's accepted memory.
-  defp compose(_current, latest, history) do
+  defp compose(_current, latest, history, _lease) do
     messages =
       history
       |> Enum.reject(&(&1.id == latest.id))
@@ -50,5 +71,29 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.StorefrontPrompt do
     {:ok,
      [Message.system(AssistantVoice.final_answer()) | messages] ++
        [Message.user(latest.content_redacted)]}
+  end
+
+  defp bind_assembled(nil, _scope, assembled),
+    do: bind_expiries(nil, Enum.map(assembled.raw_sources, & &1.expires_at))
+
+  defp bind_assembled(lease, scope, assembled) do
+    case AgenticAssistantPlatformVe.AgentRuntime.Admission.with_lease(lease, fn run, now ->
+           if assembled.raw_sources != [] do
+             AgenticAssistantPlatformVe.AgentMemory.SourceEligibility.lock!(
+               scope,
+               assembled.memory_session,
+               assembled.raw_sources
+             )
+           end
+
+           AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.bind!(
+             run,
+             Enum.map(assembled.raw_sources, & &1.expires_at),
+             now
+           )
+         end) do
+      {:ok, _} -> :ok
+      error -> error
+    end
   end
 end

@@ -139,10 +139,13 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnEvents do
            retry_count: turn.retry_count
          ) do
       %Turn{} = current ->
-        current = Repo.preload(current, [:session, :user_message, :assistant_message])
+        current = AgenticAssistantPlatformVe.Chat.TurnLifecycle.preload(current)
 
         if current.assistant_id == turn.assistant_id and
-             AgenticAssistantPlatformVe.Chat.Session.active?(current.session),
+             AgenticAssistantPlatformVe.Chat.Session.active?(current.session) and
+             match?(%AgenticAssistantPlatformVe.Chat.Message{}, current.user_message) and
+             (current.status != "completed" or
+                match?(%AgenticAssistantPlatformVe.Chat.Message{}, current.assistant_message)),
            do: current
 
       nil ->

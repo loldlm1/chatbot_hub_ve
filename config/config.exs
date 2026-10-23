@@ -68,6 +68,8 @@ config :agentic_assistant_platform_ve, Oban,
        {"20 2 * * *", AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker, queue: :usage},
        {"40 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.PruneWorker, queue: :usage},
        {"50 2 * * *", AgenticAssistantPlatformVe.RAG.Workers.PruneTracesWorker, queue: :usage},
+       {"15 * * * *", AgenticAssistantPlatformVe.Workers.PruneAgentTraceContentWorker,
+        queue: :runtime_maintenance},
        {"0 3 * * *", AgenticAssistantPlatformVe.Integrations.Workers.PruneEventsWorker,
         queue: :usage},
        {"10 3 * * *", AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker,
@@ -138,14 +140,13 @@ config :agentic_assistant_platform_ve, :rag,
   ]
 
 config :agentic_assistant_platform_ve, :chat,
-  recent_message_retention_days: 7,
+  recent_message_retention_days: 30,
   max_user_message_characters: 1_500,
   max_assistant_message_characters: 2_000,
   widget_turn_deadline_ms: 110_000
 
 config :agentic_assistant_platform_ve, :retention,
-  chat_message_retention_days: 7,
-  stale_session_retention_days: 7,
+  chat_message_retention_days: 30,
   usage_event_retention_days: 90,
   retrieval_trace_retention_days: 30,
   structured_output_audit_retention_days: 7,
@@ -207,7 +208,7 @@ config :esbuild,
   version: "0.25.4",
   agentic_assistant_platform_ve: [
     args:
-      ~w(js/app.js js/widget_loader.ts js/widget_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js js/widget_loader.ts js/widget_frame.ts js/admin_assistant_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]

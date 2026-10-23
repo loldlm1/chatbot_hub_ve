@@ -32,7 +32,12 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Profiles.Admin do
           ),
         system_prompt: @instructions,
         tools: tools,
-        middleware: [ToolPolicy, Policy, Window | middleware],
+        middleware: [
+          ToolPolicy,
+          Policy,
+          Window,
+          AgenticAssistantPlatformVe.AgentRuntime.TraceCapture | middleware
+        ],
         validate_tools: true,
         checkpointer: CheckpointStore.new(lease),
         recursion_limit: 120,

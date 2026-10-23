@@ -21,6 +21,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayer do
     :token_estimate,
     :position,
     :priority,
+    :source_record,
     required?: false,
     source_metadata: %{},
     privacy_class: "derived"
@@ -44,6 +45,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayer do
         priority: nonnegative_integer(fetch_attr(attrs, :priority), 100),
         required?: fetch_attr(attrs, :required?, false) == true,
         source_metadata: safe_metadata(fetch_attr(attrs, :source_metadata, %{})),
+        source_record: fetch_attr(attrs, :source_record),
         privacy_class: privacy_class
       }
 

@@ -161,6 +161,12 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.TurnExecution do
              MessageStore.append_assistant(current.scope, current.session, answer.content,
                metadata: Map.put(completion_metadata(run), "grounding", answer.grounding)
              ),
+           {:ok, message} <-
+             message
+             |> Ecto.Changeset.change(
+               retention_until: DateTime.truncate(run.content_expires_at, :second)
+             )
+             |> Repo.update(log: false),
            {:ok, completed} <- TurnLifecycle.mark_completed(current.scope, turn, message, []) do
         unless completed.status == "completed" and completed.assistant_message_id == message.id,
           do: Repo.rollback(:turn_not_running)

@@ -114,7 +114,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
   def get(%Scope{} = scope, id) when is_integer(id) do
     Turn
     |> where([turn], turn.tenant_id == ^scope.tenant_id and turn.id == ^id)
-    |> preload([:session, :user_message, :assistant_message])
+    |> preload([
+      :session,
+      user_message: ^retained_messages(),
+      assistant_message: ^retained_messages()
+    ])
     |> Repo.one()
   end
 
@@ -124,7 +128,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
     Turn
     |> where([turn], turn.id == ^id)
     |> where_runtime_scope(scope)
-    |> preload([:session, :user_message, :assistant_message])
+    |> preload([
+      :session,
+      user_message: ^retained_messages(),
+      assistant_message: ^retained_messages()
+    ])
     |> Repo.one()
   end
 
@@ -138,7 +146,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
       turn.tenant_id == ^scope.tenant_id and turn.chat_session_id == ^session.id and
         turn.public_id == ^public_id
     )
-    |> preload([:session, :user_message, :assistant_message])
+    |> preload([
+      :session,
+      user_message: ^retained_messages(),
+      assistant_message: ^retained_messages()
+    ])
     |> Repo.one()
   end
 
@@ -149,7 +161,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
     Turn
     |> where([turn], turn.chat_session_id == ^session.id and turn.public_id == ^public_id)
     |> where_runtime_scope(scope)
-    |> preload([:session, :user_message, :assistant_message])
+    |> preload([
+      :session,
+      user_message: ^retained_messages(),
+      assistant_message: ^retained_messages()
+    ])
     |> Repo.one()
   end
 
@@ -164,7 +180,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
       |> where([turn], turn.chat_session_id == ^session.id)
       |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
       |> limit(^Keyword.get(opts, :limit, 12))
-      |> preload([:user_message, :assistant_message])
+      |> preload(user_message: ^retained_messages(), assistant_message: ^retained_messages())
       |> Repo.all()
     end
   end
@@ -176,9 +192,15 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
       |> where_runtime_scope(scope)
       |> order_by([turn], desc: turn.inserted_at, desc: turn.id)
       |> limit(^Keyword.get(opts, :limit, 12))
-      |> preload([:user_message, :assistant_message])
+      |> preload(user_message: ^retained_messages(), assistant_message: ^retained_messages())
       |> Repo.all()
     end
+  end
+
+  defp retained_messages do
+    from(m in Message,
+      where: m.retention_until > ^DateTime.utc_now(:second) and m.content_redacted != ""
+    )
   end
 
   defp create_or_get(

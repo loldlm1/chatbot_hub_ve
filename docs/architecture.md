@@ -65,7 +65,12 @@ Accepted memory is durable and scoped in PostgreSQL. See [workflows](workflows.m
 Phoenix LiveView owns the internal admin UI. The storefront widget is a small
 loader plus platform-hosted iframe: parent CSS/context cannot grant private
 access. Widget token/origin checks, API/SSE contracts and teardown cleanup are
-public compatibility boundaries. See the [contract](ecommerce-integration-contract.md).
+public compatibility boundaries. The separate private admin frame pins one configured
+Rails HTTPS parent, uses one-use bootstrap proofs over exact-origin/source
+postMessage, and holds its assistant capability only in frame memory. Platform
+owners inspect scoped runs through `/admin/agent-runs`; merchants require current
+native trace permission for their exact tenant/store. See the
+[contract](ecommerce-integration-contract.md).
 
 Next calls Phoenix search server-side. Custom `spree_product_<integer>` citation
 IDs are distinct from native Store API v3 product/variant IDs. Search cards are
@@ -93,8 +98,10 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   children and per-call review. Per-staff Spree OAuth/PKCE and current native
   authorization bind every protected read, turn and tool to its store and tenant.
   Exact single-use approvals and durable effect holds protect qualified MCP writes.
-  The embedded frame, merchant traces, coordinated 30-day deletion and 55-root
-  capacity acceptance remain later gates.
+  The private frame and owner/merchant trace projections capture only bounded,
+  scrubbed first-party content. Copies inherit the earliest source expiry; pruning
+  preserves native effect receipts, financial liabilities and accepted safe memory.
+  Native Rails dashboard mounting and 55-root capacity acceptance remain later gates.
 - RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
   retain release-candidate limits. No staging/production VPS, deployment,
   external-provider throughput SLA or new semantic-search quality claim exists.

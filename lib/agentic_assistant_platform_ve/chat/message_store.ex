@@ -86,6 +86,10 @@ defmodule AgenticAssistantPlatformVe.Chat.MessageStore do
         Message
         |> where([message], message.tenant_id == ^scope.tenant_id)
         |> where([message], message.chat_session_id == ^session.id)
+        |> where(
+          [message],
+          message.retention_until > ^DateTime.utc_now(:second) and message.content_redacted != ""
+        )
 
       case Keyword.get(opts, :limit) do
         limit when is_integer(limit) and limit > 0 ->
@@ -109,6 +113,10 @@ defmodule AgenticAssistantPlatformVe.Chat.MessageStore do
         Message
         |> where([message], message.chat_session_id == ^session.id)
         |> where_runtime_scope(scope)
+        |> where(
+          [message],
+          message.retention_until > ^DateTime.utc_now(:second) and message.content_redacted != ""
+        )
 
       case Keyword.get(opts, :limit) do
         limit when is_integer(limit) and limit > 0 ->

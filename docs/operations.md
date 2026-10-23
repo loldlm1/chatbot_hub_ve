@@ -167,8 +167,9 @@ mix rag.reindex_chunks --tenant-public-id <tenant-public-id> --dry-run
 Omitting reindex `--dry-run` enqueues mutation of derived state. Real inference
 and Bumblebee/model downloads require deliberate configuration/cost scope.
 Durable work belongs in Oban; inspect scoped owned jobs and bounded retry reasons.
-Chat/memory/usage/retrieval/integration pruning remain separate policies; the
-coordinated 30-day copy policy is part of the retention increment.
+Chat/raw-memory/retrieval pruning and the hourly runtime content pruner enforce
+source-bound content deadlines. Usage, integration, accepted safe memory and
+content-free action/financial audit retain their separate policies.
 
 ## Native agent operations
 
@@ -186,9 +187,22 @@ never erase unknown liabilities or replay a send to repair a missing result.
 
 The storefront, admin and background memory paths use BeamWeaver/ReqLLM. Native
 admin delegation, planning, read-only children, exact approvals and receipt-based
-reconciliation are implemented. Merchant traces/frame, 30-day copy pruning and
-55-root capacity acceptance remain later increment gates. Live eligible OpenAI
-OAuth proof remains pending under the user's sequencing amendment.
+reconciliation are implemented. The private admin frame and `/admin/agent-runs`
+monitor show bounded first-party traces, with content only on explicit expansion.
+Native merchant access requires current staff trace permission and exact store
+binding. The hourly `PruneAgentTraceContentWorker` removes expired checkpoint,
+pending-write, tool/trace, approval and child bodies while preserving unknown
+holds; chat/raw-memory/retrieval workers cover their own copies. Deadlines are at
+most 30 days and cannot be renewed by copying. Read guards apply before cleanup.
+
+Local trace/retention validation passed 782 native tests and all six quality
+checks, plus three migration up/down/reapply checks with exact schema rollback.
+Nine pinned-certificate Chromium checks cover the served frame/widget on desktop,
+390px and keyboard paths. Private frame APIs were synthetic in that browser
+cohort; native cross-service MCP evidence is separate. Native dashboard mounting
+and 55-root capacity acceptance remain later gates.
+Live eligible OpenAI OAuth proof remains pending under the user's sequencing
+amendment; unverified connections stay disabled.
 
 ## Debugging
 

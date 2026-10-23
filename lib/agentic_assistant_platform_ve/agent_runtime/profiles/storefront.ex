@@ -24,7 +24,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Profiles.Storefront do
           ),
         system_prompt: @instructions,
         tools: [CatalogSearch],
-        middleware: [ToolPolicy, RequestWindow],
+        middleware: [
+          ToolPolicy,
+          RequestWindow,
+          AgenticAssistantPlatformVe.AgentRuntime.TraceCapture
+        ],
         validate_tools: true,
         checkpointer: CheckpointStore.new(lease),
         recursion_limit: 40,

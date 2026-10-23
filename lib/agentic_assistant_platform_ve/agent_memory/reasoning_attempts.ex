@@ -198,6 +198,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts do
       ReasoningAttempt
       |> where([attempt], attempt.tenant_id == ^scope.tenant_id)
       |> where([attempt], attempt.agent_memory_session_id == ^memory_session.id)
+      |> where([attempt], attempt.expires_at > ^DateTime.utc_now(:second))
       |> maybe_filter(:attempt_type, Keyword.get(opts, :attempt_type))
       |> maybe_filter(:status, Keyword.get(opts, :status))
       |> order_by([attempt], desc: attempt.inserted_at, desc: attempt.id)
@@ -276,8 +277,15 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts do
     |> Map.merge(safe_metadata(metadata))
   end
 
-  defp ensure_attempt(%Scope{} = scope, %ReasoningAttempt{tenant_id: tenant_id}) do
-    if tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  defp ensure_attempt(%Scope{} = scope, %ReasoningAttempt{} = attempt) do
+    if Repo.exists?(
+         from(a in ReasoningAttempt,
+           where:
+             a.id == ^attempt.id and a.tenant_id == ^scope.tenant_id and
+               a.expires_at > ^DateTime.utc_now(:second)
+         ),
+         log: false
+       ), do: :ok, else: {:error, :not_found}
   end
 
   defp ensure_memory_session(%Scope{} = scope, %MemorySession{tenant_id: tenant_id}) do

@@ -16,7 +16,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.ChildHost do
       })
       when is_binary(task_id) and is_integer(step) and step >= 0 do
     result =
-      Admission.with_lease(lease, fn run, now ->
+      Admission.with_lease(lease, fn run, _now ->
         unless run.profile == "admin" and is_nil(run.parent_id) and
                  is_binary(proposal.task) and byte_size(proposal.task) in 1..8000 and
                  String.valid?(proposal.task),
@@ -59,7 +59,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.ChildHost do
                   run_id: child.id,
                   role: "user",
                   encrypted_content: Content.scrub(proposal.task),
-                  content_expires_at: DateTime.add(now, 30, :day)
+                  content_expires_at: run.content_expires_at
                 },
                 log: false
               )
@@ -86,7 +86,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.ChildHost do
 
   defp await(handle, lease) do
     result =
-      Admission.with_lease(lease, fn parent, _ ->
+      Admission.with_lease(lease, fn parent, now ->
         child =
           Repo.one(
             from(r in Run,
@@ -101,12 +101,22 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.ChildHost do
           message =
             Repo.one(
               from(m in Message,
-                where: m.run_id == ^child.id and m.role == "assistant",
+                where:
+                  m.run_id == ^child.id and m.role == "assistant" and m.content_expires_at > ^now and
+                    not is_nil(m.encrypted_content),
                 order_by: [desc: m.inserted_at],
                 limit: 1
               ),
               log: false
             )
+
+          unless message, do: Repo.rollback(:child_unavailable)
+
+          AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.bind!(
+            parent,
+            [message.content_expires_at],
+            now
+          )
 
           %Result{
             handle_id: handle.id,
