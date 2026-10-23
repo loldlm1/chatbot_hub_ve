@@ -7,6 +7,22 @@
 # General application configuration
 import Config
 
+# The project owns traces; third-party raw-content exporters stay disabled.
+config :req_llm, redact_context: true, debug: false
+config :beam_weaver, weave_scope: [endpoint: nil, api_key: nil], tracing: [exporter: nil]
+
+config :phoenix, :filter_parameters, [
+  "password",
+  "token",
+  "secret",
+  "code",
+  "state",
+  "nonce",
+  "verifier",
+  "credential",
+  "authorization"
+]
+
 config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]

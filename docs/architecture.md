@@ -85,9 +85,17 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   persisted approval decisions and side-effecting tools remain deferred.
   Organization diagnostics/accounting and ambiguous-timeout cost attribution have
   limits; async memory work is not an unlimited or free resource.
-- RAG/LLM/widget redesign and Flutter remain future plans. Spree 6 rc4 and native
+- The local BeamWeaver/ReqLLM replacement is authorized and in progress; the
+  legacy runtime remains active until its owning cutover sprint. Live OAuth proof
+  is pending; unverified connections cannot serve live requests. RAG redesign
+  and Flutter remain future plans. Spree 6 rc4 and native
   SDK 2 rc4 retain release-candidate limits. No defined staging/production VPS,
   deployment, external-provider activation or new semantic-search quality claim.
+- Compatibility foundation uses BeamWeaver 1.0.0, ReqLLM 1.29.0 and a project
+  ChatModel adapter. Scoped provider registrations and OAuth attempts are
+  additive. Official SIWC uses public Responses, not a Codex backend endpoint.
+  Portable compaction/serialization is distinct from the application-owned
+  durable scheduling and checkpoint fencing still being implemented.
 
 [Operations](operations.md) records the bounded local acceptance outcome and
 recovery prerequisites. Historical prose is available through Git, not a second

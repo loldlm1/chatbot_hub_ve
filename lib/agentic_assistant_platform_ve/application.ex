@@ -7,6 +7,10 @@ defmodule AgenticAssistantPlatformVe.Application do
 
   @impl true
   def start(_type, _args) do
+    # ReqLLM's non-debug error logs include raw provider bodies and headers.
+    # Suppress its modules, including async transport tasks, before any dispatch.
+    Logger.put_application_level(:req_llm, :none)
+
     children =
       [
         AgenticAssistantPlatformVeWeb.Telemetry,
@@ -21,6 +25,7 @@ defmodule AgenticAssistantPlatformVe.Application do
          Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}
       ]
       |> Kernel.++(AgenticAssistantPlatformVe.RAG.Embeddings.Serving.children())
+      |> Kernel.++(AgenticAssistantPlatformVe.AgentRuntime.Inference.OAuthLoopback.children())
       |> Kernel.++([
         {DNSCluster,
          query: Application.get_env(:agentic_assistant_platform_ve, :dns_cluster_query) || :ignore},

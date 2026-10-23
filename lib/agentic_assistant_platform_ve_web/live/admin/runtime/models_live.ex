@@ -19,9 +19,10 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
   ]
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     {:ok,
      socket
+     |> AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI.initialize(session)
      |> assign(:page_title, "OpenRouter Models")
      |> assign(:status_filter, "validated")
      |> assign(:model_form, new_model_form())
@@ -37,6 +38,14 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
   end
 
   @impl true
+  def handle_event("provider:" <> event, params, socket),
+    do:
+      AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI.event(
+        event,
+        params,
+        socket
+      )
+
   def handle_event("validate_model", %{"model" => attrs}, socket) do
     {:noreply, assign(socket, :model_form, new_model_form(clean_model_attrs(attrs), :validate))}
   end
@@ -387,6 +396,14 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
       <.admin_header
         title="OpenRouter models"
         subtitle="Global admission, validation state, and default route order"
+      />
+
+      <AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI.panel
+        provider_scope={@provider_scope}
+        provider_transport_ready={@provider_transport_ready}
+        provider_scopes={@provider_scopes}
+        provider_connections={@provider_connections}
+        provider_authorize_url={@provider_authorize_url}
       />
 
       <section class="grid min-w-0 gap-6 border-b border-base-300 pb-8 xl:grid-cols-[minmax(0,1fr)_380px]">

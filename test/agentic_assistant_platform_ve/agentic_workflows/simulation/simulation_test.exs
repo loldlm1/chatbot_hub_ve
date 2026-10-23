@@ -49,7 +49,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SimulationTest do
       assert result.budget_estimate.approximate? == true
       assert ArtifactSafety.safe?(result)
 
-      rendered = inspect(result)
+      rendered = Jason.encode!(result)
       refute rendered =~ "raw_prompt"
       refute rendered =~ "provider_response"
       refute rendered =~ "tool_result"
@@ -77,8 +77,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SimulationTest do
                &(&1["tool_authorization_status"] == "authorized")
              )
 
-      assert inspect(result) =~ "search_catalog"
-      refute inspect(result) =~ "simulation_catalog_lookup"
+      assert Jason.encode!(result) =~ "search_catalog"
+      refute Jason.encode!(result) =~ "simulation_catalog_lookup"
       assert ArtifactSafety.safe?(result)
     end
 
@@ -104,7 +104,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SimulationTest do
                &(&1["blocked_reason"] in ["unknown_tool", "tool_not_granted"])
              )
 
-      refute inspect(result) =~ "blocked_simulation_request"
+      refute Jason.encode!(result) =~ "blocked_simulation_request"
       assert ArtifactSafety.safe?(result)
     end
 

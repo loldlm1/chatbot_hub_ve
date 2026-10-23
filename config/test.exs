@@ -1,5 +1,7 @@
 import Config
 
+config :agentic_assistant_platform_ve, :allow_provider_test_credentials, true
+
 pg_host = System.get_env("PGHOST", "/var/run/postgresql")
 
 database_config =

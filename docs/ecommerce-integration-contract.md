@@ -40,6 +40,23 @@ boundary. Authenticated owners may receive generated integration/admin keys only
 in immediate creation/rotation handoff, never persisted, flashed, put in URLs or
 sessions, logged/audited or redisplayed after remount/navigation.
 
+New agent provider connections are owned by exactly one tenant or organization;
+organization knowledge membership cannot select another tenant's credentials.
+Every owner mutation rechecks the persisted active owner/session and active scope.
+OAuth state is single-use, expiring and bound to that initiating session. The
+HTTP127.0.0.1 callback carries only the official authorization exchange, never
+assistant content. JWT signature/issuer/audience/nonce and granted inference
+scopes are verified before encrypted storage. Expired or ambiguous rotating
+refreshes require reauthorization; late completion cannot restore a replaced
+connection. Registration/model discovery never sets a completed-inference proof.
+
+The Vault uses OTP AES256GCM with fresh IVs and authenticated failure handling,
+preserving the previous GCM envelope/key configuration. Real credentials require
+a private key, not the public development fixture key. ReqLLM debug/payload
+exports are disabled and its application logs are suppressed because upstream
+non-debug failures include raw provider bodies/headers. The project emits bounded
+errors. Hidden reasoning is excluded from its stream projection.
+
 ## Rails producer
 
 ```http

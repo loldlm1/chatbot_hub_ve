@@ -35,10 +35,10 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     assert "edge.fast_response.respond" in edge_ids(result.trace)
 
     metadata = Trace.metadata(result.trace)
-    assert inspect(metadata) =~ "context_policy_ref"
-    assert inspect(metadata) =~ "policy.context.storefront_context_v1"
-    assert inspect(metadata) =~ "retrieval_top_k"
-    refute inspect(metadata) =~ "raw_prompt"
+    assert Jason.encode!(metadata) =~ "context_policy_ref"
+    assert Jason.encode!(metadata) =~ "policy.context.storefront_context_v1"
+    assert Jason.encode!(metadata) =~ "retrieval_top_k"
+    refute Jason.encode!(metadata) =~ "raw_prompt"
   end
 
   test "shadow assemble_context fails closed for executable memory writes", %{workflow: workflow} do
@@ -121,9 +121,9 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     assert result.terminal_node_id == "respond"
 
     metadata = Trace.metadata(result.trace)
-    assert inspect(metadata) =~ "tool_authorization_status"
-    assert inspect(metadata) =~ "search_catalog"
-    refute inspect(metadata) =~ "camisa"
+    assert Jason.encode!(metadata) =~ "tool_authorization_status"
+    assert Jason.encode!(metadata) =~ "search_catalog"
+    refute Jason.encode!(metadata) =~ "camisa"
   end
 
   test "unauthorized tool calls fail before execute-tools success", %{workflow: workflow} do
@@ -147,8 +147,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     refute "edge.tools.execute" in selected_edge_ids(result.trace)
 
     metadata = Trace.metadata(result.trace)
-    assert inspect(metadata) =~ "unknown_tool"
-    refute inspect(metadata) =~ "private"
+    assert Jason.encode!(metadata) =~ "unknown_tool"
+    refute Jason.encode!(metadata) =~ "private"
   end
 
   test "capability gap routes through final answer", %{workflow: workflow} do
@@ -206,7 +206,7 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
              )
 
     metadata = Trace.metadata(result.trace)
-    refute inspect(metadata) =~ "private"
+    refute Jason.encode!(metadata) =~ "private"
   end
 
   defp edge_ids(trace) do

@@ -18,6 +18,16 @@ import Config
 # script that automatically sets the env var above.
 port = String.to_integer(System.get_env("PORT", "4000"))
 
+if callback_port = System.get_env("ASSISTANT_OAUTH_LOOPBACK_PORT") do
+  case Integer.parse(callback_port) do
+    {value, ""} when value in 1024..65535 ->
+      config :agentic_assistant_platform_ve, :oauth_loopback_port, value
+
+    _ ->
+      raise "ASSISTANT_OAUTH_LOOPBACK_PORT must be a local port from 1024 to 65535"
+  end
+end
+
 if System.get_env("PHX_SERVER") do
   config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, server: true
 end
@@ -531,4 +541,18 @@ if config_env() == :prod do
   #     config :swoosh, :api_client, Swoosh.ApiClient.Req
   #
   # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
+end
+
+# Apply native TLS last, including after production endpoint defaults.
+if System.get_env("ASSISTANT_TLS_CERT") || System.get_env("ASSISTANT_TLS_KEY") do
+  case AgenticAssistantPlatformVe.AgentRuntime.Transport.endpoint_config(System.get_env()) do
+    {:ok, options} ->
+      config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, options
+
+    {:error, _reason} ->
+      raise "assistant TLS requires certificate, private key, HTTPS public origin and valid PORT"
+  end
+else
+  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
+    http: [port: port]
 end

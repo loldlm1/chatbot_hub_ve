@@ -9,9 +9,10 @@
   `git status --short` before edits. Explicit user scope and host precedence apply.
 - Main owns every deliberate write. At most two read-only leaf helpers, no
   descendants, delegated implementation, cache writes, tests or service launches.
-- Local work only for the accepted compatibility plan. No defined staging or
+- Local work for the accepted compatibility and agent-runtime replacement plans. No defined staging or
   production VPS: no remote access, deployment, push or merge is authorized.
-  RAG, LLM and widget redesign, Flutter and commerce mutations remain deferred.
+  The agent-runtime replacement is authorized locally; RAG redesign, Flutter and
+  commerce mutations outside separately approved native MCP remain deferred.
 
 ## Specialists and committed guidance
 
@@ -22,7 +23,9 @@
   - API propagation: [.agents/skills/cross-platform-contract-propagation-audit/SKILL.md](.agents/skills/cross-platform-contract-propagation-audit/SKILL.md).
   - Retrieval: [.agents/skills/rag-engineer/SKILL.md](.agents/skills/rag-engineer/SKILL.md).
   - Database: [.agents/skills/postgres-best-practices/SKILL.md](.agents/skills/postgres-best-practices/SKILL.md), then the relevant rule.
-- One pinned shared copy per skill; provenance/hashes/licenses are in
+- Runtime/provider/MCP/approval/allowance/checkpoint/trace work also reads the
+  project-owned [.agents/skills/agent-runtime-contracts/SKILL.md](.agents/skills/agent-runtime-contracts/SKILL.md).
+- One pinned shared copy per upstream skill; provenance/hashes/licenses are in
   `.agents/skills/UPSTREAM.json` and adjacent notices. Never rewrite upstream
   bytes, duplicate discovery names, refresh automatically or install globally.
 - Upstream Elixir's optional playbook is absent: use project/source guidance.
@@ -40,8 +43,8 @@
   controllers. Derive server API scope from token digests, never caller tenant IDs.
   Organization assistants retrieve only active authorized knowledge-scope tenants.
 - Use contexts/domain modules for business rules and database constraints for
-  ownership/uniqueness. Review migrations for locks/data/rollback; none are part
-  of this compatibility change. Use native `mix ecto.gen.migration` when authorized.
+  ownership/uniqueness. Review authorized runtime migrations for locks/data/rollback;
+  preserve historical migration bytes. Use native `mix ecto.gen.migration` when authorized.
 - Never expose integration/admin/provider credentials, session tokens, prompts,
   raw transcripts or provider/tool payloads in browser assigns, logs or exports.
   The only raw-key UI exception is immediate owner creation/rotation handoff;

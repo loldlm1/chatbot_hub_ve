@@ -10,7 +10,7 @@ application is `agentic_assistant_platform_ve`; modules use
 
 ## Local setup
 
-Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.18.4/OTP 28.5,
+Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP 28.5.0.8,
 Node/npm for assets, and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`.
 Rails and the Next storefront are independent repositories/toolchains.
 
@@ -45,7 +45,10 @@ The task requires both values, never prints the password, rotates an existing
 operator's password and enforces owner role. Status is preserved unless explicitly
 changed. Do not put actual passwords into shell history or shared instructions.
 
-Health endpoints are `GET /up` and `GET /api/v1/status` on local port 4000.
+Health endpoints are `GET /up` and `GET /api/v1/status`. Legacy local setup uses
+port 4000. New provider controls require native HTTPS: supply owned certificate,
+key, `ASSISTANT_PUBLIC_ORIGIN`, `ASSISTANT_TLS_CERT`, `ASSISTANT_TLS_KEY` and `PORT`
+as described in [operations](docs/operations.md#local-resources-and-checks).
 
 ## Connect a storefront
 
@@ -64,7 +67,11 @@ to native product detail; their citation IDs are never cart variants.
 
 Local/test LLM and embeddings default to fake/deterministic providers.
 Bumblebee/model downloads and live paid providers require separate intentional
-configuration. This compatibility work does not redesign retrieval or widgets.
+configuration. The authorized agent-runtime replacement preserves public widget and
+retrieval contracts. Live OAuth proof is pending and unverified connections stay disabled.
+The owner models panel includes separate tenant/organization registrations,
+encrypted explicit API keys, official local OAuth and exact model selection.
+Connecting or selecting a model does not prove inference or enable new chat.
 
 ## Verification
 
@@ -81,7 +88,7 @@ checks against unfamiliar resources.
 
 ## Documentation
 
-- [Agent guide](AGENTS.md): invariants, specialist roles and four committed skills.
+- [Agent guide](AGENTS.md): invariants, specialist roles, pinned skills and runtime fit guidance.
 - [Architecture](docs/architecture.md): repository boundaries and current model.
 - [Commerce and security contract](docs/ecommerce-integration-contract.md).
 - [Workflow authority and lifecycle](docs/workflows.md).

@@ -17,8 +17,9 @@ mix quality.agent
 module-size gate and tests. It may change `mix.lock`; review exact lock deltas.
 `mix quality.agent`: dependency audit, Sobelow, Credo, size, Dialyzer and Doctor in
 fail mode. Do not reduce thresholds or waive failures. Exact Dialyzer annotations
-in `.dialyzer_ignore.exs` cover source-located Elixir1.18/OTP28 MapSet findings;
-`list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
+in `.dialyzer_ignore.exs` retain seven source-located Ecto.Multi opacity findings
+under Elixir1.19.6/OTP28.5.0.8; eleven obsolete filters were removed after the
+upgrade. `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
 changes rather than broadening suppression.
 
 `mix setup` creates/migrates the selected dev DB, seeds model catalog and builds
@@ -30,6 +31,53 @@ Development `PGDATABASE` does not select test DB. Supply PG credentials privatel
 Compile/build required test assets once when missing (`MIX_ENV=test mix assets.build`).
 Assets use npm-managed Tailwind and esbuild aliases. Do not disable optimization
 or add alternate widget bundles as a runtime workaround.
+
+New provider setup uses native Bandit HTTPS. Create an owned local CA and signed
+localhost certificate outside Git; keep keys private and browser trust scoped to
+the test context. Set `ASSISTANT_TLS_CERT`, `ASSISTANT_TLS_KEY`,
+`ASSISTANT_PUBLIC_ORIGIN=https://localhost:4443` and `PORT=4443` privately before
+starting Phoenix. These options apply after production defaults, disable HTTP,
+and set the exact LiveView origin. Outbound provider certificate verification
+stays enabled; a local CA never becomes a provider verification bypass.
+Container HTTPS health checks can use `ASSISTANT_TLS_CA` for this local CA only;
+it does not change the provider trust store.
+
+For a local official OpenAI sign-in, also set `ASSISTANT_OAUTH_LOOPBACK_PORT`
+to an unused local port (for example 1455). Its separate listener binds only
+127.0.0.1 and `/auth/callback`; it has no message routes or request-payload logger.
+The owner models panel checks that listener before generating a sign-in URL.
+Select the tenant/organization, connect, refresh status and discover exact account
+models. Unsupported tools/reasoning/context metadata fails closed. Model selection
+and account connection remain pending until a completed inference is verified.
+No account has been connected for live proof in this refactor yet; later sprints
+may proceed under the user's explicit amendment while those connections stay
+disabled. A Plus login alone does not establish hosted commercial eligibility.
+
+The compatible dependency closure removes unused LangChain and replaces the two
+Cloak wrappers with the regression-tested native GCM boundary. Cowlib uses exact
+upstream security commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`; Git pins need
+separate source/regression review because the Hex dependency audit omits them.
+
+Docker uses the pinned builder image and a bounded Hex package cache. An optional
+read-only `xla_cache` named build context can contain the matching public
+`xla-cache.tar.gz` dependency archive; it is never a credential or runtime file.
+Without that context, the upstream XLA download remains the default.
+
+## Agent runtime validation
+
+The compatibility foundation was validated locally on 2026-10-23:
+
+- Elixir1.19.6/OTP28.5.0.8: `mix precommit` passed 1,547 tests; all six
+  `mix quality.agent` gates passed without weakened thresholds.
+- Real BeamWeaver execution covered incremental tools, cancellation, portable
+  compaction and checkpoint serialization followed by restored tool execution.
+  Shared durable scheduling and fencing belong to the next runtime increment.
+- Native production assets/release, the pinned Docker build and TypeScript passed.
+  Chromium desktop, 390px mobile and keyboard checks passed over native HTTPS,
+  including model denial, disconnect and secret-free remount. Outbound certificate
+  verification remained enabled; no remote service was deployed.
+- Live OAuth inference remains pending and unverified connections stay disabled.
+  The legacy chat runtime remains active until its owning cutover increment.
 
 ## Onboarding and derived catalog
 

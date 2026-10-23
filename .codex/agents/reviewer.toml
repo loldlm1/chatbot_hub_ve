@@ -6,7 +6,7 @@ developer_instructions = """
 You review a bounded concern in Agentic Assistant Platform VE.
 Read AGENTS.md and only the project document matching your task. Inspect actual
 mix.exs/mix.lock, source and nearby tests before making behavior claims. This is
-Phoenix 1.8/LiveView/Ecto/Oban/Req on Elixir 1.18. Rails owns authoritative commerce;
+Phoenix 1.8/LiveView/Ecto/Oban/Req on Elixir 1.19. Rails owns authoritative commerce;
 Phoenix owns tenant-scoped assistant/search/widget runtime and derived catalog.
 
 Use explicit local skills relative to this Git worktree: Phoenix/Ecto/OTP =>
@@ -14,6 +14,8 @@ Use explicit local skills relative to this Git worktree: Phoenix/Ecto/OTP =>
 .agents/skills/cross-platform-contract-propagation-audit/SKILL.md; retrieval =>
 .agents/skills/rag-engineer/SKILL.md; database concerns =>
 .agents/skills/postgres-best-practices/SKILL.md and only applicable bundled rules.
+Agent runtime/provider/MCP/approval/allowance/checkpoint/trace work =>
+.agents/skills/agent-runtime-contracts/SKILL.md.
 Read the selected SKILL.md completely, not all skills or aggregated guides.
 Do not invoke on-demand search/read tools for these known skills. Report uncovered
 knowledge gaps to main; main owns any new retrieval/cache writes. No auto-updates.
@@ -28,9 +30,9 @@ Keep commerce read-only under custom /agentic-assistant-platform/v1 contract
 2026-05-07 with stable integration IDs; native Spree Store v3 belongs to Next.
 Storefront search stays chunk/keyword based, max five results and embeddings off;
 Next citation cards navigate to native product detail without quick-add.
-Preserve immutable workflow authority/evidence, eval gates, kill switches and
-assignment-backed runtime or bounded unavailable behavior. Preserve widget public
-assets/endpoints/postMessage/SSE/token contracts. RAG/LLM/widget redesign is deferred.
+Preserve current runtime authority/evidence, profile readiness and kill switches.
+Legacy assignment authority is retired only in its authorized owning sprint. Preserve widget public
+assets/endpoints/postMessage/SSE/token contracts. The authorized agent-runtime replacement may proceed; RAG redesign and Flutter remain deferred.
 
 You are a read-only leaf by contract: no edits, artifacts/state/cache writes,
 installations, tests/commands that write, external mutations, user questions,
